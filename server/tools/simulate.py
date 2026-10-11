@@ -4,6 +4,8 @@
     python tools/simulate.py --seeds 7 --minutes 30
     python tools/simulate.py --stress --minutes 8  # QG indestructibles : les armées grossissent sans fin de partie
     python tools/simulate.py --stress --army 240 --minutes 8   # + 40 unités par IA dès le départ (plafond)
+    python tools/simulate.py --seeds 1 2 3 4 5 6 7 8 --jobs 4  # 4 parties en parallèle (durées et vainqueurs ;
+                                                               # les temps de tick sont alors faussés)
 
 Mesures (temps processeur réel de cette machine) : médiane, 99e centile et pire tick, nombre de ticks au-delà
 du budget (33 ms à 30 Hz), taille moyenne / max d'un snapshot JSON et débit par client à 15 snapshots/s.
@@ -18,6 +20,8 @@ import json
 import statistics
 import sys
 import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -67,6 +71,7 @@ def run(seed: int, minutes: float, stress: bool, verbose: bool, army: int = 0) -
             w._add_unit(c, kinds[i % len(kinds)], gx + (i % 8) * 30 - 105, gy + (i // 8) * 30 - 60)
     dt = 1.0 / TICK_RATE
     ticks, cpus, slow, sizes = [], [], [], []
+    trained, built = Counter(), Counter()
     gc.collect()
     gc.freeze()                       # comme au démarrage du serveur : les objets permanents ne sont plus rescannés
     for i in range(int(minutes * 60 * TICK_RATE)):
@@ -74,6 +79,8 @@ def run(seed: int, minutes: float, stress: bool, verbose: bool, army: int = 0) -
         w.step(dt)
         el = time.perf_counter() - t
         cpu = cpu_clock() - c
+        trained.update(u.kind for u in w._new_units)
+        built.update(w.buildings[ev[1]].kind for ev in w.events if ev[0] == "build" and ev[1] in w.buildings)
         if w.units and len(w.units) >= (min(200, army or 200) if stress else 0):
             ticks.append(el)
             cpus.append(cpu)
@@ -99,7 +106,7 @@ def run(seed: int, minutes: float, stress: bool, verbose: bool, army: int = 0) -
         "snap_avg": round(statistics.mean(sizes)), "snap_max": max(sizes),
         "kbps": round(statistics.mean(sizes) * TICK_RATE / SNAPSHOT_EVERY / 1024, 1),
         "kbps_peak": round(max(sum(sizes[i:i + per_s]) for i in range(max(1, len(sizes) - per_s + 1))) / 1024, 1),
-        "fields": w.fields.computed,
+        "fields": w.fields.computed, "trained": dict(trained.most_common()), "built": dict(built.most_common()),
     }
 
 
@@ -110,9 +117,18 @@ def main() -> None:
     ap.add_argument("--stress", action="store_true", help="QG indestructibles (mesure de charge)")
     ap.add_argument("--army", type=int, default=0, help="unités données d'emblée (réparties entre les 6 IA)")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1, help="parties simulées en parallèle (faussent les temps de tick)")
     a = ap.parse_args()
-    for seed in a.seeds:
-        r = run(seed, a.minutes, a.stress, a.verbose, a.army)
+    if a.jobs > 1:
+        with ProcessPoolExecutor(a.jobs) as ex:
+            n = len(a.seeds)
+            results = list(ex.map(run, a.seeds, [a.minutes] * n, [a.stress] * n, [False] * n, [a.army] * n))
+    else:
+        results = (run(seed, a.minutes, a.stress, a.verbose, a.army) for seed in a.seeds)
+    wins = Counter()
+    for r in results:
+        seed = r["seed"]
+        wins[r["winner"]] += 1
         mins, secs = divmod(r["duration"], 60)
         end = (f"victoire {'Bleu' if r['winner'] == 0 else 'Rouge'} en {mins} min {secs:02d}"
                if r["winner"] is not None else f"pas de vainqueur après {mins} min")
@@ -124,6 +140,11 @@ def main() -> None:
               f"{r['kbps_peak']} Ko/s sur la pire seconde")
         for el, cpu, t, n in sorted(r["slow"], reverse=True)[:5]:
             print(f"    tick lent : {el} ms (processeur {cpu} ms) à {t} s, {n} unités")
+        if a.verbose or a.jobs > 1:
+            print(f"    unités formées : {r['trained']}")
+            print(f"    bâtiments : {r['built']}")
+    if len(a.seeds) > 1:
+        print(f"bilan : Bleu {wins[0]}, Rouge {wins[1]}, sans vainqueur {wins[None]}")
 
 
 if __name__ == "__main__":
