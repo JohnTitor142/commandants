@@ -1169,13 +1169,14 @@ class World:
         """Infos propres à un commandant : or, unités / plafond, files de production et ralliements."""
         c = self.commanders.get(cid)
         if c is None:
-            return {"gold": 0, "n": 0, "cap": UNIT_CAP, "q": []}
+            return {"gold": 0, "inc": 0, "n": 0, "cap": UNIT_CAP, "q": []}
         q = []
         for b in self.buildings.values():
             if b.owner == cid and (b.queue or b.rally):
                 pct = round(100 * b.progress / UNITS[b.queue[0]].train) if b.queue else 0
                 q.append([b.id, pct, b.queue, *(map(round, b.rally) if b.rally else (None, None))])
-        return {"gold": int(c.gold), "n": self.unit_count(cid), "cap": UNIT_CAP, "q": q}
+        return {"gold": int(c.gold), "inc": round(self.income(), 1), "n": self.unit_count(cid), "cap": UNIT_CAP,
+                "q": q}
 
     def _unit_deltas(self, snap: dict) -> None:
         new_ids = {u.id for u in self._new_units}

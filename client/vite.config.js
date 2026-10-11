@@ -1,0 +1,15 @@
+import { defineConfig } from 'vite';
+
+// En dev : `npm run dev` (port 5174) relaie /ws et /health vers le serveur Python local (port 8100).
+// (Barricade utilise 5173 / 8000 : les deux jeux peuvent tourner en même temps.)
+export default defineConfig({
+  server: {
+    port: 5174,
+    strictPort: true,
+    proxy: {
+      '/ws': { target: 'ws://localhost:8100', ws: true },
+      '/health': { target: 'http://localhost:8100' },
+    },
+  },
+  build: { chunkSizeWarningLimit: 2000 },
+});

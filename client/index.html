@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Commandants</title>
+</head>
+<body>
+  <div id="game"></div>
+
+  <section id="hud" hidden>
+    <div id="topbar">
+      <span id="team-label" class="team0">Bleu</span>
+      <span class="stat" title="Or (revenu par seconde)">Or <b id="gold">0</b> <small id="income"></small></span>
+      <span class="stat" title="Unités en vie / plafond">Unités <b id="units">0</b>/<b id="cap">40</b></span>
+    </div>
+    <div id="roster"></div>
+    <div id="banner"></div>
+    <canvas id="minimap" aria-label="Mini-carte : cliquer pour déplacer la caméra"></canvas>
+
+    <div id="panel">
+      <div id="build" aria-label="Construire">
+        <button type="button" data-build="barracks"><kbd>1</kbd> Caserne <small></small></button>
+        <button type="button" data-build="archery"><kbd>2</kbd> Archerie <small></small></button>
+        <button type="button" data-build="stable"><kbd>3</kbd> Écurie <small></small></button>
+        <button type="button" data-build="tower"><kbd>4</kbd> Tour <small></small></button>
+      </div>
+      <div id="selection"></div>
+    </div>
+    <div id="mode"></div>
+    <div id="hint">ZQSD / flèches / bord d'écran : caméra · molette : zoom · glisser : sélection (Maj : ajouter) · clic droit : déplacer / attaquer · A + clic : attaque-mouvement · X : stop · 1-4 : construire · E : produire · H : QG · M : son</div>
+    <button id="mute" type="button" aria-pressed="false" title="Son (M)">Son</button>
+  </section>
+  <div id="feed" aria-live="polite"></div>
+
+  <main id="menu">
+    <form id="menu-form">
+      <h1>COMMANDANTS</h1>
+      <p class="lead">Deux camps, trois couloirs, un seul objectif : raser le quartier général adverse. Bâtissez, formez vos troupes et menez-les à la victoire, seul contre l'IA ou avec des amis (3 contre 3).</p>
+      <label for="name">Votre nom</label>
+      <input id="name" maxlength="16" autocomplete="off" placeholder="Commandant" />
+      <button type="submit" id="play">Prendre le commandement</button>
+      <p id="error" role="alert"></p>
+      <dl class="help">
+        <dt>ZQSD, flèches, bord d'écran</dt><dd>déplacer la caméra (molette : zoom)</dd>
+        <dt>Clic gauche / glisser</dt><dd>sélectionner (Maj : ajouter à la sélection)</dd>
+        <dt>Clic droit</dt><dd>déplacer, ou attaquer la cible sous le curseur ; bâtiment sélectionné : point de ralliement</dd>
+        <dt>A puis clic</dt><dd>attaque-mouvement (combat en chemin)</dd>
+        <dt>1 2 3 4</dt><dd>construire caserne, archerie, écurie, tour (près de votre camp)</dd>
+        <dt>E</dt><dd>produire une unité dans le bâtiment sélectionné</dd>
+        <dt>X · H · Échap</dt><dd>stop · caméra sur le QG · annuler</dd>
+      </dl>
+    </form>
+  </main>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
