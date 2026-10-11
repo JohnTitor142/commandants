@@ -33,11 +33,11 @@ test('pas de lissage sur une téléportation', () => {
 
 function welcome(state) {
   state.welcome({
-    v: 1, id: 1, team: 0, map: { w: 4800, h: 2800, base: 'grass', areas: [], blockers: [], obstacles: [] },
-    units: { infantry: { r: 13, hp: 190 } }, buildings: { hq: { size: 150, hp: 6000 } },
+    v: 2, id: 1, team: 0, map: { w: 4800, h: 2800, base: 'grass', areas: [], blockers: [], obstacles: [] },
+    units: { spearman: { r: 13, hp: 170 } }, buildings: { hq: { size: 150, hp: 6000 } },
     cfg: { cap: 40 }, cmd: [[1, 'Moi', 0, 0, 0], [2, 'IA', 1, 0, 1]], g: 1, ph: 'play',
     full: {
-      u: [[10, 'infantry', 1, 100, 100, 190], [12, 'infantry', 2, 500, 500, 190]],
+      u: [[10, 'spearman', 1, 100, 100, 190], [12, 'spearman', 2, 500, 500, 190]],
       b: [[3, 'hq', null, 0, 380, 1400, 6000, 100]],
     },
   }, 0);
@@ -56,17 +56,17 @@ test('nouvelles unités, morts, PV, bâtiments et file de production', () => {
   const s = new GameState();
   welcome(s);
   const out = s.apply({
-    ph: 'play', g: 1, nu: [[20, 'infantry', 1, 300, 300, 190]], du: [12], uh: [10, 150],
-    b: [[4, 'barracks', 1, 0, 600, 1200, 70, 10]], db: [3], sh: [1, 2, 3, 4],
-    me: { gold: 99, n: 2, cap: 40, q: [[4, 50, ['infantry'], 700, 1200]] },
+    ph: 'play', g: 1, nu: [[20, 'spearman', 1, 300, 300, 190]], du: [12], uh: [10, 150],
+    b: [[4, 'barracks', 1, 0, 600, 1200, 70, 10]], db: [3], sh: [0, 1, 2, 3, 4],
+    me: { gold: 99, n: 2, cap: 40, q: [[4, 50, ['spearman'], 700, 1200]] },
   }, 66);
   assert.ok(s.units.has(20) && !s.units.has(12));
   assert.equal(out.died.length, 1);
   assert.equal(out.hits[0].id, 10);
   assert.equal(s.buildings.get(4).built, 10);
   assert.equal(out.destroyed[0].id, 3);
-  assert.deepEqual(s.me.q.get(4), { pct: 50, queue: ['infantry'], rally: { x: 700, y: 1200 } });
-  assert.deepEqual(out.shots, [1, 2, 3, 4]);
+  assert.deepEqual(s.me.q.get(4), { pct: 50, queue: ['spearman'], rally: { x: 700, y: 1200 } });
+  assert.deepEqual(out.shots, [0, 1, 2, 3, 4]);
 });
 
 test('la resynchro complète remplace tout et signale une nouvelle partie', () => {

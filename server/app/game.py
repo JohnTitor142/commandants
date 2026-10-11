@@ -39,7 +39,7 @@ from .nav import FieldCache, NavGrid
 TICK_RATE = 30
 SNAPSHOT_EVERY = 2                 # un snapshot tous les 2 ticks (15 par seconde)
 # À incrémenter à chaque changement du protocole : un client d'une autre version se recharge tout seul.
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 SUBSTEPS = 2                       # pas de physique par tick (60 Hz)
 FULL_SYNC_EVERY = 5.0              # s entre deux resynchronisations complètes
 
@@ -57,7 +57,7 @@ END_SECONDS = 10.0                 # écran de fin avant la partie suivante
 # --- Construction ------------------------------------------------------------
 BUILD_RADIUS = 520.0               # distance max (centre à centre) d'un bâtiment terminé de son équipe
 BUILD_GAP = 64.0                   # espace libre minimal entre deux bâtiments (les unités y passent)
-PLACE_CLEAR = 8.0                  # espace libre minimal entre un bâtiment et un obstacle
+PLACE_CLEAR = 8.0                  # espace libre minimal entre un bâtiment et un obstacle (0 pour une palissade)
 MAP_MARGIN = 40.0                  # pas de bâtiment collé au bord de la carte
 CONSTRUCTION_HP = 0.1              # fraction des PV au début du chantier
 
@@ -84,23 +84,90 @@ class UnitKind:
     train: float                   # s de production
     hp: int
     speed: float                   # px/s
-    radius: float
+    radius: float                  # <= NAV_MARGIN : la navigation suppose que toute unité tient dans une case libre
     damage: float
     cooldown: float                # s entre deux coups
     range: float                   # distance (entre les bords) pour frapper / tirer
     alert: float                   # rayon d'acquisition automatique d'une cible
     ranged: bool = False
     mass: float = 1.0
-    bonus: tuple = ()              # ((type de cible, multiplicateur), ...)
+    tags: tuple = ()               # classes de l'unité : voir CLASSES
+    bonus: tuple = ()              # ((classe de la cible, multiplicateur), ...) : les multiplicateurs se cumulent
     siege: float = 1.0             # multiplicateur de dégâts contre les bâtiments
+    only_buildings: bool = False   # engins de siège : n'attaquent QUE les bâtiments (ignorent les unités)
+    heal: float = 0.0              # soigneur : PV rendus par soin à un allié (n'attaque pas)
+    shot: int = 0                  # projectile affiché par le client : 0 flèche, 1 carreau, 2 pierre, 3 soin
+    desc: str = ""
 
 
+# Classes d'unités (pierre-feuille-ciseaux, table complète dans README.md) :
+#   inf = infanterie, arc = archers à pied, cav = cavalerie, lourd = armure lourde (les flèches font ×0,5),
+#   siege = engin de siège, soin = soigneur.
+CLASSES = ("inf", "arc", "cav", "lourd", "siege", "soin")
+_ARROWS = (("inf", 1.3), ("lourd", 0.5))       # flèches : efficaces sur l'infanterie légère, pas sur l'armure
+
+# Colonnes : libellé, coût, temps, PV, vitesse, rayon, dégâts, recharge, portée, alerte.
 UNITS: dict[str, UnitKind] = {
-    "infantry": UnitKind("Fantassin", 50, 6.0, 190, 72, 13, 15, 1.0, 6, 240, mass=3, siege=2.0),
-    "archer": UnitKind("Archer", 60, 7.0, 80, 78, 11, 11, 1.4, 190, 260, ranged=True, mass=1.5),
-    "cavalry": UnitKind("Cavalier", 90, 9.0, 170, 135, 15, 17, 1.1, 6, 280, mass=4, bonus=(("archer", 1.6),),
-                        siege=1.2),
+    # --- Caserne
+    "militia": UnitKind(
+        "Milicien", 30, 4.0, 90, 88, 12, 6, 1.0, 6, 240, mass=2.5, tags=("inf",), bonus=(("siege", 2.0),),
+        siege=1.5, desc="Épéiste rapide et bon marché, peu efficace. ×2 contre les engins de siège."),
+    "spearman": UnitKind(
+        "Lancier", 55, 6.0, 170, 74, 13, 11, 1.1, 22, 240, mass=3, tags=("inf",), bonus=(("cav", 3.0),),
+        desc="Longue allonge, ×3 contre la cavalerie. Faible contre les archers et l'infanterie lourde."),
+    "manatarms": UnitKind(
+        "Homme d'armes", 120, 9.0, 340, 64, 14, 18, 1.1, 6, 240, mass=5, tags=("inf", "lourd"),
+        bonus=(("inf", 1.5),), siege=1.5,
+        desc="Infanterie lourde : ×1,5 contre l'infanterie, les flèches l'égratignent. Craint les arbalétriers."),
+    # --- Archerie
+    "archer": UnitKind(
+        "Archer", 45, 5.0, 70, 80, 11, 9, 1.3, 150, 220, ranged=True, mass=1.5, tags=("arc",), bonus=_ARROWS,
+        desc="Tireur de base, fragile, portée courte. ×1,3 contre l'infanterie légère."),
+    "longbow": UnitKind(
+        "Archer long", 85, 7.0, 80, 74, 11, 18, 2.4, 270, 300, ranged=True, mass=1.5, tags=("arc",),
+        bonus=_ARROWS, desc="Tire de très loin, mais lentement. ×1,3 contre l'infanterie légère."),
+    "crossbow": UnitKind(
+        "Arbalétrier", 110, 8.0, 170, 58, 13, 30, 2.2, 170, 230, ranged=True, mass=2.5, tags=("arc",),
+        bonus=(("lourd", 2.5),), shot=1,
+        desc="Lent mais résistant, gros dégâts ; ses carreaux percent l'armure (×2,5 contre les unités lourdes)."),
+    # --- Écurie
+    "scout": UnitKind(
+        "Éclaireur", 60, 5.0, 120, 170, 13, 8, 0.9, 6, 320, mass=3, tags=("cav",),
+        bonus=(("arc", 2.0), ("siege", 2.0), ("soin", 2.0)),
+        desc="Très rapide et fragile : chasse les archers, les engins de siège et les moines (×2)."),
+    "cavalry": UnitKind(
+        "Cavalier", 100, 8.0, 210, 135, 14, 16, 1.1, 6, 280, mass=4, tags=("cav",),
+        bonus=(("arc", 1.75), ("siege", 2.0)), siege=1.2,
+        desc="Cavalerie polyvalente : ×1,75 contre les archers. Craint les lanciers."),
+    "knight": UnitKind(
+        "Chevalier", 175, 11.0, 430, 118, 15, 28, 1.2, 6, 280, mass=6, tags=("cav", "lourd"),
+        bonus=(("arc", 1.5),), siege=1.2,
+        desc="Cavalerie lourde, chère et redoutable. Craint les lanciers et les arbalétriers."),
+    "horse_archer": UnitKind(
+        "Archer monté", 120, 9.0, 140, 140, 14, 11, 1.5, 160, 260, ranged=True, mass=3.5, tags=("cav",),
+        bonus=_ARROWS, desc="Tireur rapide : harcèle l'infanterie légère. Compte comme cavalerie (lanciers ×3)."),
+    # --- Atelier de siège
+    "ram": UnitKind(
+        "Bélier", 150, 12.0, 500, 48, 15, 60, 2.5, 6, 240, mass=12, tags=("siege", "lourd"), only_buildings=True,
+        desc="N'attaque que les bâtiments, mais très fort. Résiste aux flèches ; à protéger de la mêlée."),
+    "catapult": UnitKind(
+        "Catapulte", 200, 14.0, 170, 42, 15, 75, 4.0, 330, 360, ranged=True, mass=6, tags=("siege",),
+        only_buildings=True, shot=2,
+        desc="N'attaque que les bâtiments, de plus loin que les tours. Très fragile au contact."),
+    # --- Temple
+    "monk": UnitKind(
+        "Moine", 80, 8.0, 90, 72, 11, 0, 1.2, 110, 260, mass=1.5, tags=("soin",), heal=8,
+        desc="Soigne les alliés blessés proches (8 PV toutes les 1,2 s). N'attaque pas."),
 }
+
+
+def damage_multiplier(attacker: UnitKind, target: UnitKind) -> float:
+    """Multiplicateur de dégâts d'un type d'unité contre un autre (produit des bonus des classes de la cible)."""
+    m = 1.0
+    for tag, mult in attacker.bonus:
+        if tag in target.tags:
+            m *= mult
+    return m
 
 
 @dataclass(frozen=True)
@@ -110,41 +177,67 @@ class BuildingKind:
     hp: int
     size: float                    # côté du carré
     build_time: float
-    trains: str | None = None      # type d'unité produite
+    trains: tuple = ()             # types d'unités produites
     damage: float = 0.0            # > 0 : tire seul sur les unités ennemies à portée
     cooldown: float = 1.0
     range: float = 0.0
     buildable: bool = True
+    wall: bool = False             # palissade : peut toucher une autre palissade et coller aux obstacles, n'étend
+    #                                pas la zone de construction ; interdite si elle coupe les bases l'une de l'autre
+    desc: str = ""
 
 
 BUILDINGS: dict[str, BuildingKind] = {
-    "hq": BuildingKind("Quartier général", 0, 6000, 150, 0, damage=14, cooldown=1.0, range=230, buildable=False),
-    "barracks": BuildingKind("Caserne", 150, 700, 120, 8, trains="infantry"),
-    "archery": BuildingKind("Archerie", 175, 600, 120, 8, trains="archer"),
-    "stable": BuildingKind("Écurie", 225, 700, 130, 10, trains="cavalry"),
-    "tower": BuildingKind("Tour", 125, 650, 64, 8, damage=14, cooldown=1.2, range=240),
+    "hq": BuildingKind("Quartier général", 0, 4500, 150, 0, damage=14, cooldown=1.0, range=230, buildable=False,
+                       desc="Se défend seul. Le perdre, c'est perdre la partie."),
+    "barracks": BuildingKind("Caserne", 150, 700, 120, 8, trains=("militia", "spearman", "manatarms"),
+                             desc="Infanterie : miliciens, lanciers, hommes d'armes."),
+    "archery": BuildingKind("Archerie", 175, 600, 120, 8, trains=("archer", "longbow", "crossbow"),
+                            desc="Tireurs : archers, archers longs, arbalétriers."),
+    "stable": BuildingKind("Écurie", 225, 700, 130, 10, trains=("scout", "cavalry", "horse_archer", "knight"),
+                           desc="Cavalerie : éclaireurs, cavaliers, archers montés, chevaliers."),
+    "tower": BuildingKind("Tour", 125, 650, 64, 8, damage=14, cooldown=1.2, range=240,
+                          desc="Tire seule sur les unités ennemies à portée."),
+    "workshop": BuildingKind("Atelier de siège", 250, 750, 130, 12, trains=("ram", "catapult"),
+                             desc="Engins de siège : béliers, catapultes (n'attaquent que les bâtiments)."),
+    "temple": BuildingKind("Temple", 175, 550, 100, 10, trains=("monk",), desc="Forme les moines soigneurs."),
+    "wall": BuildingKind("Palissade", 20, 600, 40, 4, wall=True,
+                         desc="Bloque le passage (glisser pour tracer une ligne). Ne peut pas couper les deux camps."),
 }
 
 # --- IA ----------------------------------------------------------------------
 AI_THINK = 1.0                     # s entre deux décisions d'un commandant IA
 AI_NAMES = ("Alpha", "Bravo", "Charlie")
 AI_BUILD_ORDERS = (                # un ordre de construction par place dans l'équipe
-    ("barracks", "archery", "tower", "barracks", "stable"),
-    ("archery", "barracks", "stable", "tower", "archery"),
-    ("stable", "barracks", "archery", "barracks", "tower"),
+    ("barracks", "archery", "tower", "stable", "temple", "workshop"),
+    ("archery", "barracks", "stable", "tower", "workshop", "archery"),
+    ("stable", "barracks", "archery", "temple", "barracks", "tower"),
 )
-AI_EXTRA = ("barracks", "archery", "stable")   # production en plus quand l'or s'accumule...
+AI_EXTRA = ("barracks", "archery", "stable", "workshop")   # production en plus quand l'or s'accumule...
 AI_RICH = 500                      # ... au-delà de cette somme...
-AI_MAX_BUILDINGS = 8               # ... jusqu'à ce nombre de bâtiments par commandant IA
+AI_MAX_BUILDINGS = 8               # ... jusqu'à ce nombre de bâtiments par commandant IA (palissades non comptées)
+# Choix de l'unité à former : poids de base, puis multiplié par l'efficacité contre l'armée ennemie (contres) et,
+# quand l'or le permet, par le coût (montée en gamme). Part maximale de l'armée pour les engins et les moines.
+AI_UNIT_WEIGHT = {"militia": 1.0, "spearman": 1.2, "manatarms": 1.0, "archer": 1.0, "longbow": 0.9, "crossbow": 0.9,
+                  "scout": 0.6, "cavalry": 1.0, "knight": 1.0, "horse_archer": 0.7, "ram": 1.2, "catapult": 1.0,
+                  "monk": 1.0}
+AI_SHARE_MAX = {"siege": 0.15, "soin": 0.1}
+AI_TIER_GOLD = 300                 # or à partir duquel l'IA favorise les unités chères
+AI_WALL_GOLD = 60                  # or minimal pour poser une palissade (une par décision, avec au moins 10 unités)
+AI_WALL_GATE = 70                  # demi-largeur (px) de la porte laissée au milieu du couloir...
+AI_WALL_EACH = 3                   # ... et palissades de chaque côté de la porte
+AI_WALL_AHEAD = 170                # distance de la ligne de palissades devant le point de rassemblement
 AI_GRID = 40.0                     # pas de la grille d'emplacements testés par l'IA
 AI_SPOT_TRIES = 40                 # emplacements vérifiés en entier au plus (les mieux placés)
 AI_LANES = ("haut", "milieu", "bas")
 WAVE_START, WAVE_GROWTH, WAVE_MAX = 16, 6, 60  # taille des vagues d'attaque de l'ÉQUIPE (unités)
+AI_WAVE_PACE_MIN = 58.0            # une vague avance au pas de son unité la plus lente, mais pas en dessous de ça
 AI_SIEGE_RADIUS = 650.0            # à moins de ça du QG ennemi, les unités de l'IA ne visent plus que lui
 DEFEND_RADIUS = 700.0              # ennemis à moins de ça du QG : l'IA rappelle ses troupes...
 DEFEND_MIN = 4                     # ... s'ils sont au moins aussi nombreux (sinon le QG et les tours suffisent)
 RECALL_RADIUS = 1500.0             # seules les troupes à moins de ça du QG sont rappelées
 SHOTS_MAX = 1200                   # traînées de tir gardées par snapshot (au-delà on les jette)
+AI_WALL_SPOTS = 2                  # emplacements de palissade vérifiés au plus par décision (coût)
 
 CAT_WALL, CAT_UNIT, CAT_BUILDING = 1, 2, 4
 
@@ -203,6 +296,8 @@ class AiBrain:
     lane: str = "milieu"
     defend_at: float = -1e9        # dernier rappel des troupes
     build_retry: float = 0.0       # emplacement introuvable : pas de nouvel essai avant cet instant
+    wall_spots: list = field(default_factory=list)   # emplacements de palissade encore à essayer (porte du couloir)
+    walls_at: float = 0.0          # prochain recalcul de ces emplacements
 
 
 @dataclass(eq=False)
@@ -243,6 +338,7 @@ class Unit:
     cd: float = 0.0
     moving: bool = False
     vel: tuple[float, float] = (0.0, 0.0)
+    pace: float = 0.0              # vitesse imposée en marche (vague de l'IA : on avance ensemble) ; 0 = libre
     prog_t: float = 0.0
     prog_pos: tuple[float, float] = (0.0, 0.0)
     sent: tuple[int, int] = (0, 0)
@@ -273,6 +369,8 @@ class Building:
     scan_at: float = 0.0
     target: int | None = None
     sent_hp: int = -1
+    ai_next: str | None = None     # IA : prochaine unité voulue ici (on économise pour elle si besoin)...
+    ai_since: float = 0.0          # ... depuis cet instant (la plus ancienne demande est servie en premier)
 
     @property
     def half(self) -> float:
@@ -291,12 +389,14 @@ class Building:
 class _Index:
     """Positions des unités et bâtiments d'une équipe, figées en tableaux numpy une fois par tick :
     chercher l'ennemi le plus proche devient un calcul vectoriel (rapide) plutôt qu'une boucle Python."""
-    __slots__ = ("uid", "up", "ur", "bid", "bp", "bh")
+    __slots__ = ("uid", "up", "ur", "uf", "bid", "bp", "bh")
 
     def __init__(self, units: list[Unit], buildings: list[Building]) -> None:
         self.uid = [u.id for u in units]
         self.up = np.array([u.pos for u in units], dtype=float).reshape(-1, 2)
         self.ur = np.array([u.k.radius for u in units], dtype=float)
+        # fraction de PV des unités soignables (les engins de siège ne se soignent pas : 1 = rien à faire)
+        self.uf = np.array([1.0 if "siege" in u.k.tags else u.hp / u.k.hp for u in units], dtype=float)
         self.bid = [b.id for b in buildings]
         self.bp = np.array([(b.x, b.y) for b in buildings], dtype=float).reshape(-1, 2)
         self.bh = np.array([b.half for b in buildings], dtype=float)
@@ -329,6 +429,7 @@ class World:
         self.game_no = 0
         self.started_at = 0.0
         self.last_error = ""
+        self._placed_ok: tuple | None = None
         self.team_wave: dict[int, int] = {}     # vagues lancées par les IA de chaque équipe
         # à envoyer au prochain snapshot
         self.events: list[list] = []
@@ -576,7 +677,7 @@ class World:
         return (min(max(x, 1.0), self.map.w - 1.0), min(max(y, 1.0), self.map.h - 1.0))
 
     def order_move(self, cid: int, ids: list[int], x: float, y: float, attack: bool = False,
-                   route: list[tuple[float, float]] | None = None) -> int:
+                   route: list[tuple[float, float]] | None = None, pace: float = 0.0) -> int:
         """Déplacement (ou attaque-mouvement) d'un groupe. Une seule carte des distances pour tout le groupe ;
         chaque unité reçoit sa place autour du point visé (dispersion) pour ne pas se battre pour le même pixel."""
         units = self._own_units(cid, ids)
@@ -592,6 +693,7 @@ class World:
         units.sort(key=lambda u: (u.pos[0] - gx) ** 2 + (u.pos[1] - gy) ** 2)
         for u, off in zip(units, offsets, strict=True):
             self._set_order(u, "amove" if attack else "move", gx, gy, off, key, list(route or []))
+            u.pace = pace
         return len(units)
 
     def _set_order(self, u: Unit, mode: str, gx: float, gy: float, off: tuple[float, float], key: tuple,
@@ -609,9 +711,14 @@ class World:
         units = self._own_units(cid, ids)
         if t is None or not units or self.phase != "play" or t.team == units[0].team:
             return 0                             # pas de tir ami
+        units = [u for u in units if self._can_attack(u.k, t)]   # moines : jamais ; engins : bâtiments seulement
         for u in units:
             u.mode, u.target, u.home, u.resume, u.route, u.wp, u.replan_at = "attack", t.id, None, None, [], None, 0.0
         return len(units)
+
+    @staticmethod
+    def _can_attack(k: UnitKind, t: Unit | Building) -> bool:
+        return k.damage > 0 and (not k.only_buildings or isinstance(t, Building))
 
     def order_stop(self, cid: int, ids: list[int]) -> int:
         units = self._own_units(cid, ids)
@@ -621,6 +728,7 @@ class World:
 
     def _idle(self, u: Unit) -> None:
         u.mode, u.target, u.home, u.resume, u.route, u.dest, u.wp = "idle", None, None, None, [], None, None
+        u.pace = 0.0
 
     def placement_error(self, team: int, kind: str, x: float, y: float) -> str | None:
         """None si un bâtiment de ce type peut être posé là par cette équipe, sinon la raison."""
@@ -631,14 +739,15 @@ class World:
         x0, y0, x1, y1 = x - h, y - h, x + h, y + h
         if x0 < MAP_MARGIN or y0 < MAP_MARGIN or x1 > self.map.w - MAP_MARGIN or y1 > self.map.h - MAP_MARGIN:
             return "hors carte"
-        if not any(b.team == team and b.done and math.hypot(b.x - x, b.y - y) <= BUILD_RADIUS
+        if not any(b.team == team and b.done and not b.k.wall and math.hypot(b.x - x, b.y - y) <= BUILD_RADIUS
                    for b in self.buildings.values()):
             return "trop loin de votre camp"
         for b in self.buildings.values():
+            g = 0.0 if (k.wall or b.k.wall) else BUILD_GAP      # une palissade peut toucher (pas chevaucher)
             bx0, by0, bx1, by1 = b.rect
-            if x0 < bx1 + BUILD_GAP and bx0 < x1 + BUILD_GAP and y0 < by1 + BUILD_GAP and by0 < y1 + BUILD_GAP:
+            if x0 < bx1 + g and bx0 < x1 + g and y0 < by1 + g and by0 < y1 + g:
                 return "trop près d'un bâtiment"
-        c = PLACE_CLEAR
+        c = 0.0 if k.wall else PLACE_CLEAR
         for bl in self.map.blockers:
             if rect_poly_overlap(x0 - c, y0 - c, x1 + c, y1 + c, bl.poly):
                 return "obstacle"
@@ -646,11 +755,23 @@ class World:
             if rect_circle_gap(x0, y0, x1, y1, ob.x, ob.y, ob.r) < c:
                 return "obstacle"
         for u in self.units.values():
-            if u.team != team:
+            if u.team != team or k.wall:         # palissade : aucune unité dessous (elle serait éjectée n'importe où)
                 ux, uy = u.pos
                 if rect_circle_gap(x0, y0, x1, y1, ux, uy, u.k.radius) < 0:
-                    return "unités ennemies"
+                    return "unités ennemies" if u.team != team else "unités sur place"
+        if not self._stays_connected((x0, y0, x1, y1)):
+            return "bloquerait le passage"
+        self._placed_ok = (self.tick, team, kind, x, y)
         return None
+
+    def _stays_connected(self, rect: tuple[float, float, float, float]) -> bool:
+        """Après ce nouveau bâtiment, les deux QG restent-ils reliés à pied, et chaque bâtiment (hors palissades)
+        reste-t-il atteignable ? (sinon des unités pourraient naître enfermées, ou la partie ne plus finir)"""
+        nav = self.nav
+        hq = [self.hq(t) for t in TEAMS]
+        if None in hq or nav.ring_free(rect):
+            return True
+        return nav.stays_connected(rect, hq[0].rect, [b.rect for b in self.buildings.values() if not b.k.wall])
 
     def build(self, cid: int, kind: str, x: float, y: float) -> Building | None:
         c = self.commanders.get(cid)
@@ -664,7 +785,8 @@ class World:
         if c.gold < k.cost:
             self.last_error = "or insuffisant"
             return None
-        err = self.placement_error(c.team, kind, x, y)
+        # (déjà vérifié à l'instant, par exemple par l'IA qui cherchait une place : pas de second calcul de chemin)
+        err = None if self._placed_ok == (self.tick, c.team, kind, x, y) else self.placement_error(c.team, kind, x, y)
         if err:
             self.last_error = err
             return None
@@ -676,7 +798,7 @@ class World:
     def train(self, cid: int, bid: int, kind: str) -> bool:
         c = self.commanders.get(cid)
         b = self.buildings.get(bid)
-        if c is None or b is None or b.owner != cid or b.k.trains != kind or self.phase != "play":
+        if c is None or b is None or b.owner != cid or kind not in b.k.trains or self.phase != "play":
             return False
         k = UNITS[kind]
         if (c.gold < k.cost or len(b.queue) >= QUEUE_MAX
@@ -738,17 +860,19 @@ class World:
             self.space.step(h)
 
     def _index(self) -> None:
+        # Les palissades ne sont pas dans l'index : personne ne les prend pour cible tout seul (ce sont des
+        # obstacles qu'on contourne par la porte) ; on les attaque sur ordre explicite.
         for team in TEAMS:
             self._ix[team] = _Index([u for u in self.units.values() if u.team == team],
-                                    [b for b in self.buildings.values() if b.team == team])
+                                    [b for b in self.buildings.values() if b.team == team and not b.k.wall])
 
     def _nearest_enemy(self, team: int, x: float, y: float, radius: float,
-                       units_only: bool = False) -> Unit | Building | None:
+                       units_only: bool = False, buildings_only: bool = False) -> Unit | Building | None:
         """Ennemi le plus proche (distance entre les bords) dans le rayon ; les unités passent avant les bâtiments."""
         ix = self._ix.get(1 - team)
         if ix is None:
             return None
-        if ix.uid:
+        if ix.uid and not buildings_only:
             d = np.hypot(ix.up[:, 0] - x, ix.up[:, 1] - y) - ix.ur
             i = int(np.argmin(d))
             if d[i] <= radius:
@@ -773,12 +897,27 @@ class World:
         x0, y0, x1, y1 = t.rect
         return rect_circle_gap(x0, y0, x1, y1, x, y, r)
 
+    def _heal_target(self, u: Unit, x: float, y: float) -> Unit | None:
+        """Allié blessé le plus mal en point dans le rayon d'alerte d'un soigneur (lui-même exclu)."""
+        ix = self._ix.get(u.team)
+        if ix is None or not ix.uid:
+            return None
+        d = np.hypot(ix.up[:, 0] - x, ix.up[:, 1] - y) - ix.ur
+        score = np.where((d <= u.k.alert) & (ix.uf < 0.999), ix.uf + d / 1e5, np.inf)   # à égalité : le plus proche
+        for i in np.argsort(score)[:3]:
+            if not np.isfinite(score[i]):
+                break
+            t = self.units.get(ix.uid[i])
+            if t is not None and t is not u and t.hp < t.k.hp:
+                return t
+        return None
+
     def _damage(self, t: Unit | Building, dmg: float, src: Unit | Building) -> None:
         t.hp -= dmg
         if isinstance(t, Unit):
             if t.hp <= 0:
                 self._remove_unit(t)
-            elif t.mode == "idle":               # attaqué au repos : on riposte
+            elif t.mode == "idle" and self._can_attack(t.k, src):   # attaqué au repos : on riposte (si on peut)
                 t.mode, t.target, t.home = "engage", src.id, t.pos
         elif t.hp <= 0:
             self._destroy_building(t)
@@ -792,9 +931,10 @@ class World:
             self.end_at = self.now + self.cfg.end_seconds
             self.events.append(["win", self.winner])
 
-    def _shot(self, x1: float, y1: float, x2: float, y2: float) -> None:
-        if len(self.shots) < SHOTS_MAX * 4:
-            self.shots += [round(x1), round(y1), round(x2), round(y2)]
+    def _shot(self, kind: int, x1: float, y1: float, x2: float, y2: float) -> None:
+        """Trait à afficher : [type, x1, y1, x2, y2] (type : 0 flèche, 1 carreau, 2 pierre, 3 soin)."""
+        if len(self.shots) < SHOTS_MAX * 5:
+            self.shots += [kind, round(x1), round(y1), round(x2), round(y2)]
 
     # ------------------------------------------------------------ bâtiments
     def _building_tick(self, b: Building, dt: float) -> None:
@@ -831,7 +971,7 @@ class World:
             b.target = t.id if t else None
         if t is not None:
             tx, ty = t.pos
-            self._shot(b.x, b.y, tx, ty)
+            self._shot(0, b.x, b.y, tx, ty)
             self._damage(t, b.k.damage, b)
             b.cd = b.k.cooldown
 
@@ -855,7 +995,9 @@ class World:
         k = u.k
         x, y = u.pos
         t = self.entity(u.target)
-        if u.target is not None and t is None:  # cible détruite
+        if k.heal and t is not None and t.hp >= t.k.hp:
+            t = None                             # soigneur : allié guéri, on passe à un autre
+        if u.target is not None and t is None:  # cible détruite (ou guérie)
             u.target = None
             if u.mode == "attack":
                 self._idle(u)
@@ -864,7 +1006,10 @@ class World:
         # recherche de cible : au repos, en attaque-mouvement, ou pour changer pendant un combat automatique
         if u.mode in ("idle", "amove", "engage") and self.now >= u.scan_at:
             u.scan_at = self.now + self.rng.uniform(*SCAN_PERIOD)
-            e = self._nearest_enemy(u.team, x, y, k.alert)
+            if k.heal:                           # soigneur : l'allié le plus blessé, et on le garde jusqu'au bout
+                e = self._heal_target(u, x, y) if t is None else None
+            else:
+                e = self._nearest_enemy(u.team, x, y, k.alert, buildings_only=k.only_buildings)
             if e is not None and e is not t:
                 if t is None:
                     if u.mode == "amove":
@@ -924,18 +1069,17 @@ class World:
     def _strike(self, u: Unit, t: Unit | Building, x: float, y: float) -> None:
         if u.cd > 0:
             return
-        dmg = u.k.damage
-        if isinstance(t, Building):
-            dmg *= u.k.siege
-        else:
-            for kind, mult in u.k.bonus:
-                if t.kind == kind:
-                    dmg *= mult
-        if u.k.ranged:
+        k = u.k
+        u.cd = k.cooldown
+        if k.heal:                               # soin d'un allié
+            t.hp = min(float(t.k.hp), t.hp + k.heal)
+            self._shot(3, x, y, *t.pos)
+            return
+        dmg = k.damage * (k.siege if isinstance(t, Building) else damage_multiplier(k, t.k))
+        if k.ranged:
             tx, ty = t.pos if isinstance(t, Unit) else (t.x, t.y)
-            self._shot(x, y, tx, ty)
+            self._shot(k.shot, x, y, tx, ty)
         self._damage(t, dmg, u)
-        u.cd = u.k.cooldown
 
     def _steer(self, u: Unit, goal: tuple[float, float], key: tuple, sources, x: float, y: float) -> None:
         wp = u.wp
@@ -946,7 +1090,8 @@ class World:
         n = math.hypot(vx, vy)
         if n < 1e-6:
             return
-        s = u.k.speed / n
+        speed = u.k.speed if u.pace <= 0 or u.target is not None else min(u.k.speed, u.pace)   # au combat : libre
+        s = speed / n
         u.vel = (vx * s, vy * s)
         u.moving = True
 
@@ -994,7 +1139,7 @@ class World:
         if hq is None or enemy_hq is None:
             return
         mine = [u for u in self.units.values() if u.owner == c.id]
-        own_b = [x for x in self.buildings.values() if x.owner == c.id]
+        own_b = [x for x in self.buildings.values() if x.owner == c.id and not x.k.wall]
         gather = self._gather_point(c)
 
         # 1. défense : assez d'ennemis près du QG -> on rappelle les troupes proches qui ne se battent pas déjà
@@ -1009,6 +1154,7 @@ class World:
         # 2. construction : le premier bâtiment de l'ordre prévu qui manque (donc reconstruit ce qui a été détruit),
         #    puis des bâtiments de production en plus si l'or s'accumule. On économise si l'armée est déjà correcte.
         kind = self._ai_next_building(c, own_b)
+        build_done = kind is None
         saving = False
         if kind is not None and self.now >= b.build_retry and self.fields.left > 0:
             producers = [x for x in own_b if x.k.trains]
@@ -1020,13 +1166,32 @@ class World:
             elif not producers or len(mine) >= 5 * len(producers):
                 saving = True
 
-        # 3. production continue
-        for x in own_b:
-            if x.k.trains and x.done:
-                if x.rally != gather:
-                    x.rally = gather
-                if not saving and len(x.queue) < 2:
-                    self.train(c.id, x.id, x.k.trains)
+        # 3. production continue : un mélange d'unités, qui contre l'armée ennemie et monte en gamme avec l'or.
+        #    Chaque bâtiment choisit sa prochaine unité ; la demande la plus ancienne est servie d'abord et, si on ne
+        #    peut pas la payer, on économise pour elle (sinon les unités bon marché passeraient toujours devant).
+        mix = None
+        budget = c.gold
+        producers = [x for x in own_b if x.k.trains and x.done]
+        for x in producers:
+            if x.rally != gather:
+                x.rally = gather
+            if x.ai_next is None and len(x.queue) < 2:
+                if mix is None:
+                    mix = self._army_mix(team, c.id)
+                x.ai_next, x.ai_since = self._ai_pick_unit(c, x, mix), self.now
+        for x in sorted(producers, key=lambda x: x.ai_since):
+            if saving or x.ai_next is None or len(x.queue) >= 2:
+                continue
+            cost = UNITS[x.ai_next].cost
+            if budget < cost:
+                break                            # on économise pour la plus ancienne demande
+            if self.train(c.id, x.id, x.ai_next):
+                budget -= cost
+            x.ai_next = None
+
+        # 3 bis. palissades : une « porte » en travers de son couloir, quand l'or abonde et que le reste est bâti
+        if not saving and build_done and c.gold >= AI_WALL_GOLD and len(mine) >= 10 and self.fields.left > 0:
+            self._ai_wall(c, hq, gather)
 
         # 4. assaut : les unités arrivées près du QG ennemi l'attaquent lui seul (le détruire = la victoire)
         siege = [u.id for u in mine if u.mode in ("amove", "engage")
@@ -1061,6 +1226,80 @@ class World:
             return AI_EXTRA[len(own_b) % len(AI_EXTRA)]
         return None
 
+    def _army_mix(self, team: int, cid: int) -> dict:
+        """Composition des armées : {"enemy": {type: nombre}, "mine": {classe: nombre}, "n": mes unités}."""
+        enemy: dict[str, int] = {}
+        mine: dict[str, int] = {}
+        n = 0
+        for u in self.units.values():
+            if u.team != team:
+                enemy[u.kind] = enemy.get(u.kind, 0) + 1
+            elif u.owner == cid:
+                n += 1
+                for tag in u.k.tags:
+                    mine[tag] = mine.get(tag, 0) + 1
+        for b in self.buildings.values():            # unités en file : comptées comme déjà là
+            if b.owner == cid:
+                for kind in b.queue:
+                    n += 1
+                    for tag in UNITS[kind].tags:
+                        mine[tag] = mine.get(tag, 0) + 1
+        return {"enemy": enemy, "mine": mine, "n": n}
+
+    def _ai_pick_unit(self, c: Commander, b: Building, mix: dict) -> str | None:
+        """Prochaine unité à former dans ce bâtiment (l'IA économise ensuite pour la payer) : tirage pondéré.
+        Poids = goût de base x efficacité contre l'armée ennemie (contres) x coût, d'autant plus favorisé que le
+        revenu a grimpé (montée en gamme) ; engins de siège et moines plafonnés à une part de l'armée."""
+        options, weights = [], []
+        enemy = mix["enemy"]
+        total = sum(enemy.values())
+        # 0 en début de partie (unités bon marché) ... 1,5 quand le revenu a été multiplié par 2,5 (unités chères)
+        tier = min(1.5, self.income() / INCOME - 1 + c.gold / AI_TIER_GOLD)
+        for kind in b.k.trains:
+            k = UNITS[kind]
+            if any(mix["mine"].get(tag, 0) >= max(1.0, share * (mix["n"] + 1))
+                   for tag, share in AI_SHARE_MAX.items() if tag in k.tags):
+                continue
+            w = AI_UNIT_WEIGHT.get(kind, 1.0)
+            if total and k.damage and not k.only_buildings:   # les engins ne se battent pas contre les unités
+                give = sum(n * damage_multiplier(k, UNITS[e]) for e, n in enemy.items()) / total
+                take = sum(n * damage_multiplier(UNITS[e], k) for e, n in enemy.items()) / total
+                w *= min(3.0, max(0.3, give / max(0.3, take)))
+            w *= (k.cost / 60) ** (tier - 0.5)
+            options.append(kind)
+            weights.append(w)
+        if not options:
+            return None
+        return self.rng.choices(options, weights)[0]
+
+    def _ai_wall(self, c: Commander, hq: Building, gather: tuple[float, float]) -> None:
+        """Pose au plus une palissade : de part et d'autre du couloir, devant le point de rassemblement, en
+        laissant une porte au milieu. Les emplacements impossibles sont oubliés."""
+        b = c.ai
+        if not b.wall_spots:
+            if self.now < b.walls_at:
+                return
+            b.walls_at = self.now + 45.0         # liste épuisée : on repasse plus tard (palissades détruites)
+            lane = self.lanes[c.team].get(b.lane) or [gather, self.map.hq[1 - c.team]]
+            nx, ny = lane[1] if len(lane) > 1 else self.map.hq[1 - c.team]
+            dx, dy = nx - gather[0], ny - gather[1]
+            n = math.hypot(dx, dy) or 1.0
+            dx, dy = dx / n, dy / n
+            cx, cy = gather[0] + dx * AI_WALL_AHEAD, gather[1] + dy * AI_WALL_AHEAD
+            # palissades (carrés alignés sur les axes) en travers du couloir, jointives même en diagonale
+            size = BUILDINGS["wall"].size
+            step = size / max(abs(dx), abs(dy))
+            b.wall_spots = [(round(cx - dy * s * o), round(cy + dx * s * o))
+                            for i in range(AI_WALL_EACH) for s in (1, -1)
+                            for o in (AI_WALL_GATE + size / 2 + i * step,)]
+        tried = 0
+        self.fields.left = 0                     # vérifications coûteuses : pas de carte des distances ce tick-ci
+        while b.wall_spots and tried < AI_WALL_SPOTS:
+            spot = b.wall_spots.pop(0)
+            tried += 1
+            if self.build(c.id, "wall", *spot) is not None:
+                return
+
     def _enemies_near(self, team: int, x: float, y: float, radius: float) -> list[Unit]:
         """Unités ennemies dans le rayon, la plus proche d'abord."""
         ix = self._ix.get(1 - team)
@@ -1086,9 +1325,11 @@ class World:
         lanes = sorted(self.lanes[team])
         lane = self.lanes[team].get(self.rng.choice(lanes), []) if lanes else []
         route = [*lane[1:], (enemy_hq.x, enemy_hq.y)]
+        # toute la vague marche au pas des plus lents (sinon elle arrive en file et se fait battre morceau par morceau)
+        pace = max(AI_WAVE_PACE_MIN, min((self.units[i].k.speed for ids in ready.values() for i in ids), default=0))
         for c in ais:
             if ready[c.id]:
-                self.order_move(c.id, ready[c.id], *route[0], attack=True, route=route[1:])
+                self.order_move(c.id, ready[c.id], *route[0], attack=True, route=route[1:], pace=pace)
             c.ai.wave += 1
         self.team_wave[team] = n + 1
 
@@ -1155,9 +1396,12 @@ class World:
                 "obstacles": [[o.kind, round(o.x), round(o.y), round(o.r)] for o in m.obstacles],
             },
             "units": {k: {"label": u.label, "cost": u.cost, "train": u.train, "hp": u.hp, "r": u.radius,
-                          "range": u.range, "speed": u.speed} for k, u in UNITS.items()},
+                          "range": u.range, "speed": u.speed, "dmg": u.damage, "cd": u.cooldown, "heal": u.heal,
+                          "tags": list(u.tags), "bonus": [list(x) for x in u.bonus], "siege": u.siege,
+                          "ranged": u.ranged, "onlyB": u.only_buildings, "desc": u.desc} for k, u in UNITS.items()},
             "buildings": {k: {"label": b.label, "cost": b.cost, "hp": b.hp, "size": b.size, "time": b.build_time,
-                              "trains": b.trains, "range": b.range, "buildable": b.buildable}
+                              "trains": list(b.trains), "range": b.range, "dmg": b.damage, "cd": b.cooldown,
+                              "buildable": b.buildable, "wall": b.wall, "desc": b.desc}
                           for k, b in BUILDINGS.items()},
             "cfg": {"cap": UNIT_CAP, "income": INCOME, "radius": BUILD_RADIUS, "gap": BUILD_GAP,
                     "clear": PLACE_CLEAR, "margin": MAP_MARGIN, "queue": QUEUE_MAX, "team_size": TEAM_SIZE},

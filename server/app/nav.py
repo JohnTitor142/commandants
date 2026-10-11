@@ -159,6 +159,40 @@ class NavGrid:
             nxt = np.where(better, flat + (di * rows + dj), nxt)
         return nxt.ravel()
 
+    def ring_free(self, rect: tuple[float, float, float, float]) -> bool:
+        """Toutes les cases qui entourent le rectangle (une fois agrandi de la marge) sont-elles libres ? Alors le
+        bloquer ne coupe aucun chemin : tout chemin qui le traversait peut le contourner par cet anneau."""
+        x0, y0, x1, y1 = rect
+        si, sj = self.rect_cells(x0, y0, x1, y1, self.margin)
+        oi, oj = self.rect_cells(x0, y0, x1, y1, self.margin + self.cell)
+        if oi.stop - oi.start != si.stop - si.start + 2 or oj.stop - oj.start != sj.stop - sj.start + 2:
+            return False                           # anneau rogné par le bord de la carte
+        ring = self.blocked[oi, oj].copy()
+        ring[1:-1, 1:-1] = False
+        return not ring.any()
+
+    def stays_connected(self, rect: tuple[float, float, float, float], source: tuple[float, float, float, float],
+                        targets: list[tuple[float, float, float, float]]) -> bool:
+        """Si l'on bloquait en plus le rectangle `rect` (un bâtiment à poser), chaque rectangle de `targets` (des
+        bâtiments) serait-il encore atteignable à pied depuis le rectangle `source` (un QG) ? « Atteignable » : au
+        moins une case libre qui le longe. Ne modifie pas la grille. Un Dijkstra complet (~1 ms) puis des tests
+        vectoriels : à n'appeler que si ring_free() a répondu non."""
+        si, sj = self.rect_cells(*rect, self.margin)
+        cost = self.cost.copy()
+        cost[si, sj] = 0
+        dist = tcod.path.maxarray((self.cols, self.rows), dtype=np.int32)
+        bi, bj = self.rect_cells(*source, self.margin + self.cell * 1.5)    # cases qui longent la source
+        free = cost[bi, bj] > 0
+        if not free.any():
+            return False
+        dist[bi, bj] = np.where(free, 0, dist[bi, bj])
+        tcod.path.dijkstra2d(dist, cost, self.CARDINAL, self.DIAGONAL, out=dist)
+        for t in targets:
+            ti, tj = self.rect_cells(*t, self.margin + self.cell * 1.5)
+            if not (dist[ti, tj] < UNREACHABLE).any():
+                return False
+        return True
+
     def border_cells(self, x0: float, y0: float, x1: float, y1: float) -> list[tuple[int, int]]:
         """Cases libres qui longent un rectangle (pour viser un bâtiment, dont l'intérieur est bloqué)."""
         si, sj = self.rect_cells(x0, y0, x1, y1, self.margin + self.cell * 1.5)

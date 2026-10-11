@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import main
-from app.game import BUILDINGS, PROTOCOL_VERSION, Settings, World
+from app.game import BUILDINGS, PROTOCOL_VERSION, UNITS, Settings, World
 from app.models import client_msg
 
 
@@ -41,7 +41,9 @@ def test_welcome_contains_map_kinds_and_state():
         w = join(ws, "Alice")
         assert w["t"] == "welcome" and w["v"] == PROTOCOL_VERSION and w["team"] == 0
         assert w["map"]["w"] == 4800 and len(w["map"]["blockers"]) >= 8
-        assert set(w["units"]) == {"infantry", "archer", "cavalry"}
+        assert set(w["units"]) == set(UNITS)
+        assert w["buildings"]["barracks"]["trains"] == ["militia", "spearman", "manatarms"]
+        assert w["units"]["spearman"]["bonus"] == [["cav", 3.0]] and w["units"]["monk"]["heal"] > 0
         assert set(w["buildings"]) == set(BUILDINGS)
         assert len(w["cmd"]) == 6 and sum(1 for r in w["cmd"] if r[4] == 0) == 1   # 1 humain + 5 IA
         assert [b[1] for b in w["full"]["b"]].count("hq") == 2
@@ -61,7 +63,7 @@ def test_two_humans_build_train_and_move_through_the_socket():
         bid = next(r[0] for r in s["b"] if r[1] == "barracks")
         bld = world.buildings[bid]
         bld.built = 1.0
-        a.send_text(json.dumps({"t": "train", "building": bid, "kind": "infantry"}))
+        a.send_text(json.dumps({"t": "train", "building": bid, "kind": "spearman"}))
         a.send_text(json.dumps({"t": "rally", "building": bid, "x": 900, "y": 1200}))
         s = recv_until(a, lambda m: m["t"] == "s" and any(q[0] == bid and q[2] for q in m["me"]["q"]))
         bld.progress = 100                       # on accélère la production
@@ -118,6 +120,7 @@ def test_disconnect_hands_the_army_to_an_ai():
     {"t": "move", "ids": list(range(1, 300)), "x": 1, "y": 1},      # trop d'unités
     {"t": "move", "ids": [1], "x": 1e9, "y": 1},                    # hors limites
     {"t": "build", "kind": "hq", "x": 1, "y": 1},                   # pas constructible
+    {"t": "train", "building": 1, "kind": "infantry"},              # ancien type (protocole 1)
     {"t": "train", "building": 1, "kind": "dragon"},
     {"t": "attack", "ids": [1], "target": -5},
     {"t": "join", "name": "x" * 100},
@@ -132,6 +135,7 @@ def test_valid_messages_are_accepted():
     for m in [{"t": "move", "ids": [1, 2], "x": 10.5, "y": 20, "am": True},
               {"t": "attack", "ids": [3], "target": 9}, {"t": "stop", "ids": [3]},
               {"t": "build", "kind": "tower", "x": 500, "y": 600},
+              {"t": "build", "kind": "wall", "x": 500, "y": 600}, {"t": "train", "building": 4, "kind": "monk"},
               {"t": "train", "building": 4, "kind": "cavalry"},
               {"t": "rally", "building": 4, "x": 1, "y": 2}, {"t": "join", "name": "Zoé"}]:
         assert client_msg.validate_python(m).t == m["t"]

@@ -10,11 +10,13 @@
 //     u  = unités qui ont bougé, en écarts : [écart d'id, dx, dy, ...] (id croissants, depuis la dernière position)
 //     nu = nouvelles unités [id, type, propriétaire, x, y, pv] ; du = identifiants disparus
 //     b  = bâtiments nouveaux / modifiés [id, type, propriétaire, équipe, x, y, pv, avancement %] ; bh = [id, pv, ...]
-//     sh = traînées de tir [x1, y1, x2, y2, ...] ; full = { u: [...], b: [...] } remplace tout
+//     sh = traits [type, x1, y1, x2, y2, ...] (type : 0 flèche, 1 carreau, 2 pierre, 3 soin)
+//     full = { u: [...], b: [...] } remplace tout
+//   (welcome.units / welcome.buildings : tables des types, avec coûts, stats, bonus et descriptions)
 //   err     : { m } (construction refusée)
 
 export const INTERP_DELAY = 120;  // ms (2 snapshots de marge)
-export const PROTOCOL = 1;        // doit valoir PROTOCOL_VERSION du serveur (game.py)
+export const PROTOCOL = 2;        // doit valoir PROTOCOL_VERSION du serveur (game.py)
 const SNAP_MS = 1000 / 15;
 const TELEPORT = 250;             // au-delà, pas de lissage
 

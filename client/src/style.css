@@ -79,7 +79,7 @@ input:focus-visible, button:focus-visible { outline: 3px solid var(--gold); outl
   position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 10px;
   align-items: stretch; pointer-events: auto; max-width: calc(100vw - 24px);
 }
-#build { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; background: var(--panel); border-radius: 6px; border: 1px solid var(--line); }
+#build { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; align-content: start; padding: 8px; background: var(--panel); border-radius: 6px; border: 1px solid var(--line); }
 #build button, #selection button {
   font: inherit; font-size: 13px; color: var(--text); background: #1c232d; border: 1px solid var(--line);
   border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: left; white-space: nowrap;
@@ -100,12 +100,20 @@ kbd {
 #selection .title { font-weight: 700; }
 #selection .muted { color: var(--muted); font-size: 12.5px; }
 #selection .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#selection .train { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#tip {
+  position: absolute; left: 50%; bottom: 170px; transform: translateX(-50%); width: min(460px, calc(100vw - 24px));
+  padding: 8px 12px; background: rgba(13, 16, 20, .94); border: 1px solid #46546a; border-radius: 6px;
+  font-size: 13px; line-height: 1.5; color: var(--text);
+}
+#tip:empty { display: none; }
+#tip i { color: var(--muted); }
 .bar { height: 6px; background: #2a323d; border-radius: 3px; overflow: hidden; min-width: 120px; flex: 1; }
 .bar > i { display: block; height: 100%; background: var(--ok); }
 .bar.prod > i { background: var(--gold); }
 .chip { padding: 1px 7px; border-radius: 10px; background: #263040; font-size: 12.5px; }
 #mode {
-  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); padding: 5px 12px;
+  position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); padding: 5px 12px;
   background: var(--panel); border-radius: 5px; border-bottom: 2px solid var(--gold); font-weight: 600;
 }
 #mode:empty { display: none; }

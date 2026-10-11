@@ -19,16 +19,12 @@
     <canvas id="minimap" aria-label="Mini-carte : cliquer pour déplacer la caméra"></canvas>
 
     <div id="panel">
-      <div id="build" aria-label="Construire">
-        <button type="button" data-build="barracks"><kbd>1</kbd> Caserne <small></small></button>
-        <button type="button" data-build="archery"><kbd>2</kbd> Archerie <small></small></button>
-        <button type="button" data-build="stable"><kbd>3</kbd> Écurie <small></small></button>
-        <button type="button" data-build="tower"><kbd>4</kbd> Tour <small></small></button>
-      </div>
+      <div id="build" aria-label="Construire"></div>
       <div id="selection"></div>
     </div>
+    <div id="tip" role="tooltip"></div>
     <div id="mode"></div>
-    <div id="hint">ZQSD / flèches / bord d'écran : caméra · molette : zoom · glisser : sélection (Maj : ajouter) · clic droit : déplacer / attaquer · A + clic : attaque-mouvement · X : stop · 1-4 : construire · E : produire · H : QG · M : son</div>
+    <div id="hint">ZQSD / flèches / bord d'écran : caméra · molette : zoom · glisser : sélection (Maj : ajouter) · clic droit : déplacer / attaquer · A + clic : attaque-mouvement · X : stop · 1-7 : construire (palissade : glisser) · E R T Y : former · H : QG · M : son · contour blanc = à vous</div>
     <button id="mute" type="button" aria-pressed="false" title="Son (M)">Son</button>
   </section>
   <div id="feed" aria-live="polite"></div>
@@ -46,8 +42,9 @@
         <dt>Clic gauche / glisser</dt><dd>sélectionner (Maj : ajouter à la sélection)</dd>
         <dt>Clic droit</dt><dd>déplacer, ou attaquer la cible sous le curseur ; bâtiment sélectionné : point de ralliement</dd>
         <dt>A puis clic</dt><dd>attaque-mouvement (combat en chemin)</dd>
-        <dt>1 2 3 4</dt><dd>construire caserne, archerie, écurie, tour (près de votre camp)</dd>
-        <dt>E</dt><dd>produire une unité dans le bâtiment sélectionné</dd>
+        <dt>1 à 7</dt><dd>construire caserne, archerie, écurie, tour, atelier de siège, temple, palissade (glisser pour tracer une ligne)</dd>
+        <dt>E R T Y</dt><dd>former la 1re, 2e, 3e, 4e unité du bâtiment sélectionné (survol : stats et contres)</dd>
+        <dt>Contour blanc</dt><dd>vos unités et bâtiments ; vos alliés ont la même couleur sans contour blanc</dd>
         <dt>X · H · Échap</dt><dd>stop · caméra sur le QG · annuler</dd>
       </dl>
     </form>

@@ -7,6 +7,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from .game import BUILDINGS, UNITS
+
+# Types acceptés, tirés des tables de game.py (une seule source de vérité).
+BuildKind = Literal[tuple(k for k, b in BUILDINGS.items() if b.buildable)]  # type: ignore[valid-type]
+UnitKindName = Literal[tuple(UNITS)]  # type: ignore[valid-type]
+
 Coord = Annotated[float, Field(ge=-1000, le=20000, allow_inf_nan=False)]
 EntityId = Annotated[int, Field(ge=1, le=2**31)]
 Ids = Annotated[list[EntityId], Field(min_length=1, max_length=200)]
@@ -39,7 +45,7 @@ class StopMsg(BaseModel):
 
 class BuildMsg(BaseModel):
     t: Literal["build"]
-    kind: Literal["barracks", "archery", "stable", "tower"]
+    kind: BuildKind
     x: Coord
     y: Coord
 
@@ -47,7 +53,7 @@ class BuildMsg(BaseModel):
 class TrainMsg(BaseModel):
     t: Literal["train"]
     building: EntityId
-    kind: Literal["infantry", "archer", "cavalry"]
+    kind: UnitKindName
 
 
 class RallyMsg(BaseModel):

@@ -11,6 +11,7 @@ const world = (extra = {}) => ({
   cfg: { radius: 520, gap: 64, clear: 8, margin: 40 },
   buildingKinds: {
     hq: { size: 150, buildable: false }, barracks: { size: 120, buildable: true }, tower: { size: 64, buildable: true },
+    wall: { size: 40, buildable: true, wall: true },
   },
   buildings: [{ kind: 'hq', team: 0, x: 380, y: 1400, built: 100 }, { kind: 'hq', team: 1, x: 4420, y: 1400, built: 100 }],
   units: [],
@@ -47,4 +48,19 @@ test('les unités ennemies bloquent, pas les miennes ; un chantier ne compte pas
   assert.equal(placementError(0, 'tower', 1250, 1600, w), 'trop loin de votre camp');
   w.buildings[2].built = 100;
   assert.equal(placementError(0, 'tower', 1250, 1600, w), null);
+});
+
+test('palissades : jointives, collées aux bâtiments et aux obstacles, jamais sur une unité, sans étendre le camp', () => {
+  const w = world();
+  w.buildings.push({ kind: 'wall', team: 0, x: 600, y: 1400, built: 100 });
+  assert.equal(placementError(0, 'wall', 640, 1400, w), null);                     // jointive
+  assert.equal(placementError(0, 'wall', 620, 1400, w), "trop près d'un bâtiment");  // chevauchement
+  assert.equal(placementError(0, 'wall', 380 + 75 + 20, 1400, w), null);           // collée au QG
+  assert.equal(placementError(0, 'barracks', 600, 1265, w), null);                 // l'écart ne vaut pas pour elles
+  assert.equal(placementError(0, 'wall', 360 + 470, 1400 + 30, w), null);          // collée au rocher (900, 1400)
+  assert.equal(placementError(0, 'wall', 700, 1300, world({ units: [{ x: 700, y: 1300, r: 12, team: 0 }] })),
+    'unités sur place');
+  assert.equal(placementError(0, 'tower', 1000, 1700, w), 'trop loin de votre camp');   // ni la palissade
+  w.buildings.push({ kind: 'wall', team: 0, x: 860, y: 1700, built: 100 });
+  assert.equal(placementError(0, 'tower', 1000, 1700, w), 'trop loin de votre camp');   // ... ni une autre
 });

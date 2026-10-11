@@ -4,6 +4,7 @@ import { Minimap, minimapToWorld } from '../minimap.js';
 import { INTERP_DELAY, net } from '../net.js';
 import { placementError } from '../placement.js';
 import { combine, edgeScroll, isDrag, normRect, pickAt, rightClickCommand, unitsInRect } from '../selection.js';
+import { BUILD_ORDER, buildingTip, TRAIN_KEYS, unitTip, wallLine } from '../roster.js';
 import { buildingKey, drawBuilding, drawUnit, PALETTE, unitKey, unitTextureSize } from '../sprites.js';
 import { escapeHtml, setHtml, toast } from '../ui.js';
 
@@ -11,11 +12,11 @@ import { escapeHtml, setHtml, toast } from '../ui.js';
 
 const TEAM_NAMES = ['Bleu', 'Rouge'];
 const GROUND = { grass: 0x2a3f22, road: 0x5f4e36, dirt: 0x4f3e2a, base: 0x464743, sand: 0x6e6442, stone: 0x41413d };
-const BUILD_ORDER = ['barracks', 'archery', 'stable', 'tower'];
 const CAM_SPEED = 1000;              // px/s (à zoom 1)
 const ZOOM_MIN = 0.35;
 const ZOOM_MAX = 1.6;
-const MAX_FX = 220;                  // traînées et effets simultanés au plus
+const MAX_FX = 260;                  // traînées et effets simultanés au plus
+const SHOT_LIFE = [220, 170, 650, 380];   // durée d'affichage (ms) d'un trait : flèche, carreau, pierre, soin
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -76,6 +77,7 @@ export class GameScene extends Phaser.Scene {
       selection: document.getElementById('selection'),
       mode: document.getElementById('mode'),
       build: document.getElementById('build'),
+      tip: document.getElementById('tip'),
     };
     this.hud.build.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-build]');
@@ -85,7 +87,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.selection.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-act]');
       if (!btn || btn.disabled) return;
-      if (btn.dataset.act === 'train') this.trainSelected();
+      if (btn.dataset.act === 'train') this.trainSelected(Number(btn.dataset.i));
       else if (btn.dataset.act === 'stop') net.stop(this.myUnitIds());
       else if (btn.dataset.act === 'amove') this.setMode({ k: 'amove' });
       btn.blur();
@@ -110,11 +112,15 @@ export class GameScene extends Phaser.Scene {
       if (!net.ready) return;
       const wp = this.cameras.main.getWorldPoint(p.x, p.y);
       if (p.rightButtonDown()) {
-        if (this.mode) this.setMode(null);
+        if (this.mode) { this.setMode(null); this.wallDrag = null; }
         else this.rightClick(wp.x, wp.y);
         return;
       }
-      if (this.mode?.k === 'build') { this.placeBuilding(wp.x, wp.y, p.event.shiftKey); return; }
+      if (this.mode?.k === 'build') {
+        if (net.state.buildingKinds[this.mode.kind]?.wall) this.wallDrag = { x0: wp.x, y0: wp.y };   // ligne au glisser
+        else this.placeBuilding(wp.x, wp.y, p.event.shiftKey);
+        return;
+      }
       if (this.mode?.k === 'amove') {
         const ids = this.myUnitIds();
         net.move(ids, wp.x, wp.y, true);
@@ -128,6 +134,12 @@ export class GameScene extends Phaser.Scene {
       if (this.drag) { this.drag.ex = p.x; this.drag.ey = p.y; }
     });
     this.input.on('pointerup', (p) => {
+      if (this.wallDrag && !p.rightButtonReleased()) {
+        const wp = this.cameras.main.getWorldPoint(p.x, p.y);
+        this.placeWalls(this.wallDrag, wp, p.event.shiftKey);
+        this.wallDrag = null;
+        return;
+      }
       if (!this.drag || p.rightButtonReleased()) return;
       const d = this.drag;
       this.drag = null;
@@ -168,12 +180,12 @@ export class GameScene extends Phaser.Scene {
   onKey(e) {
     if (!net.ready || e.target instanceof HTMLInputElement) return;
     const key = e.key.toLowerCase();               // touche selon la disposition du clavier (AZERTY : A = A)
-    const digit = /^(Digit|Numpad)([1-4])$/.exec(e.code);   // chiffres physiques (AZERTY : sans Maj)
+    const digit = /^(Digit|Numpad)([1-7])$/.exec(e.code);   // chiffres physiques (AZERTY : sans Maj)
     if (digit) this.startBuild(BUILD_ORDER[Number(digit[2]) - 1]);
     else if (key === 'escape') { if (this.mode) this.setMode(null); else this.selected = []; }
     else if (key === 'a' && this.myUnitIds().length) this.setMode({ k: 'amove' });
     else if (key === 'x') net.stop(this.myUnitIds());
-    else if (key === 'e') this.trainSelected();
+    else if (TRAIN_KEYS.includes(key)) this.trainSelected(TRAIN_KEYS.indexOf(key));
     else if (key === 'h') this.centerOnHq();
   }
 
@@ -196,11 +208,10 @@ export class GameScene extends Phaser.Scene {
     const rt = performance.now() - INTERP_DELAY;
     const units = [];
     for (const u of st.units.values()) {
-      if (u.team === st.team) continue;          // seules les unités ennemies bloquent un chantier
       const p = u.tr.sample(rt);
       if (p) units.push({ x: p.x, y: p.y, r: st.unitKinds[u.kind].r, team: u.team });
     }
-    return { map: st.map, cfg: st.cfg, buildingKinds: st.buildingKinds, buildings: st.buildings.values(), units };
+    return { map: st.map, cfg: st.cfg, buildingKinds: st.buildingKinds, buildings: [...st.buildings.values()], units };   // tableau : parcouru plusieurs fois
   }
 
   placeBuilding(x, y, keep) {
@@ -211,6 +222,30 @@ export class GameScene extends Phaser.Scene {
     net.build(kind, x, y);
     sound.blip();
     if (!keep || st.me.gold - st.buildingKinds[kind].cost < st.buildingKinds[kind].cost) this.setMode(null);
+  }
+
+  /** Palissades le long du trait glissé (une seule si simple clic) ; on n'envoie que celles qui semblent possibles
+   *  et qu'on peut payer (le serveur revérifie tout, y compris qu'elles ne coupent pas les bases l'une de l'autre). */
+  placeWalls(a, b, keep) {
+    const st = net.state;
+    const kind = this.mode?.kind;
+    const k = st.buildingKinds[kind];
+    if (!k) return;
+    const world = this.placementWorld();
+    let gold = st.me.gold;
+    let sent = 0;
+    let lastErr = null;
+    for (const p of wallLine(a.x0, a.y0, b.x, b.y, k.size)) {
+      if (gold < k.cost) { lastErr = 'or insuffisant'; break; }
+      const err = placementError(st.team, kind, p.x, p.y, world);
+      if (err) { lastErr = err; continue; }
+      net.build(kind, p.x, p.y);
+      gold -= k.cost;
+      sent += 1;
+    }
+    if (sent) sound.blip();
+    else if (lastErr) toast(`Impossible ici : ${lastErr}`, 'err');
+    if (!keep || gold < k.cost) this.setMode(null);
   }
 
   /** Mes unités sélectionnées encore en vie. */
@@ -279,11 +314,11 @@ export class GameScene extends Phaser.Scene {
     else if (cmd.t === 'rally') { net.rally(myBuilding.id, x, y); this.marker(x, y, 0xf2c14e); }
   }
 
-  trainSelected() {
+  trainSelected(i = 0) {
     const st = net.state;
     const b = this.selectedBuilding();
     if (!b || b.owner !== st.id) return;
-    const kind = st.buildingKinds[b.kind].trains;
+    const kind = st.buildingKinds[b.kind].trains?.[i];
     if (!kind) return;
     if (st.me.gold < st.unitKinds[kind].cost) { toast(`Pas assez d'or pour : ${st.unitKinds[kind].label}`, 'err'); return; }
     net.train(b.id, kind);
@@ -315,9 +350,11 @@ export class GameScene extends Phaser.Scene {
       this.centerOnHq();
     }
     const sh = out.shots;
-    for (let i = 0; i < sh.length; i += 4) {
-      this.addFx({ k: 'shot', x1: sh[i], y1: sh[i + 1], x2: sh[i + 2], y2: sh[i + 3], t0: now, life: 220 });
-      sound.shot(sh[i], sh[i + 1]);
+    for (let i = 0; i < sh.length; i += 5) {          // [type, x1, y1, x2, y2] : 0 flèche, 1 carreau, 2 pierre, 3 soin
+      const type = sh[i];
+      this.addFx({ k: 'shot', type, x1: sh[i + 1], y1: sh[i + 2], x2: sh[i + 3], y2: sh[i + 4], t0: now, life: SHOT_LIFE[type] ?? 220 });
+      if (type === 2) sound.hit(sh[i + 3], sh[i + 4]);
+      else if (type !== 3) sound.shot(sh[i + 1], sh[i + 2]);
     }
     for (const u of out.hits) {
       const p = u.tr.last;
@@ -424,6 +461,7 @@ export class GameScene extends Phaser.Scene {
     }
     f.destroy();
     this.makeTextures();
+    this.makeBuildButtons();
     const mh = this.minimap.build(st.map);
     document.getElementById('feed').style.top = `${mh + 24}px`;
 
@@ -492,7 +530,9 @@ export class GameScene extends Phaser.Scene {
     }
     for (const [id, s] of this.buildingSprites) if (!seenB.has(id)) { s.destroy(); this.buildingSprites.delete(id); }
 
-    // unités : position interpolée ; on cache celles hors de l'écran (moins de travail pour la carte graphique)
+    // unités : position interpolée ; on cache celles hors de l'écran (moins de travail pour la carte graphique).
+    // Dézoomé, on les grossit un peu (jusqu'à ×1,6) pour que couleur, forme et anneau blanc restent lisibles.
+    const unitScale = clamp(0.55 / cam.zoom, 1, 1.6);
     const seenU = new Set();
     const pos = new Map();
     for (const u of st.units.values()) {
@@ -510,7 +550,7 @@ export class GameScene extends Phaser.Scene {
       }
       const visible = p.x > view.x - 40 && p.x < view.right + 40 && p.y > view.y - 40 && p.y < view.bottom + 40;
       s.setVisible(visible);
-      if (visible) s.setPosition(p.x, p.y).setRotation(u.angle);
+      if (visible) s.setPosition(p.x, p.y).setRotation(u.angle).setScale(unitScale);
     }
     for (const [id, s] of this.unitSprites) if (!seenU.has(id)) { s.destroy(); this.unitSprites.delete(id); }
 
@@ -596,10 +636,29 @@ export class GameScene extends Phaser.Scene {
     this.fx = this.fx.filter((f) => now - f.t0 < f.life);
     for (const f of this.fx) {
       const k = 1 - (now - f.t0) / f.life;          // 1 -> 0
-      if (f.k === 'shot') {
-        g.lineStyle(2, 0xfff1b0, 0.85 * k);
-        const m = Math.min(1, (1 - k) * 2.2);       // la flèche part de l'archer et file vers la cible
-        g.lineBetween(f.x1 + (f.x2 - f.x1) * Math.max(0, m - 0.35), f.y1 + (f.y2 - f.y1) * Math.max(0, m - 0.35),
+      if (f.k === 'shot' && f.type === 3) {          // soin : rayon vert qui s'efface, croix sur le soigné
+        g.lineStyle(2, 0x7dff9a, 0.6 * k);
+        g.lineBetween(f.x1, f.y1, f.x2, f.y2);
+        g.fillStyle(0x7dff9a, k);
+        g.fillRect(f.x2 - 1.5, f.y2 - 7, 3, 10);
+        g.fillRect(f.x2 - 5, f.y2 - 3.5, 10, 3);
+      } else if (f.k === 'shot' && f.type === 2) {   // pierre de catapulte : vole en cloche puis éclate
+        const m = Math.min(1, (1 - k) * 1.35);
+        const x = f.x1 + (f.x2 - f.x1) * m;
+        const y = f.y1 + (f.y2 - f.y1) * m - Math.sin(Math.PI * m) * 60;
+        if (m < 1) {
+          g.fillStyle(0x2a2724, 1);
+          g.fillCircle(x, y, 6);
+        } else {
+          g.lineStyle(3, 0xc9b79a, k * 1.4);
+          g.strokeCircle(f.x2, f.y2, 26 * (1.2 - k));
+        }
+      } else if (f.k === 'shot') {                   // flèche (fine, jaune) ou carreau (court, épais, blanc)
+        const bolt = f.type === 1;
+        g.lineStyle(bolt ? 3 : 2, bolt ? 0xffffff : 0xfff1b0, 0.85 * k);
+        const m = Math.min(1, (1 - k) * 2.2);       // le trait part du tireur et file vers la cible
+        const tail = bolt ? 0.2 : 0.35;
+        g.lineBetween(f.x1 + (f.x2 - f.x1) * Math.max(0, m - tail), f.y1 + (f.y2 - f.y1) * Math.max(0, m - tail),
           f.x1 + (f.x2 - f.x1) * m, f.y1 + (f.y2 - f.y1) * m);
       } else if (f.k === 'marker') {
         g.lineStyle(2, f.color, k);
@@ -642,7 +701,23 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(b.x, b.y, st.cfg.radius);
       }
     }
-    const err = placementError(st.team, this.mode.kind, wp.x, wp.y, this.placementWorld());
+    const world = this.placementWorld();
+    if (k.wall) {                                    // palissade : toute la ligne glissée (ou une seule pièce)
+      const pts = this.wallDrag ? wallLine(this.wallDrag.x0, this.wallDrag.y0, wp.x, wp.y, k.size) : [{ x: wp.x, y: wp.y }];
+      let err = null;
+      for (const p of pts) {
+        const e = placementError(st.team, this.mode.kind, p.x, p.y, world);
+        err = err ?? e;
+        const col = e ? 0xff4040 : 0x6fdc8c;
+        g.fillStyle(col, 0.35);
+        g.fillRect(p.x - k.size / 2, p.y - k.size / 2, k.size, k.size);
+        g.lineStyle(1.5 / cam.zoom, col, 1);
+        g.strokeRect(p.x - k.size / 2, p.y - k.size / 2, k.size, k.size);
+      }
+      this.ghostError = err;
+      return;
+    }
+    const err = placementError(st.team, this.mode.kind, wp.x, wp.y, world);
     const col = err ? 0xff4040 : 0x6fdc8c;
     const h = k.size / 2;
     g.fillStyle(col, 0.3);
@@ -683,8 +758,6 @@ export class GameScene extends Phaser.Scene {
     for (const b of h.build.querySelectorAll('button')) {
       const k = st.buildingKinds[b.dataset.build];
       b.disabled = st.me.gold < k.cost || st.meta.ph !== 'play';
-      b.querySelector('small').textContent = `${k.cost}`;
-      b.title = `${k.label} : ${k.cost} or, ${k.hp} PV${k.trains ? `, forme : ${st.unitKinds[k.trains].label}` : ''}${k.range ? ', tire seule' : ''}`;
     }
 
     const roster = [0, 1].map((team) => [...st.commanders.values()].filter((c) => c.team === team)
@@ -710,6 +783,35 @@ export class GameScene extends Phaser.Scene {
     } else h.mode.textContent = '';
 
     setHtml(h.selection, this.selectionHtml());
+    this.updateTip();
+  }
+
+  /** Infobulle (coût, stats, contres) de l'élément survolé : relue à chaque rafraîchissement du HUD, car les boutons
+   *  peuvent être recréés sous la souris. */
+  updateTip() {
+    const st = net.state;
+    const el = this.hud.root.querySelector('[data-tip]:hover');
+    let html = '';
+    if (el) {
+      const [type, kind] = el.dataset.tip.split(':');
+      if (type === 'u' && st.unitKinds[kind]) html = unitTip(st.unitKinds[kind], escapeHtml);
+      else if (type === 'b' && st.buildingKinds[kind]) html = buildingTip(st.buildingKinds[kind], st.unitKinds, escapeHtml);
+    }
+    setHtml(this.hud.tip, html);
+    // au-dessus du panneau du bas (sa hauteur varie), et au-dessus de la consigne de mode s'il y en a une
+    const gap = window.innerHeight - document.getElementById('panel').getBoundingClientRect().top + 8;
+    this.hud.mode.style.bottom = `${gap}px`;
+    this.hud.tip.style.bottom = `${gap + (this.hud.mode.offsetHeight ? this.hud.mode.offsetHeight + 6 : 0)}px`;
+  }
+
+  /** Boutons de construction, d'après les types de bâtiments reçus du serveur (touches 1 à 7). */
+  makeBuildButtons() {
+    const st = net.state;
+    const html = BUILD_ORDER.filter((kind) => st.buildingKinds[kind]?.buildable).map((kind, i) => {
+      const k = st.buildingKinds[kind];
+      return `<button type="button" data-build="${kind}" data-tip="b:${kind}"><kbd>${i + 1}</kbd> ${escapeHtml(k.label)} <small>${k.cost}</small></button>`;
+    }).join('');
+    setHtml(this.hud.build, html);
   }
 
   selectionHtml() {
@@ -722,17 +824,24 @@ export class GameScene extends Phaser.Scene {
       let html = `<div class="row"><span class="title">${k.label}</span><span class="muted">${owner}</span></div>`;
       html += `<div class="row"><span class="muted">PV ${b.hp}/${k.hp}</span><div class="bar"><i style="width:${Math.round((100 * b.hp) / k.hp)}%"></i></div></div>`;
       if (b.built < 100) html += `<div class="row"><span class="muted">Construction ${b.built} %</span><div class="bar prod"><i style="width:${b.built}%"></i></div></div>`;
-      if (b.owner === st.id && k.trains) {
-        const uk = st.unitKinds[k.trains];
+      if (b.owner === st.id && k.trains?.length) {
         const q = st.me.q.get(b.id);
         const queue = q?.queue ?? [];
         const full = queue.length >= st.cfg.queue || st.me.n + this.queuedTotal() >= st.me.cap;
-        html += `<div class="row"><button type="button" data-act="train" ${st.me.gold < uk.cost || full ? 'disabled' : ''}><kbd>E</kbd> Former : ${uk.label} <small>${uk.cost}</small></button>`;
-        html += `<span class="muted">${uk.train} s · ${uk.hp} PV</span></div>`;
+        html += '<div class="train">';
+        k.trains.forEach((kind, i) => {
+          const uk = st.unitKinds[kind];
+          const off = st.me.gold < uk.cost || full || b.built < 100 ? 'disabled' : '';
+          html += `<button type="button" data-act="train" data-i="${i}" data-tip="u:${kind}" ${off}><kbd>${TRAIN_KEYS[i].toUpperCase()}</kbd> ${escapeHtml(uk.label)} <small>${uk.cost}</small></button>`;
+        });
+        html += '</div>';
         if (queue.length) {
-          html += `<div class="row"><span class="muted">File (${queue.length}/${st.cfg.queue})</span><div class="bar prod"><i style="width:${q.pct}%"></i></div></div>`;
+          const names = queue.map((kind) => escapeHtml(st.unitKinds[kind]?.label ?? kind)).join(', ');
+          html += `<div class="row"><span class="muted">File (${queue.length}/${st.cfg.queue}) : ${names}</span><div class="bar prod"><i style="width:${q.pct}%"></i></div></div>`;
         }
-        html += '<div class="muted">Clic droit sur la carte : point de ralliement</div>';
+        html += '<div class="muted">Survol : stats et contres · clic droit sur la carte : point de ralliement</div>';
+      } else if (k.wall) {
+        html += '<div class="muted">Bloque le passage ; les unités la contournent (clic droit dessus pour l\'attaquer).</div>';
       } else if (k.range) {
         html += `<div class="muted">Tire seule sur les ennemis à portée (${k.range})</div>`;
       }
