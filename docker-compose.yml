@@ -1,0 +1,28 @@
+# Version autonome (VPS vierge) : Caddy tient les ports 80/443 et obtient le certificat HTTPS tout seul.
+services:
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      FILL_TO: ${FILL_TO:-6}
+    expose:
+      - "8100"
+
+  caddy:
+    build: ./client
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
