@@ -22,3 +22,11 @@ test('mini-carte -> monde, borné à la carte', () => {
   assert.deepEqual(minimapToWorld(130, 76, k, 4800, 2800), { x: 2400, y: 76 / k });
   assert.deepEqual(minimapToWorld(-5, 9999, k, 4800, 2800), { x: 0, y: 2800 });
 });
+
+test("textures : une par type, équipe et propriétaire (« à moi » ou non)", async () => {
+  const { buildingKey, unitKey, PALETTE } = await import('../src/sprites.js');
+  assert.equal(unitKey('archer', 1, true), 'u_archer_1_1');
+  assert.notEqual(unitKey('archer', 0, true), unitKey('archer', 0, false));
+  assert.equal(buildingKey('tower', 0, false), 'b_tower_0_0');
+  assert.notEqual(PALETTE[0].main, PALETTE[1].main);
+});

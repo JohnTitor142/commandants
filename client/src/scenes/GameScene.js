@@ -4,12 +4,11 @@ import { Minimap, minimapToWorld } from '../minimap.js';
 import { INTERP_DELAY, net } from '../net.js';
 import { placementError } from '../placement.js';
 import { combine, edgeScroll, isDrag, normRect, pickAt, rightClickCommand, unitsInRect } from '../selection.js';
+import { buildingKey, drawBuilding, drawUnit, PALETTE, unitKey, unitTextureSize } from '../sprites.js';
 import { escapeHtml, setHtml, toast } from '../ui.js';
 
 // Le client AFFICHE et transmet des intentions : aucune règle ni physique ici (le serveur décide de tout).
 
-// Couleurs d'équipe : une nuance par place de commandant (0, 1, 2) pour distinguer les alliés.
-const TEAM_COLORS = [[0x4a8cff, 0x8fbcff, 0x2b5ccc], [0xff5a5a, 0xffa08f, 0xc23535]];
 const TEAM_NAMES = ['Bleu', 'Rouge'];
 const GROUND = { grass: 0x2a3f22, road: 0x5f4e36, dirt: 0x4f3e2a, base: 0x464743, sand: 0x6e6442, stone: 0x41413d };
 const BUILD_ORDER = ['barracks', 'archery', 'stable', 'tower'];
@@ -326,7 +325,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const u of out.died) {
       const p = u.tr.last;
-      if (p) this.addFx({ k: 'death', x: p.x, y: p.y, color: TEAM_COLORS[u.team][0], t0: now, life: 700 });
+      if (p) this.addFx({ k: 'death', x: p.x, y: p.y, color: PALETTE[u.team].main, t0: now, life: 700 });
     }
     for (const b of out.destroyed) {
       sound.crash(b.x, b.y);
@@ -434,116 +433,31 @@ export class GameScene extends Phaser.Scene {
     this.centerOnHq();
   }
 
-  /** Une texture par (type, équipe, place) : dessinée une fois, partagée par toutes les unités de ce type. */
+  /** Une texture par (type, équipe, à moi ou non) : dessinée une fois, partagée par toutes les entités de ce type. */
   makeTextures() {
     const st = net.state;
     const g = this.make.graphics({}, false);
     for (const [kind, k] of Object.entries(st.unitKinds)) {
       for (let team = 0; team < 2; team++) {
-        for (let slot = 0; slot < 3; slot++) {
-          const key = `u_${kind}_${team}_${slot}`;
+        for (const mine of [false, true]) {
+          const key = unitKey(kind, team, mine);
           if (this.textures.exists(key)) this.textures.remove(key);
-          const col = TEAM_COLORS[team][slot];
-          const r = k.r;
-          const S = Math.ceil(r * 2 + 8);
-          const c = S / 2;
-          g.clear();
-          g.fillStyle(0x000000, 0.35);
-          g.fillCircle(c + 2, c + 3, r);
-          g.lineStyle(2, 0x0b0d10, 1);
-          if (kind === 'archer') {                     // triangle pointé vers l'avant (angle 0 = vers la droite)
-            const pts = [{ x: c + r, y: c }, { x: c - r * 0.8, y: c - r * 0.85 }, { x: c - r * 0.8, y: c + r * 0.85 }];
-            g.fillStyle(col, 1);
-            g.fillPoints(pts, true);
-            g.strokePoints(pts, true, true);
-            g.lineStyle(2, 0xd9c49a, 1);              // arc
-            g.beginPath();
-            g.arc(c + r * 0.1, c, r * 0.7, -1.1, 1.1);
-            g.strokePath();
-          } else if (kind === 'cavalry') {             // cheval (losange allongé) + cavalier (rond)
-            const pts = [{ x: c + r, y: c }, { x: c, y: c - r * 0.62 }, { x: c - r, y: c }, { x: c, y: c + r * 0.62 }];
-            g.fillStyle(0x6b4a2b, 1);
-            g.fillPoints(pts, true);
-            g.strokePoints(pts, true, true);
-            g.fillStyle(col, 1);
-            g.fillCircle(c - r * 0.1, c, r * 0.48);
-            g.strokeCircle(c - r * 0.1, c, r * 0.48);
-          } else {                                     // fantassin : rond + bouclier carré à l'avant
-            g.fillStyle(col, 1);
-            g.fillCircle(c, c, r);
-            g.strokeCircle(c, c, r);
-            g.fillStyle(0xbfc6cf, 1);
-            g.fillRect(c + r * 0.25, c - r * 0.55, r * 0.55, r * 1.1);
-            g.lineStyle(1.5, 0x0b0d10, 1);
-            g.strokeRect(c + r * 0.25, c - r * 0.55, r * 0.55, r * 1.1);
-          }
-          g.generateTexture(key, S, S);
+          drawUnit(g, kind, k.r, team, mine);
+          g.generateTexture(key, unitTextureSize(k.r), unitTextureSize(k.r));
         }
       }
     }
     for (const [kind, k] of Object.entries(st.buildingKinds)) {
       for (let team = 0; team < 2; team++) {
-        const key = `b_${kind}_${team}`;
-        if (this.textures.exists(key)) this.textures.remove(key);
-        this.drawBuilding(g, kind, k.size, TEAM_COLORS[team][0]);
-        g.generateTexture(key, k.size + 8, k.size + 8);
+        for (const mine of [false, true]) {
+          const key = buildingKey(kind, team, mine);
+          if (this.textures.exists(key)) this.textures.remove(key);
+          drawBuilding(g, kind, k.size, team, mine);
+          g.generateTexture(key, k.size + 8, k.size + 8);
+        }
       }
     }
     g.destroy();
-  }
-
-  drawBuilding(g, kind, size, col) {
-    const o = 4;
-    const s = size;
-    const c = o + s / 2;
-    g.clear();
-    g.fillStyle(0x000000, 0.4);
-    g.fillRect(o + 4, o + 5, s, s);
-    g.fillStyle(0x3a3530, 1);                          // socle
-    g.fillRect(o, o, s, s);
-    g.lineStyle(3, 0x15130f, 1);
-    g.strokeRect(o, o, s, s);
-    g.fillStyle(col, 1);                               // bande aux couleurs de l'équipe
-    g.fillRect(o + 4, o + 4, s - 8, s * 0.18);
-    g.fillStyle(0x0b0d10, 0.35);
-    if (kind === 'hq') {                               // donjon : tours d'angle + cour + drapeau
-      g.fillStyle(0x5a534a, 1);
-      g.fillRect(o + s * 0.18, o + s * 0.3, s * 0.64, s * 0.55);
-      g.fillStyle(col, 1);
-      for (const [dx, dy] of [[0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]]) g.fillCircle(o + s * dx, o + s * dy, s * 0.11);
-      g.fillStyle(0xe8e0c8, 1);
-      g.fillTriangle(c, o + s * 0.38, c, o + s * 0.62, c + s * 0.2, o + s * 0.5);
-      g.lineStyle(3, 0x15130f, 1);
-      g.lineBetween(c, o + s * 0.35, c, o + s * 0.78);
-    } else if (kind === 'tower') {                     // tour ronde avec créneaux
-      g.fillStyle(0x6a635a, 1);
-      g.fillCircle(c, c + s * 0.06, s * 0.36);
-      g.fillStyle(col, 1);
-      g.fillCircle(c, c + s * 0.06, s * 0.18);
-      g.lineStyle(2, 0x15130f, 1);
-      g.strokeCircle(c, c + s * 0.06, s * 0.36);
-    } else {
-      g.fillStyle(0x6b5a44, 1);                        // toit
-      g.fillRect(o + s * 0.12, o + s * 0.3, s * 0.76, s * 0.58);
-      g.lineStyle(2, 0x2a2016, 1);
-      for (let i = 1; i < 4; i++) g.lineBetween(o + s * 0.12, o + s * (0.3 + i * 0.145), o + s * 0.88, o + s * (0.3 + i * 0.145));
-      g.fillStyle(0xe8e0c8, 1);                        // emblème : épée / arc / fer à cheval
-      if (kind === 'barracks') {
-        g.fillRect(c - 3, o + s * 0.38, 6, s * 0.36);
-        g.fillRect(c - s * 0.12, o + s * 0.62, s * 0.24, 5);
-      } else if (kind === 'archery') {
-        g.lineStyle(4, 0xe8e0c8, 1);
-        g.beginPath();
-        g.arc(c - s * 0.1, o + s * 0.59, s * 0.2, -1.2, 1.2);
-        g.strokePath();
-        g.lineBetween(c - s * 0.03, o + s * 0.41, c - s * 0.03, o + s * 0.77);
-      } else {
-        g.lineStyle(5, 0xe8e0c8, 1);
-        g.beginPath();
-        g.arc(c, o + s * 0.6, s * 0.15, Math.PI * 0.85, Math.PI * 2.15, false);
-        g.strokePath();
-      }
-    }
   }
 
   // ------------------------------------------------------------ boucle d'affichage
@@ -567,9 +481,12 @@ export class GameScene extends Phaser.Scene {
     for (const b of st.buildings.values()) {
       seenB.add(b.id);
       let s = this.buildingSprites.get(b.id);
+      const bkey = buildingKey(b.kind, b.team, b.owner === st.id);
       if (!s) {
-        s = this.add.image(b.x, b.y, `b_${b.kind}_${b.team}`).setDepth(2);
+        s = this.add.image(b.x, b.y, bkey).setDepth(2);
         this.buildingSprites.set(b.id, s);
+      } else if (s.texture.key !== bkey) {
+        s.setTexture(bkey);
       }
       s.setAlpha(b.built < 100 ? 0.45 + 0.4 * (b.built / 100) : 1);
     }
@@ -584,13 +501,12 @@ export class GameScene extends Phaser.Scene {
       if (!p) continue;
       pos.set(u.id, p);
       let s = this.unitSprites.get(u.id);
-      const slot = st.commanders.get(u.owner)?.slot ?? 0;
-      const key = `u_${u.kind}_${u.team}_${slot}`;
+      const key = unitKey(u.kind, u.team, u.owner === st.id);
       if (!s) {
         s = this.add.image(p.x, p.y, key).setDepth(3);
         this.unitSprites.set(u.id, s);
       } else if (s.texture.key !== key) {
-        s.setTexture(key);                           // changement de propriétaire (un humain remplace une IA)
+        s.setTexture(key);                           // changement d'équipe (resynchro de la liste des commandants)
       }
       const visible = p.x > view.x - 40 && p.x < view.right + 40 && p.y > view.y - 40 && p.y < view.bottom + 40;
       s.setVisible(visible);
@@ -743,7 +659,7 @@ export class GameScene extends Phaser.Scene {
   updateMinimap(pos, view) {
     const st = net.state;
     const bs = [];
-    for (const b of st.buildings.values()) bs.push({ x: b.x, y: b.y, size: st.buildingKinds[b.kind].size, team: b.team });
+    for (const b of st.buildings.values()) bs.push({ x: b.x, y: b.y, size: st.buildingKinds[b.kind].size, team: b.team, mine: b.owner === st.id });
     const us = [];
     for (const u of st.units.values()) {
       const p = pos.get(u.id) ?? u.tr.last;

@@ -1,7 +1,8 @@
 // Mini-carte (canevas HTML au-dessus du jeu) : décor dessiné une fois, bâtiments / unités / vue caméra rafraîchis
 // ~8 fois par seconde. Un clic (ou un glisser) déplace la caméra.
 
-export const TEAM_CSS = ['#4a8cff', '#ff5a5a'];
+// Couleurs franches des équipes (mêmes que sprites.js) ; ce qui est À MOI est blanc / bordé de blanc.
+export const TEAM_CSS = ['#3d84ff', '#ff3b30'];
 
 /** Point du monde correspondant à un point de la mini-carte (px CSS). Pur : testé sous Node. */
 export function minimapToWorld(mx, my, k, w, h) {
@@ -56,7 +57,7 @@ export class Minimap {
     return this.height;
   }
 
-  /** buildings : [{x, y, size, team}], units : [{x, y, team, mine}], view : {x, y, w, h} (monde). */
+  /** buildings : [{x, y, size, team, mine}], units : [{x, y, team, mine}], view : {x, y, w, h} (monde). */
   draw(buildings, units, view) {
     if (!this.bg) return;
     const c = this.ctx;
@@ -68,15 +69,18 @@ export class Minimap {
       const hs = Math.max(b.size * s, 4 * this.dpr) / 2;
       c.fillStyle = TEAM_CSS[b.team];
       c.fillRect(b.x * s - hs, b.y * s - hs, hs * 2, hs * 2);
-      c.strokeStyle = '#000';
-      c.lineWidth = this.dpr;
+      c.strokeStyle = b.mine ? '#fff' : '#000';
+      c.lineWidth = (b.mine ? 2 : 1) * this.dpr;
       c.strokeRect(b.x * s - hs, b.y * s - hs, hs * 2, hs * 2);
     }
-    const r = 1.6 * this.dpr;
-    for (const u of units) {
-      c.fillStyle = u.mine ? '#ffffff' : TEAM_CSS[u.team];
+    const r = 1.7 * this.dpr;
+    for (const u of units) {                       // les miennes en dernier : par-dessus les autres
+      if (u.mine) continue;
+      c.fillStyle = TEAM_CSS[u.team];
       c.fillRect(u.x * s - r, u.y * s - r, r * 2, r * 2);
     }
+    c.fillStyle = '#ffffff';
+    for (const u of units) if (u.mine) c.fillRect(u.x * s - r, u.y * s - r, r * 2, r * 2);
     c.strokeStyle = 'rgba(255,255,255,.85)';
     c.lineWidth = 1.2 * this.dpr;
     c.strokeRect(view.x * s, view.y * s, view.w * s, view.h * s);
