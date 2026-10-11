@@ -79,6 +79,9 @@ export class GameScene extends Phaser.Scene {
       build: document.getElementById('build'),
       tip: document.getElementById('tip'),
     };
+    document.addEventListener('pointerover', (e) => {
+      this.tipKey = e.target.closest?.('[data-tip]')?.dataset.tip ?? null;
+    });
     this.hud.build.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-build]');
       if (btn && !btn.disabled) this.startBuild(btn.dataset.build);
@@ -783,17 +786,18 @@ export class GameScene extends Phaser.Scene {
     } else h.mode.textContent = '';
 
     setHtml(h.selection, this.selectionHtml());
+    const bar = h.selection.querySelector('i[data-pct]');
+    if (bar) bar.style.width = `${st.me.q.get(Number(bar.dataset.pct))?.pct ?? 0}%`;
     this.updateTip();
   }
 
-  /** Infobulle (coût, stats, contres) de l'élément survolé : relue à chaque rafraîchissement du HUD, car les boutons
-   *  peuvent être recréés sous la souris. */
+  /** Infobulle (coût, stats, contres) de l'élément survolé. On retient la CLÉ survolée (pointerover) plutôt que
+   *  l'élément : un bouton recréé sous la souris immobile garde ainsi son infobulle. */
   updateTip() {
     const st = net.state;
-    const el = this.hud.root.querySelector('[data-tip]:hover');
     let html = '';
-    if (el) {
-      const [type, kind] = el.dataset.tip.split(':');
+    if (this.tipKey) {
+      const [type, kind] = this.tipKey.split(':');
       if (type === 'u' && st.unitKinds[kind]) html = unitTip(st.unitKinds[kind], escapeHtml);
       else if (type === 'b' && st.buildingKinds[kind]) html = buildingTip(st.buildingKinds[kind], st.unitKinds, escapeHtml);
     }
@@ -837,7 +841,9 @@ export class GameScene extends Phaser.Scene {
         html += '</div>';
         if (queue.length) {
           const names = queue.map((kind) => escapeHtml(st.unitKinds[kind]?.label ?? kind)).join(', ');
-          html += `<div class="row"><span class="muted">File (${queue.length}/${st.cfg.queue}) : ${names}</span><div class="bar prod"><i style="width:${q.pct}%"></i></div></div>`;
+          // largeur de la barre posée APRÈS (updateHud) : sinon le panneau serait recréé 10 fois par seconde et un
+          // clic sur un bouton pourrait se perdre
+          html += `<div class="row"><span class="muted">File (${queue.length}/${st.cfg.queue}) : ${names}</span><div class="bar prod"><i data-pct="${b.id}"></i></div></div>`;
         }
         html += '<div class="muted">Survol : stats et contres · clic droit sur la carte : point de ralliement</div>';
       } else if (k.wall) {

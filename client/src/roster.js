@@ -21,7 +21,7 @@ export function unitTip(k, esc = (s) => s) {
   const rows = [`<b>${esc(k.label)}</b> — ${k.cost} or, ${fmt(k.train)} s`];
   const stats = [`${k.hp} PV`];
   if (k.heal) stats.push(`soigne ${k.heal} PV / ${fmt(k.cd)} s`);
-  else stats.push(`${k.dmg} dégâts / ${fmt(k.cd)} s (${fmt(k.dmg / k.cd)} par s)`);
+  else stats.push(`${k.dmg} dégâts / ${fmt(k.cd)} s (${fmt(Math.round((k.dmg / k.cd) * 10) / 10)} par s)`);
   stats.push(k.range > 30 ? `portée ${k.range}` : k.range > 10 ? 'allonge' : 'contact');
   stats.push(`vitesse ${k.speed}`);
   rows.push(stats.join(' · '));
