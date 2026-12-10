@@ -17,7 +17,7 @@ const MUSIC_URL = '/music/tactical-march.mp3';
 // Curseur -> gain : au carré, car l'oreille perçoit le volume de façon logarithmique (50 % du curseur = 25 % du gain)
 const gainOf = (v) => v * v;
 // Sons enregistrés (CC0, voir public/sfx/CREDITS.md) : famille -> nombre de variantes (/sfx/<famille><n>.mp3)
-const SFX = { swing: 3, clash: 5, spell: 2, human: 8, slime: 6, beast: 6, ogre: 5 };
+const SFX = { bow: 4, whiz: 4, swing: 3, clash: 8, spell: 2, human: 8, slime: 6, beast: 6, ogre: 5 };
 // Voix de mort de chaque type d'unité (0-3 soldats, 4 gelée, 5 gobelin, 6 orc, 7 dragonnet) : famille, hauteur
 const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['slime', 1], ['beast', 1.25],
   ['ogre', 0.92], ['beast', 1.7]];
@@ -190,9 +190,9 @@ class Sound {
     const loud = Math.min(1, 0.45 + fighters / 120);           // une grosse mêlée : un peu plus fort, pas plus dense
     const dest = this.out(0.22 * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.6);
     if (!dest) return;
-    // Sons enregistrés : surtout des lames qui fendent l'air, parfois un choc de lames
-    if (Math.random() < 0.6 ? this.sample(dest, t, 'swing', jitter(0.12), 0.7)
-      : this.sample(dest, t, 'clash', jitter(0.1), 0.45)) return;
+    // Sons enregistrés : surtout des lames qui fendent l'air, parfois un vrai choc d'armes (pas trop : « tin tin »)
+    if (Math.random() < 0.7 ? this.sample(dest, t, 'swing', jitter(0.12), 0.7)
+      : this.sample(dest, t, 'clash', jitter(0.1), 0.35)) return;
     const r = Math.random();
     if (r < 0.45) {                                             // coup sourd sur un bouclier de bois
       this.noiseBurst(dest, t, 0.09, 'lowpass', 380 + Math.random() * 260, 0.9);
@@ -221,9 +221,13 @@ class Sound {
     if (!n || !this.ready) return;
     const t = this.ctx.currentTime;
     if (t < this.next.arrow) return;
-    this.next.arrow = t + 0.25 + Math.random() * 0.15;
+    this.next.arrow = t + 0.45 + Math.random() * 0.25;
     const dest = this.out(Math.min(0.6, 0.15 + n / 20) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
+    // Sons enregistrés : corde d'arc qui claque, parfois (et en volée) une flèche qui siffle en passant
+    const bow = this.sample(dest, t, 'bow', jitter(0.1), 0.8);
+    const whiz = Math.random() < (n > 8 ? 0.4 : 0.15) && this.sample(dest, t + 0.05, 'whiz', jitter(0.1), 0.5);
+    if (bow || whiz) return;
     // sifflement : bruit étroit qui descend
     const f = this.noiseBurst(dest, t, 0.28, 'bandpass', 3200, 0.5, 1.2);
     f.Q.value = 6;
