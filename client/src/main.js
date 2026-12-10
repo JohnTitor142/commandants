@@ -1,10 +1,14 @@
-// Étape 0 : prototype de MESURE. On regarde la bataille simulée par le serveur et on mesure
-// images/s, débit réseau et temps de calcul serveur. Aucun ordre n'est encore envoyé.
+// Étape 1a : on prend un des 4 commandants et on commande ses régiments « à la Total War ».
+//   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
+//   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
+//   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
-import { ANIM, Playback, WorldState } from './protocol.js';
-import { buildAtlas, frameIndex, KIND_SCALE } from './atlas.js';
+import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
+import { buildAtlas, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
+import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { connect } from './net.js';
 
+const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
 const app = new Application();
 await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoDensity: true,
@@ -16,23 +20,28 @@ const atlas = buildAtlas();
 const base = Texture.from(atlas.canvas);
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
-// --- Scène : monde (caméra) > décor, troupes au sol, volants
+// --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
 const world = new Container();
 const ground = new Graphics();
+const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
-world.addChild(ground, unitsLayer, flyLayer);
-app.stage.addChild(world);
+const orders = new Graphics();
+world.addChild(ground, marks, unitsLayer, flyLayer, orders);
+const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
+app.stage.addChild(world, screenLayer);
 
 let info = null;          // message « hello » : carte
 let state = null;
 let playback = null;
 let sprites = [];
+let me = null;            // mon commandant (0-3), null = spectateur
+let players = [];
+let selected = new Set();
 
 function drawMap(h) {
   ground.clear();
   ground.rect(0, 0, h.w, h.h).fill('#2b3520');
-  // quelques taches d'herbe et de terre pour casser l'uniformité (déterministe)
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < 260; i++) {
@@ -40,7 +49,7 @@ function drawMap(h) {
   }
   for (const [x, y, w, hh] of h.obstacles) {
     ground.roundRect(x, y, w, hh, 18).fill('#1b2614').stroke({ width: 3, color: '#0e140a' });
-    for (let i = 0; i < (w * hh) / 5000; i++) {   // arbres
+    for (let i = 0; i < (w * hh) / 5000; i++) {
       ground.circle(x + 15 + rnd() * (w - 30), y + 15 + rnd() * (hh - 30), 12 + rnd() * 14)
         .fill({ color: rnd() < 0.5 ? '#24361a' : '#2e4420' });
     }
@@ -69,9 +78,11 @@ function setup(h) {
   }
   drawMap(h);
   fitCamera();
+  const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
+  net.send({ t: 'join', name });
 }
 
-// --- Caméra : molette = zoom sur le curseur ; glisser = déplacer ; ZQSD / WASD / flèches
+// --- Caméra
 const cam = { x: 0, y: 0, z: 0.25 };
 function fitCamera() {
   if (!info) return;
@@ -79,6 +90,8 @@ function fitCamera() {
   cam.x = (app.screen.width - info.w * cam.z) / 2;
   cam.y = (app.screen.height - info.h * cam.z) / 2;
 }
+const toWorld = (sx, sy) => [(sx - cam.x) / cam.z, (sy - cam.y) / cam.z];
+
 app.canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const k = Math.exp(-e.deltaY * 0.0015);
@@ -87,69 +100,213 @@ app.canvas.addEventListener('wheel', (e) => {
   cam.y = e.clientY - ((e.clientY - cam.y) * z) / cam.z;
   cam.z = z;
 }, { passive: false });
-let drag = null;
-app.canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; });
-window.addEventListener('pointerup', () => { drag = null; });
-window.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  cam.x += e.clientX - drag.x;
-  cam.y += e.clientY - drag.y;
-  drag = { x: e.clientX, y: e.clientY };
+app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// --- Souris : gauche = sélection, droit = ordre, molette (bouton du milieu) = déplacer la caméra
+let pan = null;
+let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
+let order = null;         // { ax, ay, bx, by } en coordonnées monde
+app.canvas.addEventListener('pointerdown', (e) => {
+  if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
+  else if (e.button === 0) box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey };
+  else if (e.button === 2 && selected.size) {
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    order = { ax: x, ay: y, bx: x, by: y };
+  }
 });
+window.addEventListener('pointermove', (e) => {
+  if (pan) {
+    cam.x += e.clientX - pan.x;
+    cam.y += e.clientY - pan.y;
+    pan = { x: e.clientX, y: e.clientY };
+  }
+  if (box) { box.x1 = e.clientX; box.y1 = e.clientY; }
+  if (order) [order.bx, order.by] = toWorld(e.clientX, e.clientY);
+});
+window.addEventListener('pointerup', (e) => {
+  if (e.button === 1) pan = null;
+  if (e.button === 0 && box) {
+    finishSelection(box);
+    box = null;
+  }
+  if (e.button === 2 && order) {
+    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by });
+    order = null;
+  }
+});
+
+function finishSelection(b) {
+  if (me === null || !state) return;
+  const sp = info.spacing;
+  const [x0, y0] = toWorld(b.x0, b.y0);
+  const [x1, y1] = toWorld(b.x1, b.y1);
+  const small = Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6;
+  const ids = small ? [pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))].filter((i) => i >= 0)
+    : boxSelect(state.regs, x0, y0, x1, y1, me, sp);
+  if (!b.add) selected = new Set(ids);
+  else for (const i of ids) (small && selected.has(i) ? selected.delete(i) : selected.add(i));
+}
+
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
-  keys.add(e.key.toLowerCase());
-  if (e.key === ' ' || e.key.toLowerCase() === 'h') fitCamera();
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === 'a') {
+    e.preventDefault();
+    if (state && me !== null) selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
+    return;
+  }
+  keys.add(k);
+  if (k === 'h') fitCamera();
+  if (k === 'escape') { selected.clear(); order = null; }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
 
-// --- Mesures affichées
+// --- Réseau et mesures
 const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now() };
 const net = connect({
   onHello: setup,
+  onMessage(msg) {
+    if (msg.t === 'you') me = msg.owner;
+    else if (msg.t === 'players') players = msg.names;
+  },
   onSnapshot(buf) {
     meter.bytes += buf.byteLength;
     meter.snaps += 1;
     playback?.push(buf, performance.now() / 1000);
   },
-  onStatus(s) { document.getElementById('status').textContent = s; },
+  onStatus(s) {
+    document.getElementById('status').textContent = s;
+    if (s !== 'connecté') { me = null; selected.clear(); }
+  },
 });
 
-const REG_LABEL = ['en ligne', 'en déroute', 'se reforment'];
+const STATE_LABEL = ['en ligne', 'en déroute', 'se reforme'];
 function updateHud(now) {
-  if (now - meter.last >= 1000) {
-    const dt = (now - meter.last) / 1000;
-    meter.rate = meter.bytes / 1024 / dt;
-    meter.snapRate = meter.snaps / dt;
-    meter.bytes = meter.snaps = 0;
-    meter.last = now;
-    if (!state) return;
-    const regs = [0, 0, 0];
-    for (const r of state.regs) regs[r.state] += 1;
-    hud.innerHTML = `
-      <b>${app.ticker.FPS.toFixed(0)}</b> images/s · <b>${state.count}</b> unités affichées<br>
-      réseau <b>${meter.rate.toFixed(0)}</b> Ko/s <small>(avant compression)</small> · ${meter.snapRate.toFixed(0)} snapshots/s<br>
-      serveur <b>${state.simMs.toFixed(1)}</b> ms/pas <small>(budget 50)</small><br>
-      régiments : ${regs.map((n, i) => `${n} ${REG_LABEL[i]}`).join(' · ')}<br>
-      monstres arrivés au QG : ${state.leaks}`;
+  if (now - meter.last < 500) return;
+  const dt = (now - meter.last) / 1000;
+  meter.rate = meter.bytes / 1024 / dt;
+  meter.snapRate = meter.snaps / dt;
+  meter.bytes = meter.snaps = 0;
+  meter.last = now;
+  if (!state) return;
+  const who = me === null ? 'spectateur' : `<b style="color:${OWNER_COLORS[me]}">commandant ${OWNER_NAMES[me]}</b>`;
+  const others = players.map((n, i) => (n && i !== me ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}</span>` : null))
+    .filter(Boolean);
+  const sel = [...selected].map((i) => state.regs[i]).filter(Boolean);
+  const selTxt = sel.length ? sel.map((r) => `${KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
+    + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';
+  hud.innerHTML = `
+    Vous êtes ${who}${others.length ? ` · avec ${others.join(', ')}` : ''}<br>
+    <div class="sel">${selTxt}</div>
+    <small>${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s ·
+    serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}</small>`;
+}
+function escape(s) {
+  return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+// --- Repères des régiments : emprise, drapeau, moral ; objectif des régiments choisis ; ligne en cours de tracé
+function poly(g, pts) {
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  g.closePath();
+}
+
+function drawMarks(t) {
+  marks.clear();
+  orders.clear();
+  if (!state) return;
+  const sp = info.spacing;
+  const z = cam.z;
+  const lw = 2 / z;
+  for (const r of state.regs) {
+    if (r.alive === 0) continue;
+    const mine = r.owner === me;
+    const sel = selected.has(r.id);
+    const color = OWNER_COLORS[r.owner];
+    if (r.state === REG_STATE.LINE) {
+      poly(marks, footprint(r, sp));
+      if (sel) marks.fill({ color: '#ffffff', alpha: 0.12 }).stroke({ width: lw * 1.5, color: '#ffffff' });
+      else if (mine) marks.stroke({ width: lw, color, alpha: 0.9 });
+      else marks.stroke({ width: lw * 0.6, color, alpha: 0.35 });
+    }
+    // Drapeau planté devant le régiment + barre de moral (taille constante à l'écran)
+    const fx = r.cx + Math.cos(r.face) * 14;
+    const fy = r.cy + Math.sin(r.face) * 14;
+    const s = 1 / z;
+    const routing = r.state === REG_STATE.ROUT;
+    if (r.state !== REG_STATE.REFORM) {
+      const flagColor = routing && Math.floor(t * 4) % 2 ? '#ffffff' : color;
+      marks.rect(fx - 1 * s, fy - 22 * s, 2 * s, 22 * s).fill('#2a1d12');
+      marks.poly([fx + s, fy - 22 * s, fx + 13 * s, fy - 18 * s, fx + s, fy - 14 * s]).fill(flagColor)
+        .stroke({ width: s, color: mine ? '#ffffff' : '#111111' });
+      const w = 22 * s;
+      marks.rect(fx - w / 2, fy + 3 * s, w, 4 * s).fill('#111111');
+      const m = r.morale / 100;
+      marks.rect(fx - w / 2, fy + 3 * s, w * m, 4 * s).fill(m > 0.5 ? '#4ade80' : m > 0.25 ? '#facc15' : '#ef4444');
+    }
+    // Objectif des régiments choisis : trait + silhouette de la ligne visée
+    if (sel && r.moving) {
+      orders.moveTo(r.cx, r.cy).lineTo(r.tx, r.ty).stroke({ width: lw, color: '#ffffff', alpha: 0.5 });
+      poly(orders, footprint({ cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive }, sp, 4));
+      orders.stroke({ width: lw, color: '#ffffff', alpha: 0.6 });
+    }
+  }
+  // Ligne en cours de tracé (clic droit glissé) : premier rang + flèche vers l'avant, découpée par régiment
+  if (order) {
+    const { ax, ay, bx, by } = order;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len >= 30) {
+      const f = lineFace(ax, ay, bx, by);
+      const n = selected.size;
+      orders.moveTo(ax, ay).lineTo(bx, by).stroke({ width: lw * 2, color: '#ffffff', alpha: 0.9 });
+      for (let i = 1; i < n; i++) {
+        const u = i / n;
+        const px = ax + (bx - ax) * u;
+        const py = ay + (by - ay) * u;
+        orders.circle(px, py, 4 / z).fill('#ffffff');
+      }
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2;
+      const a = 40 / z;
+      orders.moveTo(mx, my).lineTo(mx + Math.cos(f) * a, my + Math.sin(f) * a)
+        .stroke({ width: lw * 1.5, color: '#ffffff' });
+      orders.poly([mx + Math.cos(f) * (a + 8 / z), my + Math.sin(f) * (a + 8 / z),
+        mx + Math.cos(f + 2.6) * (10 / z) + Math.cos(f) * a, my + Math.sin(f + 2.6) * (10 / z) + Math.sin(f) * a,
+        mx + Math.cos(f - 2.6) * (10 / z) + Math.cos(f) * a, my + Math.sin(f - 2.6) * (10 / z) + Math.sin(f) * a])
+        .fill('#ffffff');
+    } else {
+      orders.circle(ax, ay, 6 / z).stroke({ width: lw, color: '#ffffff' });
+    }
+  }
+}
+
+function drawBox() {
+  screenLayer.clear();
+  if (box && (Math.abs(box.x1 - box.x0) > 5 || Math.abs(box.y1 - box.y0) > 5)) {
+    screenLayer.rect(Math.min(box.x0, box.x1), Math.min(box.y0, box.y1), Math.abs(box.x1 - box.x0),
+      Math.abs(box.y1 - box.y0)).fill({ color: '#ffffff', alpha: 0.08 }).stroke({ width: 1, color: '#ffffff' });
   }
 }
 
 // --- Boucle d'affichage
 app.ticker.add((ticker) => {
   const now = performance.now();
-  const pan = (600 * ticker.deltaMS) / 1000;
-  if (keys.has('arrowleft') || keys.has('q') || keys.has('a')) cam.x += pan;
-  if (keys.has('arrowright') || keys.has('d')) cam.x -= pan;
-  if (keys.has('arrowup') || keys.has('z') || keys.has('w')) cam.y += pan;
-  if (keys.has('arrowdown') || keys.has('s')) cam.y -= pan;
+  const step = (700 * ticker.deltaMS) / 1000;
+  if (keys.has('arrowleft') || keys.has('q') || keys.has('a')) cam.x += step;
+  if (keys.has('arrowright') || keys.has('d')) cam.x -= step;
+  if (keys.has('arrowup') || keys.has('z') || keys.has('w')) cam.y += step;
+  if (keys.has('arrowdown') || keys.has('s')) cam.y -= step;
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   updateHud(now);
+  drawBox();
   if (!playback) return;
 
   const alpha = playback.update(now / 1000);
   const t = now / 1000;
+  drawMarks(t);
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind, flags } = state;
   for (let id = 0; id < sprites.length; id++) {
@@ -179,5 +336,7 @@ app.ticker.add((ticker) => {
   }
 });
 
-window.addEventListener('resize', () => { if (info && !drag) fitCamera(); });
-if (import.meta.env.DEV) window.__commandants = { app, get state() { return state; }, net };
+window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
+if (import.meta.env.DEV) {
+  window.__commandants = { app, net, cam, get state() { return state; }, get me() { return me; }, selected: () => selected };
+}

@@ -2,7 +2,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color:
   font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
 #game { position: fixed; inset: 0; }
 #game canvas { display: block; }
-#panel { position: fixed; top: 12px; left: 12px; max-width: min(460px, calc(100vw - 24px)); padding: 10px 14px;
+#panel { position: fixed; bottom: 12px; left: 12px; max-width: min(420px, calc(100vw - 24px)); padding: 10px 14px;
   background: rgba(12, 12, 10, 0.78); border: 1px solid #4a4235; border-radius: 8px; pointer-events: auto; }
 #panel h1 { margin: 0 0 6px; font-size: 16px; letter-spacing: 0.12em; color: #d9b45a; }
 #panel h1 small { font-size: 11px; letter-spacing: 0; color: #a39a88; font-weight: normal; }
@@ -12,3 +12,5 @@ a { color: #d9b45a; }
 .bench-bar { position: fixed; top: 12px; left: 12px; padding: 10px 14px; background: rgba(12, 12, 10, 0.85);
   border: 1px solid #4a4235; border-radius: 8px; z-index: 10; }
 .bench-bar a { margin-right: 8px; }
+.sel { margin: 6px 0; padding: 4px 8px; background: rgba(255,255,255,0.06); border-radius: 4px; font-size: 13px; }
+details.hint summary { cursor: pointer; color: #d9b45a; }

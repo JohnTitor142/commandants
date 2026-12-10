@@ -58,6 +58,8 @@ REG_SIZE = 40
 FILES = 10                     # soldats par rang
 SPACING = 16.0
 REG_LINE, REG_ROUT, REG_REFORM = 0, 1, 2
+MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
+TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
 MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
 MORALE_REGEN = 1.0             # par seconde
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
@@ -69,7 +71,11 @@ ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
 HEADER = np.dtype([("type", "u1"), ("nreg", "u1"), ("count", "<u2"), ("tick", "<u4"), ("sim_ms", "<f4"),
                    ("leaks", "<u4")])
-REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool", "u1")])
+# Régiment (18 o) : état (bits 0-1) + « en marche » (bit 2), moral, vivants, survivants au QG, commandant, type,
+# orientation et orientation visée (1/256 de tour), largeur et largeur visée, centre du 1er rang et objectif (px).
+REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool", "u1"), ("owner", "u1"),
+                      ("kind", "u1"), ("face", "u1"), ("tface", "u1"), ("files", "u1"), ("tfiles", "u1"),
+                      ("cx", "<u2"), ("cy", "<u2"), ("tx", "<u2"), ("ty", "<u2")])
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
 
@@ -177,6 +183,14 @@ class World:
         self.reg_pool = np.zeros(n_reg, dtype=np.int64)   # survivants revenus au QG, prêts à se reformer
         self.reg_timer = np.zeros(n_reg)
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
+        self.reg_files = np.full(n_reg, FILES, dtype=np.int64)   # largeur de la ligne (soldats par rang)
+        # Objectif donné par le commandant : position du centre du 1er rang, orientation, largeur
+        self.reg_tx = np.zeros(n_reg)
+        self.reg_ty = np.zeros(n_reg)
+        self.reg_tface = np.zeros(n_reg)
+        self.reg_tfiles = np.full(n_reg, FILES, dtype=np.int64)
+        self.reg_moving = np.zeros(n_reg, dtype=bool)
+        self.humans: dict[int, str] = {}                     # commandant -> nom du joueur qui le tient
         kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
@@ -199,6 +213,8 @@ class World:
             self.reg_cx[r] = BASE_X + rad * math.cos(ang)
             self.reg_cy[r] = BASE_Y + rad * math.sin(ang) * 1.6
             self.reg_face[r] = ang * 0.7
+            self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
+            self.reg_tface[r] = self.reg_face[r]
             for s in range(REG_SIZE):
                 sx, sy = self._slot_pos(r, s)
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
@@ -206,10 +222,11 @@ class World:
     # ------------------------------------------------------------------ outils
     def _slot_pos(self, r: int, s):
         f = self.reg_face[r]
-        file = s % FILES
-        rank = s // FILES
+        files = int(self.reg_files[r])
+        file = s % files
+        rank = s // files
         lx = -rank * SPACING
-        ly = (file - (FILES - 1) / 2) * SPACING
+        ly = (file - (files - 1) / 2) * SPACING
         c, si = math.cos(f), math.sin(f)
         return self.reg_cx[r] + lx * c - ly * si, self.reg_cy[r] + lx * si + ly * c
 
@@ -249,6 +266,67 @@ class World:
         self.hp[free] = KIND_STATS[kinds, HP]
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
+
+    # ------------------------------------------------------------------ joueurs et ordres
+    def claim_commander(self, name: str) -> int | None:
+        """Un joueur prend le premier commandant libre (les autres restent tenus par l'IA, immobile pour l'instant)."""
+        for owner in range(OWNERS):
+            if owner not in self.humans:
+                self.humans[owner] = name
+                return owner
+        return None
+
+    def release_commander(self, owner: int) -> None:
+        self.humans.pop(owner, None)
+
+    def players(self) -> list[str | None]:
+        return [self.humans.get(o) for o in range(OWNERS)]
+
+    def order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float) -> list[int]:
+        """Ordre « à la Total War » : le segment A -> B trace le PREMIER RANG de la ligne voulue.
+
+        Les régiments choisis se partagent le segment de gauche à droite (dans l'ordre où ils sont déjà, pour qu'ils
+        ne se croisent pas) et font face perpendiculairement, du côté « avant » du tracé : tracer de gauche à droite
+        fait face vers le haut de l'écran. Un simple clic (segment très court) garde la largeur actuelle et fait
+        face dans la direction du déplacement. Renvoie les régiments effectivement commandés.
+        """
+        n_reg = len(self.reg_state)
+        ok = [r for r in dict.fromkeys(regs)
+              if 0 <= r < n_reg and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE]
+        if not ok:
+            return []
+        ax, bx = float(np.clip(ax, 0, W)), float(np.clip(bx, 0, W))
+        ay, by = float(np.clip(ay, 0, H)), float(np.clip(by, 0, H))
+        gap = 12.0
+        ux, uy = bx - ax, by - ay
+        length = math.hypot(ux, uy)
+        if length < 30:
+            # Clic : la ligne se forme centrée sur le point, face à la direction de marche du groupe
+            mx = float(np.mean(self.reg_cx[ok]))
+            my = float(np.mean(self.reg_cy[ok]))
+            face = math.atan2(ay - my, ax - mx) if math.hypot(ax - mx, ay - my) > 1 else float(self.reg_face[ok[0]])
+            ux, uy = -math.sin(face), math.cos(face)        # axe de la ligne = perpendiculaire à la face
+            widths = [float(self.reg_files[r] - 1) * SPACING for r in ok]
+            total = sum(widths) + gap * (len(ok) - 1)
+            ax, ay = ax - ux * total / 2, ay - uy * total / 2
+        else:
+            ux, uy = ux / length, uy / length
+            face = math.atan2(-ux, uy)       # avant = (uy, -ux) : tracé gauche -> droite = face vers le haut
+            each = max(0.0, (length - gap * (len(ok) - 1)) / len(ok))
+            widths = [each] * len(ok)
+        # Ordre le long de la ligne : celui qui est déjà le plus « à gauche » prend la place de gauche
+        ok.sort(key=lambda r: (self.reg_cx[r] - ax) * ux + (self.reg_cy[r] - ay) * uy)
+        pos = 0.0
+        for r, wd in zip(ok, widths, strict=True):
+            files = int(np.clip(round(wd / SPACING) + 1, 4, REG_SIZE))
+            mid = pos + wd / 2
+            self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, W))
+            self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, H))
+            self.reg_tface[r] = face
+            self.reg_tfiles[r] = files
+            self.reg_moving[r] = True
+            pos += wd + gap
+        return ok
 
     def counts(self) -> tuple[int, int]:
         a = self.alive
@@ -323,10 +401,11 @@ class World:
             r = self.reg[sold]
             rout = self.reg_state[r] == REG_ROUT
             f = self.reg_face[r]
-            file = self.slot[sold] % FILES
-            rank = self.slot[sold] // FILES
+            files = self.reg_files[r]
+            file = self.slot[sold] % files
+            rank = self.slot[sold] // files
             lx = -rank * SPACING
-            ly = (file - (FILES - 1) / 2) * SPACING
+            ly = (file - (files - 1) / 2) * SPACING
             gx = self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
@@ -410,6 +489,14 @@ class World:
         done = (self.reg_state == REG_ROUT) & (self.reg_alive == 0)
         self.reg_state[done] = REG_REFORM
         self.reg_timer[done] = 0.0
+        for r in np.flatnonzero(done):
+            # Le régiment se rassemble à la sortie du QG, du côté de son dernier objectif
+            ang = math.atan2(self.reg_ty[r] - BASE_Y, self.reg_tx[r] - BASE_X)
+            self.reg_cx[r] = BASE_X + math.cos(ang) * (BASE_R + 70)
+            self.reg_cy[r] = BASE_Y + math.sin(ang) * (BASE_R + 70)
+            self.reg_face[r] = ang
+            self.reg_files[r] = FILES
+            self.reg_moving[r] = False
         # Reformation : survivants d'abord (rapide), puis recrues des casernes (plus lent)
         for r in np.flatnonzero(self.reg_state == REG_REFORM):
             self.reg_timer[r] -= dt
@@ -428,6 +515,29 @@ class World:
                 self.reg_state[r] = REG_LINE
                 self.reg_morale[r] = 100.0
                 self.reg_pool[r] = 0
+                self.reg_moving[r] = True                    # et repart vers son dernier objectif
+        # Marche en bloc : le centre du 1er rang avance vers l'objectif au pas du régiment, tourné dans le sens de
+        # la marche (au plus TURN_RATE rad/s) ; à l'arrivée il prend l'orientation et la largeur demandées.
+        mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving)
+        if len(mv):
+            dx = self.reg_tx[mv] - self.reg_cx[mv]
+            dy = self.reg_ty[mv] - self.reg_cy[mv]
+            dist = np.hypot(dx, dy)
+            step = KIND_STATS[self.reg_kind[mv], SPEED] * MARCH_SPEED * dt
+            arrived = dist <= np.maximum(step, 1e-6)
+            a, go = mv[arrived], mv[~arrived]
+            self.reg_cx[a], self.reg_cy[a] = self.reg_tx[a], self.reg_ty[a]
+            self.reg_face[a] = self.reg_tface[a]
+            self.reg_files[a] = self.reg_tfiles[a]
+            self.reg_moving[a] = False
+            if len(go):
+                k = ~arrived
+                self.reg_cx[go] += dx[k] / dist[k] * step[k]
+                self.reg_cy[go] += dy[k] / dist[k] * step[k]
+                # Loin : on se tourne vers la marche ; près du but (< 3 rangs) : vers l'orientation demandée
+                want = np.where(dist[k] > 3 * SPACING, np.arctan2(dy[k], dx[k]), self.reg_tface[go])
+                diff = (want - self.reg_face[go] + math.pi) % (2 * math.pi) - math.pi
+                self.reg_face[go] += np.clip(diff, -TURN_RATE * dt, TURN_RATE * dt)
         # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
         if self.tick % 10 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
@@ -441,7 +551,8 @@ class World:
     # ------------------------------------------------------------------ réseau
     def static_info(self) -> dict:
         return {"t": "hello", "w": W, "h": H, "base": [BASE_X, BASE_Y, BASE_R], "obstacles": OBSTACLES,
-                "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP}
+                "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
+                "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING}
 
     def _flags(self, idx: np.ndarray) -> np.ndarray:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8
@@ -460,10 +571,21 @@ class World:
     def _head(self, typ: int, count: int) -> bytes:
         n_reg = len(self.reg_state)
         regs = np.empty(n_reg, dtype=REG_DTYPE)
-        regs["state"] = self.reg_state
+        regs["state"] = self.reg_state | (self.reg_moving.astype(np.int64) << 2)
         regs["morale"] = np.clip(self.reg_morale, 0, 100).astype(np.uint8)
         regs["alive"] = np.minimum(self.reg_alive, 255)
         regs["pool"] = np.minimum(self.reg_pool, 255)
+        regs["owner"] = self.reg_owner
+        regs["kind"] = self.reg_kind
+        turn = 256 / (2 * math.pi)
+        regs["face"] = np.round(self.reg_face * turn).astype(np.int64) % 256
+        regs["tface"] = np.round(self.reg_tface * turn).astype(np.int64) % 256
+        regs["files"] = self.reg_files
+        regs["tfiles"] = self.reg_tfiles
+        regs["cx"] = np.clip(self.reg_cx, 0, 65535)
+        regs["cy"] = np.clip(self.reg_cy, 0, 65535)
+        regs["tx"] = np.clip(self.reg_tx, 0, 65535)
+        regs["ty"] = np.clip(self.reg_ty, 0, 65535)
         head = np.zeros(1, dtype=HEADER)
         head["type"] = typ
         head["nreg"] = n_reg

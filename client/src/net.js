@@ -1,7 +1,7 @@
-// Connexion WebSocket : message JSON « hello » (carte), puis snapshots binaires. Reconnexion automatique
-// (le serveur renvoie alors un état complet).
+// Connexion WebSocket : messages JSON (« hello » = carte, « you », « players ») et snapshots binaires.
+// Reconnexion automatique (le serveur renvoie alors un état complet).
 
-export function connect({ onHello, onSnapshot, onStatus }) {
+export function connect({ onHello, onMessage, onSnapshot, onStatus }) {
   let ws = null;
   let closed = false;
   let retry = 0;
@@ -16,6 +16,7 @@ export function connect({ onHello, onSnapshot, onStatus }) {
       if (typeof e.data === 'string') {
         const msg = JSON.parse(e.data);
         if (msg.t === 'hello') onHello(msg);
+        else onMessage?.(msg);
       } else {
         onSnapshot(e.data);
       }
@@ -30,6 +31,9 @@ export function connect({ onHello, onSnapshot, onStatus }) {
 
   open();
   return {
+    send(obj) {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    },
     close() { closed = true; ws?.close(); },
     get socket() { return ws; },
   };

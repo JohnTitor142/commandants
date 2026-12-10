@@ -1,10 +1,12 @@
 """Tests réseau : /health et flux WebSocket (hello JSON puis snapshots binaires)."""
 from __future__ import annotations
 
+import json
+
 import numpy as np
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import app, world
 from app.sim import HEADER
 
 
@@ -23,7 +25,34 @@ def test_ws_sends_hello_then_keyframe_then_deltas():
         hello = ws.receive_json()
         assert hello["t"] == "hello"
         assert hello["w"] > 0 and hello["obstacles"]
+        assert ws.receive_json()["t"] == "players"
         first = ws.receive_bytes()
         assert np.frombuffer(first, HEADER, 1)[0]["type"] == 1          # état complet d'abord
         second = ws.receive_bytes()
         assert np.frombuffer(second, HEADER, 1)[0]["type"] == 2         # puis les différences
+
+
+def _next_json(ws, t: str) -> dict:
+    """Lit les messages jusqu'au prochain message JSON de type `t` (les snapshots binaires s'intercalent)."""
+    for _ in range(200):
+        msg = ws.receive()
+        if msg.get("text"):
+            data = json.loads(msg["text"])
+            if data["t"] == t:
+                return data
+    raise AssertionError(f"pas de message {t}")
+
+
+def test_join_then_order_a_regiment():
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Testeur"})
+        owner = _next_json(ws, "you")["owner"]
+        assert owner is not None
+        assert _next_json(ws, "players")["names"][owner] == "Testeur"
+        r = int(np.flatnonzero(world.reg_owner == owner)[0])
+        ws.send_json({"t": "line", "regs": [r], "ax": "x"})                  # invalide : ignoré sans couper
+        ws.send_json({"t": "line", "regs": [r], "ax": 900, "ay": 1000, "bx": 1100, "by": 1000})
+        for _ in range(4):
+            ws.receive()                                                     # laisse le serveur traiter
+        assert world.reg_ty[r] == 1000
+        assert world.reg_moving[r]

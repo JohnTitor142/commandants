@@ -9,10 +9,12 @@
 <body>
   <div id="game"></div>
   <aside id="panel">
-    <h1>COMMANDANTS <small>prototype de mesure</small></h1>
+    <h1>COMMANDANTS <small>étape 1a : commander ses régiments</small></h1>
     <div id="hud">chargement…</div>
-    <p class="hint">Molette : zoom · glisser : déplacer · ZQSD / flèches · H : vue d'ensemble<br>
-      <span id="status"></span> · <a href="/bench.html">banc d'essai du rendu</a></p>
+    <details class="hint"><summary>Commandes</summary>Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle · Ctrl+A : tous · Échap<br>
+      Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
+      Molette : zoom · clic molette glissé, ZQSD / flèches : caméra · H : vue d'ensemble</details>
+    <p class="hint"><span id="status"></span> · <a href="/bench.html">banc d'essai du rendu</a></p>
   </aside>
   <script type="module" src="/src/main.js"></script>
 </body>

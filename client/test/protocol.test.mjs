@@ -11,12 +11,15 @@ function header(v, type, nreg, count, tick) {
 }
 
 function keyframe(tick, units) {
-  const buf = new ArrayBuffer(16 + 4 + units.length * 8);
+  const buf = new ArrayBuffer(16 + 18 + units.length * 8);
   const v = new DataView(buf);
   header(v, 1, 1, units.length, tick);
-  v.setUint8(16, 1); v.setUint8(17, 42); v.setUint8(18, 30); v.setUint8(19, 5);
+  // régiment : en déroute (1) + en marche (bit 2), moral 42, 30 vivants, 5 au QG, commandant 2, type 1,
+  // orientation 64/256 (= quart de tour), visée 128, largeur 10, visée 20, centre (1000, 1600), objectif (1200, 1500)
+  [1 | 4, 42, 30, 5, 2, 1, 64, 128, 10, 20].forEach((b, i) => v.setUint8(16 + i, b));
+  [1000, 1600, 1200, 1500].forEach((w, i) => v.setUint16(26 + i * 2, w, true));
   units.forEach((u, i) => {
-    const o = 20 + i * 8;
+    const o = 34 + i * 8;
     v.setUint16(o, u.id, true); v.setUint16(o + 2, u.x, true); v.setUint16(o + 4, u.y, true);
     v.setUint8(o + 6, u.kind); v.setUint8(o + 7, u.flags);
   });
@@ -43,7 +46,9 @@ test('état complet puis différences', () => {
   assert.equal(s.apply(delta(1, [], [], [])), false, 'delta ignoré avant le premier état complet');
   s.apply(keyframe(2, [{ id: 3, x: 800, y: 1600, kind: 5, flags: 9 }, { id: 10, x: 80, y: 80, kind: 0, flags: 0 }]));
   assert.equal(s.count, 2);
-  assert.equal(s.regs[0].morale, 42);
+  assert.deepEqual({ ...s.regs[0], face: +s.regs[0].face.toFixed(4), tface: +s.regs[0].tface.toFixed(4) }, {
+    id: 0, state: 1, moving: true, morale: 42, alive: 30, pool: 5, owner: 2, kind: 1, face: 1.5708, tface: 3.1416,
+    files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500 });
   assert.equal(s.simMs, 4.5);
   // id 3 bouge, id 10 meurt, id 20 apparaît
   s.apply(delta(4, [3, 20], [{ id: 20, x: 400, y: 400, kind: 7, flags: 1 }], [[-5, 12, 10]]));

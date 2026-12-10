@@ -22,7 +22,19 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : étape 0 = prototype de MESURE (pas encore de gameplay ni d'ordres)
+## Où on en est : étape 1a = commander ses régiments (10/12/2026)
+- Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres régiments restent immobiles.
+- Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
+  clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
+  perpendiculaire : tracé gauche -> droite = face vers le haut) ; clic droit = avancer en gardant la largeur.
+  Caméra : clic molette glissé, ZQSD / flèches, molette = zoom, H. Panneau en bas à gauche.
+- Le régiment marche EN BLOC (80 % de la vitesse du soldat, pivote à 1,5 rad/s), prend orientation et largeur à
+  l'arrivée ; après une déroute il se rassemble à la sortie du QG puis revient à son dernier objectif.
+- Vérifié dans le navigateur intégré : sélection, tracé (silhouettes des objectifs), marche, déroutes au contact.
+- Défauts connus : les régiments se traversent ; la horde forme des « rivières » ; pas encore de casernes ni de
+  reformation pure / mixte au choix ; le déploiement Coolify échoue depuis la CI (voir README).
+
+## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms
   (budget 50 ms à 20 Hz). Pics isolés jusqu'à ~27-50 ms à surveiller (ramasse-miettes / système ?).
@@ -49,9 +61,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
 ## Protocole (binaire, petit-boutiste) — décrit en détail dans `sim.py` (World.snapshot) et `protocol.js`
-En-tête 16 o, régiments 4 o chacun ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
+En-tête 16 o, régiments 18 o chacun (état, moral, effectifs, commandant, type, orientation, largeur, centre et
+objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité. Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
+Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name"}` (réponse `you` + `players` à tous),
+`{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.
 
 ## Commandes (Windows, depuis la racine du projet)
 ```bat
@@ -80,8 +95,8 @@ Dans le navigateur (dev) : `window.__commandants` = `{ app, state, net }`.
   services du VPS.
 
 ## Prochaines étapes
-1. v1 : ordres des commandants (sélection de régiments, glisser pour placer / orienter la ligne), casernes qui
-   recrutent, moral plus riche (flancs, charge, encerclement), reformation pure / mixte au choix, 4-6 monstres en
+1. v1 (suite) : collisions entre régiments, horde plus « fluide » (carte de flux lissée, cible = ligne de front),
+   casernes qui recrutent, moral plus riche (flancs, charge, encerclement), reformation pure / mixte au choix, 4-6 monstres en
    vagues, horde plus « fluide », reconnexion à une partie en cours.
 2. Sprites CC0 animés (choisir avec l'utilisateur), comptes + sauvegarde (SQLite sur volume Docker).
 3. Races, bestiaire complet, soigneurs, volants, boss ; équilibrage.

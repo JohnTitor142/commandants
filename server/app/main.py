@@ -15,7 +15,9 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 
+from .models import JoinMsg, LineMsg, client_msg
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
@@ -33,6 +35,10 @@ world = World(settings_from_env())
 connections: set[WebSocket] = set()
 need_key: set[WebSocket] = set()        # connectés qui attendent leur premier état complet
 stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
+
+
+def dumps(obj: dict) -> str:
+    return json.dumps(obj, separators=(",", ":"))
 
 
 async def _send(ws: WebSocket, payload: bytes) -> None:
@@ -96,13 +102,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
     if len(connections) >= MAX_CLIENTS:
         await ws.close(code=1013)
         return
-    await ws.send_text(json.dumps(world.static_info(), separators=(",", ":")))
+    await ws.send_text(dumps(world.static_info()))
+    await ws.send_text(dumps({"t": "players", "names": world.players()}))
     need_key.add(ws)
     connections.add(ws)
+    owner: int | None = None
     window_start, count = time.monotonic(), 0
     try:
         while True:
-            await ws.receive_text()        # étape 0 : aucun ordre n'est encore accepté ; on limite le débit
+            raw = await ws.receive_text()
             now = time.monotonic()
             if now - window_start >= 1.0:
                 window_start, count = now, 0
@@ -110,8 +118,32 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if count > MAX_MSGS_PER_SEC:
                 await ws.close(code=1008)
                 return
+            try:
+                msg = client_msg.validate_json(raw)
+            except ValidationError:
+                continue
+            if isinstance(msg, JoinMsg):
+                if owner is not None:
+                    continue
+                owner = world.claim_commander(msg.name.strip() or "Commandant")
+                await ws.send_text(dumps({"t": "you", "owner": owner}))   # None = spectateur (4 joueurs déjà)
+                await broadcast_players()
+            elif isinstance(msg, LineMsg) and owner is not None:
+                world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
     except (WebSocketDisconnect, RuntimeError, KeyError):
         pass
     finally:
         connections.discard(ws)
         need_key.discard(ws)
+        if owner is not None:
+            world.release_commander(owner)
+            await broadcast_players()
+
+
+async def broadcast_players() -> None:
+    payload = dumps({"t": "players", "names": world.players()})
+    for ws in list(connections):
+        try:
+            await asyncio.wait_for(ws.send_text(payload), SEND_TIMEOUT)
+        except Exception:
+            log.debug("envoi impossible", exc_info=True)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from app.sim import (
     BASE_X,
@@ -155,3 +156,85 @@ def test_delta_is_much_smaller_than_keyframe():
         if w.tick % 2 == 0:
             delta, key = w.snapshot(want_key=True)
     assert len(delta) < len(key) * 0.6
+
+
+def _march(w: World, r: int, seconds: float = 40) -> None:
+    for _ in range(int(seconds * TICK_RATE)):
+        w.step(DT)
+        if not w.reg_moving[r]:
+            break
+
+
+def test_drag_line_places_regiment_facing_forward():
+    """Tracer de gauche à droite : le régiment se place au milieu du tracé, face vers le haut, large comme le tracé."""
+    w = World(Settings(monsters=0))
+    r = 0
+    assert w.reg_owner[r] == 0
+    done = w.order_line(0, [r], 1000, 1500, 1320, 1500)
+    assert done == [r]
+    _march(w, r)
+    assert not w.reg_moving[r]
+    assert abs(w.reg_cx[r] - 1160) < 1 and abs(w.reg_cy[r] - 1500) < 1
+    assert abs(w.reg_face[r] - (-np.pi / 2)) < 1e-6           # vers le haut de l'écran
+    assert w.reg_files[r] == 21                                  # 320 px / 16 + 1
+    for _ in range(5 * TICK_RATE):                               # les soldats rejoignent leur place
+        w.step(DT)
+    members = np.flatnonzero(w.alive & (w.reg == r))
+    # Face vers le haut : les rangs arrière sont EN DESSOUS du premier rang (40 soldats / 21 de large = 2 rangs)
+    # (à ~2 px près : la poussée de foule décale un peu chacun de sa place)
+    assert np.all(w.y[members] >= 1500 - 3)
+    assert np.all(w.y[members] <= 1500 + SPACING_TEST + 3)
+    assert np.all(np.abs(w.x[members] - 1160) <= 160 + 3)
+
+
+SPACING_TEST = 16.0
+
+
+def test_line_is_shared_between_regiments_without_crossing():
+    w = World(Settings(monsters=0))
+    regs = [0, 1]
+    # Le régiment le plus haut à l'écran prend le haut d'un tracé vertical (pas de croisement)
+    top, bottom = sorted(regs, key=lambda r: w.reg_cy[r])
+    w.order_line(0, regs, 1300, 1000, 1300, 2000)
+    assert w.reg_ty[top] < w.reg_ty[bottom]
+    assert abs(w.reg_tx[top] - 1300) < 1e-6
+    assert w.reg_tface[top] == pytest.approx(0.0)               # tracé vers le bas = face vers la droite (est)
+
+
+def test_click_moves_group_keeping_width():
+    w = World(Settings(monsters=0))
+    files = int(w.reg_files[2])
+    w.order_line(0, [2], 2000, 1600, 2000, 1600)
+    assert w.reg_tfiles[2] == files
+    face = np.arctan2(1600 - w.reg_cy[2], 2000 - w.reg_cx[2])
+    assert w.reg_tface[2] == pytest.approx(face)
+
+
+def test_orders_only_for_own_regiments_in_line():
+    w = World(Settings(monsters=0))
+    other = int(np.flatnonzero(w.reg_owner == 1)[0])
+    assert w.order_line(0, [other], 1000, 1000, 1200, 1000) == []
+    w.reg_morale[0] = -1
+    w.step(DT)                                                   # le régiment 0 est en déroute
+    assert w.order_line(0, [0], 1000, 1000, 1200, 1000) == []
+
+
+def test_reformed_regiment_marches_back_to_its_last_order():
+    w = World(Settings(monsters=0))
+    w.order_line(0, [0], 1000, 1200, 1200, 1200)
+    _march(w, 0)
+    w.reg_morale[0] = -1
+    for _ in range(90 * TICK_RATE):
+        w.step(DT)
+        if w.reg_state[0] == REG_LINE and not w.reg_moving[0]:
+            break
+    assert w.reg_state[0] == REG_LINE
+    assert abs(w.reg_cx[0] - 1100) < 1 and abs(w.reg_cy[0] - 1200) < 1
+
+
+def test_commanders_are_claimed_and_released():
+    w = World(Settings(monsters=0))
+    assert [w.claim_commander(n) for n in "abcde"] == [0, 1, 2, 3, None]
+    w.release_commander(1)
+    assert w.claim_commander("f") == 1
+    assert w.players() == ["a", "f", "c", "d"]
