@@ -46,7 +46,7 @@ function measure(now, dt) {
   }
 }
 
-const atlas = buildAtlas();
+const atlas = await buildAtlas();
 
 if (engine === 'pixi') {
   const { Application, Rectangle, Sprite, Texture } = await import('pixi.js');
@@ -70,8 +70,8 @@ if (engine === 'pixi') {
       const u = units[i];
       step(u, dt);
       const s = sprites[i];
-      s.x = u.x; s.y = u.y; s.rotation = u.rot;
-      s.texture = tex[frameIndex(u.k, u.o, Math.floor(t * 6 + i * 0.37) & 1)];
+      s.x = u.x; s.y = u.y;
+      s.texture = tex[frameIndex(u.k, u.o, ((Math.round(u.rot / (Math.PI / 4)) % 8) + 8) % 8, 1, t * 8 + i * 0.37)];
     }
     measure(now, dt);
   });
@@ -92,8 +92,7 @@ if (engine === 'pixi') {
         step(u, dt);
         const img = this.imgs[i];
         img.setPosition(u.x, u.y);
-        img.rotation = u.rot;
-        img.setFrame(frameIndex(u.k, u.o, Math.floor(t * 6 + i * 0.37) & 1));
+        img.setFrame(frameIndex(u.k, u.o, ((Math.round(u.rot / (Math.PI / 4)) % 8) + 8) % 8, 1, t * 8 + i * 0.37));
       }
       measure(performance.now(), dt);
     }

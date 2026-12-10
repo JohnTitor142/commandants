@@ -160,6 +160,12 @@ le QG tombe.
   partie (il reprend son commandant).
 
 ### Étape 2 : habillage (sprites CC0, animations, sons)
+**2a FAITE le 10/12/2026** : Puny Characters + MiniWorld (Shade, CC0, choisis avec l'utilisateur) ; soldats et
+gobelins/orcs en 8 directions (marche, attaque), gelée (ex-rat) et dragonnet (ex-chauve-souris, 4 directions) ;
+teinte d'équipe repeinte à la couleur du commandant. Banc : 20 000 sprites = 160 images/s (avant 156).
+Reste : 2b mort + cadavres cuits (images de mort déjà dans l'atlas : `DEATH`, `deathLength`), flèches et sorts
+visibles (protocole), décor MiniWorld (QG, casernes, mines, rochers), sons ; couleur d'équipe peu visible
+sur certains soldats (plumet seul).
 - Chercher des packs CC0 vue de dessus ou 3/4 avec marche, attaque et mort, et **présenter les candidats à
   l'utilisateur avant tout téléchargement** (nom, source, licence, taille).
 - Atlas réel à la place de `atlas.js` ; animation de mort ; cadavres et sang « cuits » dans une RenderTexture

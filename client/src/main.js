@@ -4,7 +4,7 @@
 //   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
-import { buildAtlas, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
+import { ANCHOR_Y, buildAtlas, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { connect } from './net.js';
 
@@ -16,9 +16,10 @@ await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoD
   resolution: Math.min(window.devicePixelRatio || 1, 2) });
 document.getElementById('game').appendChild(app.canvas);
 
-// --- Textures : un seul atlas, découpé en images
-const atlas = buildAtlas();
+// --- Textures : un seul atlas (packs CC0 recolorés), découpé en images ; pixel art = agrandi SANS lissage
+const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
+base.source.scaleMode = 'nearest';
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
@@ -102,7 +103,7 @@ function setup(h) {
   sprites = new Array(h.cap);
   for (let i = 0; i < h.cap; i++) {
     const s = new Sprite(textures[0]);
-    s.anchor.set(0.5);
+    s.anchor.set(0.5, ANCHOR_Y);
     s.visible = false;
     sprites[i] = s;
     unitsLayer.addChild(s);
@@ -501,13 +502,11 @@ app.ticker.add((ticker) => {
     s.visible = true;
     s.x = (px[id] + (x[id] - px[id]) * alpha) * scale;
     s.y = (py[id] + (y[id] - py[id]) * alpha) * scale;
-    s.rotation = (fl & 7) * (Math.PI / 4);
-    // Animation : décalée par unité pour éviter que toute la horde marche au pas
-    const phase = t * (anim === ANIM.ROUT ? 9 : 6) + id * 0.37;
-    let f = 0;
-    if (anim === ANIM.WALK || anim === ANIM.ROUT || k === 7) f = Math.floor(phase) & 1;
-    else if (anim === ANIM.ATTACK) f = Math.floor(phase * 0.7) & 1 ? 2 : 0;
-    s.texture = textures[frameIndex(k, owner, f)];
+    // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
+    // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
+    const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
+    const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
+    s.texture = textures[frameIndex(k, owner, fl & 7, a, t * fps + id * 0.37)];
     s.scale.set(KIND_SCALE[k]);
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);

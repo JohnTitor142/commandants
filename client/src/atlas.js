@@ -1,140 +1,183 @@
-// Planche de sprites PROVISOIRE dessinée en code (les vrais sprites viendront de packs CC0).
-// Vue de dessus, chaque personnage regarde vers la droite (+x) ; le moteur le fait tourner.
-// Une seule image (« atlas ») pour toutes les unités : la carte graphique les dessine en un seul lot.
+// Planche de sprites (« atlas ») construite au chargement à partir des packs CC0 de client/public/sprites
+// (voir client/public/sprites/CREDITS.md). Une seule image pour toutes les unités : la carte graphique les dessine
+// en un seul lot.
+//
+// Les sprites ne tournent plus : chaque planche contient une ligne d'images PAR DIRECTION (8 pour Puny Characters,
+// 4 pour le dragonnet, 1 pour la gelée) ; on affiche celle qui est la plus proche de l'orientation envoyée par le
+// serveur (3 bits, d8 : 0 = droite, 2 = bas, 4 = gauche, 6 = haut, comme atan2 avec y vers le bas).
+//
+// Couleur des commandants : chaque soldat existe en deux couleurs dans le pack (ex. Soldier-Blue / Soldier-Red) ;
+// les pixels qui diffèrent entre les deux sont la « teinte d'équipe » (plumet, cape…), qu'on repeint à la couleur
+// du commandant en gardant la luminosité (ombres et reflets conservés).
 
-export const FRAME = 40;
-export const FRAMES = 3;                       // 0, 1 = marche ; 2 = attaque
 export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
-export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Rat', 'Gobelin', 'Orc', 'Chauve-souris'];
-export const KIND_SCALE = [0.8, 0.8, 0.8, 0.8, 0.55, 0.75, 1.2, 0.9];
+export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet'];
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85];
+/** Point d'accroche vertical dans l'image (le personnage n'occupe pas le centre exact de sa case de 32 px). */
+export const ANCHOR_Y = 0.42;
+/** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). */
+export const DEATH = 4;
 
-const SKIN = '#e8c39e';
+const CELL = 32;
+let base = [];   // base[kind][owner] = index de la première image de la feuille de ce type (et de ce commandant)
 
-function soldier(ctx, kind, color, f) {
-  const step = f === 1 ? 3 : f === 0 ? -3 : 0;
-  // pieds (marche)
-  ctx.fillStyle = '#3b2a1a';
-  ctx.beginPath(); ctx.ellipse(2 + step, -6, 4, 2.5, 0, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(2 - step, 6, 4, 2.5, 0, 0, 7); ctx.fill();
-  // corps / épaules aux couleurs du commandant
-  ctx.fillStyle = color;
-  ctx.strokeStyle = '#111';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  if (kind === 3) ctx.ellipse(-1, 0, 9, 10, 0, 0, 7);          // robe du mage
-  else ctx.ellipse(0, 0, 6.5, 10, 0, 0, 7);
-  ctx.fill(); ctx.stroke();
-  const atk = f === 2 ? 6 : 0;
-  ctx.lineCap = 'round';
-  if (kind === 0) {           // épéiste : bouclier + épée
-    ctx.fillStyle = '#8a8f98';
-    ctx.beginPath(); ctx.ellipse(4, -9, 3, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#d9dde3'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(3, 8); ctx.lineTo(13 + atk, 8 - atk * 0.6); ctx.stroke();
-  } else if (kind === 1) {    // lancier : longue lance
-    ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-6, 6); ctx.lineTo(16 + atk, 6); ctx.stroke();
-    ctx.fillStyle = '#d9dde3';
-    ctx.beginPath(); ctx.moveTo(16 + atk, 3.5); ctx.lineTo(21 + atk, 6); ctx.lineTo(16 + atk, 8.5); ctx.fill();
-  } else if (kind === 2) {    // archer : arc
-    ctx.strokeStyle = '#7a4a1e'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(4, 0, 9, -1.2, 1.2); ctx.stroke();
-    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.8;
-    ctx.beginPath(); ctx.moveTo(4 + 9 * Math.cos(-1.2), 9 * Math.sin(-1.2));
-    ctx.lineTo(f === 2 ? -2 : 4, 0); ctx.lineTo(4 + 9 * Math.cos(1.2), 9 * Math.sin(1.2)); ctx.stroke();
-  } else {                    // mage : bâton et orbe lumineux
-    ctx.strokeStyle = '#6b4b2a'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-4, 8); ctx.lineTo(12, 8); ctx.stroke();
-    ctx.fillStyle = f === 2 ? '#e0f2ff' : '#7dd3fc';
-    ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = f === 2 ? 10 : 5;
-    ctx.beginPath(); ctx.arc(13, 8, f === 2 ? 4 : 3, 0, 7); ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-  // tête (casque pour les soldats de mêlée, capuche pour le mage)
-  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2;
-  ctx.fillStyle = kind <= 1 ? '#9aa1ab' : kind === 3 ? color : SKIN;
-  ctx.beginPath(); ctx.arc(1, 0, 4.5, 0, 7); ctx.fill(); ctx.stroke();
+// Puny Characters (Shade, CC0) : 24 colonnes x 8 lignes. Lignes = directions, en partant de « bas » puis dans le
+// sens inverse des aiguilles d'une montre à l'écran (bas, bas-droite, droite, haut-droite, haut…).
+// Colonnes : 0-3 marche (0-1 au repos), 4-7 épée, 8-11 arc, 12-14 bâton, 15-18 lancer, 19-20 blessé, 21-23 mort.
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const puny = (attack) => ({ cols: 24, rows: 8, dirs: 8, idle: [0, 1], walk: range(0, 3), attack, death: range(21, 23) });
+
+/** Une entrée par type d'unité (index = type envoyé par le serveur). */
+const KINDS = [
+  { ...puny(range(4, 7)), src: 'Soldier-Blue', alt: 'Soldier-Red' },   // épéiste
+  { ...puny(range(4, 7)), src: 'Warrior-Blue', alt: 'Warrior-Red' },   // lancier
+  { ...puny(range(8, 11)), src: 'Archer-Green', alt: 'Archer-Purple' }, // archer
+  { ...puny(range(12, 14)), src: 'Mage-Cyan', alt: 'Mage-Red' },       // mage
+  // Gelée (Puny, 15 images sur une ligne, une seule direction) : 0-5 saut, 10-14 éclatement
+  { src: 'Slime', cols: 15, rows: 1, dirs: 1, idle: [0, 1], walk: range(0, 5), attack: range(3, 5), death: range(10, 14) },
+  { ...puny(range(4, 7)), src: 'Orc-Peon-Red' },                        // gobelin
+  { ...puny(range(4, 7)), src: 'Orc-Grunt' },                           // orc
+  // Dragonnet (MiniWorld, Shade, CC0) : 4 colonnes ; lignes 0-3 vol (bas, haut, gauche, droite), 4-7 attaque
+  { src: 'RedDragon', cols: 4, rows: 8, dirs: 4, idle: range(0, 3), walk: range(0, 3), attack: [0, 1], attackRow: 4,
+    death: [0] },
+];
+const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
+
+/** Ligne de la planche pour l'orientation d8 du serveur. */
+function dirRow(k, d8) {
+  if (k.dirs === 8) return (2 - d8) & 7;
+  if (k.dirs === 4) return DRAGON_ROW[((d8 + 1) >> 1) & 3];
+  return 0;
 }
 
-function monster(ctx, kind, f) {
-  const step = f === 1 ? 2.5 : f === 0 ? -2.5 : 0;
-  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-  if (kind === 4) {           // rat
-    ctx.strokeStyle = '#c48b8b'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(-8, 0); ctx.quadraticCurveTo(-14, step * 2, -18, step); ctx.stroke();
-    ctx.fillStyle = '#6b5446'; ctx.strokeStyle = '#111';
-    ctx.beginPath(); ctx.ellipse(0, 0, 10, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(10 + (f === 2 ? 3 : 0), 0, 5, 3.5, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#ff3b3b';
-    ctx.fillRect(12 + (f === 2 ? 3 : 0), -2, 1.5, 1.5); ctx.fillRect(12 + (f === 2 ? 3 : 0), 1, 1.5, 1.5);
-  } else if (kind === 5) {    // gobelin : petit, vert, grandes oreilles, dague
-    ctx.fillStyle = '#2f2418';
-    ctx.beginPath(); ctx.ellipse(1 + step, -5, 3, 2, 0, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(1 - step, 5, 3, 2, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#5b7a2e';
-    ctx.beginPath(); ctx.ellipse(0, 0, 6, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(3, 7); ctx.lineTo(10 + (f === 2 ? 6 : 0), 7); ctx.stroke();
-    ctx.fillStyle = '#7fa33d'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(0, -3); ctx.lineTo(-4, -11); ctx.lineTo(3, -4); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(-4, 11); ctx.lineTo(3, 4); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(1, 0, 4, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#ffd400'; ctx.fillRect(3, -2, 1.5, 1.5); ctx.fillRect(3, 1, 1.5, 1.5);
-  } else if (kind === 6) {    // orc : massif, défenses, hache
-    ctx.fillStyle = '#2a1d12';
-    ctx.beginPath(); ctx.ellipse(2 + step, -8, 5, 3, 0, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(2 - step, 8, 5, 3, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#3d5a2a';
-    ctx.beginPath(); ctx.ellipse(0, 0, 9, 14, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#5a3b22';                                 // épaulières de cuir
-    ctx.beginPath(); ctx.arc(0, -11, 4, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 11, 4, 0, 7); ctx.fill(); ctx.stroke();
-    const sw = f === 2 ? 1 : 0;                                // hache (levée en attaque)
-    ctx.strokeStyle = '#5a3b22'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(2, 12); ctx.lineTo(16 + sw * 4, 12 - sw * 10); ctx.stroke();
-    ctx.fillStyle = '#9aa1ab'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(16 + sw * 4, 12 - sw * 10, 4.5, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#4e7335'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.arc(3, 0, 5.5, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#f1ead0';
-    ctx.beginPath(); ctx.moveTo(7, -2.5); ctx.lineTo(11, -3.5); ctx.lineTo(7.5, -1); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(7, 2.5); ctx.lineTo(11, 3.5); ctx.lineTo(7.5, 1); ctx.fill();
-  } else {                    // chauve-souris : ailes qui battent
-    const span = f === 1 ? 7 : f === 0 ? 15 : 12;
-    ctx.fillStyle = '#4a2a5a';
-    for (const s of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-4, s * span); ctx.lineTo(-1, s * (span - 4));
-      ctx.lineTo(2, s * span); ctx.lineTo(4, s * 3); ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
-    ctx.fillStyle = '#2b1838';
-    ctx.beginPath(); ctx.ellipse(0, 0, 6, 4, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#ff3b3b'; ctx.fillRect(4, -2, 1.5, 1.5); ctx.fillRect(4, 1, 1.5, 1.5);
-  }
+function loadImage(name) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`sprite introuvable : ${name}`));
+    img.src = `${import.meta.env.BASE_URL}sprites/${name}.png`;
+  });
 }
 
-/** Dessine l'atlas. Lignes : 4 types de soldats x 4 commandants, puis 4 monstres ; colonnes : 3 images. */
-export function buildAtlas() {
-  const rows = 16 + 4;
+function pixels(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, img.width, img.height);
+}
+
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  if (s === 0) return [l * 255, l * 255, l * 255];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const f = (t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255];
+}
+
+/** Repeint en couleur `hex` les pixels de `a` qui diffèrent de `b` (la teinte d'équipe du pack). */
+function recolor(a, b, hex) {
+  const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
+  const [h, s] = hexToHsl(hex);
+  const d = out.data;
+  const o = b.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    if (d[i] === o[i] && d[i + 1] === o[i + 1] && d[i + 2] === o[i + 2]) continue;
+    const max = Math.max(d[i], d[i + 1], d[i + 2]) / 255;
+    const min = Math.min(d[i], d[i + 1], d[i + 2]) / 255;
+    // luminosité d'origine, un peu relevée : les teintes du pack sont sombres et les couleurs doivent se lire
+    const l = Math.min(0.85, ((max + min) / 2) * 1.15 + 0.05);
+    const [r, g, bl] = hslToRgb(h, Math.max(s, 0.6), l);
+    d[i] = r;
+    d[i + 1] = g;
+    d[i + 2] = bl;
+  }
+  return out;
+}
+
+/**
+ * Charge les planches et compose l'atlas. Retourne { canvas, frames } ; `frames` = rectangles des images,
+ * à indexer avec frameIndex().
+ */
+export async function buildAtlas() {
+  const names = [...new Set(KINDS.flatMap((k) => [k.src, k.alt].filter(Boolean)))];
+  const imgs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await loadImage(n)])));
+
+  // Une « feuille » = une planche, recolorée pour un commandant (soldats : 4 feuilles) ou telle quelle (monstres).
+  // Rangement : cases de 768 x 256 sur 2 colonnes, puis les petites planches sur une dernière bande.
+  const sheets = [];
+  KINDS.forEach((k, kind) => {
+    if (k.alt) {
+      const a = pixels(imgs[k.src]);
+      const b = pixels(imgs[k.alt]);
+      for (let owner = 0; owner < 4; owner++) sheets.push({ kind, owner, k, data: recolor(a, b, OWNER_COLORS[owner]) });
+    } else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
+  });
+  const big = sheets.filter((s) => s.k.cols === 24);
+  const small = sheets.filter((s) => s.k.cols !== 24);
+  const bigRows = Math.ceil(big.length / 2);
+  big.forEach((s, i) => { s.x = (i & 1) * 768; s.y = (i >> 1) * 256; });
+  let sx = 0;
+  for (const s of small) { s.x = sx; s.y = bigRows * 256; sx += (s.k.cols + 1) * CELL; }
+
   const canvas = document.createElement('canvas');
-  canvas.width = FRAME * FRAMES;
-  canvas.height = FRAME * rows;
+  canvas.width = 768 * 2;
+  canvas.height = bigRows * 256 + Math.max(...small.map((s) => s.k.rows * CELL));
   const ctx = canvas.getContext('2d');
   const frames = [];
-  for (let row = 0; row < rows; row++) {
-    for (let f = 0; f < FRAMES; f++) {
-      ctx.save();
-      ctx.translate(f * FRAME + FRAME / 2, row * FRAME + FRAME / 2);
-      if (row < 16) soldier(ctx, row >> 2, OWNER_COLORS[row & 3], f);
-      else monster(ctx, 4 + row - 16, f);
-      ctx.restore();
-      frames.push({ x: f * FRAME, y: row * FRAME, w: FRAME, h: FRAME });
+  base = [];
+  for (const s of sheets) {
+    if (s.data) ctx.putImageData(s.data, s.x, s.y);
+    else ctx.drawImage(s.img, s.x, s.y);
+    (base[s.kind] ||= [])[s.owner] = frames.length;
+    for (let r = 0; r < s.k.rows; r++) {
+      for (let c = 0; c < s.k.cols; c++) frames.push({ x: s.x + c * CELL, y: s.y + r * CELL, w: CELL, h: CELL });
     }
   }
   return { canvas, frames };
 }
 
-/** Index de l'image dans `frames` pour un type d'unité, un commandant et une image d'animation. */
-export function frameIndex(kind, owner, f) {
-  const row = kind < 4 ? kind * 4 + owner : 16 + kind - 4;
-  return row * FRAMES + f;
+/**
+ * Index de l'image dans `frames`.
+ * @param kind type d'unité ; @param owner commandant (ignoré pour les monstres) ; @param d8 orientation (0-7)
+ * @param anim ANIM du protocole (0 repos, 1 marche, 2 attaque, 3 déroute) ou DEATH
+ * @param phase compteur qui avance avec le temps (sa partie entière choisit l'image de l'animation)
+ */
+export function frameIndex(kind, owner, d8, anim, phase) {
+  const k = KINDS[kind];
+  const b = base[kind];
+  const first = b[owner] ?? b[0];
+  const seq = anim === DEATH ? k.death : anim === 2 ? k.attack : anim === 0 ? k.idle : k.walk;
+  // la mort s'arrête sur sa dernière image (le cadavre) ; les autres animations bouclent
+  const i = anim === DEATH ? Math.min(Math.floor(phase), seq.length - 1) : Math.floor(phase) % seq.length;
+  let row = dirRow(k, d8);
+  if (anim === 2 && k.attackRow) row += k.attackRow;
+  return first + row * k.cols + seq[i];
+}
+
+/** Nombre d'images de l'animation de mort (pour savoir quand elle est finie). */
+export function deathLength(kind) {
+  return KINDS[kind].death.length;
 }
