@@ -73,8 +73,15 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   `Settings(waves=0)` = ancienne horde sans fin (tests de mécanique, banc par défaut). Variables : `WAVES`,
   `DIFFICULTY`. Correctifs trouvés en simulant : les volants ignorent la poussée de foule et la mêlée frappe un
   volant qui la mord (sinon une chauve-souris restait intouchable et la vague ne finissait jamais).
-  Partie IA complète (`tools.bench --waves 20 --seconds 2400`) : DÉFAITE à la vague 9 en ~16 min, 24 régiments
-  perdus ; les IA du centre gardent 3 000 à 6 000 or sans le dépenser -> 1e-2.
+- IA ET RENFORTS (étape 1e-2, 10/12) : `reinforce(owner, regs)` / message `{"t":"reinforce","regs"}` / bouton
+  « Compléter » : les soldats manquants (prix d'un régiment au prorata, 5 à 7,5 or) sortent un par un de la caserne
+  de leur type et rejoignent le régiment en ligne (remboursés s'il se débande avant). IA, une fois ses postes
+  remplis : complète ses régiments entamés (>= 8 manquants, les plus faibles d'abord), puis, riche (>= 800 or),
+  achète 2 régiments d'archers de GARDE DU QG (demi-cercle derrière le QG, contre les volants), puis des mines
+  (flancs compris si riche). Réglages : vagues de volants à 35 % de chauves-souris, chauve-souris = 2 PV de QG.
+  Partie IA complète (`tools.bench --waves 20 --seconds 2400`) : défaite à la vague 9 (1e-1) -> **vague 16**
+  (~32 min, QG intact jusqu'à la vague 14) ; les joueurs doivent faire la différence pour atteindre la vague 20.
+  Reste : l'IA du centre accumule de l'or (jusqu'à ~12 000) car elle bute sur le plafond de 10 régiments.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

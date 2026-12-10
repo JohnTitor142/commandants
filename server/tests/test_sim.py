@@ -600,7 +600,7 @@ def test_waves_grow_and_change_composition():
     plain = [sizes[n - 1] for n in range(1, 21) if n % 5 not in (0, 4)]
     assert plain == sorted(plain) and plain[0] < plain[-1]          # la difficulté croît
     assert wave_plan(5)[0] == "Nuée" and wave_plan(5)[2][0] > 0.8    # nuée de rats
-    assert wave_plan(4)[0] == "Volants" and wave_plan(4)[2][3] >= 0.5
+    assert wave_plan(4)[0] == "Volants" and wave_plan(4)[2][3] >= 0.3
     assert wave_plan(3, difficulty=2.0)[1] == 2 * wave_plan(3)[1]
     for n in range(1, 21):
         assert wave_plan(n)[2].sum() == pytest.approx(1.0)
@@ -676,3 +676,61 @@ def test_bats_fly_over_the_crowd_to_the_hq():
         w.step(DT)
     bats = w.alive & (w.kind == BAT)                                 # (sa place a pu être reprise par une recrue)
     assert not (bats & (w.x > x0 - 300)).any()                       # elle a passé la ligne ou elle est morte
+
+
+# ---------------------------------------------------------------- étape 1e-2 : renforts, IA qui dépense
+def test_reinforcing_a_regiment_brings_recruits_from_its_barracks():
+    from app.sim import REG_COST
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    r = 0
+    w.hp[np.flatnonzero(w.alive & (w.reg == r))[:10]] = -1          # 10 morts
+    w.step(DT)
+    w.reg_morale[r] = 100
+    w.gold[0] = 1000
+    assert w.reinforce(0, [r, 99, 6]) == 10                          # 99 : invalide ; 6 : pas à ce commandant
+    assert w.gold[0] == pytest.approx(1000 - 10 * REG_COST[w.reg_kind[r]] / REG_SIZE)
+    assert w.reinforce(0, [r]) == 0                                  # déjà commandés
+    for _ in range(15 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_alive[r] == REG_SIZE and w.reg_state[r] == REG_LINE and not w.reg_todo[r]
+
+
+def test_reinforcements_not_yet_out_are_refunded_if_the_regiment_routs():
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    w.hp[np.flatnonzero(w.alive & (w.reg == 0))[:20]] = -1
+    w.step(DT)
+    w.reg_morale[0] = 100
+    w.gold[0] = 1000
+    w.reinforce(0, [0])
+    w.reg_morale[0] = -1
+    w.step(DT)
+    assert w.reg_state[0] == REG_ROUT and w.gold[0] > 1000 - 2 * 5  # au plus 1 ou 2 sortis avant la déroute
+
+
+def test_ai_spends_its_gold_reinforcing_its_weakest_regiment():
+    w = World(Settings(monsters=0, waves=0))
+    r = 7                                                            # lanciers du commandant 1 (IA)
+    w.hp[np.flatnonzero(w.alive & (w.reg == r))[:15]] = -1
+    w.vacant[1] = []                                                 # réserves déjà achetées
+    w.gold[1] = 500
+    for _ in range(TICK_RATE):
+        w.step(DT)
+    w.reg_morale[r] = 100
+    for _ in range(15 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_alive[r] == REG_SIZE and w.gold[1] < 500
+
+
+def test_a_rich_ai_buys_archers_to_guard_the_hq():
+    from app.sim import AI_GUARDS, ARCHER, GUARD_R
+    w = World(Settings(monsters=0, waves=0))
+    w.gold[1:] = 5000
+    for _ in range(60 * TICK_RATE):
+        w.step(DT)
+    assert w.guards[1:].tolist() == [AI_GUARDS] * 3 and w.guards[0] == 0     # le commandant 0 n'est pas riche
+    near = (w.reg_state == REG_LINE) & (np.hypot(w.reg_cx - BASE_X, w.reg_cy - BASE_Y) < GUARD_R + 5)
+    assert (w.reg_kind[near] == ARCHER).sum() >= 3 * AI_GUARDS - 1             # (le dernier peut encore marcher)
+    used = w.reg_state != REG_EMPTY
+    assert max(int((used & (w.reg_owner == o)).sum()) for o in range(4)) <= 10

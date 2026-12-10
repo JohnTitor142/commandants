@@ -44,5 +44,11 @@ class BuildMsg(_Msg):
     dep: Annotated[int, Field(ge=0, le=63)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg
+class ReinforceMsg(_Msg):
+    """Compléter les régiments choisis avec des recrues de leur caserne (payant)."""
+    t: Literal["reinforce"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+
+
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

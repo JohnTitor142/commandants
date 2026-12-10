@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from .models import BuildMsg, FormMsg, JoinMsg, LineMsg, RecruitMsg, client_msg
+from .models import BuildMsg, FormMsg, JoinMsg, LineMsg, RecruitMsg, ReinforceMsg, client_msg
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
@@ -157,6 +157,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 world.build_mine(owner, msg.dep)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.mines_state()))
+            elif isinstance(msg, ReinforceMsg) and owner is not None:
+                world.reinforce(owner, msg.regs)
+                await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, FormMsg) and owner is not None:
                 world.form(owner)
                 await ws.send_text(dumps(world.player_state(owner)))

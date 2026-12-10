@@ -232,9 +232,14 @@ function buildEco() {
       ${KIND_NAMES[k]}s · ${info.costs[k]}</button>`).join('')}</div>
     <div class="row"><span class="small" id="depot"></span>
       <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button></div>
+    <div class="row"><button id="reinforce" title="Faire venir des recrues de la caserne pour compléter les régiments choisis (prix d’un régiment au prorata)">Compléter</button></div>
     <div class="row"><span class="small" id="dep">Mines : cliquez sur un gisement d’or</span>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button></div>`;
   document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+  document.getElementById('reinforce').addEventListener('click', () => {
+    const regs = reinforceTargets().map((r) => r.id);
+    if (regs.length) net.send({ t: 'reinforce', regs });
+  });
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   for (const b of eco.querySelectorAll('button[data-kind]')) {
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: Number(b.dataset.kind) }));
@@ -277,6 +282,22 @@ function updateEco() {
 }
 const fmt = (v) => String(v).replace('.', ',');
 
+// Régiments choisis qu'on peut compléter (en ligne, à qui il manque des soldats) et prix total
+function reinforceTargets() {
+  if (!state) return [];
+  return [...selected].map((i) => state.regById[i]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE
+    && info.reg_size - r.alive - r.pool > 0);
+}
+function updateReinforce() {
+  const b = document.getElementById('reinforce');
+  if (!b || !info) return;
+  const regs = reinforceTargets();
+  const cost = regs.reduce((a, r) => a + ((info.reg_size - r.alive - r.pool) * info.costs[r.kind === 255 ? 0 : r.kind]) / info.reg_size, 0);
+  const n = regs.reduce((a, r) => a + info.reg_size - r.alive - r.pool, 0);
+  b.textContent = n ? `Compléter : ${n} soldats · ${Math.ceil(cost)}` : 'Compléter (choisir des régiments entamés)';
+  b.disabled = !n || !mine || mine.gold < 1;
+}
+
 // --- Partie : vague en cours, PV du QG (panneau) ; compte à rebours et écran de fin (bandeau au centre)
 const waveEl = document.getElementById('wave');
 const banner = document.getElementById('banner');
@@ -317,6 +338,7 @@ function updateHud(now) {
   const others = players.map((n, i) => (n && i !== me ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}</span>` : null))
     .filter(Boolean);
   for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
+  updateReinforce();
   const sel = [...selected].map((i) => state.regById[i]);
   const selTxt = sel.length ? sel.map((r) => `${r.kind === 255 ? 'Mixte' : KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
     + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';

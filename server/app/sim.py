@@ -99,12 +99,17 @@ WAVE_PAUSE = 15.0              # s entre deux vagues
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
 BASE_HP = 300.0                # points de vie du QG
-BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 3.0])   # PV de QG perdus par monstre arrivé (par type)
+BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0])   # PV de QG perdus par monstre arrivé (par type)
 PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
 MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
-AI_MINE_RANGE = 900.0          # px : l'IA ne construit que sur les gisements à moins de cette distance du QG
+AI_MINE_RANGE = 900.0          # px : l'IA ne construit que sur les gisements à moins de cette distance du QG...
+AI_RICH = 800.0                # ... sauf si elle a au moins cet or : elle va alors jusqu'aux flancs
+AI_MINE_RANGE_RICH = 1400.0
+AI_GUARDS = 2                  # régiments d'archers de la garde du QG qu'une IA riche achète (contre les volants)
+GUARD_R = BASE_R + 160         # px : demi-cercle de la garde, derrière le QG (côté opposé à la horde)
+AI_REINFORCE_AT = 8            # l'IA complète un régiment à qui il manque au moins 8 soldats
 AI_REFORM_AT = 20              # l'IA reforme dès que son dépôt compte 20 survivants
 MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régiment n'a son centre à moins de 70 px
 
@@ -379,7 +384,7 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     if n % 5 == 0:
         name, count, w = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05, 0.0])
     elif n % 5 == 4:
-        name, w = "Volants", np.array([0.25, 0.15, 0.10, 0.50])
+        name, w = "Volants", np.array([0.30, 0.25, 0.10, 0.35])
     return name, int(round(count * difficulty)), w / w.sum()
 
 
@@ -389,6 +394,14 @@ def _reserve_post(owner: int, i: int) -> tuple:
     ang = (((owner + (i + 0.5) / len(AI_RESERVE)) / OWNERS) - 0.5) * 2.0 * 1.15
     return (BASE_X + RESERVE_R * math.cos(ang), BASE_Y + RESERVE_R * math.sin(ang) * 1.6, ang * 0.7, FILES,
             AI_RESERVE[i], True)
+
+
+def _guard_post(owner: int, i: int) -> tuple:
+    """i-e poste de la garde du QG d'un commandant : demi-cercle derrière le QG (ouest), face à la horde (est).
+    Un poste de la LIGNE (réserve = False) : un régiment de garde perdu est remplacé en priorité."""
+    g = owner * AI_GUARDS + i
+    ang = math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
+    return (BASE_X + GUARD_R * math.cos(ang), BASE_Y + GUARD_R * math.sin(ang), 0.0, MUSTER_FILES, ARCHER, False)
 
 
 def _muster(owner: int, kind: int) -> tuple[float, float, float]:
@@ -495,6 +508,7 @@ class World:
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
         self.vacant: list[list[tuple]] = [[_reserve_post(o, i) for i in range(len(AI_RESERVE))]
                                           for o in range(OWNERS)]
+        self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
         self.mustering = np.full((OWNERS, 4), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
@@ -1068,6 +1082,30 @@ class World:
         return {"t": "mines", "mines": [[int(o), int(round(100 * h / MINE_HP))]
                                         for o, h in zip(self.mine_owner, self.mine_hp, strict=True)]}
 
+    def reinforce(self, owner: int, regs: list[int]) -> int:
+        """Compléter des régiments entamés : les soldats manquants (prix d'un régiment au prorata) sortent un par un
+        de la caserne de leur type et rejoignent le régiment là où il est. Un mixte est complété avec son type
+        majoritaire. Autant que l'or le permet, dans l'ordre donné ; renvoie le nombre de soldats commandés."""
+        total = 0
+        for r in dict.fromkeys(regs):
+            if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE):
+                continue
+            missing = REG_SIZE - int(self.reg_alive[r]) - len(self.reg_todo[r])
+            k = int(self.reg_kind[r])
+            unit = REG_COST[k] / REG_SIZE
+            n = min(missing, int(self.gold[owner] // unit))
+            if n <= 0:
+                continue
+            self.gold[owner] -= n * unit
+            if not self.reg_todo[r]:
+                bx, by, _, _ = self.barracks[owner * 4 + k]
+                self.reg_door[r] = (bx, by)
+                self.reg_interval[r] = BARRACKS_SPAWN
+                self.reg_timer[r] = 0.0
+            self.reg_todo[r] += [k] * n
+            total += n
+        return total
+
     def recruit(self, owner: int, kind: int) -> bool:
         """Commander un régiment de `kind` (0 épéistes, 1 lanciers, 2 archers, 3 mages) : payé tout de suite, il
         sortira de sa caserne dès qu'elle est libre. Refusé sans assez d'or, file pleine ou plafond de régiments."""
@@ -1224,11 +1262,28 @@ class World:
             for post in self.vacant[owner][pending:]:
                 if not self.recruit(owner, post[4]):
                     break
-            # Rien à remplacer : une mine sur le gisement libre le plus proche du QG (s'il est assez à l'abri)
-            if not self.vacant[owner] and not pending and self.gold[owner] >= MINE_COST:
+            if self.vacant[owner] or pending:
+                continue
+            # Rien à remplacer : compléter les régiments les plus entamés...
+            mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving
+                                  & (REG_SIZE - self.reg_alive >= AI_REINFORCE_AT))
+            mine = [int(r) for r in mine[np.argsort(self.reg_alive[mine], kind="stable")] if not self.reg_todo[r]]
+            if mine:
+                self.reinforce(owner, mine)
+                continue
+            # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
+            used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
+            if (self.guards[owner] < AI_GUARDS and used < MAX_REGS_PER_OWNER
+                    and self.gold[owner] >= AI_RICH + REG_COST[ARCHER]):
+                self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner])))
+                self.guards[owner] += 1
+                continue
+            # ... puis une mine sur le gisement libre le plus proche du QG (à l'abri, ou sur les flancs si riche)
+            if self.gold[owner] >= MINE_COST:
+                reach = AI_MINE_RANGE_RICH if self.gold[owner] >= AI_RICH else AI_MINE_RANGE
                 free = np.flatnonzero(self.mine_owner < 0)
                 d = np.hypot(self.dep[free, 0] - BASE_X, self.dep[free, 1] - BASE_Y)
-                if len(free) and d.min() < AI_MINE_RANGE:
+                if len(free) and d.min() < reach:
                     self.build_mine(owner, int(free[np.argmin(d)]))
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0)):
@@ -1370,13 +1425,20 @@ class World:
         # Moral à zéro : déroute
         broke = line & (self.reg_morale <= 0)
         self.reg_state[broke] = REG_ROUT
+        for r in np.flatnonzero(broke):                      # renforts pas encore sortis : remboursés
+            if self.reg_todo[r]:
+                k = int(self.reg_kind[r])
+                self.gold[self.reg_owner[r]] += len(self.reg_todo[r]) * REG_COST[k] / REG_SIZE
+                self.reg_todo[r] = []
         # Plus personne sur le terrain (déroute terminée, ou anéanti) : le régiment disparaît ; ses rescapés sont au
         # dépôt de survivants de son commandant
         for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line)):
             self._free_regiment(int(r))
         self._update_recruits()
-        # Rassemblement : les recrues (ou les survivants reformés) sortent une par une et prennent leur place
-        for r in np.flatnonzero(self.reg_state == REG_REFORM):
+        # Rassemblement : les recrues (ou les survivants reformés, ou les renforts d'un régiment en ligne) sortent une
+        # par une et prennent leur place
+        filling = np.array([bool(t) for t in self.reg_todo]) & (self.reg_state == REG_LINE)
+        for r in np.flatnonzero((self.reg_state == REG_REFORM) | filling):
             self.reg_timer[r] -= dt
             todo = self.reg_todo[r]
             while self.reg_timer[r] <= 0 and todo:
@@ -1389,7 +1451,7 @@ class World:
                 self.reg_alive[r] += 1
                 self.reg_timer[r] += self.reg_interval[r]
             self.reg_pool[r] = len(todo)
-            if not todo:
+            if not todo and self.reg_state[r] == REG_REFORM:
                 self.reg_state[r] = REG_LINE                 # au complet : il attend les ordres
                 self.reg_morale[r] = self.reg_max_morale[r]
                 self.mustering[self.mustering == r] = -1

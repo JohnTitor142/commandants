@@ -136,10 +136,10 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
 - **Tests** : un coup de dos coûte plus de moral qu'un coup de face ; panique en chaîne bornée ; bonus de charge
   seulement après une course.
 
-### Étape 1e : vagues, défaite, IA des commandants — 1e-1 FAITE le 10/12/2026 (vagues, QG, fin, nouvelle partie)
-Reste **1e-2, IA des commandants** : dépenser l'or accumulé (renforts, réserves supplémentaires, mines), renforcer
-le secteur qui faiblit, escorter ses mines ; puis rejouer `tools.bench --waves 20` (aujourd'hui : défaite à la
-vague 9) et régler la difficulté. Choix de la race reporté à l'étape 4 (une seule race pour l'instant).
+### Étape 1e : vagues, défaite, IA des commandants — FAITE le 10/12/2026 (1e-1 vagues / fin ; 1e-2 renforts / IA)
+Partie IA seule : défaite à la vague 16 (~32 min). Restes : l'IA riche bute sur le plafond de 10 régiments (or
+inutilisé : don aux joueurs ? plafond plus haut ?) ; elle n'escorte pas ses mines (elle ne bâtit qu'à l'abri ou
+sur les flancs) ; pas de boss ; reconnexion d'un joueur à son commandant (étape 3). Choix de la race : étape 4.
 **But** : une vraie partie, avec un début, une progression et une fin : **20 vagues** puis victoire, défaite si
 le QG tombe.
 - Vagues composées (nuée, volants, tanks, boss toutes les N vagues), courte pause entre les vagues, difficulté
