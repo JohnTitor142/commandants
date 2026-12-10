@@ -22,7 +22,10 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : étape 1c = casernes, or, survivants (10/12/2026, pas encore poussé ; 1b en ligne)
+## Où on en est : v1 jouable — étapes 0 à 1e + 1d faites et EN LIGNE (`de6165b`, 10/12/2026)
+Une partie = 20 vagues contre un QG de 300 PV ; IA seule : défaite à la vague 14. Prochaine étape conseillée :
+**2, habillage** (sprites CC0 : montrer les candidats avant tout téléchargement ; flèches et sorts visibles),
+sinon 3 (comptes, reconnexion). Détail des étapes ci-dessous (ordre chronologique) et dans docs/ROADMAP.md.
 - Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres sont tenus par une IA minimale.
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face

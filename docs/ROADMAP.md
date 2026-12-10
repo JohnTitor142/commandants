@@ -24,7 +24,7 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 | Moral | À zéro, déroute désordonnée et incontrôlable vers le QG, puis reformation en régiment **pur** ou **mixte** (le mixte est moins bon en moral et en manœuvre) |
 | Dépôt | On garde le nom « commandants », le dépôt GitHub, la CI et l'application Coolify. Le RTS 3 contre 3 abandonné reste dans l'historique git (jusqu'à `796da0a`) |
 
-### Ce qui existe (commit `f329ee4`, en ligne)
+### Ce qui existe (commit `de6165b`, EN LIGNE le 10/12/2026 — tout est poussé)
 - **Étape 0, mesure** : 4 commandants × 6 régiments de 40 soldats (épéiste, lancier, archer, mage) contre une horde
   de 2 000 monstres (rat, gobelin, orc, chauve-souris volante), réalimentée en continu. Mesures sur le PC de dev :
   serveur ~5 ms par pas (budget 50 ms), ~48 Ko/s par joueur, ~165 images/s à 2 900 unités.
@@ -34,11 +34,16 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 - **Étape 1b, mouvement crédible** (commits `a580af0` à `6b441c8`, PAS encore poussés) : horde multi-sources
   lissée qui s'écrase sur le front, mur des lignes, régiments solides qui se contournent et contournent les
   rochers, IA qui bouche les brèches. 980 -> ~10 monstres au QG en 2 min (banc). EN LIGNE (`f9c8055`).
-- **Étape 1c, casernes / or / survivants** (commits `2dc50f7` à `f49d172`, PAS encore poussés) : régiments
+- **Étape 1c, casernes / or / survivants** (commits `2dc50f7` à `f49d172`, en ligne) : régiments
   dynamiques (64 places), or partagé entre frappeurs, 4 casernes par commandant, recrutement en file, dépôt de
   survivants et reformation pure / mixte, IA qui remplace ses régiments perdus. Détail dans CLAUDE.md.
 - **Équilibrage + étape 1c-bis, mines** (10/12/2026) : réserve IA qui bouche toute brèche (fuites au QG 54 -> ~5) ;
   6 gisements, mines à construire (revenu / s) que la horde attaque. Détail dans CLAUDE.md.
+- **Étape 1e, une vraie partie** (`fa45437`, `bd011fa`) : 20 vagues, PV du QG, défaite / victoire, nouvelle partie ;
+  renforts « Compléter » ; IA qui dépense (renforts, garde du QG, mines). `tools.bench --waves 20 --seconds 2400`
+  joue une partie IA complète (à relancer après tout changement de règles : elle a déjà attrapé 2 bugs).
+- **Étape 1d, moral riche** (`de6165b`) : flanc / dos, panique bornée, charge, zone des mages, fil des déroutes.
+  Partie IA seule : défaite à la vague 14 (~27 min).
 - Tests : 31 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
 - En ligne : https://commandants.212.227.181.202.sslip.io. Un `git push` sur `main` lance tests, puis
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
