@@ -3,8 +3,8 @@
 // la première touche (unlock).
 //
 // Avec des milliers d'unités, un son par coup saturerait : on AGRÈGE ce qui se passe À L'ÉCRAN.
-// - mêlée : un brouhaha continu (bruit filtré) dont le volume suit le nombre de combattants visibles, plus des
-//   chocs métalliques dont la cadence suit aussi ce nombre (plafonnée) ;
+// - mêlée : des chocs métalliques dont la cadence suit le nombre de combattants visibles (plafonnée). (Le
+//   « brouhaha » continu de bruit filtré a été retiré le 10/12 : il grésillait comme une radio mal réglée) ;
 // - flèches, sorts, morts : quelques sons par seconde au plus, d'autant plus forts qu'il y en a ;
 // - événements : cor et tambours au début d'une vague, cor de déroute, fanfare de victoire, glas de défaite.
 
@@ -31,7 +31,6 @@ class Sound {
       this.master.gain.value = this.on ? 0.7 : 0;
       this.master.connect(this.ctx.destination);
       this.noise = this.makeNoise();
-      this.startDin();
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
@@ -101,22 +100,7 @@ class Sound {
     return o;
   }
 
-  // ------------------------------------------------------------ brouhaha de la mêlée (continu)
-  startDin() {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 700;
-    bp.Q.value = 0.7;
-    this.dinGain = ctx.createGain();
-    this.dinGain.gain.value = 0;
-    src.connect(bp).connect(this.dinGain).connect(this.master);
-    src.start();
-  }
-
+  // ------------------------------------------------------------ mêlée
   /**
    * Appelé à chaque image : `fighters` = combattants de mêlée visibles en train de frapper, `pan` = où ils sont
    * (moyenne, -1..1), `near` = 0..1 selon le zoom (de loin, la bataille s'entend moins).
@@ -124,8 +108,6 @@ class Sound {
   battle(fighters, pan, near) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const level = Math.min(1, Math.sqrt(fighters) / 14) * near;
-    this.dinGain.gain.setTargetAtTime(level * 0.35, t, 0.4);
     // Chocs d'armes : de 0 à 14 par seconde selon la taille de la mêlée
     const rate = Math.min(14, fighters / 6);
     if (rate < 0.3 || t < this.next.clash) return;
