@@ -22,10 +22,11 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : v1 jouable et habillée — étapes 0, 1 et 2 (2a-2e) faites (10/12/2026)
+## Où on en est : v1 jouable, habillée, avec comptes — étapes 0, 1, 2 et 3 faites (10/12/2026)
 Une partie = 20 vagues contre un QG de 300 PV ; IA seule : défaite à la vague 14. Étape 2 : sprites CC0 en
 8 directions, morts et cadavres, flèches et sorts visibles, décor, sons (restes dans docs/ROADMAP.md).
-Prochaine étape conseillée : **3** (comptes, reconnexion) ou **4** (contenu : races, bestiaire). Détail des étapes ci-dessous (ordre chronologique) et dans docs/ROADMAP.md.
+Étape 3 : reprise de session (siège réservé 60 s), comptes SQLite + argon2, profil mis à jour en fin de partie.
+Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robustesse, salon, confort). Détail des étapes ci-dessous (ordre chronologique) et dans docs/ROADMAP.md.
 - Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres sont tenus par une IA minimale.
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
@@ -118,7 +119,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
     écartement de foule par gradient de densité ; moral / déroute / reformation ; encodage des snapshots.
   - `app/main.py` : WebSocket, boucle 20 Hz, snapshot tous les 2 pas (10/s) : keyframe aux nouveaux venus, deltas
     aux autres. `/health` renvoie le commit (la CI attend que le site serve le bon).
-  - `tests/` : pytest (`test_sim.py` contient un décodeur de référence miroir du client). `tools/bench.py` : mesure.
+  - `app/seats.py` (pur) : jeton de SIÈGE par joueur ; après une coupure, son commandant lui reste réservé 60 s
+    (régiments sur leurs derniers ordres, pas d'IA) ; même siège ouvert ailleurs = l'ancienne connexion est fermée
+    (code 4000, le client ne se reconnecte pas).
+  - `app/accounts.py` : comptes dans SQLite (`DATA_DIR`, volume Docker `/data` en ligne, `server/data` en local,
+    ignoré par git) ; argon2 ; jeton de connexion (empreinte SHA-256 en base, 60 jours) ; `Limiter` (5 échecs par
+    pseudo, 30 essais par adresse `X-Real-Ip`, 10 min) ; profil (`record_game` en fin de partie).
+  - `tests/` : pytest (`test_sim.py` contient un décodeur de référence miroir du client ; `conftest.py` met la base
+    des tests dans un dossier temporaire). `tools/bench.py` : mesure.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
@@ -131,7 +139,11 @@ objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta 
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
 VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
-Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name"}` (réponse `you` + `players` à tous),
+Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?}` (réponse
+`{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé),
+`{"t":"auth","token"?}` (connexion / déconnexion d'un compte en cours de partie), en fin de partie le serveur
+envoie `{"t":"profile"}` aux joueurs connectés à un compte. HTTP : `/api/register`, `/api/login` (corps
+`{name,password}`), `/api/me`, `/api/logout` (en-tête `Authorization: Bearer …`). Client : `src/account.js`.
 `{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.
 
 ## Commandes (Windows, depuis la racine du projet)

@@ -7,6 +7,8 @@ services:
       MONSTERS: ${MONSTERS:-2000}
     expose:
       - "8100"
+    volumes:
+      - commandants_data:/data     # comptes et profils (SQLite) : survit aux redéploiements
 
   caddy:
     build: ./client
@@ -24,5 +26,6 @@ services:
       - caddy_config:/config
 
 volumes:
+  commandants_data:
   caddy_data:
   caddy_config:

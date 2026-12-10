@@ -183,7 +183,14 @@ sur certains soldats (plumet seul).
 - Sons (Web Audio, comme Barricade) : cris de charge, chocs, cors de déroute, vagues.
 - **Vérifier** le rendu à 3 000 unités (images/s) après le changement de sprites.
 
-### Étape 3 : comptes et persistance
+### Étape 3 : comptes et persistance — FAITE le 10/12/2026
+**3a** reprise de session (`seats.py` : jeton de siège en sessionStorage, commandant réservé 60 s, second onglet =
+l'ancien est fermé) ; **3b** comptes (`accounts.py` : SQLite, argon2, jeton en localStorage, routes `/api/*`,
+limitation des essais, message `auth` pour se connecter sans quitter la partie) ; **3c** profil (tués par
+commandant, bilan en fin de partie, message `profile`) ; **3d** volume Docker `commandants_data:/data`.
+Restes : race préférée toujours « humains » (étape 4) ; les tués des sorts de zone ne sont pas crédités ; un joueur
+arrivé à la dernière vague compte une partie entière ; pas de changement de mot de passe ni de suppression de
+compte ; la limite par adresse se contourne dans la variante autonome (Caddy en frontal ne réécrit pas X-Real-Ip).
 - Invité immédiat, puis création de compte pseudo / mot de passe (haché avec argon2) sans perdre sa partie.
 - SQLite sur un volume Docker persistant (déclaré dans `docker-compose.coolify.yml`, à vérifier dans Coolify).
 - Jeton de session : rafraîchir la page = reprendre son commandant dans la partie en cours.
