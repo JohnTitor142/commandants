@@ -47,11 +47,18 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   recouvrent pas en marche (contournement d'un côté, passage en force après 3 s sans progrès), chemin tcod autour
   des rochers. IA : un régiment de mêlée IA immobile bouche la brèche d'un régiment débandé (< 600 px) puis
   revient à son poste (= dernier ordre).
-- Mesures (banc 2 min, PC calme) : ~5,1 ms par pas (carte de flux 4,7 ms toutes les 10 pas), 1c ne coûte rien
-  de plus que 1b. Monstres arrivés au QG : 19 (1b) -> 54 (1c) car un trou reste ouvert le temps de remplacer un
-  régiment perdu : à équilibrer. ~2 000 or gagnés par minute pour les 4 commandants.
+- RÉSERVE IA (10/12) : chaque commandant IA achète 2 régiments de réserve (lanciers, archers) postés entre ses
+  lignes (`AI_RESERVE`, `RESERVE_R`) ; un régiment débandé (mêlée OU tir) est remplacé par la réserve de même
+  catégorie la plus proche, puis l'IA rachète la réserve. Elle reforme dès 20 survivants pour un poste de la ligne,
+  40 pour une réserve. La ligne de tir de départ est passée de 560 à 620 px : elle bloquait la place d'armes des
+  mages du commandant 1 et des archers du commandant 2 (test `test_every_muster_spot_is_clear_at_the_start`).
+- Mesures (banc 2 min, PC calme, `--seed 1/2/3`) : ~6,1 ms par pas (5,4 sans les réserves : ~4 régiments de plus),
+  carte de flux ~4,9 ms toutes les 10 pas. Monstres arrivés au QG : 54 / 38 / 38 -> **5 / 12 / 5**. Ce sont presque
+  tous des CHAUVES-SOURIS (volants : seuls archers et mages les touchent), qui passent quand le centre s'effondre
+  vers 80-90 s sous une horde de 2 000 monstres réalimentée sans pause. ~2 500 or gagnés par minute (4 commandants).
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
-  long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; pas encore de mines (1c-bis).
+  long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
+  l'essentiel de la pression et s'effondre vers 80-90 s au banc ; pas encore de mines (1c-bis).
 - **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
 
 ## Étape 0 = prototype de MESURE

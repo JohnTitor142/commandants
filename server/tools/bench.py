@@ -2,6 +2,7 @@
 
     python -m tools.bench                  # 2 000 monstres, 60 s de jeu simulées
     python -m tools.bench --monsters 3000 --seconds 120
+    python -m tools.bench --seconds 120 --seed 2   # autre tirage (les fuites au QG varient d'une graine à l'autre)
 """
 from __future__ import annotations
 
@@ -18,9 +19,10 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--monsters", type=int, default=2000)
     p.add_argument("--seconds", type=float, default=60)
+    p.add_argument("--seed", type=int, default=1)
     a = p.parse_args()
 
-    w = World(Settings(monsters=a.monsters))
+    w = World(Settings(monsters=a.monsters, seed=a.seed))
     dt = 1 / TICK_RATE
     times, raw, comp, keys, units, routs, flows = [], [], [], [], [], 0, []
     prev_state = w.reg_state.copy()

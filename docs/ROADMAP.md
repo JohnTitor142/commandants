@@ -46,9 +46,11 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 1. (1b) La horde suit encore les couloirs entre les rochers et quelques filets le long des bords de la carte
    (étalement mesuré 0,44 -> 0,54 cases par monstre) ; pistes : apparition étalée sur tout le bord, cohésion.
 2. (1b) Une ligne d'un seul rang cède quand un soldat meurt (trou de ~45 px le temps que les rangs se resserrent).
-3. (1c) Plus de monstres au QG (19 -> 54 en 2 min au banc) : un régiment perdu laisse un trou le temps d'être
-   remplacé. Pistes : départ en 2 rangs, IA qui garde une réserve, recrutement plus rapide. Temps serveur remesuré
-   au calme : ~5 ms par pas (1b comme 1c).
+3. (1c) ~~Plus de monstres au QG (54 en 2 min au banc)~~ RÉGLÉ le 10/12 : le diagnostic a montré que les fuites
+   étaient des chauves-souris (pas des monstres au sol passant par les trous), lâchées quand les régiments de
+   TIREURS tombaient sans être remplacés. Réserve IA (lanciers + archers) qui bouche toute brèche : 54 / 38 / 38
+   -> 5 / 12 / 5 selon la graine (`tools.bench --seed N`). Reste : le centre s'effondre vers 80-90 s sous la
+   horde continue du banc (à revoir avec les vraies vagues de 1e). ~6,1 ms par pas.
 4. Combat simplifié : une seule cible candidate par case de 32 px, dégâts continus, pas de projectiles visibles,
    les mages ne font pas encore de dégâts de zone.
 5. Pics de temps serveur isolés (jusqu'à ~27-50 ms, ramasse-miettes ou système ?) à surveiller.

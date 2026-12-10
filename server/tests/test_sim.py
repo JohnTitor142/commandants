@@ -101,6 +101,7 @@ def test_broken_regiment_routs_to_base_then_its_survivors_join_the_depot():
     """Moral à zéro : déroute vers le QG ; les rescapés rejoignent le dépôt de leur commandant et le régiment
     disparaît (plus de renforts gratuits : on rachète ou on reforme)."""
     w = World(Settings(monsters=0))
+    w.claim_commander("joueur")                      # commandant 0 tenu par un joueur : l'IA ne reforme pas son dépôt
     r = 0
     owner, kind = int(w.reg_owner[r]), int(w.reg_kind[r])
     w.reg_morale[r] = -1.0
@@ -389,6 +390,41 @@ def test_ai_commander_fills_a_breach_keeps_it_and_replaces_the_lost_regiment():
                 & (w.reg_state[w.reg] == REG_ROUT)).any()                     # les fuyards sont rentrés
     assert (w.home_x[cover], w.home_y[cover]) == breach                      # le remplaçant garde la brèche
     assert newcomer >= 0 and newcomer != cover                               # un régiment racheté tient l'ancien
+
+
+def test_every_muster_spot_is_clear_at_the_start():
+    """Aucun régiment de départ ne bloque une place d'armes (sinon cette caserne ne pourrait jamais rien sortir)."""
+    from app.sim import MUSTER_CLEAR, OWNERS, _muster
+    w = World(Settings(monsters=0))
+    used = w.reg_state != REG_EMPTY
+    for owner in range(OWNERS):
+        for kind in range(4):
+            mx, my, _ = _muster(owner, kind)
+            assert np.hypot(w.reg_cx[used] - mx, w.reg_cy[used] - my).min() > MUSTER_CLEAR
+
+
+def test_ai_reserve_fills_a_ranged_breach_without_thinning_the_line():
+    """L'IA achète sa réserve (lanciers + archers) et la poste derrière la ligne ; quand des archers se débandent,
+    c'est la réserve de tireurs qui prend leur place : aucun régiment de la ligne ne quitte son poste."""
+    w = World(Settings(monsters=0))
+    w.gold[:] = 1000
+    start = np.flatnonzero(w.reg_state == REG_LINE)
+    for _ in range(40 * TICK_RATE):                  # recrutement (10 s par régiment) puis marche jusqu'au poste
+        w.step(DT)
+    reserve = np.flatnonzero(w.reg_reserve)
+    assert sorted(KIND_STATS[w.reg_kind[reserve], REACH] >= 60) == [False] * 4 + [True] * 4   # 1 + 1 par IA
+    assert not w.reg_moving[reserve].any()
+    c = 10                                           # archers du commandant 1
+    assert KIND_STATS[w.reg_kind[c], REACH] >= 60
+    w.reg_morale[c] = -1
+    for _ in range(TICK_RATE):
+        w.step(DT)
+    cover = np.flatnonzero(w.reg_cover == c)
+    assert len(cover) == 1 and w.reg_reserve[cover[0]]
+    assert KIND_STATS[w.reg_kind[cover[0]], REACH] >= 60
+    assert (w.reg_tx[cover[0]], w.reg_ty[cover[0]]) == (w.reg_tx[c], w.reg_ty[c])
+    others = np.setdiff1d(start, [c])
+    assert not w.reg_moving[others].any()           # la ligne ne se dégarnit pas
 
 
 def test_ai_never_moves_a_human_commanders_regiments():

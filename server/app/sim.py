@@ -117,7 +117,10 @@ FOOT_MARGIN = 6.0              # px : marge autour de l'empreinte (rectangle) d'
 STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés, jusqu'à reculer un peu) pour contourner
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
 AI_EVERY = 10                  # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
-AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA va boucher une brèche
+AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
+AI_RESERVE = (SPEAR, ARCHER)   # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes
+RESERVE_R = 720.0              # px : rayon des postes de réserve (ligne de tir à 620, mêlée à 880)
+AI_RESERVE_RANGE = 1400.0      # px : une réserve va boucher toute brèche (mêlée OU tir) jusqu'à cette distance
 PATH_MARGIN = 2                # cases ajoutées autour des obstacles pour le chemin du centre d'un régiment
 EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « dans » la ligne en ressort, à reculons
 
@@ -337,6 +340,14 @@ def _barracks() -> list[tuple[float, float, int, int]]:
     return out
 
 
+def _reserve_post(owner: int, i: int) -> tuple:
+    """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
+    déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
+    ang = (((owner + (i + 0.5) / len(AI_RESERVE)) / OWNERS) - 0.5) * 2.0 * 1.15
+    return (BASE_X + RESERVE_R * math.cos(ang), BASE_Y + RESERVE_R * math.sin(ang) * 1.6, ang * 0.7, FILES,
+            AI_RESERVE[i], True)
+
+
 def _muster(owner: int, kind: int) -> tuple[float, float, float]:
     """Emplacement de la place d'armes où se rassemble le régiment sortant de la caserne (owner, kind) :
     (x, y, orientation). Au milieu du secteur du commandant, face à l'extérieur."""
@@ -417,6 +428,7 @@ class World:
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
         # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
         self.reg_cover = np.full(n_reg, -1, dtype=np.int64)
+        self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -426,7 +438,10 @@ class World:
         self.gold_earned = np.zeros(OWNERS)
         self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
         self.depot = np.zeros((OWNERS, 4), dtype=np.int64)
-        self.vacant: list[list[tuple]] = [[] for _ in range(OWNERS)]
+        # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, réserve ?). Au départ, ses postes de
+        # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
+        self.vacant: list[list[tuple]] = [[_reserve_post(o, i) for i in range(len(AI_RESERVE))]
+                                          for o in range(OWNERS)]
         self.mustering = np.full((OWNERS, 4), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
@@ -448,7 +463,7 @@ class World:
             if kinds[k] in (ARCHER, MAGE):
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
-                rad = 560.0
+                rad = 620.0
             else:
                 u = (owner * 4 + mi % 4 + 0.5) / melee_n
                 mi += 1
@@ -502,6 +517,7 @@ class World:
         self.reg_path[r] = []
         self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
         self.reg_cover[r] = -1
+        self.reg_reserve[r] = False
         self._set_home([r])
         return r
 
@@ -512,15 +528,18 @@ class World:
         devient vacant ; sinon c'est le poste du disparu. Un régiment IA neuf ira occuper un poste vacant."""
         owner = int(self.reg_owner[r])
         post = (float(self.home_x[r]), float(self.home_y[r]), float(self.home_face[r]), int(self.home_files[r]),
-                int(self.reg_kind[r]))
+                int(self.reg_kind[r]), bool(self.reg_reserve[r]))
         for c in np.flatnonzero(self.reg_cover == r):
             post = (float(self.home_x[c]), float(self.home_y[c]), float(self.home_face[c]),
-                    int(self.home_files[c]), int(self.reg_kind[c]))
+                    int(self.home_files[c]), int(self.reg_kind[c]), bool(self.reg_reserve[c]))
             owner = int(self.reg_owner[c])
             self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
             self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
+            self.reg_reserve[c] = self.reg_reserve[r]        # il hérite du poste : de la ligne (ou de réserve)
         if owner not in self.humans:
             self.vacant[owner].append(post)
+            self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
+        self.reg_reserve[r] = False
         self.reg_todo[r] = []
         self.reg_state[r] = REG_EMPTY
         self.reg_alive[r] = self.reg_pool[r] = 0
@@ -966,9 +985,9 @@ class World:
         if owner in self.humans or not self.vacant[owner]:
             return
         posts = self.vacant[owner]
-        same = [p for p in posts if p[4] == self.reg_kind[r]]
-        post = (same or posts)[0]
+        post = min(posts, key=lambda p: (p[5], p[4] != self.reg_kind[r]))   # la ligne d'abord, même type si possible
         posts.remove(post)
+        self.reg_reserve[r] = post[5]
         self._send(r, post[0], post[1], post[2], post[3])
         self._set_home([r])
 
@@ -989,10 +1008,12 @@ class World:
     def _update_ai(self) -> None:
         """IA minimale des commandants sans joueur : tenir son poste et boucher les brèches.
 
-        - Un régiment de mêlée se débande (n'importe quel commandant) : le régiment IA de mêlée immobile le plus
-          proche (< AI_COVER_RANGE) prend sa place dans la ligne.
+        - Un régiment se débande (n'importe quel commandant) : la RÉSERVE IA de même catégorie (mêlée ou tir) la plus
+          proche (< AI_RESERVE_RANGE) prend sa place ; à défaut, pour la mêlée, le régiment IA de mêlée immobile le
+          plus proche (< AI_COVER_RANGE), ce qui ouvre un trou ailleurs.
         - Le régiment débandé disparaît (ses rescapés au dépôt) : celui qui le remplaçait garde ce poste ; le sien
-          devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper.
+          devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper. Chaque IA commence avec des
+          postes de réserve vacants (AI_RESERVE) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner])
         melee = KIND_STATS[self.reg_kind, REACH] < 60
@@ -1004,18 +1025,25 @@ class World:
                 if line[r]:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
-        idle = ai & melee & line & ~self.reg_moving & (self.reg_cover < 0)
-        for c in np.flatnonzero((self.reg_state == REG_ROUT) & melee):
-            if int(c) in covered:
-                continue
-            cand = np.flatnonzero(idle)
+        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0)
+
+        def nearest(mask, c, reach):
+            cand = np.flatnonzero(mask)
             if not len(cand):
-                break
+                return -1
             d = np.hypot(self.reg_cx[cand] - self.reg_tx[c], self.reg_cy[cand] - self.reg_ty[c])
             k = int(np.argmin(d))
-            if d[k] > AI_COVER_RANGE:
+            return int(cand[k]) if d[k] <= reach else -1
+
+        for c in np.flatnonzero(self.reg_state == REG_ROUT):
+            if int(c) in covered:
                 continue
-            r = int(cand[k])
+            same = idle & (melee == melee[c])
+            r = nearest(same & self.reg_reserve, c, AI_RESERVE_RANGE)     # d'abord une réserve (mêlée ou tir)
+            if r < 0 and melee[c]:
+                r = nearest(same & ~self.reg_reserve, c, AI_COVER_RANGE)  # sinon un voisin de mêlée de la ligne
+            if r < 0:
+                continue
             self.reg_cover[r] = c
             idle[r] = False
             self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
@@ -1023,7 +1051,11 @@ class World:
         for owner in range(OWNERS):
             if owner in self.humans:
                 continue
-            if self.vacant[owner] and self.depot[owner].sum() >= AI_REFORM_AT:
+            # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
+            # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
+            posts = self.vacant[owner]
+            need = AI_REFORM_AT if any(not p[5] for p in posts) else REG_SIZE
+            if posts and self.depot[owner].sum() >= need:
                 self.form(owner)
             pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
                        + int(self.forming[owner] >= 0))            # déjà en route
