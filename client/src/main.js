@@ -2,9 +2,9 @@
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
-import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
-import { ANCHOR_Y, buildAtlas, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
+import { ANCHOR_Y, buildAtlas, DEATH, deathLength, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { connect } from './net.js';
 
@@ -29,7 +29,9 @@ const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
 const orders = new Graphics();
-world.addChild(ground, marks, unitsLayer, flyLayer, orders);
+const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
+const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
+world.addChild(ground, corpses, marks, dyingLayer, unitsLayer, flyLayer, orders);
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -109,6 +111,7 @@ function setup(h) {
     unitsLayer.addChild(s);
   }
   drawMap(h);
+  setupCorpses(h);
   fitCamera();
   buildEco();
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
@@ -470,6 +473,102 @@ function drawBox() {
   }
 }
 
+// --- Morts et cadavres. Le serveur ne fait que retirer les unités : le client joue l'animation de mort à l'endroit
+// où l'unité a disparu, puis « cuit » le cadavre et une tache de sang dans une image de la taille de la carte
+// (RenderTexture, technique de Barricade) : des milliers de cadavres pour le prix d'un seul sprite.
+// Exception : les disparitions dans le cercle du QG (fuyards rentrés au dépôt, monstres qui frappent le QG).
+const DEATH_FPS = 8;
+const MAX_DYING = 600;                    // au-delà, les morts sont cuites tout de suite (pas d'animation)
+const BLOOD = ['#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#3e6b22', '#4d1010', '#4d1010', '#4d1010'];
+let corpseRT = null;
+let lastTick = 0;
+const dying = [];                         // { s, kind, owner, d8, t0 }
+const spritePool = [];
+const bake = new Container();
+const blood = new Graphics();
+bake.addChild(blood);
+
+function setupCorpses(h) {
+  if (corpseRT) corpseRT.destroy(true);
+  // pleine résolution si la carte graphique l'accepte (4800 px), sinon réduite
+  const gl = app.renderer.gl;
+  const maxTex = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 4096;
+  corpseRT = RenderTexture.create({ width: h.w, height: h.h, resolution: Math.min(1, maxTex / Math.max(h.w, h.h)) });
+  corpseRT.source.scaleMode = 'nearest';
+  corpses.texture = corpseRT;
+  clearCorpses();
+}
+
+function clearCorpses() {
+  for (const d of dying) release(d.s);
+  dying.length = 0;
+  if (corpseRT) app.renderer.render({ container: new Container(), target: corpseRT, clear: true });
+}
+
+function release(s) {
+  s.parent?.removeChild(s);
+  spritePool.push(s);
+}
+
+function bakeDead(list) {
+  if (!list.length || !corpseRT) return;
+  blood.clear();
+  for (const d of list) {
+    const s = d.s;
+    const k = d.kind;
+    s.texture = textures[frameIndex(k, d.owner, d.d8, DEATH, 99)];
+    s.alpha = 1;
+    s.tint = 0xb0a8a0;                    // cadavre un peu éteint : il se lit comme du décor
+    const r = 5 + KIND_SCALE[k] * 4;
+    blood.ellipse(s.x + (Math.random() - 0.5) * 4, s.y + 3, r * (1 + Math.random() * 0.6), r * 0.6)
+      .fill({ color: BLOOD[k], alpha: 0.55 });
+    bake.addChild(s);
+  }
+  app.renderer.render({ container: bake, target: corpseRT, clear: false });
+  for (const d of list) {
+    d.s.tint = 0xffffff;
+    release(d.s);
+  }
+}
+
+function updateDeaths(t) {
+  if (state.tick < lastTick) clearCorpses();          // nouvelle partie : on efface le champ de bataille
+  lastTick = state.tick;
+  const scale = 1 / (info.pos_scale || 8);
+  const [bx, by, br] = info.base;
+  const now = [];
+  for (const g of state.gone) {
+    const x = g.x * scale;
+    const y = g.y * scale;
+    if (Math.hypot(x - bx, y - by) < br + 12) continue;
+    const s = spritePool.pop() || new Sprite();
+    s.anchor.set(0.5, ANCHOR_Y);
+    s.position.set(x, y);
+    s.scale.set(KIND_SCALE[g.kind]);
+    const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t };
+    if (dying.length >= MAX_DYING) { now.push(d); continue; }
+    s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, 0)];
+    dyingLayer.addChild(s);
+    dying.push(d);
+  }
+  state.gone.length = 0;
+  // Animation de mort ; les volants tombent (ils rapetissent en s'éteignant)
+  for (let i = dying.length - 1; i >= 0; i--) {
+    const d = dying[i];
+    const phase = (t - d.t0) * DEATH_FPS;
+    const len = Math.max(deathLength(d.kind), 3);
+    if (phase >= len) {
+      now.push(d);
+      dying[i] = dying[dying.length - 1];
+      dying.pop();
+      continue;
+    }
+    d.s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, phase)];
+    if (d.kind === 7) d.s.scale.set(KIND_SCALE[7] * (1 - phase / len * 0.35));
+  }
+  bakeDead(now);
+}
+
 // --- Boucle d'affichage
 app.ticker.add((ticker) => {
   const now = performance.now();
@@ -485,6 +584,7 @@ app.ticker.add((ticker) => {
   if (!playback) return;
 
   const alpha = playback.update(now / 1000);
+  updateDeaths(now / 1000);
   const t = now / 1000;
   drawMarks(t);
   const scale = 1 / (info.pos_scale || 8);

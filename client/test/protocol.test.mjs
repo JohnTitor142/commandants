@@ -59,6 +59,7 @@ test('état complet puis différences', () => {
   assert.equal(s.flags[3], 10);
   assert.equal(s.px[3], 800, 'position précédente gardée pour interpoler');
   assert.equal(s.alive[10], 0);
+  assert.deepEqual(s.gone, [{ x: 80, y: 80, kind: 0, flags: 0 }], 'la disparition est signalée avec sa position');
   assert.equal(s.kind[20], 7);
   assert.equal(s.px[20], 400, 'une nouvelle unité ne glisse pas depuis l\'ancienne position de son id');
 });
@@ -69,6 +70,7 @@ test('un id réutilisé dans le même intervalle est traité comme nouveau', () 
   s.apply(delta(4, [5], [{ id: 5, x: 3000, y: 3000, kind: 6, flags: 0 }], []));
   assert.equal(s.x[5], 3000);
   assert.equal(s.kind[5], 6);
+  assert.deepEqual(s.gone, [{ x: 100, y: 100, kind: 4, flags: 0 }], 'l\'ancienne unité de cet id a disparu');
 });
 
 test('lecture différée : interpolation entre deux snapshots', () => {

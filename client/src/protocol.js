@@ -35,6 +35,9 @@ export class WorldState {
     this.regs = [];                        // régiments existants (liste)
     this.regById = [];                     // les mêmes, rangés par id (place côté serveur)
     this.count = 0;
+    // Unités disparues depuis la dernière lecture (morts, fuyards rentrés au QG…) : { x, y, kind, flags }, à vider
+    // par l'affichage. Seuls les deltas en produisent (un état complet est une resynchronisation).
+    this.gone = [];
   }
 
   /** Applique un snapshot. Renvoie false si c'est un delta reçu avant le premier état complet (ignoré). */
@@ -82,6 +85,9 @@ export class WorldState {
       let b = recEnd;
       for (let id = 0; id < cap; id++) {
         const on = (mask[id >> 3] >> (7 - (id & 7))) & 1;
+        if (this.alive[id] && (!on || this.isNew[id])) {
+          this.gone.push({ x: this.x[id], y: this.y[id], kind: this.kind[id], flags: this.flags[id] });
+        }
         if (on && this.alive[id] && !this.isNew[id]) {
           this.x[id] += v.getInt8(b);
           this.y[id] += v.getInt8(b + 1);
