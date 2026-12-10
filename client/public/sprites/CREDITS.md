@@ -6,7 +6,8 @@ obligatoire. On crédite quand même l'auteur.
 | Fichiers | Pack | Auteur | Source | Licence |
 |---|---|---|---|---|
 | Soldier-*, Warrior-*, Archer-*, Mage-*, Orc-Peon-Red, Orc-Grunt, Slime | Puny Characters (archive « orcs included », 511 Ko) | Shade | https://opengameart.org/content/puny-characters | CC0 |
-| RedDragon | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
+| RedDragon, Keep, Tower, Barracks, RedBarracks, Resources, RedResources, Rocks, Trees, PineTrees, TexturedGrass | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
-couleur des commandants est appliquée au chargement, dans `src/atlas.js`).
+couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et
+`src/decor.js`).

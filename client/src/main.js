@@ -6,6 +6,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import { ANCHOR_Y, buildAtlas, DEATH, deathLength, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
+import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
@@ -20,11 +21,15 @@ document.getElementById('game').appendChild(app.canvas);
 const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
 base.source.scaleMode = 'nearest';
+const decorTex = await loadDecor();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
 const world = new Container();
-const ground = new Graphics();
+const grassLayer = new Container();       // sol (herbe répétée)
+const ground = new Graphics();            // emprises : terre des obstacles, dalles du QG, gisements
+const decor = new Container();            // bâtiments, rochers, arbres (triés de haut en bas)
+let mineSprites = [];
 const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
@@ -32,7 +37,7 @@ const orders = new Graphics();
 const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
-world.addChild(ground, corpses, marks, dyingLayer, unitsLayer, flyLayer, fx, orders);
+world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, orders);
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -50,53 +55,22 @@ let game = null;          // état de la partie (message « game ») : phase, va
 
 function drawMap(h) {
   ground.clear();
-  ground.rect(0, 0, h.w, h.h).fill('#2b3520');
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 260; i++) {
-    ground.circle(rnd() * h.w, rnd() * h.h, 30 + rnd() * 90).fill({ color: rnd() < 0.5 ? '#334027' : '#3a3324', alpha: 0.5 });
+  // taches de terre et d'herbe sombre sur le sol, pour casser la répétition
+  for (let i = 0; i < 160; i++) {
+    ground.circle(rnd() * h.w, rnd() * h.h, 40 + rnd() * 110)
+      .fill({ color: rnd() < 0.5 ? '#1e2616' : '#3a3122', alpha: 0.16 });
   }
   for (const [x, y, w, hh] of h.obstacles) {
-    ground.roundRect(x, y, w, hh, 18).fill('#1b2614').stroke({ width: 3, color: '#0e140a' });
-    for (let i = 0; i < (w * hh) / 5000; i++) {
-      ground.circle(x + 15 + rnd() * (w - 30), y + 15 + rnd() * (hh - 30), 12 + rnd() * 14)
-        .fill({ color: rnd() < 0.5 ? '#24361a' : '#2e4420' });
-    }
+    ground.roundRect(x, y, w, hh, 18).fill({ color: '#211d14', alpha: 0.85 });
   }
   const [bx, by, br] = h.base;
-  ground.circle(bx, by, br).fill({ color: '#4a4237', alpha: 0.9 }).stroke({ width: 4, color: '#2a251f' });
-  ground.rect(bx - 70, by - 70, 140, 140).fill('#6b6257').stroke({ width: 4, color: '#2a251f' });
-  for (const [dx, dy] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) {
-    ground.circle(bx + dx, by + dy, 22).fill('#7a7064').stroke({ width: 3, color: '#2a251f' });
-  }
-  ground.rect(bx - 30, by - 30, 60, 60).fill('#8a2f2f');
-  // Casernes : un bâtiment par type et par commandant, toit à sa couleur, initiale du type
-  for (const c of barrackLabels) c.destroy();
-  barrackLabels = [];
-  // Gisements d'or : rochers dorés, revenu d'une mine écrit dessous
-  for (const [x, y, g] of h.deposits || []) {
-    ground.circle(x, y, 40).fill({ color: '#5a4a1e', alpha: 0.85 }).stroke({ width: 3, color: '#2a2210' });
-    for (const [dx, dy, r] of [[-14, -8, 9], [10, -12, 7], [6, 10, 10], [-10, 12, 6], [16, 4, 5]]) {
-      ground.circle(x + dx, y + dy, r).fill('#d4a82a').stroke({ width: 2, color: '#6b5214' });
-    }
-    const label = new Text({ text: `+${String(g).replace('.', ',')} or/s`,
-      style: { fill: '#f3d36b', fontSize: 22, fontWeight: '700', stroke: { color: '#1b1408', width: 4 } } });
-    label.anchor.set(0.5, 0);
-    label.position.set(x, y + 46);
-    world.addChildAt(label, 1);
-    barrackLabels.push(label);
-  }
-  for (const [x, y, owner, kind] of h.barracks || []) {
-    ground.rect(x - 22, y - 16, 44, 34).fill('#4a3b2a').stroke({ width: 3, color: '#20180f' });
-    ground.rect(x - 25, y - 20, 50, 10).fill(OWNER_COLORS[owner]).stroke({ width: 2, color: '#20180f' });
-    const label = new Text({ text: KIND_NAMES[kind][0], style: { fill: '#f5ecd8', fontSize: 20, fontWeight: '700' } });
-    label.anchor.set(0.5);
-    label.position.set(x, y + 4);
-    world.addChildAt(label, 1);
-    barrackLabels.push(label);
-  }
+  ground.circle(bx, by, br).fill({ color: '#4a4237', alpha: 0.75 }).stroke({ width: 4, color: '#2a251f' });
+  ground.rect(bx - 80, by - 80, 160, 160).fill({ color: '#6b6257', alpha: 0.8 });
+  for (const [x, y] of h.deposits || []) ground.circle(x, y, 40).fill({ color: '#2a2210', alpha: 0.6 });
+  mineSprites = buildDecor(decorTex, h, grassLayer, decor);
 }
-let barrackLabels = [];
 
 function setup(h) {
   info = h;
@@ -392,12 +366,14 @@ function drawMarks(t) {
   // Mines : bâtiment à la couleur du propriétaire, barre de PV ; gisement choisi entouré de blanc
   (info.deposits || []).forEach(([x, y], d) => {
     const [o, hp] = mines[d] || [-1, 0];
+    const ms = mineSprites[d];
+    if (ms) {
+      ms.visible = o >= 0;
+      if (o >= 0) ms.texture = decorTex.shed[o];
+    }
     if (o >= 0) {
       const r = info.mine_r;
-      marks.rect(x - r, y - r * 0.8, 2 * r, 1.6 * r).fill('#4a3b2a').stroke({ width: 3, color: '#20180f' });
-      marks.poly([x - r - 4, y - r * 0.8, x, y - r * 1.6, x + r + 4, y - r * 0.8]).fill(OWNER_COLORS[o])
-        .stroke({ width: 2, color: o === me ? '#ffffff' : '#20180f' });
-      marks.rect(x - 8, y, 16, r * 0.8).fill('#120d07');
+      if (o === me) marks.circle(x, y, r + 6).stroke({ width: lw * 1.2, color: '#ffffff', alpha: 0.7 });
       const w = 2 * r;
       marks.rect(x - r, y + r + 4, w, 6).fill('#111111');
       marks.rect(x - r, y + r + 4, (w * hp) / 100, 6).fill(hp > 50 ? '#4ade80' : hp > 25 ? '#facc15' : '#ef4444');

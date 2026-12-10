@@ -50,7 +50,7 @@ function dirRow(k, d8) {
   return 0;
 }
 
-function loadImage(name) {
+export function loadImage(name) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -59,7 +59,7 @@ function loadImage(name) {
   });
 }
 
-function pixels(img) {
+export function pixels(img) {
   const c = document.createElement('canvas');
   c.width = img.width;
   c.height = img.height;
@@ -97,7 +97,7 @@ function hslToRgb(h, s, l) {
 }
 
 /** Repeint en couleur `hex` les pixels de `a` qui diffèrent de `b` (la teinte d'équipe du pack). */
-function recolor(a, b, hex) {
+export function recolor(a, b, hex) {
   const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
   const [h, s] = hexToHsl(hex);
   const d = out.data;

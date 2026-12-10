@@ -169,7 +169,9 @@ carte (pas de cadavre dans le cercle du QG : fuyards rentrés, monstres arrivés
 **2c FAITE le 10/12/2026** : flèches et sorts visibles, décidés par le serveur (`SHOT_PERIOD` : 1 tir / 1,2 s
 par archer, 1,5 s par mage, ± 25 %) et envoyés à la fin du delta (6 o par tir, quelques centaines d'o/s).
 Client : flèche en cloche, orbe puis éclat de la taille de la zone. Purement visuel (dégâts toujours continus).
-Reste : décor MiniWorld (QG, casernes, mines, rochers), sons ; couleur d'équipe peu visible
+**2d FAITE le 10/12/2026** : décor MiniWorld (`src/decor.js`) : herbe olive répétée, rochers et sapins sur les
+obstacles, donjon + 4 tours au QG, casernes et hangars de mine au toit du commandant, filons d'or.
+Reste : sons ; couleur d'équipe peu visible
 sur certains soldats (plumet seul).
 - Chercher des packs CC0 vue de dessus ou 3/4 avec marche, attaque et mort, et **présenter les candidats à
   l'utilisateur avant tout téléchargement** (nom, source, licence, taille).
