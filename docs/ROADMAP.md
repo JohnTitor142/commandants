@@ -58,16 +58,14 @@ Dans le navigateur intégré de Claude Code : configurations `rts-server` / `rts
 Barricade (non commité). **Le panneau du navigateur doit être visible**, sinon les images/s sont fausses. Penser à
 arrêter ces serveurs avant que l'utilisateur lance `start-windows.bat` (sinon « port 5174 déjà utilisé »).
 
-## 2. Questions ouvertes pour l'utilisateur (à poser avant les étapes concernées)
-1. **Fin de partie** : vagues sans fin (score = vague atteinte) ou N vagues puis victoire ? Défaite quand le QG
-   tombe ? (avant 1e)
-2. **Économie** : or qui monte avec le temps, butin sur les monstres tués, ou les deux ? Plafond de troupes par
-   commandant ? (avant 1c)
-3. **Régiments mixtes** : formés librement (on choisit la composition) ou automatiquement avec les survivants de
-   plusieurs régiments débandés ? Quelles pénalités exactes ? (avant 1c)
-4. **Progression sauvegardée** : simple profil (statistiques, meilleure vague), ou déblocages durables (races,
-   unités, améliorations) entre les parties ? (avant 3)
-5. **Races** : une race par commandant (choisie au départ), ou des unités de toutes les races pour tous ? (avant 4)
+## 2. Réponses de l'utilisateur (10/12/2026)
+| Question | Décision |
+|---|---|
+| Fin de partie | **20 vagues** puis victoire ; défaite si le QG tombe. Choix de la difficulté plus tard |
+| Économie | L'or vient des **monstres tués** et des **bâtiments de minage** (à construire) |
+| Régiments mixtes | Formés avec les **survivants** : les rescapés de régiments débandés, réunis au QG, se reforment ensemble (d'où le mélange possible) ; les recrues des casernes forment des régiments purs |
+| Progression sauvegardée | **Simple profil** pour l'instant (statistiques, meilleure vague, parties jouées) |
+| Races | Chaque commandant **choisit sa race en début de partie** |
 
 ## 3. Plan des étapes suivantes
 Chaque étape doit rester jouable, testée et mesurée : pytest + ruff + `tools.bench` côté serveur, tests Node + build
@@ -96,17 +94,20 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
 **But** : le cœur Cossacks + Total War, c'est-à-dire produire, encadrer, reformer.
 - Chaque commandant a des casernes dans la base commune (emplacements fixes au début), une par type (épéistes,
   lanciers, archers, mages).
-- Économie (selon la réponse à la question 2) ; file de recrutement : des soldats sortent un par un, très vite, et
-  vont au **dépôt** du QG.
-- Panneau « Former un régiment » : choisir la composition à partir du dépôt.
-  - Régiment **pur** : moral maximum 100, toute sa manœuvrabilité.
-  - Régiment **mixte** : moral maximum réduit (par exemple 70), vitesse = celle du plus lent, pivot plus lent,
-    portée de tir seulement pour ses tireurs.
-- Les survivants d'une déroute retournent au dépôt (plus de reformation automatique) ; le joueur décide.
+- **Économie** : de l'or pour chaque monstre tué (partagé entre les commandants dont les régiments ont frappé, ou
+  au tueur ; à trancher en jouant) + **mines** à construire sur des gisements de la carte (revenu par seconde ;
+  elles sont exposées aux monstres, donc à défendre). Ajouter les gisements aux données de carte.
+- File de recrutement : les recrues sortent une par une, très vite, et forment un régiment **pur** de leur type
+  (Cossacks), qui se range devant la caserne puis attend les ordres.
+- **Survivants** : les rescapés d'un régiment débandé rentrent au QG et rejoignent le **dépôt de survivants** du
+  commandant. Bouton « Reformer » : les survivants du dépôt forment un nouveau régiment ; s'ils sont de types
+  différents, il est **mixte** : moral maximum réduit (par exemple 70), vitesse du plus lent, pivot plus lent,
+  seuls ses tireurs tirent. Un dépôt d'un seul type donne un régiment pur (mais incomplet). Option : compléter le
+  régiment avec des recrues.
 - Protocole : messages `recruit`, `form` ; validation `models.py` ; état du dépôt dans un message JSON par
   joueur (pas dans le snapshot commun).
-- **Tests** : coûts et file ; formation pure et mixte avec leurs pénalités ; refus si le dépôt est insuffisant ;
-  survivants rendus au dépôt.
+- **Tests** : or des tués et des mines ; coûts et file ; régiment pur depuis la caserne ; reformation mixte
+  depuis le dépôt de survivants avec ses pénalités ; mine détruite = plus de revenu.
 
 ### Étape 1d : moral riche et combat lisible
 **But** : rendre les déroutes compréhensibles et tactiques.
@@ -120,10 +121,13 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
   seulement après une course.
 
 ### Étape 1e : vagues, défaite, IA des commandants
-**But** : une vraie partie, avec un début, une progression et une fin (selon la réponse à la question 1).
+**But** : une vraie partie, avec un début, une progression et une fin : **20 vagues** puis victoire, défaite si
+le QG tombe.
 - Vagues composées (nuée, volants, tanks, boss toutes les N vagues), courte pause entre les vagues, difficulté
   qui monte avec la vague et le nombre de joueurs.
-- PV du QG, défaite et victoire, écran de fin avec score (vague atteinte, monstres tués, régiments perdus).
+- Écran de début de partie : chaque commandant **choisit sa race** (humains seulement tant que l'étape 4 n'est pas
+  faite) ; réglage de difficulté prévu plus tard.
+- PV du QG, défaite et victoire à la vague 20, écran de fin avec score (vague atteinte, monstres tués, régiments perdus).
 - IA des commandants : tient un secteur, recrute, reforme, renforce les points faibles.
 - **Tests** : une partie entièrement IA se termine ; la difficulté croît ; reconnexion d'un joueur en cours de
   partie (il reprend son commandant).
@@ -140,11 +144,12 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
 - Invité immédiat, puis création de compte pseudo / mot de passe (haché avec argon2) sans perdre sa partie.
 - SQLite sur un volume Docker persistant (déclaré dans `docker-compose.coolify.yml`, à vérifier dans Coolify).
 - Jeton de session : rafraîchir la page = reprendre son commandant dans la partie en cours.
-- Ce qui est sauvegardé dépend de la réponse à la question 4.
+- Sauvegarde = **simple profil** : parties jouées, victoires, meilleure vague, monstres tués, race préférée.
 - **Tests** : création, connexion, mauvais mot de passe, limitation des essais, reprise de session.
 
 ### Étape 4 : contenu (races, roster, bestiaire)
-- Races (humains, elfes, nains… selon la question 5), avec des rôles : tank, soigneur, mage de zone, tireur sur
+- Races (humains, elfes, nains…), **choisies par chaque commandant en début de partie**, chacune avec ses casernes
+  et des rôles : tank, soigneur, mage de zone, tireur sur
   une seule cible, cavalerie de charge.
 - Bestiaire : nuées, volants, tanks, gros dégâts, soigneurs (chaman), tireurs (cracheurs), briseurs de lignes,
   boss. Bestiaire consultable en jeu.
