@@ -32,7 +32,8 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   l'arrivée ; après une déroute il se rassemble à la sortie du QG puis revient à son dernier objectif.
 - Vérifié dans le navigateur intégré : sélection, tracé (silhouettes des objectifs), marche, déroutes au contact.
 - Défauts connus : les régiments se traversent ; la horde forme des « rivières » ; pas encore de casernes ni de
-  reformation pure / mixte au choix ; le déploiement Coolify échoue depuis la CI (voir README).
+  reformation pure / mixte au choix.
+- **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

@@ -1,0 +1,166 @@
+# Commandants — passage de relais et plan des étapes suivantes
+
+Écrit le 10/12/2026, après l'étape 1a. À lire avec [CLAUDE.md](../CLAUDE.md), qui donne l'architecture, les
+commandes et les règles de travail.
+
+## 1. Passage de relais : où on en est
+
+### Le jeu visé
+RTS coopératif multijoueur dans le navigateur, en vue de dessus 2D, médiéval-fantastique (rien de futuriste).
+1 à 4 commandants (complétés par des IA) défendent une **base commune** contre des **hordes de monstres**
+désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (régiments en ligne, moral, déroute) et
+**Cossacks** (des casernes qui sortent des soldats un par un, très vite). Cible : ~3 000 unités à l'écran.
+
+### Décisions déjà prises avec l'utilisateur
+| Sujet | Décision |
+|---|---|
+| Mode | Coop contre les hordes (pas de joueur contre joueur en v1) |
+| Joueurs | 1 à 4 commandants, base commune, chacun ses casernes et régiments |
+| Échelle | ~3 000 unités |
+| Réseau | Serveur qui fait autorité (Python + numpy), snapshots binaires par différences, **pas de lockstep** |
+| Rendu | PixiJS 8 (préféré à Phaser 4 après mesure) |
+| Sprites | Packs **CC0** : montrer les candidats à l'utilisateur AVANT tout téléchargement |
+| Comptes | Invité + pseudo / mot de passe, progression sauvegardée côté serveur |
+| Moral | À zéro, déroute désordonnée et incontrôlable vers le QG, puis reformation en régiment **pur** ou **mixte** (le mixte est moins bon en moral et en manœuvre) |
+| Dépôt | On garde le nom « commandants », le dépôt GitHub, la CI et l'application Coolify. Le RTS 3 contre 3 abandonné reste dans l'historique git (jusqu'à `796da0a`) |
+
+### Ce qui existe (commit `f329ee4`, en ligne)
+- **Étape 0, mesure** : 4 commandants × 6 régiments de 40 soldats (épéiste, lancier, archer, mage) contre une horde
+  de 2 000 monstres (rat, gobelin, orc, chauve-souris volante), réalimentée en continu. Mesures sur le PC de dev :
+  serveur ~5 ms par pas (budget 50 ms), ~48 Ko/s par joueur, ~165 images/s à 2 900 unités.
+- **Étape 1a, ordres** : chaque joueur prend un commandant libre. Sélection (clic, rectangle, Ctrl+A), ligne de
+  front tracée au clic droit glissé (longueur = largeur, face perpendiculaire), clic droit = avancer. Marche en
+  bloc ; moral, déroute, reformation au QG puis retour au dernier objectif.
+- Tests : 17 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
+- En ligne : https://commandants.212.227.181.202.sslip.io. Un `git push` sur `main` lance tests, puis
+  redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
+  `/api/v1/deploy`.
+
+### Défauts connus (à traiter en 1b)
+1. Les régiments se traversent les uns les autres, et passent à travers les obstacles quand ils marchent.
+2. La horde forme des « rivières » le long des obstacles (carte de flux à 8 directions, qui converge sur le QG) au
+   lieu d'une marée, et elle passe par les trous de la ligne.
+3. Les commandants sans joueur ne font rien (régiments immobiles).
+4. Combat simplifié : une seule cible candidate par case de 32 px, dégâts continus, pas de projectiles visibles,
+   les mages ne font pas encore de dégâts de zone.
+5. Pics de temps serveur isolés (jusqu'à ~27-50 ms, ramasse-miettes ou système ?) à surveiller.
+6. Sprites provisoires dessinés en code, pas d'animation de mort ni de cadavres.
+
+### Reprendre en 5 minutes
+```bat
+cd "C:\code perso\barricade_game\commandants"
+start-windows.bat                                  :: serveur 8100 + client 5174
+cd server && .venv\Scripts\python.exe -m pytest -q && .venv\Scripts\ruff.exe check .
+.venv\Scripts\python.exe -m tools.bench --seconds 60
+cd ..\client && npm test && npm run build
+```
+Dans le navigateur intégré de Claude Code : configurations `rts-server` / `rts-client` du `.claude/launch.json` de
+Barricade (non commité). **Le panneau du navigateur doit être visible**, sinon les images/s sont fausses. Penser à
+arrêter ces serveurs avant que l'utilisateur lance `start-windows.bat` (sinon « port 5174 déjà utilisé »).
+
+## 2. Questions ouvertes pour l'utilisateur (à poser avant les étapes concernées)
+1. **Fin de partie** : vagues sans fin (score = vague atteinte) ou N vagues puis victoire ? Défaite quand le QG
+   tombe ? (avant 1e)
+2. **Économie** : or qui monte avec le temps, butin sur les monstres tués, ou les deux ? Plafond de troupes par
+   commandant ? (avant 1c)
+3. **Régiments mixtes** : formés librement (on choisit la composition) ou automatiquement avec les survivants de
+   plusieurs régiments débandés ? Quelles pénalités exactes ? (avant 1c)
+4. **Progression sauvegardée** : simple profil (statistiques, meilleure vague), ou déblocages durables (races,
+   unités, améliorations) entre les parties ? (avant 3)
+5. **Races** : une race par commandant (choisie au départ), ou des unités de toutes les races pour tous ? (avant 4)
+
+## 3. Plan des étapes suivantes
+Chaque étape doit rester jouable, testée et mesurée : pytest + ruff + `tools.bench` côté serveur, tests Node + build
+côté client, vérification dans le navigateur, puis push (= déploiement).
+
+### Étape 1b : mouvement crédible (régiments solides, horde fluide)
+**But** : des lignes qui tiennent et ne se traversent pas ; une horde qui déferle en nappe et s'écrase sur le front.
+- **Horde** :
+  - remplacer la descente « 8 voisins » par une carte de flux lissée (direction interpolée entre les cases, ou
+    gradient de la distance) ;
+  - prendre comme cible les soldats les plus proches **et** le QG (Dijkstra à plusieurs départs, comme les bots
+    de Barricade), recalculée toutes les ~0,5 s ;
+  - écartement par densité plus fort, plus une légère cohésion, pour une nappe plutôt que des files.
+- **Régiments** :
+  - les soldats d'autres régiments se repoussent (densité appliquée entre régiments différents) ;
+  - le centre d'un régiment en marche contourne les obstacles grâce à un chemin `tcod` sur la grille.
+- **Front** : un monstre au contact d'un soldat de mêlée est stoppé (il ne passe plus à travers la ligne) ; les
+  rangs arrière comblent les trous (déjà amorcé par la renumérotation des places).
+- **IA minimale** : un commandant sans joueur garde sa position et bouche les brèches proches.
+- **Tests** : la horde ne traverse pas une ligne pleine ; deux régiments qui se croisent ne se superposent pas
+  (distance minimale entre soldats) ; un régiment contourne un obstacle ; `tools.bench` toujours < 10 ms en moyenne.
+- **Terminé quand** : une capture d'écran montre une marée qui bute sur la ligne, et le nombre de monstres arrivés
+  au QG est proche de zéro avec une ligne fermée.
+
+### Étape 1c : casernes, recrutement, reformation pure ou mixte
+**But** : le cœur Cossacks + Total War, c'est-à-dire produire, encadrer, reformer.
+- Chaque commandant a des casernes dans la base commune (emplacements fixes au début), une par type (épéistes,
+  lanciers, archers, mages).
+- Économie (selon la réponse à la question 2) ; file de recrutement : des soldats sortent un par un, très vite, et
+  vont au **dépôt** du QG.
+- Panneau « Former un régiment » : choisir la composition à partir du dépôt.
+  - Régiment **pur** : moral maximum 100, toute sa manœuvrabilité.
+  - Régiment **mixte** : moral maximum réduit (par exemple 70), vitesse = celle du plus lent, pivot plus lent,
+    portée de tir seulement pour ses tireurs.
+- Les survivants d'une déroute retournent au dépôt (plus de reformation automatique) ; le joueur décide.
+- Protocole : messages `recruit`, `form` ; validation `models.py` ; état du dépôt dans un message JSON par
+  joueur (pas dans le snapshot commun).
+- **Tests** : coûts et file ; formation pure et mixte avec leurs pénalités ; refus si le dépôt est insuffisant ;
+  survivants rendus au dépôt.
+
+### Étape 1d : moral riche et combat lisible
+**But** : rendre les déroutes compréhensibles et tactiques.
+- Moral modifié par les attaques de flanc et de dos (angle du coup par rapport à la face), les charges (bonus
+  d'impact au contact après une course), la panique (régiment voisin qui se débande), les pertes rapides et la
+  proximité du QG.
+- Combat : vrais dégâts de zone pour les mages, flèches et sorts visibles (effets légers côté client, décidés par
+  le serveur), plusieurs candidats par case pour répartir les coups.
+- Interface : tendance du moral (flèche qui monte ou descend), raison de la déroute dans le fil d'événements.
+- **Tests** : un coup de dos coûte plus de moral qu'un coup de face ; panique en chaîne bornée ; bonus de charge
+  seulement après une course.
+
+### Étape 1e : vagues, défaite, IA des commandants
+**But** : une vraie partie, avec un début, une progression et une fin (selon la réponse à la question 1).
+- Vagues composées (nuée, volants, tanks, boss toutes les N vagues), courte pause entre les vagues, difficulté
+  qui monte avec la vague et le nombre de joueurs.
+- PV du QG, défaite et victoire, écran de fin avec score (vague atteinte, monstres tués, régiments perdus).
+- IA des commandants : tient un secteur, recrute, reforme, renforce les points faibles.
+- **Tests** : une partie entièrement IA se termine ; la difficulté croît ; reconnexion d'un joueur en cours de
+  partie (il reprend son commandant).
+
+### Étape 2 : habillage (sprites CC0, animations, sons)
+- Chercher des packs CC0 vue de dessus ou 3/4 avec marche, attaque et mort, et **présenter les candidats à
+  l'utilisateur avant tout téléchargement** (nom, source, licence, taille).
+- Atlas réel à la place de `atlas.js` ; animation de mort ; cadavres et sang « cuits » dans une RenderTexture
+  (technique déjà éprouvée dans Barricade) ; teintes de commandant.
+- Sons (Web Audio, comme Barricade) : cris de charge, chocs, cors de déroute, vagues.
+- **Vérifier** le rendu à 3 000 unités (images/s) après le changement de sprites.
+
+### Étape 3 : comptes et persistance
+- Invité immédiat, puis création de compte pseudo / mot de passe (haché avec argon2) sans perdre sa partie.
+- SQLite sur un volume Docker persistant (déclaré dans `docker-compose.coolify.yml`, à vérifier dans Coolify).
+- Jeton de session : rafraîchir la page = reprendre son commandant dans la partie en cours.
+- Ce qui est sauvegardé dépend de la réponse à la question 4.
+- **Tests** : création, connexion, mauvais mot de passe, limitation des essais, reprise de session.
+
+### Étape 4 : contenu (races, roster, bestiaire)
+- Races (humains, elfes, nains… selon la question 5), avec des rôles : tank, soigneur, mage de zone, tireur sur
+  une seule cible, cavalerie de charge.
+- Bestiaire : nuées, volants, tanks, gros dégâts, soigneurs (chaman), tireurs (cracheurs), briseurs de lignes,
+  boss. Bestiaire consultable en jeu.
+- Équilibrage avec un outil de simulation (comme l'ancien `tools/simulate.py`) : des parties IA qui finissent,
+  des contres vérifiés par des tests.
+
+### Étape 5 : robustesse et confort
+- Test de charge réseau avec 4 vrais clients (outil `tools/netload.py`), budget de débit par client.
+- Enquête sur les pics de temps serveur (`gc.freeze` déjà en place ; profiler).
+- Salon (choix du commandant, réglages de partie), mini-carte, groupes de contrôle (Ctrl + chiffre), file
+  d'ordres (Maj + clic droit), tactile éventuel.
+
+## 4. Points d'infrastructure
+- Coolify mémorise les variables d'environnement au premier déploiement, et elles priment sur les valeurs par
+  défaut du compose. La variable `MONSTERS` est nouvelle ; les anciennes (`FILL_TO`, `END_SECONDS`) sont inertes.
+- Le VPS héberge d'autres services : ne jamais toucher aux ports 80/443 ni aux autres conteneurs, et la RAM est
+  serrée. Problèmes de sécurité signalés et non corrigés (attendre l'accord de l'utilisateur) : voir la mémoire
+  « Déploiement VPS Coolify ».
+- Barricade : le même correctif de CI (POST) est commité (`914ad57`) mais pas poussé.
