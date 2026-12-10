@@ -128,7 +128,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 ## Protocole (binaire, petit-boutiste) — décrit en détail dans `sim.py` (World.snapshot) et `protocol.js`
 En-tête 16 o, régiments 18 o chacun (état, moral, effectifs, commandant, type, orientation, largeur, centre et
 objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
-des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité. Toute modification se fait ENSEMBLE dans
+des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
+VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
 Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name"}` (réponse `you` + `players` à tous),
 `{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.

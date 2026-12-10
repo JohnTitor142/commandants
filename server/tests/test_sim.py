@@ -20,6 +20,7 @@ from app.sim import (
     REG_REFORM,
     REG_ROUT,
     REG_SIZE,
+    SHOT_DTYPE,
     SNAP_DTYPE,
     SPEED,
     TICK_RATE,
@@ -39,12 +40,14 @@ class Client:
         self.y = np.zeros(CAP, dtype=np.int64)
         self.kind = np.zeros(CAP, dtype=np.int64)
         self.flags = np.zeros(CAP, dtype=np.int64)
+        self.shots: list[tuple[int, int, int]] = []      # tirs visibles reçus (tireur, x, y en px)
 
     def apply(self, buf: bytes) -> None:
         head = np.frombuffer(buf, HEADER, 1)[0]
         off = HEADER.itemsize + int(head["nreg"]) * REG_DTYPE.itemsize
         if head["type"] == 1:
             rec = np.frombuffer(buf, SNAP_DTYPE, int(head["count"]), off)
+            off += rec.nbytes
             self.alive[:] = False
         else:
             mask = np.unpackbits(np.frombuffer(buf, np.uint8, CAP // 8, off)).astype(bool)
@@ -58,7 +61,12 @@ class Client:
             self.x[moved] += body[:, 0].view(np.int8)
             self.y[moved] += body[:, 1].view(np.int8)
             self.flags[moved] = body[:, 2]
+            off += body.nbytes
             self.alive[:] = mask
+        n = int(np.frombuffer(buf, "<u2", 1, off)[0])
+        shots = np.frombuffer(buf, SHOT_DTYPE, n, off + 2)
+        assert off + 2 + shots.nbytes == len(buf), "le bloc des tirs termine exactement le snapshot"
+        self.shots += [(int(s["id"]), int(s["x"]), int(s["y"])) for s in shots]
         ids = rec["id"].astype(np.int64)
         self.alive[ids] = True
         self.x[ids], self.y[ids] = rec["x"], rec["y"]
@@ -821,3 +829,29 @@ def test_mage_spells_hit_the_whole_zone():
     far = w._spawn(1, RAT, 4790, 3190)                               # un monstre au coin opposé de la carte
     w.step(DT)                                                       # (bug corrigé : index de case hors limites)
     assert w.alive[far] and w.hp[far] == pytest.approx(KIND_STATS[RAT, 1])
+
+
+# ---------------------------------------------------------------- étape 2c : tirs visibles
+def test_archers_send_visible_shots_at_their_target():
+    """Un archer qui a une cible « tire » une fois par période : le delta transmet (tireur, point visé). La
+    keyframe n'en contient pas, et une unité de mêlée ne tire jamais."""
+    from app.sim import ARCHER, RAT, SHOT_PERIOD
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    archer = int(np.flatnonzero(w.alive & (w.kind == ARCHER))[0])
+    rat = w._spawn(1, RAT, w.x[archer] + 120, w.y[archer])
+    w.hp[rat] = 1e6
+    c = Client()
+    _, key = w.snapshot(want_key=True)
+    c.apply(key)
+    assert c.shots == []
+    for _ in range(int(3 * TICK_RATE)):
+        w.step(DT)
+        if w.tick % 2 == 0:
+            delta, _ = w.snapshot()
+            c.apply(delta)
+    mine = [s for s in c.shots if s[0] == archer]
+    period = SHOT_PERIOD[ARCHER]
+    assert 3 / (period * 1.25) - 1 <= len(mine) <= 3 / (period * 0.75) + 1
+    assert all(abs(x - w.x[rat]) < 80 and abs(y - w.y[rat]) < 80 for _, x, y in mine)
+    assert all(SHOT_PERIOD[w.kind[i]] > 0 for i, _, _ in c.shots)

@@ -31,7 +31,8 @@ const flyLayer = new Container();
 const orders = new Graphics();
 const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
-world.addChild(ground, corpses, marks, dyingLayer, unitsLayer, flyLayer, orders);
+const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
+world.addChild(ground, corpses, marks, dyingLayer, unitsLayer, flyLayer, fx, orders);
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -569,6 +570,64 @@ function updateDeaths(t) {
   bakeDead(now);
 }
 
+// --- Flèches et sorts. Le serveur décide QUI tire et SUR QUEL POINT (tirs visibles, voir SHOT_PERIOD dans
+// sim.py) ; le client ne fait que dessiner le trajet : flèche en cloche, sort en ligne droite puis éclat de la
+// taille de la zone touchée (dégâts de zone des mages).
+const ARROW_SPEED = 650;                  // px/s
+const SPELL_SPEED = 380;
+const BURST = 0.35;                       // s : durée de l'éclat d'un sort
+const MAX_FLYING = 1500;
+const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage }
+
+function updateShots(t, alpha) {
+  const scale = 1 / (info.pos_scale || 8);
+  const { alive, x, y, px, py, kind } = state;
+  for (const sh of state.shots) {
+    const id = sh.id;
+    if (!alive[id] || flying.length >= MAX_FLYING) continue;
+    const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
+    const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
+    const mage = kind[id] === 3;
+    const dist = Math.hypot(sh.x - sx, sh.y - sy);
+    // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
+    const j = mage ? 0 : 6;
+    flying.push({ sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
+      dur: Math.max(0.12, dist / (mage ? SPELL_SPEED : ARROW_SPEED)), mage });
+  }
+  state.shots.length = 0;
+  fx.clear();
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const f = flying[i];
+    const u = (t - f.t0) / f.dur;
+    if (u >= 1 + (f.mage ? BURST / f.dur : 0)) {
+      flying[i] = flying[flying.length - 1];
+      flying.pop();
+      continue;
+    }
+    if (f.mage) {
+      if (u < 1) {
+        const cx = f.sx + (f.tx - f.sx) * u;
+        const cy = f.sy + (f.ty - f.sy) * u;
+        fx.circle(cx, cy, 6).fill({ color: '#38bdf8', alpha: 0.25 });
+        fx.circle(cx, cy, 2.5).fill('#e0f2ff');
+      } else {
+        const b = (u - 1) * f.dur / BURST;               // 0 -> 1 pendant l'éclat
+        fx.circle(f.tx, f.ty, 8 + b * 20).stroke({ width: 3 * (1 - b) + 0.5, color: '#7dd3fc', alpha: 1 - b })
+          .circle(f.tx, f.ty, 10 * (1 - b)).fill({ color: '#bae6fd', alpha: 0.5 * (1 - b) });
+      }
+      continue;
+    }
+    // Flèche : trajectoire en cloche (hauteur = 15 % de la distance), dessinée dans le sens du vol
+    const dist = Math.hypot(f.tx - f.sx, f.ty - f.sy);
+    const at = (w) => [f.sx + (f.tx - f.sx) * w, f.sy + (f.ty - f.sy) * w - Math.sin(Math.PI * w) * dist * 0.15];
+    const [ax, ay] = at(u);
+    const [bx, by] = at(Math.max(0, u - 0.04));
+    const len = Math.hypot(ax - bx, ay - by) || 1;
+    const k = 10 / len;
+    fx.moveTo(ax - (ax - bx) * k, ay - (ay - by) * k).lineTo(ax, ay).stroke({ width: 1.8, color: '#f5edd6' });
+  }
+}
+
 // --- Boucle d'affichage
 app.ticker.add((ticker) => {
   const now = performance.now();
@@ -585,6 +644,7 @@ app.ticker.add((ticker) => {
 
   const alpha = playback.update(now / 1000);
   updateDeaths(now / 1000);
+  updateShots(now / 1000, alpha);
   const t = now / 1000;
   drawMarks(t);
   const scale = 1 / (info.pos_scale || 8);

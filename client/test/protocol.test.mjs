@@ -11,7 +11,7 @@ function header(v, type, nreg, count, tick) {
 }
 
 function keyframe(tick, units) {
-  const buf = new ArrayBuffer(16 + 19 + units.length * 8);
+  const buf = new ArrayBuffer(16 + 19 + units.length * 8 + 2);   // + bloc des tirs vide (0)
   const v = new DataView(buf);
   header(v, 1, 1, units.length, tick);
   // régiment id 5 : en déroute (1) + en marche (bit 2), moral 42, 30 vivants, 5 au QG, commandant 2, type 1,
@@ -26,8 +26,8 @@ function keyframe(tick, units) {
   return buf;
 }
 
-function delta(tick, aliveIds, fresh, moves) {
-  const buf = new ArrayBuffer(16 + CAP / 8 + fresh.length * 8 + moves.length * 3);
+function delta(tick, aliveIds, fresh, moves, shots = []) {
+  const buf = new ArrayBuffer(16 + CAP / 8 + fresh.length * 8 + moves.length * 3 + 2 + shots.length * 6);
   const v = new DataView(buf);
   header(v, 2, 0, fresh.length, tick);
   for (const id of aliveIds) v.setUint8(16 + (id >> 3), v.getUint8(16 + (id >> 3)) | (0x80 >> (id & 7)));
@@ -38,6 +38,9 @@ function delta(tick, aliveIds, fresh, moves) {
     o += 8;
   }
   for (const [dx, dy, fl] of moves) { v.setInt8(o, dx); v.setInt8(o + 1, dy); v.setUint8(o + 2, fl); o += 3; }
+  v.setUint16(o, shots.length, true);
+  o += 2;
+  for (const [id, x, y] of shots) { v.setUint16(o, id, true); v.setUint16(o + 2, x, true); v.setUint16(o + 4, y, true); o += 6; }
   return buf;
 }
 
@@ -84,4 +87,14 @@ test('lecture différée : interpolation entre deux snapshots', () => {
   const a = p.update(10.25);                                                         // 5,05 s : à mi-chemin
   assert.ok(a > 0.45 && a < 0.55, `alpha ${a}`);
   assert.equal(p.update(10.4), 1, 'plus de snapshot : on reste sur le dernier état (pas d\'extrapolation)');
+});
+
+test('tirs visibles : lus à la fin du delta, accumulés jusqu\'à lecture', () => {
+  const s = new WorldState(CAP);
+  s.apply(keyframe(2, [{ id: 3, x: 800, y: 1600, kind: 2, flags: 0 }]));
+  assert.deepEqual(s.shots, []);
+  s.apply(delta(4, [3], [], [[1, 1, 0]], [[3, 900, 210]]));
+  s.apply(delta(6, [3], [], [[1, 1, 0]], [[3, 905, 212], [3, 1000, 300]]));
+  assert.equal(s.x[3], 802, 'les tirs ne décalent pas la lecture des déplacements');
+  assert.deepEqual(s.shots.map((t) => [t.id, t.x, t.y]), [[3, 900, 210], [3, 905, 212], [3, 1000, 300]]);
 });

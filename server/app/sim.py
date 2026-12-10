@@ -88,6 +88,10 @@ CHARGE_MULT = 3.0              # dégâts x 3 pendant la charge
 CHARGE_MORALE = 10.0           # moral gagné en chargeant
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
 SPLASH_CELL = 48               # px : taille de la zone touchée
+# Tirs VISIBLES (purement visuels : les dégâts restent continus) : un archer / un mage qui a une cible « tire » une
+# fois par période (± 25 % selon l'unité, pour désynchroniser les rangs) ; le snapshot envoie (tireur, point visé).
+SHOT_PERIOD = np.array([0.0, 0.0, 1.2, 1.5, 0.0, 0.0, 0.0, 0.0])
+MAX_SHOTS = 600                # tirs envoyés au plus par snapshot (au-delà, les plus anciens sont omis)
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
@@ -134,6 +138,8 @@ MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régime
 ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
+# Tir visible (6 o) : id du tireur, point visé en px. Bloc final de chaque snapshot : nombre (u16) puis les tirs.
+SHOT_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2")])
 HEADER = np.dtype([("type", "u1"), ("nreg", "u1"), ("count", "<u2"), ("tick", "<u4"), ("sim_ms", "<f4"),
                    ("leaks", "<u4")])
 # Régiment (19 o ; seuls les régiments existants sont envoyés) : id (place 0-63), état (bits 0-1) + « en marche »
@@ -478,6 +484,8 @@ class World:
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
         self.prev_alive = np.zeros(CAP, dtype=bool)
+        self.shot_t = np.zeros(CAP)                    # temps écoulé depuis le dernier tir visible
+        self._shots: list[np.ndarray] = []             # tirs depuis le dernier snapshot (lignes id, x, y)
         self.known_x = np.zeros(CAP, dtype=np.int64)
         self.known_y = np.zeros(CAP, dtype=np.int64)
 
@@ -798,6 +806,7 @@ class World:
         atk = sold[s_target[sold] >= 0]
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, CHARGE_MULT, 1.0)
         np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * boost * dt)
+        self._visible_shots(atk, s_target, dt)
         mag = atk[kind[atk] == MAGE]
         if len(mag) and len(mons):
             # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
@@ -1573,6 +1582,29 @@ class World:
                 "deposits": [[round(x), round(y), g] for x, y, g in DEPOSITS], "mine_cost": MINE_COST,
                 "mine_r": MINE_R}
 
+    def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float) -> None:
+        """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD)."""
+        ra = atk[SHOT_PERIOD[self.kind[atk]] > 0]
+        if not len(ra):
+            return
+        self.shot_t[ra] += dt
+        period = SHOT_PERIOD[self.kind[ra]] * (1 + 0.25 * self.wobble[ra])
+        fire = ra[self.shot_t[ra] >= period]
+        if len(fire):
+            self.shot_t[fire] = 0.0
+            tg = s_target[fire]
+            self._shots.append(np.stack([fire, np.round(self.x[tg]), np.round(self.y[tg])], axis=1))
+
+    def _shot_block(self) -> bytes:
+        """Bloc final du snapshot : nombre de tirs (u16) puis les tirs (SHOT_DTYPE) ; vide la liste."""
+        rows = np.concatenate(self._shots)[-MAX_SHOTS:] if self._shots else np.zeros((0, 3))
+        self._shots = []
+        shots = np.empty(len(rows), dtype=SHOT_DTYPE)
+        shots["id"] = rows[:, 0]
+        shots["x"] = np.clip(rows[:, 1], 0, 65535)
+        shots["y"] = np.clip(rows[:, 2], 0, 65535)
+        return np.uint16(len(shots)).tobytes() + shots.tobytes()
+
     def _flags(self, idx: np.ndarray) -> np.ndarray:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8
         owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)], 0)
@@ -1625,6 +1657,8 @@ class World:
                             `count` dans l'en-tête) + pour chaque autre vivant, par id croissant : dx, dy (int8, en
                             1/8 px) et flags. Le déplacement est borné à ±127 : le serveur retient ce que le client
                             connaît et rattrape l'écart au snapshot suivant (pas de dérive).
+        Puis, dans les deux : nombre de tirs visibles (u16) et les tirs (6 o : tireur, point visé en px) ; ils ne
+        sont envoyés que dans le delta (la keyframe en annonce 0).
         """
         alive = self.alive
         new = alive & (~self.prev_alive | self.spawned)
@@ -1642,11 +1676,12 @@ class World:
         body[:, 0] = dx.astype(np.int8).view(np.uint8)
         body[:, 1] = dy.astype(np.int8).view(np.uint8)
         body[:, 2] = self._flags(mi)
-        delta = self._head(2, len(ni)) + np.packbits(alive).tobytes() + self._records(ni) + body.tobytes()
+        delta = (self._head(2, len(ni)) + np.packbits(alive).tobytes() + self._records(ni) + body.tobytes()
+                 + self._shot_block())
         self.prev_alive = alive.copy()
         self.spawned[:] = False
         key = None
         if want_key:
             idx = np.flatnonzero(alive)
-            key = self._head(1, len(idx)) + self._records(idx)
+            key = self._head(1, len(idx)) + self._records(idx) + np.uint16(0).tobytes()
         return delta, key

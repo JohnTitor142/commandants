@@ -9,12 +9,15 @@
 // type 2 : masque des vivants (cap/8 o, bit de poids fort = plus petit id), count NOUVELLES unités de 8 o, puis pour
 //          chaque autre vivant (id croissant) : dx i8, dy i8, flags u8.
 // flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant.
+// Puis, dans les deux types : nombre de tirs visibles (u16) et les tirs de 6 o (id du tireur u16, point visé x, y
+// en px u16) ; purement visuels, seuls les deltas en contiennent.
 
 export const HEADER_SIZE = 16;
 export const REG_SIZE = 19;
 export const REG_STATE = { LINE: 0, ROUT: 1, REFORM: 2 };
 const TURN = (2 * Math.PI) / 256;
 export const REC_SIZE = 8;
+export const SHOT_SIZE = 6;
 export const ANIM = { IDLE: 0, WALK: 1, ATTACK: 2, ROUT: 3 };
 
 export class WorldState {
@@ -38,6 +41,8 @@ export class WorldState {
     // Unités disparues depuis la dernière lecture (morts, fuyards rentrés au QG…) : { x, y, kind, flags }, à vider
     // par l'affichage. Seuls les deltas en produisent (un état complet est une resynchronisation).
     this.gone = [];
+    // Tirs visibles reçus depuis la dernière lecture : { id (tireur), x, y (point visé, px) }, à vider aussi.
+    this.shots = [];
   }
 
   /** Applique un snapshot. Renvoie false si c'est un delta reçu avant le premier état complet (ignoré). */
@@ -76,6 +81,7 @@ export class WorldState {
       this.alive.fill(0);
       this._records(v, off, count);
       this.synced = true;
+      off += count * REC_SIZE;
     } else {
       const mask = new Uint8Array(buffer, off, cap >> 3);
       off += cap >> 3;
@@ -97,6 +103,11 @@ export class WorldState {
         this.alive[id] = on;
       }
       this._records(v, off, count);
+      off = b;
+    }
+    const nShots = v.getUint16(off, true);
+    for (let i = 0, o = off + 2; i < nShots; i++, o += SHOT_SIZE) {
+      this.shots.push({ id: v.getUint16(o, true), x: v.getUint16(o + 2, true), y: v.getUint16(o + 4, true) });
     }
     let n = 0;
     for (let id = 0; id < cap; id++) n += this.alive[id];
