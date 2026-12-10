@@ -170,6 +170,7 @@ def test_drag_line_places_regiment_facing_forward():
     """Tracer de gauche à droite : le régiment se place au milieu du tracé, face vers le haut, large comme le tracé."""
     w = World(Settings(monsters=0))
     r = 0
+    _only_regiments(w, [r])                        # (sinon le régiment d'archers posté là le gênerait)
     assert w.reg_owner[r] == 0
     done = w.order_line(0, [r], 1000, 1500, 1320, 1500)
     assert done == [r]
@@ -315,3 +316,52 @@ def test_horde_does_not_pass_through_a_closed_line():
         behind = max(behind, int(through.sum()))
     assert w.kills > 20                            # il y a bien eu combat
     assert behind == 0
+
+
+def _place(w: World, r: int, ax, ay, bx, by) -> None:
+    w.order_line(0, [r], ax, ay, bx, by)
+    _march(w, r, 60)
+    assert not w.reg_moving[r]
+
+
+def test_regiments_do_not_walk_through_each_other():
+    """Le régiment B doit passer de l'autre côté du régiment A, posté en travers de sa route : il le contourne
+    (pas de superposition des soldats) et finit par arriver."""
+    w = World(Settings(monsters=0))
+    a, b = 0, 1
+    _only_regiments(w, [a, b])
+    _place(w, a, 1500, 1300, 1500, 1500)             # A : ligne verticale, en travers
+    _place(w, b, 1150, 1330, 1150, 1470)             # B : à l'ouest de A, même hauteur
+    for _ in range(3 * TICK_RATE):
+        w.step(DT)
+    w.order_line(0, [b], 1850, 1330, 1850, 1470)     # B doit passer à l'est de A
+    closest = []
+    for _ in range(60 * TICK_RATE):
+        w.step(DT)
+        sa = np.flatnonzero(w.alive & (w.reg == a))
+        sb = np.flatnonzero(w.alive & (w.reg == b))
+        d = np.hypot(w.x[sa][:, None] - w.x[sb][None, :], w.y[sa][:, None] - w.y[sb][None, :])
+        closest.append(d.min())
+        if not w.reg_moving[b]:
+            break
+    assert not w.reg_moving[b]                       # arrivé
+    assert abs(w.reg_cx[b] - 1850) < 1
+    assert np.percentile(closest, 5) > 10            # pas de superposition (à de rares bousculades près)
+
+
+def test_regiment_walks_around_an_obstacle():
+    """Rocher (2700-3000, 1250-1950) entre le régiment et son objectif : le centre du bloc le contourne."""
+    w = World(Settings(monsters=0))
+    r = 0
+    _only_regiments(w, [r])
+    _place(w, r, 2450, 1500, 2450, 1700)
+    w.order_line(0, [r], 3300, 1500, 3300, 1700)
+    assert w.reg_path[r]                             # un chemin avec points de passage a été calculé
+    for _ in range(60 * TICK_RATE):
+        w.step(DT)
+        cx, cy = int(w.reg_cx[r] // 32), int(w.reg_cy[r] // 32)
+        assert not w.blocked[cx, cy]
+        if not w.reg_moving[r]:
+            break
+    assert not w.reg_moving[r]
+    assert abs(w.reg_cx[r] - 3300) < 1 and abs(w.reg_cy[r] - 1600) < 1

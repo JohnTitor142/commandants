@@ -89,6 +89,13 @@ OCELL = 4                      # grille d'occupation des soldats (mur que les mo
 OCOLS, OROWS = W // OCELL, H // OCELL
 BLOCK_R = 16.0                 # px : un monstre au sol s'arrête à ~16 px d'un soldat (portée mini des monstres : 18)
 HOLD_SPEED = 30.0              # px/s : un soldat au corps à corps revient à sa place sans quitter le combat
+# Régiments solides (étape 1b)
+SEP_R = 14.0                   # px : deux soldats de régiments différents ne s'approchent pas plus près
+SEP_PUSH = 90.0                # px/s : force de l'écartement entre soldats de régiments différents
+FOOT_MARGIN = 6.0              # px : marge autour de l'empreinte (rectangle) d'un régiment
+STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés, jusqu'à reculer un peu) pour contourner
+STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
+PATH_MARGIN = 2                # cases ajoutées autour des obstacles pour le chemin du centre d'un régiment
 EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « dans » la ligne en ressort, à reculons
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
@@ -192,6 +199,72 @@ def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.n
     return dist, fx, fy
 
 
+def _apart(x, y, grp, idx, radius, cell) -> tuple[np.ndarray, np.ndarray]:
+    """Écartement entre unités de GROUPES différents (ici : régiments) : pour chaque unité de `idx`, somme des
+    directions « loin du voisin » pondérées par (1 - d / radius). Même grille « une unité par case » que
+    _nearest_in_reach (9 cases lues), donc vectorisé."""
+    px = np.zeros(len(idx))
+    py = np.zeros(len(idx))
+    if len(idx) < 2:
+        return px, py
+    cols, rows = int(W // cell) + 3, int(H // cell) + 3
+    table = np.full(cols * rows, -1, dtype=np.int64)
+    cx = (x[idx] // cell).astype(np.int64) + 1
+    cy = (y[idx] // cell).astype(np.int64) + 1
+    table[cx * rows + cy] = idx
+    sx, sy, g = x[idx], y[idx], grp[idx]
+    for ox, oy in NEIGH:
+        cand = table[(cx + ox) * rows + cy + oy]
+        c = np.maximum(cand, 0)
+        dx, dy = sx - x[c], sy - y[c]
+        d = np.hypot(dx, dy)
+        m = (cand >= 0) & (grp[c] != g) & (d < radius) & (d > 1e-6)
+        f = np.where(m, (1.0 - d / radius) / np.maximum(d, 1e-6), 0.0)
+        px += dx * f
+        py += dy * f
+    return px, py
+
+
+def _obb(cx: float, cy: float, face: float, files: int, alive: int) -> tuple:
+    """Empreinte d'un régiment : rectangle orienté (centre, axes, demi-côtés). Le 1er rang est à l'avant (cx, cy),
+    les rangs suivants derrière."""
+    files = max(1, min(files, alive))
+    ranks = max(1, math.ceil(alive / files))
+    half_w = (files - 1) * SPACING / 2 + FOOT_MARGIN
+    half_d = (ranks - 1) * SPACING / 2 + FOOT_MARGIN
+    c, s = math.cos(face), math.sin(face)
+    back = (ranks - 1) * SPACING / 2
+    return (cx - back * c, cy - back * s, c, s, half_d, half_w)
+
+
+def _obb_depth(a: tuple, b: tuple) -> float:
+    """De combien deux rectangles orientés se recouvrent (en px ; <= 0 : ils sont séparés). Théorème des axes
+    séparateurs : on projette les deux rectangles sur leurs 4 axes ; le plus petit chevauchement est la profondeur."""
+    ax, ay, ac, as_, ad, aw = a
+    bx, by, bc, bs, bd, bw = b
+    tx, ty = bx - ax, by - ay
+    depth = math.inf
+    for ux, uy in ((ac, as_), (-as_, ac), (bc, bs), (-bs, bc)):
+        ra = ad * abs(ac * ux + as_ * uy) + aw * abs(-as_ * ux + ac * uy)
+        rb = bd * abs(bc * ux + bs * uy) + bw * abs(-bs * ux + bc * uy)
+        depth = min(depth, ra + rb - abs(tx * ux + ty * uy))
+    return depth
+
+
+def _obb_overlap(a: tuple, b: tuple) -> bool:
+    return _obb_depth(a, b) > 0
+
+
+def _line_clear(grid: np.ndarray, x0: float, y0: float, x1: float, y1: float) -> bool:
+    """Le segment (x0, y0) -> (x1, y1) ne traverse aucune case de coût 0 ?"""
+    n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 8) + 2)
+    xs = np.linspace(x0, x1, n)
+    ys = np.linspace(y0, y1, n)
+    i = np.clip((xs // CELL).astype(np.int64), 0, COLS - 1)
+    j = np.clip((ys // CELL).astype(np.int64), 0, ROWS - 1)
+    return bool((grid[i, j] > 0).all())
+
+
 def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
     """Pour chaque unité de `src`, une unité de `tgt` à portée ou -1.
 
@@ -275,6 +348,14 @@ class World:
         self.reg_tface = np.zeros(n_reg)
         self.reg_tfiles = np.full(n_reg, FILES, dtype=np.int64)
         self.reg_moving = np.zeros(n_reg, dtype=bool)
+        self.reg_path: list[list[tuple[float, float]]] = [[] for _ in range(n_reg)]   # points de passage
+        self.reg_wait = np.zeros(n_reg)                      # temps passé sans se rapprocher de son but
+        self.reg_best = np.full(n_reg, np.inf)               # plus courte distance au but atteinte (progrès)
+        self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
+        self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
+        # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
+        self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
+        self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
         self.humans: dict[int, str] = {}                     # commandant -> nom du joueur qui le tient
         kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
@@ -410,6 +491,7 @@ class World:
             self.reg_tface[r] = face
             self.reg_tfiles[r] = files
             self.reg_moving[r] = True
+            self._plan_path(r)
             pos += wd + gap
         return ok
 
@@ -518,6 +600,10 @@ class World:
             slow = np.minimum(1.0, HOLD_SPEED / (np.hypot(vx, vy) + 1e-9))
             vx = np.where(melee_fight, vx * slow, vx)
             vy = np.where(melee_fight, vy * slow, vy)
+            # Les soldats de régiments différents ne se superposent pas (ceux d'un même régiment tiennent leur place)
+            spx, spy = _apart(x, y, self.reg, sold, SEP_R, CELL // 2)
+            vx = np.where(rout, vx, vx + spx * SEP_PUSH)
+            vy = np.where(rout, vy, vy + spy * SEP_PUSH)
             self.vx[sold], self.vy[sold] = vx, vy
             moving = np.hypot(vx, vy) > 8
             self.anim[sold] = np.where(rout, ANIM_ROUT, np.where(st_ok, ANIM_ATTACK,
@@ -627,6 +713,131 @@ class World:
         _, self.fdx, self.fdy = _flow_field(self.cost, src)
         self.flow_ms = (time.perf_counter() - t0) * 1000.0
 
+    def _plan_path(self, r: int) -> None:
+        """Chemin du centre du régiment jusqu'à son objectif, autour des obstacles (tcod), réduit à quelques points
+        de passage : on saute tous les points visibles en ligne droite. Vide = on y va tout droit."""
+        self.reg_path[r] = []
+        self.reg_best[r] = np.inf
+        self.reg_wait[r] = 0.0
+        self.reg_ghost[r] = False
+        self.reg_side[r] = 0.0
+        sx, sy = float(self.reg_cx[r]), float(self.reg_cy[r])
+        tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
+        for grid in (self.march_cost, self.plain_cost):
+            if _line_clear(grid, sx, sy, tx, ty):
+                return
+            start = (min(int(sx // CELL), COLS - 1), min(int(sy // CELL), ROWS - 1))
+            goal = (min(int(tx // CELL), COLS - 1), min(int(ty // CELL), ROWS - 1))
+            if grid[start] == 0 or grid[goal] == 0:
+                continue
+            cells = tcod.path.path2d(grid, start_points=[start], end_points=[goal], cardinal=2, diagonal=3)
+            if len(cells) < 2:
+                continue
+            pts = [((i + 0.5) * CELL, (j + 0.5) * CELL) for i, j in cells[1:-1]] + [(tx, ty)]
+            path, cur = [], (sx, sy)
+            k = 0
+            while k < len(pts) - 1:
+                far = k
+                for m in range(len(pts) - 1, k, -1):              # le point le plus loin encore visible
+                    if _line_clear(grid, cur[0], cur[1], pts[m][0], pts[m][1]):
+                        far = m
+                        break
+                if far == len(pts) - 1:
+                    break
+                path.append(pts[far])
+                cur = pts[far]
+                k = far + (1 if far == k else 0)
+            self.reg_path[r] = path
+            return
+
+    def _march(self, r: int, dt: float, boxes: dict) -> None:
+        cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
+        tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
+        step = float(KIND_STATS[self.reg_kind[r], SPEED]) * MARCH_SPEED * dt
+        path = self.reg_path[r]
+        while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
+            path.pop(0)
+            self.reg_best[r] = np.inf                        # nouveau but intermédiaire : on repart de zéro
+        dist = math.hypot(tx - cx, ty - cy)
+        if not path and dist <= max(step, 1e-6):
+            self.reg_cx[r], self.reg_cy[r] = tx, ty
+            self.reg_face[r] = self.reg_tface[r]
+            self.reg_files[r] = self.reg_tfiles[r]
+            self.reg_moving[r] = False
+            self.reg_wait[r] = 0.0
+            self.reg_ghost[r] = False
+            return
+        gx, gy = path[0] if path else (tx, ty)
+        # Progrès : si l'on ne se rapproche plus du but depuis STUCK_WAIT secondes (attente ou contournement qui
+        # tourne en rond dans un passage trop étroit), on passe en force ; les soldats s'écartent entre eux.
+        gd = math.hypot(gx - cx, gy - cy)
+        if gd < self.reg_best[r] - 0.5:
+            self.reg_best[r] = gd
+            self.reg_wait[r] = 0.0
+        else:
+            self.reg_wait[r] += dt
+            if self.reg_wait[r] >= STUCK_WAIT:
+                self.reg_ghost[r] = True
+        heading = math.atan2(gy - cy, gx - cx)
+        face = float(self.reg_face[r])
+        files, alive = int(self.reg_files[r]), int(self.reg_alive[r])
+        here = _obb(cx, cy, face, files, alive)
+        # Régiments qui gênent : tous les autres régiments solides, sauf ceux en marche de numéro plus grand (c'est
+        # à eux de s'écarter : sinon deux régiments face à face s'attendraient l'un l'autre)
+        others = [b for o, b in boxes.items() if o != r and not (self.reg_moving[o] and o > r)]
+
+        def hits(nb: tuple, b: tuple) -> bool:
+            # Gêné si l'on recouvre b ; si on le recouvre DÉJÀ (bousculade), seul un mouvement qui réduit le
+            # recouvrement est permis
+            d = _obb_depth(nb, b)
+            return d > 0 and d > _obb_depth(here, b) - 1e-6
+
+        # Écarts de cap à essayer : tout droit, puis de plus en plus de côté, d'abord du côté opposé au centre du
+        # régiment qui gêne (jusqu'au pas de côté pur, à 90°)
+        # Le côté est choisi une fois et gardé tant qu'on est gêné (sinon le bloc hésite et oscille sur place)
+        side = float(self.reg_side[r])
+        if side == 0.0:
+            side = 1.0
+            sx0, sy0 = cx + math.cos(heading) * step, cy + math.sin(heading) * step
+            ahead = _obb(sx0, sy0, face, files, alive)
+            for b in others:
+                if hits(ahead, b):
+                    cross = math.cos(heading) * (b[1] - cy) - math.sin(heading) * (b[0] - cx)
+                    side = -1.0 if cross > 0 else 1.0
+                    break
+        offsets = [0.0] + [o * side for o in STEER] + [-o * side for o in STEER]
+        moved = False
+        if self.reg_ghost[r]:
+            # En force : tout droit, jusqu'à ce que la voie soit de nouveau libre
+            nx, ny = cx + math.cos(heading) * step, cy + math.sin(heading) * step
+            if not any(hits(_obb(nx, ny, face, files, alive), b) for b in others):
+                self.reg_ghost[r] = False
+                self.reg_wait[r] = 0.0
+            offsets = []
+            moved = True
+        for off in offsets:
+            h = heading + off
+            nx, ny = cx + math.cos(h) * step, cy + math.sin(h) * step
+            if off and self.blocked[min(int(nx // CELL), COLS - 1), min(int(ny // CELL), ROWS - 1)]:
+                continue
+            nb = _obb(nx, ny, face, files, alive)
+            if not any(hits(nb, b) for b in others):
+                moved = True
+                # tout droit : plus gêné, on oubliera le côté ; sinon on garde le côté qui a marché
+                self.reg_side[r] = 0.0 if off == 0.0 else side
+                break
+        if not moved:
+            return                                           # on attend que la voie se libère
+        self.reg_cx[r], self.reg_cy[r] = nx, ny
+        # Loin : on se tourne vers la marche ; près du but (< 3 rangs) : vers l'orientation demandée. Pas de pivot
+        # qui ferait mordre le bloc sur un autre régiment.
+        want = heading if (path or dist > 3 * SPACING) else float(self.reg_tface[r])
+        diff = (want - face + math.pi) % (2 * math.pi) - math.pi
+        nf = face + max(-TURN_RATE * dt, min(TURN_RATE * dt, diff))
+        here = _obb(nx, ny, face, files, alive)
+        if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive), b) for b in others):
+            self.reg_face[r] = nf
+
     def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
         n_reg = len(self.reg_state)
         self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg) if len(sold) else np.zeros(n_reg, np.int64)
@@ -666,28 +877,17 @@ class World:
                 self.reg_morale[r] = 100.0
                 self.reg_pool[r] = 0
                 self.reg_moving[r] = True                    # et repart vers son dernier objectif
-        # Marche en bloc : le centre du 1er rang avance vers l'objectif au pas du régiment, tourné dans le sens de
-        # la marche (au plus TURN_RATE rad/s) ; à l'arrivée il prend l'orientation et la largeur demandées.
+                self._plan_path(int(r))
+        # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
+        # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
+        # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
         mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving)
         if len(mv):
-            dx = self.reg_tx[mv] - self.reg_cx[mv]
-            dy = self.reg_ty[mv] - self.reg_cy[mv]
-            dist = np.hypot(dx, dy)
-            step = KIND_STATS[self.reg_kind[mv], SPEED] * MARCH_SPEED * dt
-            arrived = dist <= np.maximum(step, 1e-6)
-            a, go = mv[arrived], mv[~arrived]
-            self.reg_cx[a], self.reg_cy[a] = self.reg_tx[a], self.reg_ty[a]
-            self.reg_face[a] = self.reg_tface[a]
-            self.reg_files[a] = self.reg_tfiles[a]
-            self.reg_moving[a] = False
-            if len(go):
-                k = ~arrived
-                self.reg_cx[go] += dx[k] / dist[k] * step[k]
-                self.reg_cy[go] += dy[k] / dist[k] * step[k]
-                # Loin : on se tourne vers la marche ; près du but (< 3 rangs) : vers l'orientation demandée
-                want = np.where(dist[k] > 3 * SPACING, np.arctan2(dy[k], dx[k]), self.reg_tface[go])
-                diff = (want - self.reg_face[go] + math.pi) % (2 * math.pi) - math.pi
-                self.reg_face[go] += np.clip(diff, -TURN_RATE * dt, TURN_RATE * dt)
+            solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0))
+            boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),
+                                  int(self.reg_alive[o])) for o in solid}
+            for r in mv:
+                self._march(int(r), dt, boxes)
         # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
         if self.tick % 5 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
