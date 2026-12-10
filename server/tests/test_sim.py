@@ -408,3 +408,24 @@ def test_ai_never_moves_a_human_commanders_regiments():
         w.step(DT)
     assert (w.reg_cover == -1).all()
     assert not w.reg_moving[np.flatnonzero(w.reg_state == REG_LINE)].any()
+
+
+# ---------------------------------------------------------------- étape 1c : régiments dynamiques, or, casernes
+def _reg_ids(buf: bytes) -> list[int]:
+    head = np.frombuffer(buf, HEADER, 1)[0]
+    return list(np.frombuffer(buf, REG_DTYPE, int(head["nreg"]), HEADER.itemsize)["id"])
+
+
+def test_regiment_slots_are_freed_reused_and_capped():
+    w = World(Settings(monsters=0))
+    w.alive[w.reg == 3] = False
+    w._free_regiment(3)
+    w.step(DT)
+    _, key = w.snapshot(want_key=True)
+    ids = _reg_ids(key)
+    assert 3 not in ids and len(ids) == 23              # seuls les régiments existants sont envoyés
+    assert w._new_regiment(0, 0, 1000, 1000, 0.0) == 3  # la place libre est réutilisée
+    assert [w._new_regiment(0, 0, 1000, 1000, 0.0) >= 0 for _ in range(4)] == [True] * 4
+    assert w._new_regiment(0, 0, 1000, 1000, 0.0) == -1  # 10 régiments : plafond du commandant atteint
+    for _ in range(5 * TICK_RATE):                      # les places vides n'empêchent pas la simulation
+        w.step(DT)

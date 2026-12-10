@@ -57,7 +57,9 @@ REGS_PER_OWNER = 6
 REG_SIZE = 40
 FILES = 10                     # soldats par rang
 SPACING = 16.0
-REG_LINE, REG_ROUT, REG_REFORM = 0, 1, 2
+REG_LINE, REG_ROUT, REG_REFORM, REG_EMPTY = 0, 1, 2, 3   # REG_EMPTY : place libre (régiment disparu / pas créé)
+MAX_REGS = 64                  # places de régiments (les ids tiennent sur un octet)
+MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats + 2 000 monstres < CAP
 MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
 MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
@@ -71,9 +73,10 @@ ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
 HEADER = np.dtype([("type", "u1"), ("nreg", "u1"), ("count", "<u2"), ("tick", "<u4"), ("sim_ms", "<f4"),
                    ("leaks", "<u4")])
-# Régiment (18 o) : état (bits 0-1) + « en marche » (bit 2), moral, vivants, survivants au QG, commandant, type,
-# orientation et orientation visée (1/256 de tour), largeur et largeur visée, centre du 1er rang et objectif (px).
-REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool", "u1"), ("owner", "u1"),
+# Régiment (19 o ; seuls les régiments existants sont envoyés) : id (place 0-63), état (bits 0-1) + « en marche »
+# (bit 2), moral, vivants, survivants au QG, commandant, type, orientation et orientation visée (1/256 de tour),
+# largeur et largeur visée, centre du 1er rang et objectif (px).
+REG_DTYPE = np.dtype([("id", "u1"), ("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool", "u1"), ("owner", "u1"),
                       ("kind", "u1"), ("face", "u1"), ("tface", "u1"), ("files", "u1"), ("tfiles", "u1"),
                       ("cx", "<u2"), ("cy", "<u2"), ("tx", "<u2"), ("ty", "<u2")])
 
@@ -344,8 +347,8 @@ class World:
         self.known_x = np.zeros(CAP, dtype=np.int64)
         self.known_y = np.zeros(CAP, dtype=np.int64)
 
-        n_reg = OWNERS * REGS_PER_OWNER
-        self.reg_state = np.zeros(n_reg, dtype=np.int64)
+        n_reg = MAX_REGS
+        self.reg_state = np.full(n_reg, REG_EMPTY, dtype=np.int64)
         self.reg_morale = np.full(n_reg, 100.0)
         self.reg_kind = np.zeros(n_reg, dtype=np.int64)
         self.reg_owner = np.zeros(n_reg, dtype=np.int64)
@@ -376,11 +379,13 @@ class World:
         kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
+        start_n = OWNERS * REGS_PER_OWNER
         melee_n = OWNERS * 4
-        ranged_n = n_reg - melee_n
+        ranged_n = start_n - melee_n
         mi = ri = 0
-        for r in range(n_reg):
+        for r in range(start_n):
             owner, k = divmod(r, REGS_PER_OWNER)
+            self.reg_state[r] = REG_LINE
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
             if kinds[k] in (ARCHER, MAGE):
@@ -412,6 +417,41 @@ class World:
             self.home_face, self.home_files = np.zeros(n), np.full(n, FILES, dtype=np.int64)
         self.home_x[regs], self.home_y[regs] = self.reg_tx[regs], self.reg_ty[regs]
         self.home_face[regs], self.home_files[regs] = self.reg_tface[regs], self.reg_tfiles[regs]
+
+    def _new_regiment(self, owner: int, kind: int, cx: float, cy: float, face: float,
+                      state: int = REG_REFORM) -> int:
+        """Occupe une place libre pour un nouveau régiment (vide : ses soldats arriveront ensuite). -1 si plus de
+        place, ou si le commandant a déjà MAX_REGS_PER_OWNER régiments."""
+        used = self.reg_state != REG_EMPTY
+        if int((used & (self.reg_owner == owner)).sum()) >= MAX_REGS_PER_OWNER:
+            return -1
+        free = np.flatnonzero(~used)
+        if not len(free):
+            return -1
+        r = int(free[0])
+        self.reg_state[r] = state
+        self.reg_owner[r], self.reg_kind[r] = owner, kind
+        self.reg_morale[r] = 100.0
+        self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = cx, cy, face
+        self.reg_tx[r], self.reg_ty[r], self.reg_tface[r] = cx, cy, face
+        self.reg_files[r] = self.reg_tfiles[r] = FILES
+        self.reg_alive[r] = self.reg_pool[r] = 0
+        self.reg_timer[r] = 0.0
+        self.reg_moving[r] = False
+        self.reg_path[r] = []
+        self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
+        self.reg_cover[r] = -1
+        self._set_home([r])
+        return r
+
+    def _free_regiment(self, r: int) -> None:
+        """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain)."""
+        self.reg_state[r] = REG_EMPTY
+        self.reg_alive[r] = self.reg_pool[r] = 0
+        self.reg_moving[r] = False
+        self.reg_path[r] = []
+        self.reg_cover[r] = -1
+        self.reg_cover[self.reg_cover == r] = -1
 
     def _slot_pos(self, r: int, s):
         f = self.reg_face[r]
@@ -1001,23 +1041,25 @@ class World:
         return units.tobytes()
 
     def _head(self, typ: int, count: int) -> bytes:
-        n_reg = len(self.reg_state)
+        used = np.flatnonzero(self.reg_state != REG_EMPTY)
+        n_reg = len(used)
         regs = np.empty(n_reg, dtype=REG_DTYPE)
-        regs["state"] = self.reg_state | (self.reg_moving.astype(np.int64) << 2)
-        regs["morale"] = np.clip(self.reg_morale, 0, 100).astype(np.uint8)
-        regs["alive"] = np.minimum(self.reg_alive, 255)
-        regs["pool"] = np.minimum(self.reg_pool, 255)
-        regs["owner"] = self.reg_owner
-        regs["kind"] = self.reg_kind
+        regs["id"] = used
+        regs["state"] = self.reg_state[used] | (self.reg_moving[used].astype(np.int64) << 2)
+        regs["morale"] = np.clip(self.reg_morale[used], 0, 100).astype(np.uint8)
+        regs["alive"] = np.minimum(self.reg_alive[used], 255)
+        regs["pool"] = np.minimum(self.reg_pool[used], 255)
+        regs["owner"] = self.reg_owner[used]
+        regs["kind"] = self.reg_kind[used]
         turn = 256 / (2 * math.pi)
-        regs["face"] = np.round(self.reg_face * turn).astype(np.int64) % 256
-        regs["tface"] = np.round(self.reg_tface * turn).astype(np.int64) % 256
-        regs["files"] = self.reg_files
-        regs["tfiles"] = self.reg_tfiles
-        regs["cx"] = np.clip(self.reg_cx, 0, 65535)
-        regs["cy"] = np.clip(self.reg_cy, 0, 65535)
-        regs["tx"] = np.clip(self.reg_tx, 0, 65535)
-        regs["ty"] = np.clip(self.reg_ty, 0, 65535)
+        regs["face"] = np.round(self.reg_face[used] * turn).astype(np.int64) % 256
+        regs["tface"] = np.round(self.reg_tface[used] * turn).astype(np.int64) % 256
+        regs["files"] = self.reg_files[used]
+        regs["tfiles"] = self.reg_tfiles[used]
+        regs["cx"] = np.clip(self.reg_cx[used], 0, 65535)
+        regs["cy"] = np.clip(self.reg_cy[used], 0, 65535)
+        regs["tx"] = np.clip(self.reg_tx[used], 0, 65535)
+        regs["ty"] = np.clip(self.reg_ty[used], 0, 65535)
         head = np.zeros(1, dtype=HEADER)
         head["type"] = typ
         head["nreg"] = n_reg

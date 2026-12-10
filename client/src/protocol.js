@@ -1,7 +1,8 @@
 // Décodage des snapshots binaires du serveur (miroir de server/app/sim.py, World.snapshot).
 //
 // En-tête (16 o, petit-boutiste) : type u8 (1 = état complet, 2 = différences), nreg u8, count u16, tick u32,
-// sim_ms f32, leaks u32. Puis nreg régiments de 18 o : état (bits 0-1) + en marche (bit 2), moral, vivants,
+// sim_ms f32, leaks u32. Puis nreg régiments de 19 o (seuls ceux qui existent) : id (place 0-63), état (bits 0-1)
+// + en marche (bit 2), moral, vivants,
 // survivants au QG, commandant, type, orientation et orientation visée (1/256 de tour), largeur et largeur visée,
 // centre du 1er rang (x, y en px, u16) et objectif (x, y).
 // type 1 : count unités de 8 o (id u16, x u16, y u16 en 1/8 px, type u8, flags u8).
@@ -10,7 +11,7 @@
 // flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant.
 
 export const HEADER_SIZE = 16;
-export const REG_SIZE = 18;
+export const REG_SIZE = 19;
 export const REG_STATE = { LINE: 0, ROUT: 1, REFORM: 2 };
 const TURN = (2 * Math.PI) / 256;
 export const REC_SIZE = 8;
@@ -31,7 +32,8 @@ export class WorldState {
     this.tick = 0;
     this.simMs = 0;
     this.leaks = 0;
-    this.regs = [];
+    this.regs = [];                        // régiments existants (liste)
+    this.regById = [];                     // les mêmes, rangés par id (place côté serveur)
     this.count = 0;
   }
 
@@ -47,16 +49,20 @@ export class WorldState {
     this.leaks = v.getUint32(12, true);
     let off = HEADER_SIZE;
     this.regs = [];
+    this.regById = [];
     for (let r = 0; r < nreg; r++, off += REG_SIZE) {
-      const st = v.getUint8(off);
-      this.regs.push({
-        id: r, state: st & 3, moving: (st & 4) !== 0, morale: v.getUint8(off + 1), alive: v.getUint8(off + 2),
-        pool: v.getUint8(off + 3), owner: v.getUint8(off + 4), kind: v.getUint8(off + 5),
-        face: v.getUint8(off + 6) * TURN, tface: v.getUint8(off + 7) * TURN,
-        files: v.getUint8(off + 8), tfiles: v.getUint8(off + 9),
-        cx: v.getUint16(off + 10, true), cy: v.getUint16(off + 12, true),
-        tx: v.getUint16(off + 14, true), ty: v.getUint16(off + 16, true),
-      });
+      const id = v.getUint8(off);
+      const st = v.getUint8(off + 1);
+      const reg = {
+        id, state: st & 3, moving: (st & 4) !== 0, morale: v.getUint8(off + 2), alive: v.getUint8(off + 3),
+        pool: v.getUint8(off + 4), owner: v.getUint8(off + 5), kind: v.getUint8(off + 6),
+        face: v.getUint8(off + 7) * TURN, tface: v.getUint8(off + 8) * TURN,
+        files: v.getUint8(off + 9), tfiles: v.getUint8(off + 10),
+        cx: v.getUint16(off + 11, true), cy: v.getUint16(off + 13, true),
+        tx: v.getUint16(off + 15, true), ty: v.getUint16(off + 17, true),
+      };
+      this.regs.push(reg);
+      this.regById[id] = reg;
     }
     // La position courante devient la position précédente (base de l'interpolation).
     this.px.set(this.x);

@@ -193,7 +193,8 @@ function updateHud(now) {
   const who = me === null ? 'spectateur' : `<b style="color:${OWNER_COLORS[me]}">commandant ${OWNER_NAMES[me]}</b>`;
   const others = players.map((n, i) => (n && i !== me ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}</span>` : null))
     .filter(Boolean);
-  const sel = [...selected].map((i) => state.regs[i]).filter(Boolean);
+  for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
+  const sel = [...selected].map((i) => state.regById[i]);
   const selTxt = sel.length ? sel.map((r) => `${KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
     + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';
   hud.innerHTML = `
