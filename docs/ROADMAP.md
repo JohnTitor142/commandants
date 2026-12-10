@@ -171,7 +171,10 @@ par archer, 1,5 s par mage, ± 25 %) et envoyés à la fin du delta (6 o par tir
 Client : flèche en cloche, orbe puis éclat de la taille de la zone. Purement visuel (dégâts toujours continus).
 **2d FAITE le 10/12/2026** : décor MiniWorld (`src/decor.js`) : herbe olive répétée, rochers et sapins sur les
 obstacles, donjon + 4 tours au QG, casernes et hangars de mine au toit du commandant, filons d'or.
-Reste : sons ; couleur d'équipe peu visible
+**2e FAITE le 10/12/2026** : sons synthétisés (`src/audio.js`, Web Audio comme Barricade), AGRÉGÉS sur ce qui
+est à l'écran : brouhaha + chocs de mêlée selon le nombre de combattants visibles, flèches / sorts / morts limités
+à quelques sons par seconde, cor + tambours en début de vague, cor de déroute, fanfare / glas ; touche M.
+Reste : cri de charge (le client ne sait pas qu'un régiment charge : à ajouter au protocole) ; musique ; couleur d'équipe peu visible
 sur certains soldats (plumet seul).
 - Chercher des packs CC0 vue de dessus ou 3/4 avec marche, attaque et mort, et **présenter les candidats à
   l'utilisateur avant tout téléchargement** (nom, source, licence, taille).

@@ -22,10 +22,10 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : v1 jouable — étapes 0 à 1e + 1d faites et EN LIGNE (`de6165b`, 10/12/2026)
-Une partie = 20 vagues contre un QG de 300 PV ; IA seule : défaite à la vague 14. Prochaine étape conseillée :
-**2, habillage** (sprites CC0 : montrer les candidats avant tout téléchargement ; flèches et sorts visibles),
-sinon 3 (comptes, reconnexion). Détail des étapes ci-dessous (ordre chronologique) et dans docs/ROADMAP.md.
+## Où on en est : v1 jouable et habillée — étapes 0, 1 et 2 (2a-2e) faites (10/12/2026)
+Une partie = 20 vagues contre un QG de 300 PV ; IA seule : défaite à la vague 14. Étape 2 : sprites CC0 en
+8 directions, morts et cadavres, flèches et sorts visibles, décor, sons (restes dans docs/ROADMAP.md).
+Prochaine étape conseillée : **3** (comptes, reconnexion) ou **4** (contenu : races, bestiaire). Détail des étapes ci-dessous (ordre chronologique) et dans docs/ROADMAP.md.
 - Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres sont tenus par une IA minimale.
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
@@ -120,7 +120,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
     aux autres. `/health` renvoie le commit (la CI attend que le site serve le bon).
   - `tests/` : pytest (`test_sim.py` contient un décodeur de référence miroir du client). `tools/bench.py` : mesure.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
-  `src/decor.js` (décor MiniWorld de la carte), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
+  `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).

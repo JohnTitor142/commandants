@@ -6,6 +6,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import { ANCHOR_Y, buildAtlas, DEATH, deathLength, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
+import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
 
@@ -165,9 +166,25 @@ function finishSelection(b) {
   else for (const i of ids) (small && selected.has(i) ? selected.delete(i) : selected.add(i));
 }
 
+// Son : le navigateur n'en autorise qu'après une action de l'utilisateur
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => sound.unlock());
+const soundEl = document.getElementById('snd');
+const showSound = (on) => { if (soundEl) soundEl.textContent = on ? 'activé' : 'coupé'; };
+sound.onChange = showSound;
+showSound(sound.on);
+
+/** Rectangle du monde visible à l'écran [x0, y0, x1, y1] et proximité 0,25..1 selon le zoom (pour le son). */
+function view() {
+  return [-cam.x / cam.z, -cam.y / cam.z, (app.screen.width - cam.x) / cam.z, (app.screen.height - cam.y) / cam.z];
+}
+const nearness = () => Math.min(1, Math.max(0.25, cam.z));
+const panOf = (x, v) => ((x - v[0]) / (v[2] - v[0])) * 2 - 1;
+const inView = (x, y, v) => x > v[0] && x < v[2] && y > v[1] && y < v[3];
+
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'm' && !e.ctrlKey) sound.toggle();
   if (e.ctrlKey && k === 'a') {
     e.preventDefault();
     if (state && me !== null) selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
@@ -280,9 +297,28 @@ function updateReinforce() {
 // --- Partie : vague en cours, PV du QG (panneau) ; compte à rebours et écran de fin (bandeau au centre)
 const waveEl = document.getElementById('wave');
 const banner = document.getElementById('banner');
+let prevPhase = null;
+let lastEventTick = null;
+/** Sons des événements de partie : début et fin de vague, déroutes, victoire / défaite. */
+function gameSounds(g) {
+  const evs = g.events || [];
+  const newest = evs.length ? evs[evs.length - 1].tick : 0;
+  if (lastEventTick !== null && g.tick < lastEventTick) lastEventTick = newest;   // nouvelle partie : tick remis à 0
+  if (prevPhase !== null) {
+    if (g.phase === 'wave' && prevPhase === 'pause') sound.waveStart();
+    else if (g.phase === 'pause' && prevPhase === 'wave') sound.waveCleared();
+    else if ((g.phase === 'won' || g.phase === 'lost') && prevPhase !== g.phase) sound.end(g.phase === 'won');
+    const fresh = evs.filter((e) => e.tick > lastEventTick);
+    if (fresh.length) sound.rout(fresh.some((e) => e.owner === me));
+  }
+  prevPhase = g.phase;
+  lastEventTick = Math.max(lastEventTick ?? 0, newest);
+}
+
 function updateGame() {
   if (!game) return;
   const g = game;
+  gameSounds(g);
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
   const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres restants`
@@ -514,10 +550,14 @@ function updateDeaths(t) {
   const scale = 1 / (info.pos_scale || 8);
   const [bx, by, br] = info.base;
   const now = [];
+  const v = view();
+  let seen = 0;
+  let seenX = 0;
   for (const g of state.gone) {
     const x = g.x * scale;
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
+    if (inView(x, y, v)) { seen++; seenX += x; }
     const s = spritePool.pop() || new Sprite();
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
@@ -529,6 +569,7 @@ function updateDeaths(t) {
     dying.push(d);
   }
   state.gone.length = 0;
+  if (seen) sound.deaths(seen, panOf(seenX / seen, v), nearness());
   // Animation de mort ; les volants tombent (ils rapetissent en s'éteignant)
   for (let i = dying.length - 1; i >= 0; i--) {
     const d = dying[i];
@@ -558,9 +599,13 @@ const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage }
 function updateShots(t, alpha) {
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind } = state;
+  const v = view();
+  const heard = [0, 0];                   // flèches, sorts visibles
+  const heardX = [0, 0];
   for (const sh of state.shots) {
     const id = sh.id;
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
+    if (inView(sh.x, sh.y, v)) { const m = kind[id] === 3 ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
     const mage = kind[id] === 3;
@@ -571,6 +616,8 @@ function updateShots(t, alpha) {
       dur: Math.max(0.12, dist / (mage ? SPELL_SPEED : ARROW_SPEED)), mage });
   }
   state.shots.length = 0;
+  if (heard[0]) sound.arrows(heard[0], panOf(heardX[0] / heard[0], v), nearness());
+  if (heard[1]) sound.spells(heard[1], panOf(heardX[1] / heard[1], v), nearness());
   fx.clear();
   for (let i = flying.length - 1; i >= 0; i--) {
     const f = flying[i];
@@ -625,6 +672,9 @@ app.ticker.add((ticker) => {
   drawMarks(t);
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind, flags } = state;
+  const v = view();
+  let fighters = 0;
+  let fightX = 0;
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -643,14 +693,17 @@ app.ticker.add((ticker) => {
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
     s.texture = textures[frameIndex(k, owner, fl & 7, a, t * fps + id * 0.37)];
+    if (a === ANIM.ATTACK && k !== 2 && k !== 3 && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
     s.scale.set(KIND_SCALE[k]);
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
   }
+  sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
 });
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
-  window.__commandants = { app, net, cam, get state() { return state; }, get me() { return me; }, selected: () => selected };
+  window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
+    selected: () => selected };
 }
