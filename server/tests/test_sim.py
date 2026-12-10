@@ -8,6 +8,7 @@ from app.sim import (
     BASE_X,
     BASE_Y,
     CAP,
+    GOBLIN,
     HEADER,
     REG_DTYPE,
     REG_LINE,
@@ -238,3 +239,42 @@ def test_commanders_are_claimed_and_released():
     w.release_commander(1)
     assert w.claim_commander("f") == 1
     assert w.players() == ["a", "f", "c", "d"]
+
+
+# ---------------------------------------------------------------- étape 1b : mouvement crédible
+def _only_regiments(w: World, keep: list[int]) -> None:
+    """Retire du terrain tous les soldats sauf ceux des régiments `keep` (scénarios de test)."""
+    gone = w.alive & (w.team == 0) & ~np.isin(w.reg, keep)
+    w.alive[gone] = False
+
+
+def test_without_soldiers_the_horde_reaches_the_base():
+    w = World(Settings(monsters=400))
+    _only_regiments(w, [])
+    for _ in range(60 * TICK_RATE):
+        w.step(DT)
+    assert w.leaks > 100
+
+
+def test_monster_goes_for_the_nearest_soldiers_not_the_base():
+    w = World(Settings(monsters=0))
+    r = 0
+    _only_regiments(w, [r])
+    # Un gobelin à 300 px du régiment, sur le côté (aller au QG l'éloignerait du régiment)
+    ang = np.arctan2(w.reg_cy[r] - BASE_Y, w.reg_cx[r] - BASE_X) + np.pi / 2
+    gx, gy = w.reg_cx[r] + 300 * np.cos(ang), w.reg_cy[r] + 300 * np.sin(ang)
+    i = w._spawn(1, GOBLIN, gx, gy)
+    for _ in range(3 * TICK_RATE):
+        w.step(DT)
+    assert np.hypot(w.x[i] - w.reg_cx[r], w.y[i] - w.reg_cy[r]) < 120
+
+
+def test_smoothed_flow_never_points_into_a_wall():
+    w = World(Settings(monsters=0))
+    w.step(DT)
+    free = ~w.blocked
+    moving = free & (np.hypot(w.fdx, w.fdy) > 0.5)
+    ci, cj = np.nonzero(moving)
+    ni = np.clip(ci + np.round(w.fdx[moving]).astype(int), 0, w.blocked.shape[0] - 1)
+    nj = np.clip(cj + np.round(w.fdy[moving]).astype(int), 0, w.blocked.shape[1] - 1)
+    assert not w.blocked[ni, nj].any()

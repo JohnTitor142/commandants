@@ -11,7 +11,7 @@ import zlib
 
 import numpy as np
 
-from app.sim import REG_ROUT, SNAPSHOT_EVERY, TICK_RATE, Settings, World
+from app.sim import FLOW_EVERY, REG_ROUT, SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 
 def main() -> None:
@@ -22,12 +22,14 @@ def main() -> None:
 
     w = World(Settings(monsters=a.monsters))
     dt = 1 / TICK_RATE
-    times, raw, comp, keys, units, routs = [], [], [], [], [], 0
+    times, raw, comp, keys, units, routs, flows = [], [], [], [], [], 0, []
     prev_state = w.reg_state.copy()
     for _ in range(int(a.seconds * TICK_RATE)):
         t0 = time.perf_counter()
         w.step(dt)
         times.append((time.perf_counter() - t0) * 1000)
+        if w.tick % FLOW_EVERY == 1:
+            flows.append(w.flow_ms)
         routs += int(((prev_state != REG_ROUT) & (w.reg_state == REG_ROUT)).sum())
         prev_state = w.reg_state.copy()
         if w.tick % SNAPSHOT_EVERY == 0:
@@ -50,7 +52,9 @@ def main() -> None:
     print(f"débit par client   : {np.mean(raw) * per_s / 1024:.0f} Ko/s brut, {np.mean(comp) * per_s / 1024:.0f} Ko/s"
           f" compressé")
     print(f"état complet       : {np.mean(keys) / 1024:.1f} Ko compressé (une fois, à la connexion)")
-    print(f"monstres tués      : {w.kills} ; arrivés au QG : {w.leaks} ; déroutes : {routs}")
+    print(f"carte de flux      : {np.mean(flows):.2f} ms en moyenne (toutes les {FLOW_EVERY} pas)")
+    print(f"monstres tués      : {w.kills} ; arrivés au QG : {w.leaks} ({w.leaks / (a.seconds / 60):.0f}/min) ;"
+          f" déroutes : {routs}")
 
 
 if __name__ == "__main__":

@@ -77,7 +77,18 @@ REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool
                       ("kind", "u1"), ("face", "u1"), ("tface", "u1"), ("files", "u1"), ("tfiles", "u1"),
                       ("cx", "<u2"), ("cy", "<u2"), ("tx", "<u2"), ("ty", "<u2")])
 
+# Horde (étape 1b)
+FLOW_EVERY = 10                # la carte de flux (cible = QG + soldats) est recalculée toutes les 0,5 s
+WALL_MARGIN = 2                # cases « chères » autour des obstacles (la horde ne longe plus les murs)
+WALL_COST = 3
+CROWD_PUSH = 60.0              # écartement par densité (soldats)
+CROWD_PUSH_MONSTER = 100.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
+SWAY = 0.45                    # rad : chaque monstre oscille autour du flux (décalage latéral propre)
+
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+_DIRS8 = [d for d in NEIGH if d != (0, 0)]
+_DIRS8_UX = np.array([ox / math.hypot(ox, oy) for ox, oy in _DIRS8])
+_DIRS8_UY = np.array([oy / math.hypot(ox, oy) for ox, oy in _DIRS8])
 
 
 @dataclass
@@ -86,30 +97,83 @@ class Settings:
     seed: int = 1
 
 
-def _flow_field(blocked: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Carte des distances vers le QG + direction (vecteur unitaire) vers la case voisine la plus proche du QG."""
-    cost = np.where(blocked, 0, 1).astype(np.int8)
-    dist = tcod.path.maxarray((COLS, ROWS), dtype=np.int32)
+def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    """Agrandit une zone booléenne de `r` cases dans toutes les directions (carré)."""
+    out = mask.copy()
+    pad = np.pad(mask, r)
+    n, m = mask.shape
+    for ox in range(-r, r + 1):
+        for oy in range(-r, r + 1):
+            out |= pad[r + ox:r + ox + n, r + oy:r + oy + m]
+    return out
+
+
+def _nav_cost(blocked: np.ndarray) -> np.ndarray:
+    """Coût de passage d'une case pour Dijkstra : 0 = mur, WALL_COST le long des murs, 1 ailleurs.
+
+    Rendre le bord des obstacles un peu « cher » évite que toute la horde colle aux murs (les « rivières »)."""
+    near = _dilate(blocked, WALL_MARGIN)
+    return np.where(blocked, 0, np.where(near, WALL_COST, 1)).astype(np.int8)
+
+
+def _base_sources() -> np.ndarray:
+    src = np.zeros((COLS, ROWS), dtype=bool)
     bx, by = int(BASE_X // CELL), int(BASE_Y // CELL)
-    dist[bx - 2:bx + 3, by - 2:by + 3] = 0
+    src[bx - 2:bx + 3, by - 2:by + 3] = True
+    return src
+
+
+def _sample(field_x: np.ndarray, field_y: np.ndarray, x: np.ndarray, y: np.ndarray):
+    """Lecture d'une carte de flux en INTERPOLATION BILINÉAIRE : la direction varie continûment à l'intérieur
+    d'une case (mélange des 4 cases voisines selon la position), au lieu de sauter d'une case à l'autre."""
+    u = x / CELL - 0.5
+    v = y / CELL - 0.5
+    i0 = np.floor(u).astype(np.int64)
+    j0 = np.floor(v).astype(np.int64)
+    fu, fv = u - i0, v - j0
+    i0c, i1c = np.clip(i0, 0, COLS - 1), np.clip(i0 + 1, 0, COLS - 1)
+    j0c, j1c = np.clip(j0, 0, ROWS - 1), np.clip(j0 + 1, 0, ROWS - 1)
+    w00, w10 = (1 - fu) * (1 - fv), fu * (1 - fv)
+    w01, w11 = (1 - fu) * fv, fu * fv
+    ox = w00 * field_x[i0c, j0c] + w10 * field_x[i1c, j0c] + w01 * field_x[i0c, j1c] + w11 * field_x[i1c, j1c]
+    oy = w00 * field_y[i0c, j0c] + w10 * field_y[i1c, j0c] + w01 * field_y[i0c, j1c] + w11 * field_y[i1c, j1c]
+    return ox, oy
+
+
+def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Carte de flux : distances vers la source la plus proche (Dijkstra à plusieurs départs) + direction LISSÉE.
+
+    1. Pour chaque case, direction vers la case voisine (8 voisines) la plus proche d'une source.
+    2. Ces directions sont moyennées sur 3×3 cases puis renormalisées : au lieu de 8 directions en escalier, le
+       champ tourne en douceur (la horde avance en nappe au lieu de suivre des files)."""
+    dist = tcod.path.maxarray((COLS, ROWS), dtype=np.int32)
+    dist[sources & (cost > 0)] = 0
     tcod.path.dijkstra2d(dist, cost, 2, 3, out=dist)
     big = np.iinfo(np.int32).max
     pad = np.pad(dist, 1, constant_values=big)
-    best = np.full((COLS, ROWS), big, dtype=np.int64)
-    dx = np.zeros((COLS, ROWS))
-    dy = np.zeros((COLS, ROWS))
-    for ox, oy in NEIGH:
-        if ox == 0 and oy == 0:
-            continue
-        nb = pad[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS]
-        better = nb < best
-        best = np.where(better, nb, best)
-        norm = math.hypot(ox, oy)
-        dx = np.where(better, ox / norm, dx)
-        dy = np.where(better, oy / norm, dy)
-    dx[dist == 0] = 0.0
-    dy[dist == 0] = 0.0
-    return dist, dx, dy
+    # Les 8 voisines empilées, puis un seul argmin : direction vers la plus proche d'une source
+    stack = np.stack([pad[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in _DIRS8])
+    pick = np.argmin(stack, axis=0)
+    dx = _DIRS8_UX[pick]
+    dy = _DIRS8_UY[pick]
+    still = (dist == 0) | (dist == big)
+    dx[still] = 0.0
+    dy[still] = 0.0
+    # Lissage 3×3 (les cases à l'arrêt ne votent pas), puis on remet à longueur 1
+    px, py = np.pad(dx, 1), np.pad(dy, 1)
+    sx = sum(px[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
+    sy = sum(py[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
+    n = np.hypot(sx, sy)
+    ok = (n > 1e-6) & ~still
+    fx = np.where(ok, sx / np.maximum(n, 1e-6), dx)
+    fy = np.where(ok, sy / np.maximum(n, 1e-6), dy)
+    # Un lissage qui pointerait droit dans un mur voisin : on garde alors la direction brute
+    tx = np.clip(np.arange(COLS)[:, None] + np.round(fx).astype(np.int64), 0, COLS - 1)
+    ty = np.clip(np.arange(ROWS)[None, :] + np.round(fy).astype(np.int64), 0, ROWS - 1)
+    into_wall = cost[tx, ty] == 0
+    fx = np.where(into_wall, dx, fx)
+    fy = np.where(into_wall, dy, fy)
+    return dist, fx, fy
 
 
 def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
@@ -151,7 +215,12 @@ class World:
         self.blocked = np.zeros((COLS, ROWS), dtype=bool)
         for ox, oy, ow, oh in OBSTACLES:
             self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
-        self.dist, self.fdx, self.fdy = _flow_field(self.blocked)
+        self.cost = _nav_cost(self.blocked)
+        # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
+        # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
+        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources())
+        self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
+        self.flow_ms = 0.0
 
         self.x = np.zeros(CAP)
         self.y = np.zeros(CAP)
@@ -374,12 +443,17 @@ class World:
             mons = mons[~dead[mons]]
 
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
+        if self.tick % FLOW_EVERY == 1:
+            self._update_flow(sold)
         mx, my = x[mons], y[mons]
-        cx = np.clip((mx // CELL).astype(np.int64), 0, COLS - 1)
-        cy = np.clip((my // CELL).astype(np.int64), 0, ROWS - 1)
         fly = KIND_STATS[kind[mons], FLY] > 0
-        dx = np.where(fly, BASE_X - mx, self.fdx[cx, cy])
-        dy = np.where(fly, BASE_Y - my, self.fdy[cx, cy])
+        fx, fy = _sample(self.fdx, self.fdy, mx, my)
+        # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
+        sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
+        cs, sn = np.cos(sway), np.sin(sway)
+        fx, fy = fx * cs - fy * sn, fx * sn + fy * cs
+        dx = np.where(fly, BASE_X - mx, fx)
+        dy = np.where(fly, BASE_Y - my, fy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = KIND_STATS[kind[mons], SPEED]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -415,9 +489,8 @@ class World:
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
             # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
-            ccx = np.clip((sx // CELL).astype(np.int64), 0, COLS - 1)
-            ccy = np.clip((sy // CELL).astype(np.int64), 0, ROWS - 1)
-            ang = np.arctan2(self.fdy[ccx, ccy], self.fdx[ccx, ccy]) + self.wobble[sold] * 0.7
+            bx, by = _sample(self.bdx, self.bdy, sx, sy)
+            ang = np.arctan2(by, bx) + self.wobble[sold] * 0.7
             rv = spd * 1.25
             vx = np.where(rout, np.cos(ang) * rv, vx)
             vy = np.where(rout, np.sin(ang) * rv, vy)
@@ -440,8 +513,9 @@ class World:
         dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, DROWS - 1)
         dens = np.bincount(dcx * DROWS + dcy, minlength=DCOLS * DROWS).reshape(DCOLS, DROWS).astype(np.float64)
         gx, gy = np.gradient(dens)
-        push_x = -gx[dcx, dcy] * 60.0
-        push_y = -gy[dcx, dcy] * 60.0
+        coef = np.where(self.team[act] == 1, CROWD_PUSH_MONSTER, CROWD_PUSH)
+        push_x = -gx[dcx, dcy] * coef
+        push_y = -gy[dcx, dcy] * coef
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
@@ -476,6 +550,19 @@ class World:
 
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
+
+    def _update_flow(self, sold: np.ndarray) -> None:
+        """Recalcule la carte de la horde : elle vise le QG ET les soldats qui tiennent la ligne (la plus proche
+        des deux cibles l'emporte), si bien que la marée vient s'écraser sur le front."""
+        t0 = time.perf_counter()
+        src = _base_sources()
+        hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+        if len(hold):
+            cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, COLS - 1)
+            cy = np.clip((self.y[hold] // CELL).astype(np.int64), 0, ROWS - 1)
+            src[cx, cy] = True
+        _, self.fdx, self.fdy = _flow_field(self.cost, src)
+        self.flow_ms = (time.perf_counter() - t0) * 1000.0
 
     def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
         n_reg = len(self.reg_state)
