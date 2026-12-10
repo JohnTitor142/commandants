@@ -1,0 +1,110 @@
+// Compte joueur (étape 3b) : invité par défaut, puis « Créer un compte » / « Se connecter » sans quitter la partie.
+// Le jeton de connexion est gardé dans localStorage (il survit à la fermeture du navigateur) ; le serveur n'en garde
+// que l'empreinte. Routes HTTP : /api/register, /api/login, /api/me, /api/logout (voir server/app/main.py).
+
+const KEY = 'commandants.auth';
+
+export function authToken() {
+  return localStorage.getItem(KEY);
+}
+
+async function call(path, { body, token } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(path, { method: body || path.endsWith('logout') ? 'POST' : 'GET', headers,
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Requête refusée');
+  return data;
+}
+
+// Monte le bloc « compte » dans `el`. onAuth(token | null) est appelé à chaque connexion / déconnexion.
+export function mountAccount(el, { onAuth }) {
+  let profile = null;
+  let mode = null;            // null, 'login' ou 'register' (formulaire ouvert)
+  let error = '';
+  let lastName = '';          // pseudo gardé après une erreur (le formulaire est redessiné)
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  }
+
+  function render() {
+    if (profile) {
+      const p = profile;
+      el.innerHTML = `Connecté : <b>${esc(p.name)}</b> · ${p.games} partie${p.games > 1 ? 's' : ''} ·
+        ${p.wins} victoire${p.wins > 1 ? 's' : ''} · meilleure vague ${p.best_wave} · ${p.kills} monstres tués
+        <button data-act="logout">Se déconnecter</button>`;
+    } else if (mode) {
+      el.innerHTML = `<form>
+        <input name="name" placeholder="Pseudo" autocomplete="username" maxlength="16" required value="${esc(lastName)}">
+        <input name="password" type="password" placeholder="Mot de passe" maxlength="128" required
+          autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}">
+        <button type="submit">${mode === 'register' ? 'Créer le compte' : 'Se connecter'}</button>
+        <button type="button" data-act="cancel">Annuler</button>
+        ${error ? `<div class="err">${esc(error)}</div>` : ''}
+        ${mode === 'register' ? '<div class="small">Vous gardez votre commandant et votre partie en cours.</div>' : ''}
+      </form>`;
+      el.querySelector(lastName ? 'input[name=password]' : 'input[name=name]').focus();
+    } else {
+      el.innerHTML = `Invité · <button data-act="register">Créer un compte</button>
+        <button data-act="login">Se connecter</button>`;
+    }
+  }
+
+  function signedIn(token, p) {
+    localStorage.setItem(KEY, token);
+    profile = p;
+    mode = null;
+    error = '';
+    render();
+    onAuth(token);
+  }
+
+  el.addEventListener('click', async (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (!act) return;
+    if (act === 'logout') {
+      const token = authToken();
+      localStorage.removeItem(KEY);
+      profile = null;
+      render();
+      onAuth(null);
+      call('/api/logout', { token }).catch(() => {});
+    } else {
+      mode = act === 'cancel' ? null : act;
+      error = '';
+      render();
+    }
+  });
+
+  el.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const body = { name: form.get('name'), password: form.get('password') };
+    lastName = body.name;
+    try {
+      const data = await call(mode === 'register' ? '/api/register' : '/api/login', { body });
+      signedIn(data.token, data.profile);
+    } catch (err) {
+      error = err.message;
+      render();
+    }
+  });
+
+  // Les touches tapées dans le formulaire ne doivent pas piloter le jeu (ZQSD, M, H, Ctrl+A…)
+  el.addEventListener('keydown', (e) => e.stopPropagation());
+
+  render();
+  const token = authToken();
+  if (token) {
+    call('/api/me', { token })
+      .then((data) => { profile = data.profile; render(); })
+      .catch(() => { localStorage.removeItem(KEY); });   // jeton expiré ou base remise à zéro : redevient invité
+  }
+
+  return {
+    // Profil mis à jour par le serveur (fin de partie, étape 3c)
+    setProfile(p) { if (profile && p) { profile = p; render(); } },
+  };
+}

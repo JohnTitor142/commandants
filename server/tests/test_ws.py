@@ -150,3 +150,21 @@ def test_same_seat_in_a_second_tab_takes_over():
                     break
             assert closed == 4000
             assert you["owner"] not in main.seats.absent()             # le siège reste tenu par la nouvelle
+
+
+def test_account_login_mid_game_keeps_the_commander(monkeypatch):
+    """Un invité crée son compte en pleine partie : il garde son commandant, qui prend le pseudo du compte."""
+    from app.accounts import Accounts
+    monkeypatch.setattr(main, "accounts", Accounts(":memory:"))
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Commandant"})
+        owner = _next_json(ws, "you")["owner"]
+        token = client.post("/api/register", json={"name": "Clovis", "password": "soissons"}).json()["token"]
+        ws.send_json({"t": "auth", "token": token})
+        names = _next_json(ws, "players")["names"]
+        while names[owner] != "Clovis":
+            names = _next_json(ws, "players")["names"]
+        assert main.account_of[owner] == main.accounts.account_for(token)
+        ws.send_json({"t": "auth", "token": "jeton-faux"})                   # jeton faux : redevient invité
+        _next_json(ws, "players")
+        assert owner not in main.account_of

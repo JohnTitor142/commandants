@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 Coord = Annotated[float, Field(ge=-1000, le=10000, allow_inf_nan=False)]
+Token = Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")]
 
 
 class _Msg(BaseModel):
@@ -16,7 +17,8 @@ class JoinMsg(_Msg):
     """Prendre un commandant. `seat` = jeton reçu lors d'une connexion précédente (reprise après une coupure)."""
     t: Literal["join"]
     name: Annotated[str, Field(min_length=1, max_length=16)]
-    seat: Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")] | None = None
+    seat: Token | None = None
+    auth: Token | None = None        # jeton de connexion d'un compte (étape 3b) : la partie compte pour son profil
 
 
 class LineMsg(_Msg):
@@ -52,5 +54,17 @@ class ReinforceMsg(_Msg):
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg
+class AuthMsg(_Msg):
+    """Le joueur vient de se connecter à son compte (ou de s'en déconnecter : token None) sans quitter la partie."""
+    t: Literal["auth"]
+    token: Token | None = None
+
+
+class Credentials(_Msg):
+    """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
+    name: Annotated[str, Field(min_length=1, max_length=32)]
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

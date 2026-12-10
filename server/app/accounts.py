@@ -1,0 +1,177 @@
+"""Comptes joueurs et profils, dans une petite base SQLite (fichier dans DATA_DIR, un volume Docker en ligne).
+
+- Mot de passe haché avec argon2 (lent exprès : ~50 ms, pour décourager les essais en masse). Appelé depuis des
+  routes HTTP synchrones, que FastAPI exécute dans un fil à part : la boucle de jeu ne se fige pas.
+- Connexion = jeton aléatoire remis au navigateur (localStorage) ; la base n'en garde que l'empreinte SHA-256.
+- Limitation des essais (`Limiter`) : pur, horloge passée en paramètre, testé à part.
+- Profil (étape 3c) : parties jouées, victoires, meilleure vague, monstres tués, race préférée.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets
+import sqlite3
+import time
+from collections import defaultdict, deque
+from contextlib import closing
+from pathlib import Path
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+
+NAME_RE = re.compile(r"^[\w\- ]{3,16}$")       # lettres (accents compris), chiffres, _ - et espaces
+PASSWORD_MIN, PASSWORD_MAX = 6, 128
+SESSION_DAYS = 60                               # un jeton inutilisé pendant 60 jours expire
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    pw_hash TEXT NOT NULL,
+    created REAL NOT NULL,
+    games INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    best_wave INTEGER NOT NULL DEFAULT 0,
+    kills INTEGER NOT NULL DEFAULT 0,
+    race TEXT NOT NULL DEFAULT 'humains'
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    last_used REAL NOT NULL
+);
+"""
+PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race")
+
+
+class AccountError(ValueError):
+    """Erreur montrable au joueur (pseudo pris, mot de passe trop court, identifiants faux…)."""
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Accounts:
+    def __init__(self, path: str | Path) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._memory = sqlite3.connect(":memory:", check_same_thread=False) if self.path == ":memory:" else None
+        self.hasher = PasswordHasher()
+        with closing(self._db()) as db, db:
+            db.executescript(SCHEMA)
+
+    def _db(self) -> sqlite3.Connection:
+        if self._memory is not None:            # base en mémoire (tests) : une seule connexion partagée
+            return _NoClose(self._memory)
+        db = sqlite3.connect(self.path, timeout=5)
+        db.execute("PRAGMA foreign_keys = ON")
+        return db
+
+    # ------------------------------------------------------------------ inscription, connexion
+    def register(self, name: str, password: str) -> tuple[str, dict]:
+        name = " ".join(name.split())
+        if not NAME_RE.match(name):
+            raise AccountError("Pseudo : 3 à 16 lettres, chiffres, espaces, _ ou -")
+        if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+            raise AccountError(f"Mot de passe : au moins {PASSWORD_MIN} caractères")
+        pw_hash = self.hasher.hash(password)
+        try:
+            with closing(self._db()) as db, db:
+                cur = db.execute("INSERT INTO accounts (name, pw_hash, created) VALUES (?, ?, ?)",
+                                 (name, pw_hash, time.time()))
+                account_id = cur.lastrowid
+        except sqlite3.IntegrityError:
+            raise AccountError("Ce pseudo est déjà pris") from None
+        return self._new_session(account_id), self.profile(account_id)
+
+    def login(self, name: str, password: str) -> tuple[str, dict]:
+        with closing(self._db()) as db:
+            row = db.execute("SELECT id, pw_hash FROM accounts WHERE name = ?", (" ".join(name.split()),)).fetchone()
+        if row is None:
+            self.hasher.hash(password)          # même durée que pour un vrai compte : on ne révèle pas qui existe
+            raise AccountError("Pseudo ou mot de passe incorrect")
+        account_id, pw_hash = row
+        try:
+            self.hasher.verify(pw_hash, password)
+        except (VerificationError, InvalidHashError):
+            raise AccountError("Pseudo ou mot de passe incorrect") from None
+        if self.hasher.check_needs_rehash(pw_hash):
+            with closing(self._db()) as db, db:
+                db.execute("UPDATE accounts SET pw_hash = ? WHERE id = ?", (self.hasher.hash(password), account_id))
+        return self._new_session(account_id), self.profile(account_id)
+
+    def _new_session(self, account_id: int) -> str:
+        token = secrets.token_urlsafe(32)
+        with closing(self._db()) as db, db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (_digest(token), account_id, time.time()))
+        return token
+
+    def account_for(self, token: str | None, now: float | None = None) -> int | None:
+        """Le compte d'un jeton de connexion (None si inconnu ou expiré) ; prolonge la session."""
+        if not token:
+            return None
+        now = time.time() if now is None else now
+        with closing(self._db()) as db, db:
+            row = db.execute("SELECT account_id, last_used FROM sessions WHERE token_hash = ?",
+                             (_digest(token),)).fetchone()
+            if row is None:
+                return None
+            if now - row[1] > SESSION_DAYS * 86400:
+                db.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
+                return None
+            db.execute("UPDATE sessions SET last_used = ? WHERE token_hash = ?", (now, _digest(token)))
+            return row[0]
+
+    def logout(self, token: str) -> None:
+        with closing(self._db()) as db, db:
+            db.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
+
+    # ------------------------------------------------------------------ profil
+    def profile(self, account_id: int) -> dict:
+        with closing(self._db()) as db:
+            row = db.execute(f"SELECT {', '.join(PROFILE_FIELDS)} FROM accounts WHERE id = ?",
+                             (account_id,)).fetchone()
+        return dict(zip(PROFILE_FIELDS, row, strict=True)) if row else {}
+
+
+class _NoClose:
+    """Enveloppe d'une connexion partagée (base en mémoire) : `closing()` ne doit pas la fermer."""
+
+    def __init__(self, db: sqlite3.Connection) -> None:
+        self._db = db
+
+    def __getattr__(self, name):
+        return getattr(self._db, name)
+
+    def __enter__(self):
+        return self._db.__enter__()
+
+    def __exit__(self, *exc):
+        return self._db.__exit__(*exc)
+
+    def close(self) -> None:
+        pass
+
+
+class Limiter:
+    """Au plus `limit` événements par clé sur une fenêtre glissante de `window` secondes."""
+
+    def __init__(self, limit: int, window: float) -> None:
+        self.limit, self.window = limit, window
+        self.hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def blocked(self, key: str, now: float) -> bool:
+        q = self.hits.get(key)
+        if not q:
+            return False
+        while q and now - q[0] >= self.window:
+            q.popleft()
+        if not q:
+            del self.hits[key]
+        return len(q) >= self.limit
+
+    def hit(self, key: str, now: float) -> None:
+        self.hits[key].append(now)

@@ -3,3 +3,4 @@ uvicorn[standard]>=0.30,<1
 pydantic>=2.7,<3
 numpy>=1.26,<3
 tcod>=16,<22          # navigation sur grille (Dijkstra en C)
+argon2-cffi>=23,<26   # hachage des mots de passe (comptes)

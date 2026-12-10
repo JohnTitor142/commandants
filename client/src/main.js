@@ -3,6 +3,7 @@
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
+import { authToken, mountAccount } from './account.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import { ANCHOR_Y, buildAtlas, DEATH, deathLength, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
@@ -94,7 +95,10 @@ function setup(h) {
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
   // Jeton de siège (sessionStorage : survit au rafraîchissement, propre à l'onglet) : on retrouve son commandant
   const seat = sessionStorage.getItem('commandants.seat');
-  net.send(seat ? { t: 'join', name, seat } : { t: 'join', name });
+  const join = { t: 'join', name };
+  if (seat) join.seat = seat;
+  if (authToken()) join.auth = authToken();      // compte connecté : la partie compte pour son profil
+  net.send(join);
 }
 
 // --- Caméra
@@ -224,6 +228,11 @@ const net = connect({
     document.getElementById('status').textContent = s;
     if (s !== 'connecté') { me = null; mine = null; selected.clear(); buildEco(); }
   },
+});
+
+// --- Compte joueur (invité, ou connecté : la partie compte pour son profil)
+const account = mountAccount(document.getElementById('account'), {
+  onAuth(token) { net.send(token ? { t: 'auth', token } : { t: 'auth' }); },
 });
 
 // --- Économie : or, recrutement aux casernes, dépôt de survivants (état privé reçu dans le message « me »)

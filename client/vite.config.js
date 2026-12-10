@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/ws': { target: 'ws://localhost:8100', ws: true },
       '/health': { target: 'http://localhost:8100' },
+      '/api': { target: 'http://localhost:8100' },
     },
   },
   build: {

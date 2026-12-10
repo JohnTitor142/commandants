@@ -34,3 +34,10 @@ details.hint summary { cursor: pointer; color: #d9b45a; }
 #feed { font-size: 12px; color: #fca5a5; margin: 0 0 4px; }
 #feed div { opacity: 0.9; }
 .up { color: #4ade80; } .down { color: #ef4444; }
+#account { margin: 6px 0; font-size: 12px; color: #a39a88; }
+#account button, #account input { font: inherit; font-size: 12px; padding: 3px 7px; color: #e8e2d4; background: #2a2620;
+  border: 1px solid #4a4236; border-radius: 3px; }
+#account input { width: 110px; background: #16140f; }
+#account button:hover { background: #3a3428; cursor: pointer; }
+#account .err { color: #fca5a5; margin-top: 4px; }
+#account .small { margin-top: 4px; }

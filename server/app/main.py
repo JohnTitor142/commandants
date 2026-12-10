@@ -14,10 +14,11 @@ import os
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from .models import BuildMsg, FormMsg, JoinMsg, LineMsg, RecruitMsg, ReinforceMsg, client_msg
+from .accounts import AccountError, Accounts, Limiter
+from .models import AuthMsg, BuildMsg, Credentials, FormMsg, JoinMsg, LineMsg, RecruitMsg, ReinforceMsg, client_msg
 from .seats import Seats
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
@@ -39,6 +40,11 @@ need_key: set[WebSocket] = set()        # connectés qui attendent leur premier 
 owners: dict[WebSocket, int] = {}       # joueur -> son commandant
 seats = Seats()                         # jeton de siège -> commandant (reprise après une coupure, voir seats.py)
 seat_ws: dict[str, WebSocket] = {}      # jeton -> connexion qui tient le siège en ce moment
+# Comptes (SQLite dans DATA_DIR : un volume Docker en ligne) et limitation des essais de connexion
+accounts = Accounts(os.path.join(os.environ.get("DATA_DIR", "data"), "commandants.db"))
+account_of: dict[int, int] = {}         # commandant -> compte du joueur qui le tient (s'il est connecté à un compte)
+fails_by_name = Limiter(5, 600)         # 5 mauvais mots de passe par pseudo en 10 min
+tries_by_ip = Limiter(30, 600)          # 30 inscriptions / connexions par adresse en 10 min
 PLAYER_EVERY = 10                       # état privé de chaque joueur (or, file, dépôt) toutes les 0,5 s
 stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
 
@@ -68,6 +74,7 @@ async def game_loop() -> None:
         if expired := seats.expire(time.monotonic()):      # joueurs partis depuis trop longtemps : l'IA reprend
             for owner in expired:
                 world.release_commander(owner)
+                account_of.pop(owner, None)
             await broadcast_players()
         if not connections:
             await asyncio.sleep(0.1)  # personne ne regarde : on ne simule pas
@@ -163,11 +170,18 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 else:
                     owner = world.claim_commander(name)
                     token = seats.create(owner) if owner is not None else None
+                    if owner is not None:
+                        account_of.pop(owner, None)
                 await ws.send_text(dumps({"t": "you", "owner": owner, "seat": token}))   # None = spectateur
                 if owner is not None:
                     seat_ws[token] = ws
                     owners[ws] = owner
+                    if msg.auth:
+                        bind_account(owner, msg.auth)
                     await ws.send_text(dumps(world.player_state(owner)))
+                await broadcast_players()
+            elif isinstance(msg, AuthMsg) and owner is not None:
+                bind_account(owner, msg.token)
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
@@ -194,6 +208,72 @@ async def ws_endpoint(ws: WebSocket) -> None:
             del seat_ws[token]
             seats.leave(token, time.monotonic())             # commandant réservé : voir seats.py
             await broadcast_players()
+
+
+def bind_account(owner: int, auth: str | None) -> None:
+    """Rattache le commandant au compte de ce jeton (son pseudo s'affiche) ; jeton absent ou faux = invité."""
+    account = accounts.account_for(auth)
+    if account is None:
+        account_of.pop(owner, None)
+        return
+    account_of[owner] = account
+    world.humans[owner] = accounts.profile(account)["name"]
+
+
+# ---------------------------------------------------------------------- comptes (HTTP)
+# Routes synchrones : FastAPI les exécute dans un fil à part, le hachage argon2 (~50 ms) ne fige pas la partie.
+def _client_ip(request: Request) -> str:
+    # En ligne, Traefik (Coolify) met l'adresse réelle du joueur dans X-Real-Ip ; Caddy la transmet telle quelle.
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+
+def _check_tries(request: Request, name: str) -> tuple[str, str, float]:
+    ip, key, now = _client_ip(request), " ".join(name.split()).casefold(), time.monotonic()
+    if tries_by_ip.blocked(ip, now) or fails_by_name.blocked(key, now):
+        raise HTTPException(429, "Trop d'essais : réessayez dans quelques minutes")
+    tries_by_ip.hit(ip, now)
+    return ip, key, now
+
+
+@app.post("/api/register")
+def register(body: Credentials, request: Request) -> dict:
+    _check_tries(request, body.name)
+    try:
+        token, profile = accounts.register(body.name, body.password)
+    except AccountError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"token": token, "profile": profile}
+
+
+@app.post("/api/login")
+def login(body: Credentials, request: Request) -> dict:
+    _, key, now = _check_tries(request, body.name)
+    try:
+        token, profile = accounts.login(body.name, body.password)
+    except AccountError as e:
+        fails_by_name.hit(key, now)
+        raise HTTPException(401, str(e)) from None
+    return {"token": token, "profile": profile}
+
+
+def _bearer(authorization: str | None) -> str:
+    scheme, _, token = (authorization or "").partition(" ")
+    return token if scheme.lower() == "bearer" else ""
+
+
+@app.get("/api/me")
+def me(authorization: str | None = Header(default=None)) -> dict:
+    account = accounts.account_for(_bearer(authorization))
+    if account is None:
+        raise HTTPException(401, "Non connecté")
+    return {"profile": accounts.profile(account)}
+
+
+@app.post("/api/logout")
+def logout(authorization: str | None = Header(default=None)) -> dict:
+    if token := _bearer(authorization):
+        accounts.logout(token)
+    return {"ok": True}
 
 
 def players_msg() -> dict:

@@ -11,6 +11,10 @@
 		reverse_proxy server:8100
 	}
 
+	handle /api/* {
+		reverse_proxy server:8100
+	}
+
 	handle {
 		# index.html toujours revérifié (sinon un vieux client peut rester en cache après une mise à jour) ;
 		# les fichiers de /assets ont un nom qui change à chaque build : cache long sans risque.
