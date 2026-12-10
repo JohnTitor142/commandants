@@ -3,13 +3,15 @@
 // la première touche (unlock).
 //
 // Avec des milliers d'unités, un son par coup saturerait : on AGRÈGE ce qui se passe À L'ÉCRAN.
-// - mêlée : des chocs métalliques dont la cadence suit le nombre de combattants visibles (plafonnée). (Le
-//   « brouhaha » continu de bruit filtré a été retiré le 10/12 : il grésillait comme une radio mal réglée) ;
-// - flèches, sorts, morts : quelques sons par seconde au plus, d'autant plus forts qu'il y en a ;
+// - mêlée : au plus 3 sons par seconde, variés (bouclier, métal grave, effort) ; la cadence monte lentement avec
+//   le nombre de combattants visibles puis plafonne. (Retirés le 10/12 : le « brouhaha » de bruit filtré, qui
+//   grésillait, et les 14 chocs aigus par seconde, trop perçants) ;
+// - flèches (4/s au plus), sorts, morts : quelques sons par seconde, un peu plus forts quand il y en a beaucoup ;
 // - événements : cor et tambours au début d'une vague, cor de déroute, fanfare de victoire, glas de défaite.
 
 const STORE_KEY = 'commandants:sound';
-const MAX_VOICES = 24;     // effets simultanés au maximum
+const MAX_VOICES = 10;     // effets simultanés au maximum
+const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
 
 class Sound {
@@ -104,20 +106,41 @@ class Sound {
   /**
    * Appelé à chaque image : `fighters` = combattants de mêlée visibles en train de frapper, `pan` = où ils sont
    * (moyenne, -1..1), `near` = 0..1 selon le zoom (de loin, la bataille s'entend moins).
+   *
+   * Peu de sons, mais variés : au plus MELEE_MAX_RATE par seconde (la cadence monte lentement avec la taille de la
+   * mêlée, puis plafonne : une grande bataille n'est pas un mur de bruit), tirés au hasard entre un coup sourd sur
+   * un bouclier, un choc métallique grave et bref, et parfois un « han » d'effort.
    */
   battle(fighters, pan, near) {
-    if (!this.ctx) return;
+    if (!this.ctx || fighters < 3) return;
     const t = this.ctx.currentTime;
-    // Chocs d'armes : de 0 à 14 par seconde selon la taille de la mêlée
-    const rate = Math.min(14, fighters / 6);
-    if (rate < 0.3 || t < this.next.clash) return;
-    this.next.clash = t + (0.5 + Math.random()) / rate;
-    const dest = this.out(0.25 + 0.35 * near, pan + (Math.random() - 0.5) * 0.8);
+    const rate = Math.min(MELEE_MAX_RATE, 0.6 * Math.log2(1 + fighters / 4));
+    if (t < this.next.clash) return;
+    this.next.clash = t + (0.6 + Math.random() * 0.8) / rate;
+    const loud = Math.min(1, 0.45 + fighters / 120);           // une grosse mêlée : un peu plus fort, pas plus dense
+    const dest = this.out(0.22 * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.6);
     if (!dest) return;
-    const f = 1700 + Math.random() * 1600;
-    this.tone(dest, t, f, f * 0.97, 0.12, 0.25, 'triangle');
-    this.tone(dest, t, f * 1.47, f * 1.4, 0.08, 0.12, 'square');
-    this.noiseBurst(dest, t, 0.05, 'highpass', 3000, 0.3);
+    const r = Math.random();
+    if (r < 0.45) {                                             // coup sourd sur un bouclier de bois
+      this.noiseBurst(dest, t, 0.09, 'lowpass', 380 + Math.random() * 260, 0.9);
+      this.tone(dest, t, 140 + Math.random() * 60, 70, 0.1, 0.5);
+    } else if (r < 0.85) {                                      // choc métallique grave, étouffé, court
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2200;
+      lp.connect(dest);
+      const f = 650 + Math.random() * 700;
+      this.tone(lp, t, f, f * 0.98, 0.07 + Math.random() * 0.05, 0.35, 'triangle');
+      this.tone(lp, t, f * 2.76, f * 2.7, 0.04, 0.08, 'sine');
+      this.noiseBurst(dest, t, 0.03, 'bandpass', 1800, 0.25);
+    } else {                                                    // « han » d'effort
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      lp.connect(dest);
+      const f = 105 + Math.random() * 70;
+      this.tone(lp, t, f * 1.15, f * 0.85, 0.16, 0.4, 'sawtooth', 0.02);
+    }
   }
 
   /** `n` flèches tirées à l'écran depuis la dernière image. */
@@ -125,8 +148,8 @@ class Sound {
     if (!n || !this.ready) return;
     const t = this.ctx.currentTime;
     if (t < this.next.arrow) return;
-    this.next.arrow = t + 0.09;
-    const dest = this.out(Math.min(1, 0.25 + n / 12) * (0.4 + 0.6 * near), pan);
+    this.next.arrow = t + 0.25 + Math.random() * 0.15;
+    const dest = this.out(Math.min(0.6, 0.15 + n / 20) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
     // sifflement : bruit étroit qui descend
     const f = this.noiseBurst(dest, t, 0.28, 'bandpass', 3200, 0.5, 1.2);
@@ -140,8 +163,8 @@ class Sound {
     if (!n || !this.ready) return;
     const t = this.ctx.currentTime;
     if (t < this.next.spell) return;
-    this.next.spell = t + 0.16;
-    const dest = this.out(Math.min(1, 0.35 + n / 6) * (0.4 + 0.6 * near), pan);
+    this.next.spell = t + 0.35 + Math.random() * 0.2;
+    const dest = this.out(Math.min(0.6, 0.2 + n / 10) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
     this.tone(dest, t, 1400, 300, 0.35, 0.3, 'sine', 0.02);
     this.tone(dest, t + 0.02, 2100, 450, 0.3, 0.12, 'triangle', 0.02);
@@ -153,8 +176,8 @@ class Sound {
     if (!n || !this.ready) return;
     const t = this.ctx.currentTime;
     if (t < this.next.death) return;
-    this.next.death = t + 0.25;
-    const dest = this.out(Math.min(0.8, 0.2 + n / 15) * (0.4 + 0.6 * near), pan);
+    this.next.death = t + 0.4 + Math.random() * 0.3;
+    const dest = this.out(Math.min(0.5, 0.15 + n / 20) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
