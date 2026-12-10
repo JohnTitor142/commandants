@@ -78,12 +78,14 @@ REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool
                       ("cx", "<u2"), ("cy", "<u2"), ("tx", "<u2"), ("ty", "<u2")])
 
 # Horde (étape 1b)
+FLOW_BLUR = 3                  # lissages 3×3 de la direction (plus = nappe plus étalée, virages plus mous)
 FLOW_EVERY = 10                # la carte de flux (cible = QG + soldats) est recalculée toutes les 0,5 s
 WALL_MARGIN = 2                # cases « chères » autour des obstacles (la horde ne longe plus les murs)
 WALL_COST = 3
 CROWD_PUSH = 60.0              # écartement par densité (soldats)
-CROWD_PUSH_MONSTER = 100.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
-CROWD_PUSH_MAX = 80.0          # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
+CROWD_PUSH_MONSTER = 200.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
+CROWD_PUSH_MAX = 120.0         # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
+MAX_UNIT_SPEED = 150.0         # px/s : vitesse totale max (marche + poussée), sous la limite du protocole
 SWAY = 0.45                    # rad : chaque monstre oscille autour du flux (décalage latéral propre)
 OCELL = 4                      # grille d'occupation des soldats (mur que les monstres au sol ne traversent pas)
 OCOLS, OROWS = W // OCELL, H // OCELL
@@ -168,9 +170,11 @@ def _sample(field_x: np.ndarray, field_y: np.ndarray, x: np.ndarray, y: np.ndarr
 def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Carte de flux : distances vers la source la plus proche (Dijkstra à plusieurs départs) + direction LISSÉE.
 
-    1. Pour chaque case, direction vers la case voisine (8 voisines) la plus proche d'une source.
-    2. Ces directions sont moyennées sur 3×3 cases puis renormalisées : au lieu de 8 directions en escalier, le
-       champ tourne en douceur (la horde avance en nappe au lieu de suivre des files)."""
+    1. Direction = PENTE de la carte des distances (gradient) : des angles continus. (Prendre « la case voisine la
+       plus proche » ne donne que 8 directions par grandes zones, et la horde converge en files sur les frontières
+       entre zones.)
+    2. Puis FLOW_BLUR lissages 3×3, renormalisés : le champ tourne en douceur, la horde avance en nappe.
+    La direction « case voisine » sert de secours (cases sans pente, et pour ne jamais pointer dans un mur)."""
     dist = tcod.path.maxarray((COLS, ROWS), dtype=np.int32)
     dist[sources & (cost > 0)] = 0
     tcod.path.dijkstra2d(dist, cost, 2, 3, out=dist)
@@ -181,17 +185,25 @@ def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.n
     pick = np.argmin(stack, axis=0)
     dx = _DIRS8_UX[pick]
     dy = _DIRS8_UY[pick]
-    still = (dist == 0) | (dist == big)
+    bad = (cost == 0) | (dist == big)
+    still = (dist == 0) | bad
     dx[still] = 0.0
     dy[still] = 0.0
-    # Lissage 3×3 (les cases à l'arrêt ne votent pas), puis on remet à longueur 1
-    px, py = np.pad(dx, 1), np.pad(dy, 1)
-    sx = sum(px[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
-    sy = sum(py[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
-    n = np.hypot(sx, sy)
+    d = dist.astype(np.float64)
+    d[bad] = d[~bad].max() + 50.0 if (~bad).any() else 0.0      # les murs « montent » : la pente s'en écarte
+    gx, gy = np.gradient(d)
+    n = np.hypot(gx, gy)
     ok = (n > 1e-6) & ~still
-    fx = np.where(ok, sx / np.maximum(n, 1e-6), dx)
-    fy = np.where(ok, sy / np.maximum(n, 1e-6), dy)
+    fx = np.where(ok, -gx / np.maximum(n, 1e-6), dx)
+    fy = np.where(ok, -gy / np.maximum(n, 1e-6), dy)
+    for _ in range(FLOW_BLUR):
+        px, py = np.pad(fx, 1), np.pad(fy, 1)
+        sx = sum(px[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
+        sy = sum(py[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS] for ox, oy in NEIGH)
+        n = np.hypot(sx, sy)
+        ok = (n > 1e-6) & ~still
+        fx = np.where(ok, sx / np.maximum(n, 1e-6), fx)
+        fy = np.where(ok, sy / np.maximum(n, 1e-6), fy)
     # Un lissage qui pointerait droit dans un mur voisin : on garde alors la direction brute
     tx = np.clip(np.arange(COLS)[:, None] + np.round(fx).astype(np.int64), 0, COLS - 1)
     ty = np.clip(np.arange(ROWS)[None, :] + np.round(fy).astype(np.int64), 0, ROWS - 1)
@@ -652,8 +664,13 @@ class World:
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
 
-        nx = x[act] + (self.vx[act] + push_x) * dt
-        ny = y[act] + (self.vy[act] + push_y) * dt
+        vx = self.vx[act] + push_x
+        vy = self.vy[act] + push_y
+        # Vitesse totale plafonnée : un snapshot (0,1 s) transmet au plus ±15,9 px par unité (127 / 8 px)
+        vn = np.hypot(vx, vy)
+        lim = np.minimum(1.0, MAX_UNIT_SPEED / (vn + 1e-9))
+        nx = x[act] + vx * lim * dt
+        ny = y[act] + vy * lim * dt
         nx = np.clip(nx, 2, W - 2)
         ny = np.clip(ny, 2, H - 2)
         flying = KIND_STATS[kind[act], FLY] > 0
