@@ -137,6 +137,14 @@ class Accounts:
         return dict(zip(PROFILE_FIELDS, row, strict=True)) if row else {}
 
 
+    def record_game(self, account_id: int, won: bool, wave: int, kills: int) -> dict:
+        """Ajoute une partie finie au profil ; renvoie le profil à jour."""
+        with closing(self._db()) as db, db:
+            db.execute("""UPDATE accounts SET games = games + 1, wins = wins + ?, best_wave = MAX(best_wave, ?),
+                          kills = kills + ? WHERE id = ?""", (int(won), wave, kills, account_id))
+        return self.profile(account_id)
+
+
 class _NoClose:
     """Enveloppe d'une connexion partagée (base en mémoire) : `closing()` ne doit pas la fermer."""
 

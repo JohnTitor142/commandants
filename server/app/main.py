@@ -83,6 +83,8 @@ async def game_loop() -> None:
         next_t += dt
         t0 = time.perf_counter()
         world.step(dt)
+        if (result := world.pop_result()) is not None:
+            asyncio.create_task(record_result(result))      # en tâche de fond : la base ne retarde pas le pas
         if world.tick % SNAPSHOT_EVERY == 0:
             # Les clients déjà synchronisés reçoivent les différences ; les nouveaux, un état complet (keyframe).
             fresh = [ws for ws in connections if ws in need_key]
@@ -208,6 +210,22 @@ async def ws_endpoint(ws: WebSocket) -> None:
             del seat_ws[token]
             seats.leave(token, time.monotonic())             # commandant réservé : voir seats.py
             await broadcast_players()
+
+
+async def record_result(result: dict) -> None:
+    """Fin de partie : chaque joueur connecté à un compte voit son profil mis à jour (et le reçoit aussitôt)."""
+    for owner, kills in result["kills"].items():
+        account = account_of.get(owner)
+        if account is None:
+            continue
+        try:
+            profile = await asyncio.to_thread(accounts.record_game, account, result["won"], result["wave"], kills)
+        except Exception:
+            log.exception("profil non enregistré")
+            continue
+        for ws, o in list(owners.items()):
+            if o == owner:
+                await _send_text(ws, dumps({"t": "profile", "profile": profile}))
 
 
 def bind_account(owner: int, auth: str | None) -> None:

@@ -68,6 +68,26 @@ def test_session_expires_and_logout(db):
     assert db.account_for(token) is None                              # et effacé
 
 
+def test_record_game_updates_the_profile(db):
+    _, p = db.register("Jeanne", "orleans1429")
+    account = db.account_for(db.login("Jeanne", "orleans1429")[0])
+    p = db.record_game(account, won=False, wave=7, kills=120)
+    p = db.record_game(account, won=True, wave=20, kills=300)
+    p = db.record_game(account, won=False, wave=4, kills=10)
+    assert (p["games"], p["wins"], p["best_wave"], p["kills"]) == (3, 1, 20, 430)
+
+
+def test_end_of_game_updates_connected_players_only(monkeypatch):
+    """main.record_result : seuls les commandants rattachés à un compte voient leur profil mis à jour."""
+    import asyncio
+    db = Accounts(":memory:")
+    token, _ = db.register("Clovis", "soissons")
+    monkeypatch.setattr(main, "accounts", db)
+    monkeypatch.setattr(main, "account_of", {2: db.account_for(token)})
+    asyncio.run(main.record_result({"won": True, "wave": 20, "kills": {2: 55, 3: 99}}))
+    assert db.profile(db.account_for(token))["kills"] == 55
+
+
 def test_limiter_sliding_window():
     lim = Limiter(3, 60)
     for t in (0, 1, 2):

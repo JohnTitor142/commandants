@@ -217,6 +217,7 @@ const net = connect({
     else if (msg.t === 'me') { mine = msg; updateEco(); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
+    else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
     else if (msg.t === 'players') { players = msg.names; away = new Set(msg.away || []); }
   },
   onSnapshot(buf) {

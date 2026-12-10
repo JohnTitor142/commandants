@@ -447,6 +447,8 @@ class World:
         self.leaks = 0                  # monstres arrivés au QG
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
         self.kills = 0
+        self.owner_kills = np.zeros(OWNERS)  # monstres tués par commandant (part de chaque tueur ; profil des joueurs)
+        self.result: dict | None = None      # bilan de la partie qui vient de finir (lu une fois par main.py)
         # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
         self.phase = PHASE_PAUSE
         self.wave = 0
@@ -1060,6 +1062,7 @@ class World:
             return
         if self.base_hp <= 0:
             self.phase, self.timer = PHASE_LOST, END_PAUSE
+            self._finish(won=False)
             return
         if self.phase == PHASE_PAUSE:
             self.timer -= dt
@@ -1078,8 +1081,19 @@ class World:
         elif self.wave_left == 0 and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
             if self.wave >= self.s.waves:
                 self.phase, self.timer = PHASE_WON, END_PAUSE
+                self._finish(won=True)
             else:
                 self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE
+
+    def _finish(self, won: bool) -> None:
+        """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
+        self.result = {"won": won, "wave": self.wave,
+                       "kills": {o: int(round(self.owner_kills[o])) for o in self.humans}}
+
+    def pop_result(self) -> dict | None:
+        """Le bilan de la partie qui vient de finir, une seule fois (None sinon)."""
+        result, self.result = self.result, None
+        return result
 
     def restart(self) -> None:
         """Nouvelle partie sur place : tout est remis à zéro sauf les joueurs (et le compteur de pas, pour le réseau :
@@ -1146,6 +1160,7 @@ class World:
         owners = self.reg_owner[self.reg[a2]]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
+        np.add.at(self.owner_kills, owners, 1.0 / n[t2])
 
     def build_mine(self, owner: int, dep: int) -> bool:
         """Construire une mine sur le gisement `dep` (payée tout de suite, en service aussitôt). Refusé si le

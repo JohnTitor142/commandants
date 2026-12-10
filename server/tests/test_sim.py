@@ -855,3 +855,35 @@ def test_archers_send_visible_shots_at_their_target():
     assert 3 / (period * 1.25) - 1 <= len(mine) <= 3 / (period * 0.75) + 1
     assert all(abs(x - w.x[rat]) < 80 and abs(y - w.y[rat]) < 80 for _, x, y in mine)
     assert all(SHOT_PERIOD[w.kind[i]] > 0 for i, _, _ in c.shots)
+
+
+def test_kills_are_credited_to_commanders_like_the_gold():
+    w = World(Settings(monsters=0))
+    a = int(np.flatnonzero(w.alive & (w.reg == 0))[0])          # soldat du commandant 0
+    b = int(np.flatnonzero(w.alive & (w.reg == 6))[0])          # soldat du commandant 1
+    target = np.full(CAP, -1, dtype=np.int64)
+    dead = np.zeros(CAP, dtype=bool)
+    for _ in range(3):                                          # 3 orcs : deux frappés à deux, un par le seul 0
+        m = w._spawn(1, 6, 1000, 1000)
+        target[[a, b]] = m
+        dead[:] = False
+        dead[m] = True
+        w._share_gold(np.array([a, b]), target, dead)
+    w._share_gold(np.array([a]), target, dead)
+    assert list(w.owner_kills[:2]) == [2.5, 1.5]
+
+
+def test_game_result_is_published_once_for_the_players():
+    w = World(Settings(monsters=0, waves=2))
+    w.claim_commander("Alice")
+    w.owner_kills[0], w.owner_kills[1] = 41.6, 99                # le commandant 1 est une IA : pas de bilan
+    w.phase, w.wave, w.wave_left = "wave", 2, 0
+    w.step(DT)
+    assert w.phase == "won"
+    assert w.pop_result() == {"won": True, "wave": 2, "kills": {0: 42}}
+    assert w.pop_result() is None                                # une seule fois
+    w2 = World(Settings(monsters=0, waves=20))
+    w2.claim_commander("Bob")
+    w2.wave, w2.base_hp = 7, 0
+    w2.step(DT)
+    assert w2.pop_result() == {"won": False, "wave": 7, "kills": {0: 0}}
