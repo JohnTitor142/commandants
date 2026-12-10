@@ -141,9 +141,13 @@ VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en co
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
 Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?}` (réponse
 `{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé),
-`{"t":"auth","token"?}` (connexion / déconnexion d'un compte en cours de partie), en fin de partie le serveur
+`{"t":"auth","token"?}` (connexion / déconnexion d'un compte en cours de partie), `{"t":"leave"}` (quitter depuis le menu : le
+commandant retourne tout de suite à l'IA), en fin de partie le serveur
 envoie `{"t":"profile"}` aux joueurs connectés à un compte. HTTP : `/api/register`, `/api/login` (corps
 `{name,password}`), `/api/me`, `/api/logout` (en-tête `Authorization: Bearer …`). Client : `src/account.js`.
+Interface (11/12/2026) : menu principal (`#menu` : rejoindre / reprendre / quitter, compte, volumes général-musique-
+effets) ; barre du haut (or, vague, QG, joueurs) ; barre de commandes en bas (sélection, casernes, ordres) ; F3 =
+mesures. Musique : `public/music/` (Suno, voir CREDITS.md), lue en boucle par `audio.js` (mixeur à 3 bus).
 `{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.
 
 ## Commandes (Windows, depuis la racine du projet)

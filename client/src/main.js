@@ -13,7 +13,10 @@ import { connect } from './net.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
-const eco = document.getElementById('eco');
+const recruitEl = document.getElementById('recruit');
+const actionsEl = document.getElementById('actions');
+const menuEl = document.getElementById('menu');
+const statsEl = document.getElementById('stats');
 const app = new Application();
 await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2) });
@@ -92,8 +95,15 @@ function setup(h) {
   setupCorpses(h);
   fitCamera();
   buildEco();
+  // Jeton de siège (sessionStorage : survit au rafraîchissement, propre à l'onglet) : on était en partie, on la
+  // reprend directement ; sinon on reste au menu principal (la partie en cours se voit derrière).
+  if (sessionStorage.getItem('commandants.seat') || wantPlay) joinGame();
+}
+
+let wantPlay = false;     // le joueur a cliqué « Rejoindre » (on rejoint aussi après une reconnexion)
+function joinGame() {
+  wantPlay = true;
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
-  // Jeton de siège (sessionStorage : survit au rafraîchissement, propre à l'onglet) : on retrouve son commandant
   const seat = sessionStorage.getItem('commandants.seat');
   const join = { t: 'join', name };
   if (seat) join.seat = seat;
@@ -105,9 +115,13 @@ function setup(h) {
 const cam = { x: 0, y: 0, z: 0.25 };
 function fitCamera() {
   if (!info) return;
-  cam.z = Math.min(app.screen.width / info.w, app.screen.height / info.h) * 0.98;
+  // la carte tient entre la barre du haut et la barre de commandes du bas
+  const top = document.getElementById('topbar').offsetHeight;
+  const bottom = document.getElementById('bottombar').offsetHeight;
+  const h = app.screen.height - top - bottom;
+  cam.z = Math.min(app.screen.width / info.w, h / info.h) * 0.98;
   cam.x = (app.screen.width - info.w * cam.z) / 2;
-  cam.y = (app.screen.height - info.h * cam.z) / 2;
+  cam.y = top + (h - info.h * cam.z) / 2;
 }
 const toWorld = (sx, sy) => [(sx - cam.x) / cam.z, (sy - cam.y) / cam.z];
 
@@ -199,7 +213,12 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(k);
   if (k === 'h') fitCamera();
-  if (k === 'escape') { selected.clear(); order = null; }
+  if (k === 'f3') { e.preventDefault(); statsEl.hidden = !statsEl.hidden; }
+  if (k === 'escape') {
+    if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
+    else if (selected.size || order) { selected.clear(); order = null; }
+    else showMenu(true);
+  }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
@@ -212,13 +231,16 @@ const net = connect({
     if (msg.t === 'you') {
       me = msg.owner;
       if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
+      else sessionStorage.removeItem('commandants.seat');
       buildEco();
+      if (me !== null) showMenu(false);
+      updateMenu();
     }
     else if (msg.t === 'me') { mine = msg; updateEco(); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
-    else if (msg.t === 'players') { players = msg.names; away = new Set(msg.away || []); }
+    else if (msg.t === 'players') { players = msg.names; away = new Set(msg.away || []); updateMenu(); }
   },
   onSnapshot(buf) {
     meter.bytes += buf.byteLength;
@@ -227,63 +249,133 @@ const net = connect({
   },
   onStatus(s) {
     document.getElementById('status').textContent = s;
-    if (s !== 'connecté') { me = null; mine = null; selected.clear(); buildEco(); }
+    if (s !== 'connecté') { me = null; mine = null; selected.clear(); buildEco(); updateMenu(); }
   },
 });
 
-// --- Compte joueur (invité, ou connecté : la partie compte pour son profil)
+// --- Menu principal (au lancement) / menu en jeu (Échap ou bouton ☰)
+function showMenu(on) {
+  menuEl.hidden = !on;
+  updateMenu();
+}
+function updateMenu() {
+  const inGame = me !== null;
+  document.getElementById('play').hidden = inGame;
+  document.getElementById('resume').hidden = !inGame;
+  document.getElementById('leave').hidden = !inGame;
+  const free = players.filter((n) => !n).length;
+  document.getElementById('play').disabled = !info || (!inGame && free === 0);
+  const g = game;
+  const what = !g ? 'Connexion à la partie…'
+    : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
+      : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
+        : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
+  const names = players.filter(Boolean);
+  document.getElementById('menu-game').innerHTML = `${what} · ${names.length} joueur${names.length > 1 ? 's' : ''}
+    ${names.length ? `(${names.map(escape).join(', ')})` : ''} · ${free} commandant${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}`;
+}
+document.getElementById('play').addEventListener('click', () => joinGame());
+document.getElementById('resume').addEventListener('click', () => showMenu(false));
+document.getElementById('leave').addEventListener('click', () => {
+  wantPlay = false;
+  net.send({ t: 'leave' });            // le commandant retourne tout de suite à l'IA
+});
+document.getElementById('menu-btn').addEventListener('click', () => showMenu(true));
+// Les touches tapées dans le menu (curseurs, formulaire) ne pilotent pas le jeu ; Échap reste traité
+menuEl.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+
+// Volumes (général, musique, effets), mémorisés par audio.js
+for (const input of document.querySelectorAll('input[data-vol]')) {
+  const kind = input.dataset.vol;
+  const label = input.nextElementSibling;
+  const show = () => { label.textContent = `${input.value} %`; };
+  input.value = Math.round(sound.volumes[kind] * 100);
+  show();
+  input.addEventListener('input', () => { sound.unlock(); sound.setVolume(kind, input.value / 100); show(); });
+}
+
+// --- Compte joueur (dans le menu ; invité, ou connecté : la partie compte pour son profil)
 const account = mountAccount(document.getElementById('account'), {
-  onAuth(token) { net.send(token ? { t: 'auth', token } : { t: 'auth' }); },
+  onAuth(token) { if (me !== null) net.send(token ? { t: 'auth', token } : { t: 'auth' }); },
 });
 
-// --- Économie : or, recrutement aux casernes, dépôt de survivants (état privé reçu dans le message « me »)
+// --- Barre de commandes du bas : casernes (recrutement) et ordres (reformer, compléter, mines)
+function unitIcon(kind) {
+  // une image de l'atlas (marche, vers le bas), agrandie sans lissage
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  try {
+    const f = atlas.frames[frameIndex(kind, me ?? 0, 2, ANIM.IDLE, 0)];
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    // le personnage n'occupe que le centre de sa case : on recadre dessus
+    ctx.drawImage(atlas.canvas, f.x + f.w * 0.22, f.y + f.h * 0.12, f.w * 0.56, f.h * 0.56, 0, 0, 32, 32);
+  } catch { /* pas d'icône */ }
+  return c;
+}
 function buildEco() {
-  eco.hidden = me === null || !info;
-  if (eco.hidden) return;
-  eco.innerHTML = `<div>Or : <span class="gold" id="gold">…</span> <span class="small" id="queue"></span></div>
-    <div class="row">${[0, 1, 2, 3].map((k) => `<button data-kind="${k}" title="Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s">
-      ${KIND_NAMES[k]}s · ${info.costs[k]}</button>`).join('')}</div>
-    <div class="row"><span class="small" id="depot"></span>
-      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button></div>
-    <div class="row"><button id="reinforce" title="Faire venir des recrues de la caserne pour compléter les régiments choisis (prix d’un régiment au prorata)">Compléter</button></div>
-    <div class="row"><span class="small" id="dep">Mines : cliquez sur un gisement d’or</span>
-      <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button></div>`;
+  if (!info) return;
+  document.getElementById('bottombar').classList.toggle('spectating', me === null);
+  if (me === null) {
+    recruitEl.innerHTML = '<span class="spectator">Vous regardez la partie. Ouvrez le menu pour la rejoindre.</span>';
+    actionsEl.innerHTML = '';
+    document.getElementById('gold').textContent = '—';
+    document.getElementById('income').textContent = '';
+    document.getElementById('queue').textContent = '';
+    return;
+  }
+  recruitEl.innerHTML = '';
+  for (const k of [0, 1, 2, 3]) {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.dataset.kind = k;
+    b.title = `Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s`;
+    b.append(unitIcon(k));
+    b.insertAdjacentHTML('beforeend', `<span>${KIND_NAMES[k]}s</span><span class="cost">${info.costs[k]}</span><span class="q"></span>`);
+    b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
+    recruitEl.append(b);
+  }
+  actionsEl.innerHTML = `
+    <div class="line"><button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
+      <span class="small" id="depot"></span></div>
+    <div class="line"><button id="reinforce" title="Faire venir des recrues de la caserne pour compléter les régiments choisis (prix d’un régiment au prorata)">Compléter</button></div>
+    <div class="line"><button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
+      <span class="small" id="dep"></span></div>`;
   document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
   document.getElementById('reinforce').addEventListener('click', () => {
     const regs = reinforceTargets().map((r) => r.id);
     if (regs.length) net.send({ t: 'reinforce', regs });
   });
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
-  for (const b of eco.querySelectorAll('button[data-kind]')) {
-    b.addEventListener('click', () => net.send({ t: 'recruit', kind: Number(b.dataset.kind) }));
-  }
   updateEco();
 }
 function updateEco() {
-  if (eco.hidden || !mine) return;
+  if (me === null || !mine || !info) return;
   document.getElementById('gold').textContent = mine.gold;
-  for (const b of eco.querySelectorAll('button[data-kind]')) {
-    b.disabled = mine.gold < info.costs[Number(b.dataset.kind)] || mine.queue.length >= info.queue_max;
+  for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
+    const k = Number(b.dataset.kind);
+    b.disabled = mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
+    const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
+    b.querySelector('.q').textContent = n ? `×${n}` : '';
   }
   const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_NAMES[k]}s : encore ${n}` : null)).filter(Boolean);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
-  const wait = mine.queue.map((k) => KIND_NAMES[k] + (mine.blocked.includes(k) ? ' (place d’armes occupée : déplacez le régiment qui y est)' : '')).join(', ');
-  document.getElementById('queue').textContent = [out.length ? `sortent : ${out.join(' · ')}` : '',
-    wait ? `file : ${wait}` : ''].filter(Boolean).join(' — ');
+  const blocked = mine.blocked.length ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
+  document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
   const total = mine.depot.reduce((a, b) => a + b, 0);
   document.getElementById('form').disabled = !total || mine.forming >= 0;
   document.getElementById('depot').textContent = total
-    ? `Survivants au QG : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
+    ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
   // Mines : les miennes (revenu) et le gisement choisi
   const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
   const income = owned.reduce((a, [, d]) => a + info.deposits[d][2], 0);
+  document.getElementById('income').textContent = income ? `+${fmt(income)}/s · ${owned.length} mine${owned.length > 1 ? 's' : ''}` : '';
   const build = document.getElementById('build');
   const dep = document.getElementById('dep');
   if (pickedDep === null) {
     build.hidden = true;
-    dep.textContent = owned.length ? `Mines : ${owned.length} (+${fmt(income)} or/s) · cliquez sur un gisement d’or`
-      : 'Mines : cliquez sur un gisement d’or';
+    dep.textContent = 'Mines : cliquez sur un gisement d’or';
   } else {
     const [o, hp] = mines[pickedDep] || [-1, 0];
     const g = info.deposits[pickedDep][2];
@@ -311,7 +403,7 @@ function updateReinforce() {
   b.disabled = !n || !mine || mine.gold < 1;
 }
 
-// --- Partie : vague en cours, PV du QG (panneau) ; compte à rebours et écran de fin (bandeau au centre)
+// --- Partie : vague en cours, PV du QG (barre du haut) ; compte à rebours et écran de fin (bandeau au centre)
 const waveEl = document.getElementById('wave');
 const banner = document.getElementById('banner');
 let prevPhase = null;
@@ -336,16 +428,17 @@ function updateGame() {
   if (!game) return;
   const g = game;
   gameSounds(g);
+  if (!menuEl.hidden) updateMenu();
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
-  const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres restants`
-    : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans ${Math.ceil(g.timer)} s`
+  const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres`
+    : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   const recent = (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse();
   document.getElementById('feed').innerHTML = recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
     e.kind === 255 ? 'Mixtes' : KIND_NAMES[e.kind] + 's'} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
-  waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max} PV
+  waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
   if (g.phase === 'pause') {
     const [name, count] = g.next;
@@ -365,7 +458,7 @@ const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 // Tendance du moral : comparaison avec la valeur d'il y a ~1 s (affichage seulement)
 const moralePast = new Map();
 let moraleStamp = 0;
-function trend(r, now) {
+function trend(r) {
   const past = moralePast.get(r.id);
   if (past === undefined) return '';
   if (r.morale > past + 0.5) return ' <span class="up">▲</span>';
@@ -380,20 +473,29 @@ function updateHud(now) {
   meter.bytes = meter.snaps = 0;
   meter.last = now;
   if (!state) return;
-  const who = me === null ? 'spectateur' : `<b style="color:${OWNER_COLORS[me]}">commandant ${OWNER_NAMES[me]}</b>`;
+  // Barre du haut : moi et les autres joueurs
+  const who = me === null ? 'Spectateur' : `<b style="color:${OWNER_COLORS[me]}">Commandant ${OWNER_NAMES[me]}</b>`;
   const others = players.map((n, i) => (n && i !== me
     ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}${away.has(i) ? ' (déconnecté)' : ''}</span>` : null))
     .filter(Boolean);
+  document.getElementById('players').innerHTML = `${who}${others.length ? ` · avec ${others.join(', ')}` : ''}`;
+  // Panneau de sélection : un régiment par ligne, effectif et moral en barres
   for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
   updateReinforce();
   const sel = [...selected].map((i) => state.regById[i]);
-  const selTxt = sel.length ? sel.map((r) => `${r.kind === 255 ? 'Mixte' : KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}${trend(r, now)}`
-    + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';
-  hud.innerHTML = `
-    Vous êtes ${who}${others.length ? ` · avec ${others.join(', ')}` : ''}<br>
-    <div class="sel">${selTxt}</div>
-    <small>${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s ·
-    serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}</small>`;
+  hud.innerHTML = sel.length ? sel.map((r) => {
+    const name = r.kind === 255 ? 'Mixtes' : `${KIND_NAMES[r.kind]}s`;
+    const m = Math.max(0, Math.min(100, r.morale));
+    const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
+    return `<div class="reg"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
+      <span class="small">moral ${r.morale}${trend(r)}</span>
+      <div class="meter"><i style="width:${(100 * r.alive / info.reg_size).toFixed(0)}%;background:#93c5fd"></i></div>
+      <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
+  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous.</span>');
+  if (!statsEl.hidden) {
+    statsEl.textContent = `${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s · `
+      + `serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}`;
+  }
   if (now - moraleStamp > 1000) {
     moraleStamp = now;
     for (const r of state.regs) moralePast.set(r.id, r.morale);

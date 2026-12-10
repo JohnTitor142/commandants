@@ -168,3 +168,14 @@ def test_account_login_mid_game_keeps_the_commander(monkeypatch):
         ws.send_json({"t": "auth", "token": "jeton-faux"})                   # jeton faux : redevient invité
         _next_json(ws, "players")
         assert owner not in main.account_of
+
+
+def test_leave_gives_the_commander_back_to_the_ai_at_once():
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Pressé"})
+        you = _next_json(ws, "you")
+        ws.send_json({"t": "leave"})
+        assert _next_json(ws, "you") == {"t": "you", "owner": None, "seat": None}
+        assert world.players()[you["owner"]] is None and you["owner"] not in main.seats.absent()
+        ws.send_json({"t": "join", "name": "Pressé", "seat": you["seat"]})   # son ancien jeton ne vaut plus rien
+        assert _next_json(ws, "you")["seat"] != you["seat"]

@@ -32,23 +32,25 @@ export function mountAccount(el, { onAuth }) {
   function render() {
     if (profile) {
       const p = profile;
-      el.innerHTML = `Connecté : <b>${esc(p.name)}</b> · ${p.games} partie${p.games > 1 ? 's' : ''} ·
-        ${p.wins} victoire${p.wins > 1 ? 's' : ''} · meilleure vague ${p.best_wave} · ${p.kills} monstres tués
+      el.innerHTML = `Connecté : <b>${esc(p.name)}</b>
+        <div class="stats"><span>Parties</span><b>${p.games}</b><span>Victoires</span><b>${p.wins}</b>
+          <span>Meilleure vague</span><b>${p.best_wave}</b><span>Monstres tués</span><b>${p.kills}</b></div>
         <button data-act="logout">Se déconnecter</button>`;
     } else if (mode) {
       el.innerHTML = `<form>
         <input name="name" placeholder="Pseudo" autocomplete="username" maxlength="16" required value="${esc(lastName)}">
         <input name="password" type="password" placeholder="Mot de passe" maxlength="128" required
           autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}">
-        <button type="submit">${mode === 'register' ? 'Créer le compte' : 'Se connecter'}</button>
-        <button type="button" data-act="cancel">Annuler</button>
+        <div class="row"><button type="submit" class="primary">${mode === 'register' ? 'Créer le compte' : 'Se connecter'}</button>
+          <button type="button" data-act="cancel">Annuler</button></div>
         ${error ? `<div class="err">${esc(error)}</div>` : ''}
         ${mode === 'register' ? '<div class="small">Vous gardez votre commandant et votre partie en cours.</div>' : ''}
       </form>`;
       el.querySelector(lastName ? 'input[name=password]' : 'input[name=name]').focus();
     } else {
-      el.innerHTML = `Invité · <button data-act="register">Créer un compte</button>
-        <button data-act="login">Se connecter</button>`;
+      el.innerHTML = `Vous jouez en <b>invité</b>. Un compte garde vos statistiques.
+        <div class="row" style="margin-top:8px"><button data-act="register">Créer un compte</button>
+        <button data-act="login">Se connecter</button></div>`;
     }
   }
 

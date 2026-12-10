@@ -60,11 +60,16 @@ class AuthMsg(_Msg):
     token: Token | None = None
 
 
+class LeaveMsg(_Msg):
+    """Quitter la partie depuis le menu : le commandant retourne tout de suite à l'IA (pas de siège réservé)."""
+    t: Literal["leave"]
+
+
 class Credentials(_Msg):
     """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
     name: Annotated[str, Field(min_length=1, max_length=32)]
     password: Annotated[str, Field(min_length=1, max_length=128)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

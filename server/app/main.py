@@ -18,7 +18,18 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
-from .models import AuthMsg, BuildMsg, Credentials, FormMsg, JoinMsg, LineMsg, RecruitMsg, ReinforceMsg, client_msg
+from .models import (
+    AuthMsg,
+    BuildMsg,
+    Credentials,
+    FormMsg,
+    JoinMsg,
+    LeaveMsg,
+    LineMsg,
+    RecruitMsg,
+    ReinforceMsg,
+    client_msg,
+)
 from .seats import Seats
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
@@ -181,6 +192,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     if msg.auth:
                         bind_account(owner, msg.auth)
                     await ws.send_text(dumps(world.player_state(owner)))
+                await broadcast_players()
+            elif isinstance(msg, LeaveMsg) and owner is not None:
+                owners.pop(ws, None)
+                seat_ws.pop(token, None)
+                seats.drop(token)
+                world.release_commander(owner)
+                account_of.pop(owner, None)
+                owner = token = None
+                await ws.send_text(dumps({"t": "you", "owner": None, "seat": None}))
                 await broadcast_players()
             elif isinstance(msg, AuthMsg) and owner is not None:
                 bind_account(owner, msg.token)

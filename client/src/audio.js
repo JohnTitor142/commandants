@@ -10,6 +10,12 @@
 // - événements : cor et tambours au début d'une vague, cor de déroute, fanfare de victoire, glas de défaite.
 
 const STORE_KEY = 'commandants:sound';
+const VOL_KEY = 'commandants:volumes';
+// Réglages par défaut (0..1) : la musique reste discrète sous les effets
+const DEFAULT_VOLUMES = { master: 0.8, music: 0.3, sfx: 0.7 };
+const MUSIC_URL = '/music/tactical-march.mp3';
+// Curseur -> gain : au carré, car l'oreille perçoit le volume de façon logarithmique (50 % du curseur = 25 % du gain)
+const gainOf = (v) => v * v;
 const MAX_VOICES = 10;     // effets simultanés au maximum
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
@@ -18,7 +24,11 @@ class Sound {
   constructor() {
     this.ctx = null;
     this.on = true;
-    try { this.on = globalThis.localStorage?.getItem(STORE_KEY) !== 'off'; } catch { /* stockage bloqué */ }
+    this.volumes = { ...DEFAULT_VOLUMES };
+    try {
+      this.on = globalThis.localStorage?.getItem(STORE_KEY) !== 'off';
+      Object.assign(this.volumes, JSON.parse(globalThis.localStorage?.getItem(VOL_KEY) || '{}'));
+    } catch { /* stockage bloqué ou valeur abîmée : réglages par défaut */ }
     this.voices = 0;
     this.next = { arrow: 0, spell: 0, death: 0, clash: 0 };
     this.onChange = () => {};
@@ -30,17 +40,44 @@ class Sound {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.on ? 0.7 : 0;
+      this.master.gain.value = this.on ? gainOf(this.volumes.master) : 0;
       this.master.connect(this.ctx.destination);
+      this.sfxBus = this.ctx.createGain();           // tous les effets passent par ici
+      this.sfxBus.gain.value = gainOf(this.volumes.sfx);
+      this.sfxBus.connect(this.master);
       this.noise = this.makeNoise();
+      this.startMusic();
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
+    if (this.music?.paused) this.music.play().catch(() => {});
+  }
+
+  /** Musique de fond : un fichier MP3 lu en boucle, branché sur le mixeur (réglage « musique »). */
+  startMusic() {
+    const el = new Audio(MUSIC_URL);
+    el.loop = true;
+    el.preload = 'auto';
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = gainOf(this.volumes.music);
+    this.ctx.createMediaElementSource(el).connect(this.musicGain).connect(this.master);
+    this.music = el;
+    el.play().catch(() => {});                       // refusé tant que l'utilisateur n'a pas cliqué : on réessaiera
+  }
+
+  /** Règle un volume (`master`, `music` ou `sfx`, 0..1) et le mémorise. */
+  setVolume(kind, v) {
+    this.volumes[kind] = Math.max(0, Math.min(1, v));
+    try { localStorage.setItem(VOL_KEY, JSON.stringify(this.volumes)); } catch { /* stockage bloqué */ }
+    if (!this.ctx) return;
+    const node = { master: this.master, music: this.musicGain, sfx: this.sfxBus }[kind];
+    if (kind === 'master' && !this.on) return;
+    node.gain.setTargetAtTime(gainOf(this.volumes[kind]), this.ctx.currentTime, 0.05);
   }
 
   toggle() {
     this.on = !this.on;
     try { localStorage.setItem(STORE_KEY, this.on ? 'on' : 'off'); } catch { /* stockage bloqué */ }
-    if (this.ctx) this.master.gain.setTargetAtTime(this.on ? 0.7 : 0, this.ctx.currentTime, 0.05);
+    if (this.ctx) this.master.gain.setTargetAtTime(this.on ? gainOf(this.volumes.master) : 0, this.ctx.currentTime, 0.05);
     this.onChange(this.on);
   }
 
@@ -66,8 +103,8 @@ class Sound {
     if (this.ctx.createStereoPanner) {
       const p = this.ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, pan));
-      g.connect(p).connect(this.master);
-    } else g.connect(this.master);
+      g.connect(p).connect(this.sfxBus);
+    } else g.connect(this.sfxBus);
     return g;
   }
 

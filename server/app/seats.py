@@ -46,6 +46,10 @@ class Seats:
         if seat is not None:
             seat.left_at = now
 
+    def drop(self, token: str) -> None:
+        """Le joueur quitte la partie : son siège disparaît (pas de délai de grâce)."""
+        self.by_token.pop(token, None)
+
     def expire(self, now: float) -> list[int]:
         """Libère les sièges abandonnés depuis plus de `grace` secondes ; renvoie leurs commandants."""
         gone = [t for t, s in self.by_token.items() if s.left_at is not None and now - s.left_at >= self.grace]
