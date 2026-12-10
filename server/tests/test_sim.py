@@ -11,6 +11,8 @@ from app.sim import (
     GOBLIN,
     HEADER,
     KIND_STATS,
+    MIXED,
+    MIXED_MORALE,
     REACH,
     REG_DTYPE,
     REG_EMPTY,
@@ -19,6 +21,7 @@ from app.sim import (
     REG_ROUT,
     REG_SIZE,
     SNAP_DTYPE,
+    SPEED,
     TICK_RATE,
     Settings,
     World,
@@ -359,9 +362,9 @@ def test_regiment_walks_around_an_obstacle():
     assert abs(w.reg_cx[r] - 3300) < 1 and abs(w.reg_cy[r] - 1600) < 1
 
 
-def test_ai_commander_fills_a_breach_keeps_it_and_buys_a_replacement():
+def test_ai_commander_fills_a_breach_keeps_it_and_replaces_the_lost_regiment():
     """Un régiment IA bouche la brèche d'un voisin débandé et garde ce poste quand le débandé disparaît ; l'IA
-    rachète alors un régiment qui va occuper le poste laissé vide."""
+    reforme les rescapés (ou rachète) un régiment qui va occuper le poste laissé vide."""
     w = World(Settings(monsters=0))
     c = 7                                            # lancier du commandant 1 (tenu par l'IA)
     c_owner, c_kind = int(w.reg_owner[c]), int(w.reg_kind[c])
@@ -379,10 +382,11 @@ def test_ai_commander_fills_a_breach_keeps_it_and_buys_a_replacement():
         w.step(DT)
         here = np.flatnonzero((w.reg_state == REG_LINE) & (w.reg_owner == owner) & ~w.reg_moving
                               & (np.hypot(w.reg_cx - old_post[0], w.reg_cy - old_post[1]) < 1))
-        if w.depot[c_owner, c_kind] == REG_SIZE and len(here):
+        if len(here):
             newcomer = int(here[0])
             break
-    assert w.depot[c_owner, c_kind] == REG_SIZE                              # le débandé est rentré au dépôt
+    assert not (w.alive & (w.team == 0) & (w.reg_owner[w.reg] == c_owner) & (w.kind == c_kind)
+                & (w.reg_state[w.reg] == REG_ROUT)).any()                     # les fuyards sont rentrés
     assert (w.home_x[cover], w.home_y[cover]) == breach                      # le remplaçant garde la brèche
     assert newcomer >= 0 and newcomer != cover                               # un régiment racheté tient l'ancien
 
@@ -464,3 +468,41 @@ def test_recruit_queue_and_regiment_cap():
     w2.gold[0] = 1e6
     assert [w2.recruit(0, 1) for _ in range(6)] == [True] * 5 + [False]  # file de 5 au plus
     assert w2.gold[0] == 1e6 - 5 * 200
+
+
+def test_survivors_reform_a_pure_regiment_even_if_incomplete():
+    w = World(Settings(monsters=0))
+    w.depot[0] = [0, 0, 25, 0]
+    assert w.form(0)
+    assert not w.form(0)                                        # un seul à la fois
+    r = int(w.forming[0])
+    assert w.depot[0].sum() == 0 and not w.reg_mixed[r] and w.reg_kind[r] == 2
+    for _ in range(5 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == 25  # pur, incomplet
+    assert w.reg_morale[r] == 100 and w.forming[0] == -1
+
+
+def test_mixed_regiment_is_slower_less_steady_with_melee_in_front():
+    w = World(Settings(monsters=0))
+    w.depot[1] = [12, 0, 30, 5]                                 # 47 survivants : 40 pris, les plus nombreux d'abord
+    assert w.form(1)
+    r = int(w.forming[1])
+    assert w.depot[1].tolist() == [2, 0, 0, 5]                  # 30 archers + 10 épéistes ; le reste attend
+    for _ in range(6 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == REG_SIZE and w.reg_mixed[r]
+    assert w.reg_morale[r] == MIXED_MORALE
+    assert w.reg_speed[r] == min(KIND_STATS[0, SPEED], KIND_STATS[2, SPEED])
+    s = np.flatnonzero(w.alive & (w.reg == r))
+    files = int(w.reg_files[r])
+    front = s[w.slot[s] // files == 0]
+    assert (w.kind[front] == 0).all()                           # 1er rang : les épéistes
+    _, key = w.snapshot(want_key=True)
+    head = np.frombuffer(key, HEADER, 1)[0]
+    regs = np.frombuffer(key, REG_DTYPE, int(head["nreg"]), HEADER.itemsize)
+    assert regs["kind"][regs["id"] == r][0] == MIXED            # le client affiche « mixte »
+    w.reg_morale[r] = 60
+    for _ in range(30 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_morale[r] == MIXED_MORALE                      # le moral ne remonte pas au-delà de 70

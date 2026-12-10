@@ -76,6 +76,11 @@ BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la
 MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
 MUSTER_SIDE = 62.0             # écart latéral des 2 emplacements d'une rangée (de part et d'autre du milieu)
 MUSTER_FILES = 8               # largeur d'un régiment qui se rassemble (8 x 5 rangs)
+REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu du secteur, plus loin que les recrues
+MIXED = 255                    # « type » envoyé pour un régiment mixte (plusieurs types de soldats)
+MIXED_MORALE = 70.0            # moral maximal d'un régiment mixte (moins soudé qu'un régiment pur)
+MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
+AI_REFORM_AT = 20              # l'IA reforme dès que son dépôt compte 20 survivants
 MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régiment n'a son centre à moins de 70 px
 
 # Animation envoyée au client (2 bits)
@@ -393,6 +398,10 @@ class World:
         self.reg_pool = np.zeros(n_reg, dtype=np.int64)   # survivants revenus au QG, prêts à se reformer
         self.reg_timer = np.zeros(n_reg)
         self.reg_interval = np.full(n_reg, BARRACKS_SPAWN)   # intervalle entre deux soldats qui rejoignent
+        self.reg_mixed = np.zeros(n_reg, dtype=bool)         # plusieurs types de soldats (reg_kind = le majoritaire)
+        self.reg_speed = KIND_STATS[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
+        self.reg_turn = np.full(n_reg, TURN_RATE)
+        self.reg_max_morale = np.full(n_reg, 100.0)
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
         self.reg_files = np.full(n_reg, FILES, dtype=np.int64)   # largeur de la ligne (soldats par rang)
         # Objectif donné par le commandant : position du centre du 1er rang, orientation, largeur
@@ -419,6 +428,7 @@ class World:
         self.depot = np.zeros((OWNERS, 4), dtype=np.int64)
         self.vacant: list[list[tuple]] = [[] for _ in range(OWNERS)]
         self.mustering = np.full((OWNERS, 4), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
+        self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
         self.barracks = _barracks()
@@ -434,6 +444,7 @@ class World:
             self.reg_state[r] = REG_LINE
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
+            self.reg_speed[r] = KIND_STATS[kinds[k], SPEED]
             if kinds[k] in (ARCHER, MAGE):
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
@@ -477,6 +488,10 @@ class World:
         r = int(free[0])
         self.reg_state[r] = state
         self.reg_owner[r], self.reg_kind[r] = owner, kind
+        self.reg_mixed[r] = False
+        self.reg_speed[r] = KIND_STATS[kind, SPEED]
+        self.reg_turn[r] = TURN_RATE
+        self.reg_max_morale[r] = 100.0
         self.reg_morale[r] = 100.0
         self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = cx, cy, face
         self.reg_tx[r], self.reg_ty[r], self.reg_tface[r] = cx, cy, face
@@ -907,6 +922,42 @@ class World:
                 self.mustering[owner, kind] = r
                 q.remove(kind)
 
+    def form(self, owner: int) -> bool:
+        """Reformer un régiment avec les survivants du dépôt : au plus REG_SIZE, en commençant par le type le plus
+        nombreux. Un seul type : régiment PUR (incomplet s'il en manque). Plusieurs : régiment MIXTE (moral max 70,
+        pas du plus lent, pivot ralenti ; mêlée devant, tireurs derrière). Gratuit."""
+        if not 0 <= owner < OWNERS or self.forming[owner] >= 0 or self.depot[owner].sum() == 0:
+            return False
+        take = np.zeros(4, dtype=np.int64)
+        room = REG_SIZE
+        for k in np.argsort(-self.depot[owner], kind="stable"):
+            n = min(room, int(self.depot[owner, k]))
+            take[k], room = n, room - n
+        ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
+        ox, oy = math.cos(ang), math.sin(ang) * 1.3
+        face = math.atan2(oy, ox)
+        n = math.hypot(ox, oy)
+        mx, my = BASE_X + REFORM_R * ox / n, BASE_Y + REFORM_R * oy / n
+        if ((self.reg_state != REG_EMPTY) & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
+            return False                                     # la place est prise : il faut la dégager
+        lead = int(np.argmax(take))
+        r = self._new_regiment(owner, lead, mx, my, face)
+        if r < 0:
+            return False
+        kinds = np.flatnonzero(take)
+        self.depot[owner] -= take
+        self.reg_todo[r] = [int(k) for k in sorted(kinds, key=lambda k: KIND_STATS[k, REACH]) for _ in range(take[k])]
+        self.reg_interval[r] = POOL_SPAWN
+        self.reg_door[r] = (BASE_X + (BASE_R + 10) * ox / n, BASE_Y + (BASE_R + 10) * oy / n)
+        self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
+        if len(kinds) > 1:
+            self.reg_mixed[r] = True
+            self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
+            self.reg_turn[r] = TURN_RATE * MIXED_TURN
+            self.reg_speed[r] = KIND_STATS[kinds, SPEED].min()
+        self.forming[owner] = r
+        return True
+
     def _on_ready(self, r: int) -> None:
         """Un régiment vient d'être formé. Celui d'un commandant IA va occuper un poste vacant (du même type si
         possible) ; sinon il garde sa place, qui devient son poste."""
@@ -926,6 +977,7 @@ class World:
         return {"t": "me", "gold": int(self.gold[owner]), "queue": list(self.queue[owner]),
                 "depot": self.depot[owner].tolist(),
                 "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
+                "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0]}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
@@ -967,11 +1019,14 @@ class World:
             self.reg_cover[r] = c
             idle[r] = False
             self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
-        # Achats : un commandant IA rachète de quoi occuper ses postes vacants
+        # Reformation puis achats : un commandant IA remplace ses régiments perdus (postes vacants)
         for owner in range(OWNERS):
             if owner in self.humans:
                 continue
-            pending = len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())   # déjà en route
+            if self.vacant[owner] and self.depot[owner].sum() >= AI_REFORM_AT:
+                self.form(owner)
+            pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
+                       + int(self.forming[owner] >= 0))            # déjà en route
             for post in self.vacant[owner][pending:]:
                 if not self.recruit(owner, post[4]):
                     break
@@ -1020,7 +1075,7 @@ class World:
     def _march(self, r: int, dt: float, boxes: dict) -> None:
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
-        step = float(KIND_STATS[self.reg_kind[r], SPEED]) * MARCH_SPEED * dt
+        step = float(self.reg_speed[r]) * MARCH_SPEED * dt
         path = self.reg_path[r]
         while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
             path.pop(0)
@@ -1100,7 +1155,8 @@ class World:
         # qui ferait mordre le bloc sur un autre régiment.
         want = heading if (path or dist > 3 * SPACING) else float(self.reg_tface[r])
         diff = (want - face + math.pi) % (2 * math.pi) - math.pi
-        nf = face + max(-TURN_RATE * dt, min(TURN_RATE * dt, diff))
+        turn = float(self.reg_turn[r]) * dt
+        nf = face + max(-turn, min(turn, diff))
         here = _obb(nx, ny, face, files, alive)
         if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive), b) for b in others):
             self.reg_face[r] = nf
@@ -1109,7 +1165,8 @@ class World:
         n_reg = len(self.reg_state)
         self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg) if len(sold) else np.zeros(n_reg, np.int64)
         line = self.reg_state == REG_LINE
-        self.reg_morale = np.where(line, np.minimum(100.0, self.reg_morale + MORALE_REGEN * dt), self.reg_morale)
+        regen = np.minimum(self.reg_max_morale, self.reg_morale + MORALE_REGEN * dt)
+        self.reg_morale = np.where(line, regen, self.reg_morale)
         # Moral à zéro : déroute
         broke = line & (self.reg_morale <= 0)
         self.reg_state[broke] = REG_ROUT
@@ -1134,8 +1191,9 @@ class World:
             self.reg_pool[r] = len(todo)
             if not todo:
                 self.reg_state[r] = REG_LINE                 # au complet : il attend les ordres
-                self.reg_morale[r] = 100.0
+                self.reg_morale[r] = self.reg_max_morale[r]
                 self.mustering[self.mustering == r] = -1
+                self.forming[self.forming == r] = -1
                 self._on_ready(int(r))
         # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
         # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
@@ -1151,7 +1209,8 @@ class World:
         if self.tick % 5 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
             if len(s):
-                order = s[np.lexsort((self.slot[s], self.reg[s]))]
+                ranged = KIND_STATS[self.kind[s], REACH] >= 60      # mixtes : mêlée devant, tireurs derrière
+                order = s[np.lexsort((self.slot[s], ranged, self.reg[s]))]
                 r = self.reg[order]
                 start = np.r_[0, np.flatnonzero(np.diff(r)) + 1]
                 counts = np.diff(np.r_[start, len(order)])
@@ -1189,7 +1248,7 @@ class World:
         regs["alive"] = np.minimum(self.reg_alive[used], 255)
         regs["pool"] = np.minimum(self.reg_pool[used], 255)
         regs["owner"] = self.reg_owner[used]
-        regs["kind"] = self.reg_kind[used]
+        regs["kind"] = np.where(self.reg_mixed[used], MIXED, self.reg_kind[used])
         turn = 256 / (2 * math.pi)
         regs["face"] = np.round(self.reg_face[used] * turn).astype(np.int64) % 256
         regs["tface"] = np.round(self.reg_tface[used] * turn).astype(np.int64) % 256

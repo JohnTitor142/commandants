@@ -205,7 +205,9 @@ function buildEco() {
   eco.innerHTML = `<div>Or : <span class="gold" id="gold">…</span> <span class="small" id="queue"></span></div>
     <div class="row">${[0, 1, 2, 3].map((k) => `<button data-kind="${k}" title="Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s">
       ${KIND_NAMES[k]}s · ${info.costs[k]}</button>`).join('')}</div>
-    <div class="small" id="depot"></div>`;
+    <div class="row"><span class="small" id="depot"></span>
+      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button></div>`;
+  document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
   for (const b of eco.querySelectorAll('button[data-kind]')) {
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: Number(b.dataset.kind) }));
   }
@@ -218,10 +220,12 @@ function updateEco() {
     b.disabled = mine.gold < info.costs[Number(b.dataset.kind)] || mine.queue.length >= info.queue_max;
   }
   const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_NAMES[k]}s : encore ${n}` : null)).filter(Boolean);
+  if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
   const wait = mine.queue.map((k) => KIND_NAMES[k] + (mine.blocked.includes(k) ? ' (place d’armes occupée : déplacez le régiment qui y est)' : '')).join(', ');
   document.getElementById('queue').textContent = [out.length ? `sortent : ${out.join(' · ')}` : '',
     wait ? `file : ${wait}` : ''].filter(Boolean).join(' — ');
   const total = mine.depot.reduce((a, b) => a + b, 0);
+  document.getElementById('form').disabled = !total || mine.forming >= 0;
   document.getElementById('depot').textContent = total
     ? `Survivants au QG : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
@@ -241,7 +245,7 @@ function updateHud(now) {
     .filter(Boolean);
   for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
   const sel = [...selected].map((i) => state.regById[i]);
-  const selTxt = sel.length ? sel.map((r) => `${KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
+  const selTxt = sel.length ? sel.map((r) => `${r.kind === 255 ? 'Mixte' : KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
     + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';
   hud.innerHTML = `
     Vous êtes ${who}${others.length ? ` · avec ${others.join(', ')}` : ''}<br>

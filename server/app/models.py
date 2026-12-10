@@ -33,5 +33,10 @@ class RecruitMsg(_Msg):
     kind: Annotated[int, Field(ge=0, le=3)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg
+class FormMsg(_Msg):
+    """Reformer un régiment avec les survivants du dépôt."""
+    t: Literal["form"]
+
+
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
