@@ -95,6 +95,8 @@ SEP_PUSH = 90.0                # px/s : force de l'écartement entre soldats de 
 FOOT_MARGIN = 6.0              # px : marge autour de l'empreinte (rectangle) d'un régiment
 STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés, jusqu'à reculer un peu) pour contourner
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
+AI_EVERY = 10                  # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
+AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA va boucher une brèche
 PATH_MARGIN = 2                # cases ajoutées autour des obstacles pour le chemin du centre d'un régiment
 EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « dans » la ligne en ressort, à reculons
 
@@ -353,6 +355,8 @@ class World:
         self.reg_best = np.full(n_reg, np.inf)               # plus courte distance au but atteinte (progrès)
         self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
+        # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
+        self.reg_cover = np.full(n_reg, -1, dtype=np.int64)
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -385,7 +389,18 @@ class World:
                 sx, sy = self._slot_pos(r, s)
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
 
+        self._set_home(np.arange(n_reg))
+
     # ------------------------------------------------------------------ outils
+    def _set_home(self, regs) -> None:
+        """Le poste d'un régiment IA = son objectif actuel (position, orientation, largeur)."""
+        if not hasattr(self, "home_x"):
+            n = len(self.reg_state)
+            self.home_x, self.home_y = np.zeros(n), np.zeros(n)
+            self.home_face, self.home_files = np.zeros(n), np.full(n, FILES, dtype=np.int64)
+        self.home_x[regs], self.home_y[regs] = self.reg_tx[regs], self.reg_ty[regs]
+        self.home_face[regs], self.home_files[regs] = self.reg_tface[regs], self.reg_tfiles[regs]
+
     def _slot_pos(self, r: int, s):
         f = self.reg_face[r]
         files = int(self.reg_files[r])
@@ -439,11 +454,14 @@ class World:
         for owner in range(OWNERS):
             if owner not in self.humans:
                 self.humans[owner] = name
+                self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
                 return owner
         return None
 
     def release_commander(self, owner: int) -> None:
         self.humans.pop(owner, None)
+        mine = np.flatnonzero(self.reg_owner == owner)
+        self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
 
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
@@ -493,6 +511,8 @@ class World:
             self.reg_moving[r] = True
             self._plan_path(r)
             pos += wd + gap
+        self._set_home(ok)                 # le dernier ordre devient le poste (si l'IA reprend ce commandant)
+        self.reg_cover[ok] = -1
         return ok
 
     def counts(self) -> tuple[int, int]:
@@ -567,6 +587,8 @@ class World:
         self.face[mons] = np.arctan2(ty - my, tx - mx)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
+        if self.tick % AI_EVERY == 0:
+            self._update_ai()
         self._update_regiments(dt, sold)
         sold = np.flatnonzero(self.alive & (self.team == 0))
         if len(sold):
@@ -712,6 +734,49 @@ class World:
             src[cx, cy] = True
         _, self.fdx, self.fdy = _flow_field(self.cost, src)
         self.flow_ms = (time.perf_counter() - t0) * 1000.0
+
+    def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
+        self.reg_tx[r], self.reg_ty[r] = tx, ty
+        self.reg_tface[r], self.reg_tfiles[r] = face, files
+        self.reg_moving[r] = True
+        self._plan_path(r)
+
+    def _update_ai(self) -> None:
+        """IA minimale des commandants sans joueur : tenir son poste et boucher les brèches.
+
+        - Un régiment de mêlée se débande (n'importe quel commandant) : le régiment IA de mêlée immobile le plus
+          proche (< AI_COVER_RANGE) prend sa place dans la ligne.
+        - Le régiment débandé est reformé (de nouveau en ligne) : celui qui le remplaçait retourne à son poste.
+        - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
+        ai = np.array([o not in self.humans for o in self.reg_owner])
+        melee = KIND_STATS[self.reg_kind, REACH] < 60
+        line = self.reg_state == REG_LINE
+        for r in np.flatnonzero(ai & (self.reg_cover >= 0)):
+            c = self.reg_cover[r]
+            if not line[r] or self.reg_state[c] not in (REG_ROUT, REG_REFORM):
+                self.reg_cover[r] = -1
+                if line[r]:
+                    self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
+        covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
+        idle = ai & melee & line & ~self.reg_moving & (self.reg_cover < 0)
+        for c in np.flatnonzero((self.reg_state == REG_ROUT) & melee):
+            if int(c) in covered:
+                continue
+            cand = np.flatnonzero(idle)
+            if not len(cand):
+                break
+            d = np.hypot(self.reg_cx[cand] - self.reg_tx[c], self.reg_cy[cand] - self.reg_ty[c])
+            k = int(np.argmin(d))
+            if d[k] > AI_COVER_RANGE:
+                continue
+            r = int(cand[k])
+            self.reg_cover[r] = c
+            idle[r] = False
+            self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
+        # Retour au poste des régiments IA désœuvrés
+        for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0)):
+            if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
+                self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
 
     def _plan_path(self, r: int) -> None:
         """Chemin du centre du régiment jusqu'à son objectif, autour des obstacles (tcod), réduit à quelques points

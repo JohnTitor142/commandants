@@ -10,6 +10,8 @@ from app.sim import (
     CAP,
     GOBLIN,
     HEADER,
+    KIND_STATS,
+    REACH,
     REG_DTYPE,
     REG_LINE,
     REG_REFORM,
@@ -365,3 +367,44 @@ def test_regiment_walks_around_an_obstacle():
             break
     assert not w.reg_moving[r]
     assert abs(w.reg_cx[r] - 3300) < 1 and abs(w.reg_cy[r] - 1600) < 1
+
+
+def _rout_and_watch(w: World, c: int, seconds: float = 90):
+    """Débande le régiment c ; renvoie le régiment qui a bouché la brèche (ou -1) et ce qu'il est devenu."""
+    w.reg_morale[c] = -1
+    cover = -1
+    for _ in range(int(seconds * TICK_RATE)):
+        w.step(DT)
+        if cover < 0 and (w.reg_cover == c).any():
+            cover = int(np.flatnonzero(w.reg_cover == c)[0])
+        if cover >= 0 and w.reg_state[c] == REG_LINE and not w.reg_moving[c] and not w.reg_moving[cover]:
+            break
+    return cover
+
+
+def test_ai_commander_fills_a_breach_then_goes_back():
+    w = World(Settings(monsters=0))
+    c = 7                                            # lancier du commandant 1 (tenu par l'IA)
+    home = {r: (w.reg_tx[r], w.reg_ty[r]) for r in range(24)}
+    breach = (w.reg_tx[c], w.reg_ty[c])
+    w.reg_morale[c] = -1
+    for _ in range(2 * TICK_RATE):
+        w.step(DT)
+    cover = int(np.flatnonzero(w.reg_cover == c)[0])
+    assert KIND_STATS[w.reg_kind[cover], REACH] < 60                         # un régiment de mêlée
+    assert (w.reg_tx[cover], w.reg_ty[cover]) == breach                      # il va boucher la brèche
+    _rout_and_watch(w, c)
+    assert w.reg_state[c] == REG_LINE                                        # le débandé est revenu
+    assert w.reg_cover[cover] == -1
+    assert abs(w.reg_cx[cover] - home[cover][0]) < 1 and abs(w.reg_cy[cover] - home[cover][1]) < 1
+
+
+def test_ai_never_moves_a_human_commanders_regiments():
+    w = World(Settings(monsters=0))
+    for name in "abcd":
+        w.claim_commander(name)                      # 4 joueurs : plus aucune IA
+    w.reg_morale[7] = -1
+    for _ in range(3 * TICK_RATE):
+        w.step(DT)
+    assert (w.reg_cover == -1).all()
+    assert not w.reg_moving[np.flatnonzero(w.reg_state == REG_LINE)].any()
