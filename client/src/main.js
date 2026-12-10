@@ -40,6 +40,8 @@ let me = null;            // mon commandant (0-3), null = spectateur
 let players = [];
 let selected = new Set();
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
+let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
+let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 
 function drawMap(h) {
   ground.clear();
@@ -66,6 +68,19 @@ function drawMap(h) {
   // Casernes : un bâtiment par type et par commandant, toit à sa couleur, initiale du type
   for (const c of barrackLabels) c.destroy();
   barrackLabels = [];
+  // Gisements d'or : rochers dorés, revenu d'une mine écrit dessous
+  for (const [x, y, g] of h.deposits || []) {
+    ground.circle(x, y, 40).fill({ color: '#5a4a1e', alpha: 0.85 }).stroke({ width: 3, color: '#2a2210' });
+    for (const [dx, dy, r] of [[-14, -8, 9], [10, -12, 7], [6, 10, 10], [-10, 12, 6], [16, 4, 5]]) {
+      ground.circle(x + dx, y + dy, r).fill('#d4a82a').stroke({ width: 2, color: '#6b5214' });
+    }
+    const label = new Text({ text: `+${String(g).replace('.', ',')} or/s`,
+      style: { fill: '#f3d36b', fontSize: 22, fontWeight: '700', stroke: { color: '#1b1408', width: 4 } } });
+    label.anchor.set(0.5, 0);
+    label.position.set(x, y + 46);
+    world.addChildAt(label, 1);
+    barrackLabels.push(label);
+  }
   for (const [x, y, owner, kind] of h.barracks || []) {
     ground.rect(x - 22, y - 16, 44, 34).fill('#4a3b2a').stroke({ width: 3, color: '#20180f' });
     ground.rect(x - 25, y - 20, 50, 10).fill(OWNER_COLORS[owner]).stroke({ width: 2, color: '#20180f' });
@@ -159,6 +174,13 @@ function finishSelection(b) {
   const small = Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6;
   const ids = small ? [pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))].filter((i) => i >= 0)
     : boxSelect(state.regs, x0, y0, x1, y1, me, sp);
+  // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
+  pickedDep = null;
+  if (small && !ids.length) {
+    const d = (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
+    if (d >= 0) pickedDep = d;
+    updateEco();
+  }
   if (!b.add) selected = new Set(ids);
   else for (const i of ids) (small && selected.has(i) ? selected.delete(i) : selected.add(i));
 }
@@ -185,6 +207,7 @@ const net = connect({
   onMessage(msg) {
     if (msg.t === 'you') { me = msg.owner; buildEco(); }
     else if (msg.t === 'me') { mine = msg; updateEco(); }
+    else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'players') players = msg.names;
   },
   onSnapshot(buf) {
@@ -206,8 +229,11 @@ function buildEco() {
     <div class="row">${[0, 1, 2, 3].map((k) => `<button data-kind="${k}" title="Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s">
       ${KIND_NAMES[k]}s · ${info.costs[k]}</button>`).join('')}</div>
     <div class="row"><span class="small" id="depot"></span>
-      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button></div>`;
+      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button></div>
+    <div class="row"><span class="small" id="dep">Mines : cliquez sur un gisement d’or</span>
+      <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button></div>`;
   document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+  document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   for (const b of eco.querySelectorAll('button[data-kind]')) {
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: Number(b.dataset.kind) }));
   }
@@ -229,7 +255,25 @@ function updateEco() {
   document.getElementById('depot').textContent = total
     ? `Survivants au QG : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
+  // Mines : les miennes (revenu) et le gisement choisi
+  const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
+  const income = owned.reduce((a, [, d]) => a + info.deposits[d][2], 0);
+  const build = document.getElementById('build');
+  const dep = document.getElementById('dep');
+  if (pickedDep === null) {
+    build.hidden = true;
+    dep.textContent = owned.length ? `Mines : ${owned.length} (+${fmt(income)} or/s) · cliquez sur un gisement d’or`
+      : 'Mines : cliquez sur un gisement d’or';
+  } else {
+    const [o, hp] = mines[pickedDep] || [-1, 0];
+    const g = info.deposits[pickedDep][2];
+    build.hidden = o >= 0;
+    build.disabled = mine.gold < info.mine_cost;
+    dep.textContent = o < 0 ? `Gisement libre : +${fmt(g)} or/s`
+      : `Mine ${o === me ? 'à vous' : `du commandant ${OWNER_NAMES[o]}`} : +${fmt(g)} or/s · ${hp} % de PV`;
+  }
 }
+const fmt = (v) => String(v).replace('.', ',');
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 function updateHud(now) {
@@ -271,6 +315,21 @@ function drawMarks(t) {
   const sp = info.spacing;
   const z = cam.z;
   const lw = 2 / z;
+  // Mines : bâtiment à la couleur du propriétaire, barre de PV ; gisement choisi entouré de blanc
+  (info.deposits || []).forEach(([x, y], d) => {
+    const [o, hp] = mines[d] || [-1, 0];
+    if (o >= 0) {
+      const r = info.mine_r;
+      marks.rect(x - r, y - r * 0.8, 2 * r, 1.6 * r).fill('#4a3b2a').stroke({ width: 3, color: '#20180f' });
+      marks.poly([x - r - 4, y - r * 0.8, x, y - r * 1.6, x + r + 4, y - r * 0.8]).fill(OWNER_COLORS[o])
+        .stroke({ width: 2, color: o === me ? '#ffffff' : '#20180f' });
+      marks.rect(x - 8, y, 16, r * 0.8).fill('#120d07');
+      const w = 2 * r;
+      marks.rect(x - r, y + r + 4, w, 6).fill('#111111');
+      marks.rect(x - r, y + r + 4, (w * hp) / 100, 6).fill(hp > 50 ? '#4ade80' : hp > 25 ? '#facc15' : '#ef4444');
+    }
+    if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
+  });
   for (const r of state.regs) {
     if (r.alive === 0) continue;
     const mine = r.owner === me;

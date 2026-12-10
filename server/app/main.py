@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from .models import FormMsg, JoinMsg, LineMsg, RecruitMsg, client_msg
+from .models import BuildMsg, FormMsg, JoinMsg, LineMsg, RecruitMsg, client_msg
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
@@ -76,8 +76,11 @@ async def game_loop() -> None:
             sends = [_send(ws, key if ws in need_key else delta) for ws in list(connections)]
             need_key.difference_update(fresh)
             await asyncio.gather(*sends)
-        if world.tick % PLAYER_EVERY == 0 and owners:
-            await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
+        if world.tick % PLAYER_EVERY == 0:
+            if owners:
+                await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
+            mines = dumps(world.mines_state())                 # commun à tous (spectateurs compris)
+            await asyncio.gather(*[_send_text(ws, mines) for ws in list(connections)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -115,6 +118,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         return
     await ws.send_text(dumps(world.static_info()))
     await ws.send_text(dumps({"t": "players", "names": world.players()}))
+    await ws.send_text(dumps(world.mines_state()))
     need_key.add(ws)
     connections.add(ws)
     owner: int | None = None
@@ -147,6 +151,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, RecruitMsg) and owner is not None:
                 world.recruit(owner, msg.kind)
                 await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, BuildMsg) and owner is not None:
+                world.build_mine(owner, msg.dep)
+                await ws.send_text(dumps(world.player_state(owner)))
+                await ws.send_text(dumps(world.mines_state()))
             elif isinstance(msg, FormMsg) and owner is not None:
                 world.form(owner)
                 await ws.send_text(dumps(world.player_state(owner)))

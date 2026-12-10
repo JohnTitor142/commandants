@@ -34,6 +34,13 @@ OBSTACLES = [  # rectangles (x, y, w, h) : rochers / forêts qui canalisent la h
     (2000, 300, 260, 900), (2000, 2000, 260, 900), (2700, 1250, 300, 700),
     (3400, 200, 240, 1000), (3400, 2100, 240, 900), (1500, 1450, 120, 300),
 ]
+# Gisements d'or (x, y, or par seconde d'une mine) : à l'abri derrière le QG (peu), sur les flancs au bout de la
+# ligne (moyen), loin dans le no man's land (beaucoup, mais en pleine horde).
+DEPOSITS = [
+    (230, 1050, 1.5), (230, 2150, 1.5),
+    (1150, 350, 3.0), (1150, 2850, 3.0),
+    (1750, 900, 5.0), (1750, 2300, 5.0),
+]
 
 # Types d'unités : 0-3 soldats, 4-7 monstres.
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT = range(8)
@@ -80,6 +87,10 @@ REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu d
 MIXED = 255                    # « type » envoyé pour un régiment mixte (plusieurs types de soldats)
 MIXED_MORALE = 70.0            # moral maximal d'un régiment mixte (moins soudé qu'un régiment pur)
 MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
+MINE_COST = 250.0              # prix d'une mine
+MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
+MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
+AI_MINE_RANGE = 900.0          # px : l'IA ne construit que sur les gisements à moins de cette distance du QG
 AI_REFORM_AT = 20              # l'IA reforme dès que son dépôt compte 20 survivants
 MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régiment n'a son centre à moins de 70 px
 
@@ -447,6 +458,10 @@ class World:
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
         self.barracks = _barracks()
+        # Mines : une par gisement au plus ; propriétaire (-1 = gisement libre) et points de vie
+        self.dep = np.array(DEPOSITS, dtype=np.float64).reshape(-1, 3)
+        self.mine_owner = np.full(len(self.dep), -1, dtype=np.int64)
+        self.mine_hp = np.zeros(len(self.dep))
         kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
@@ -688,6 +703,12 @@ class World:
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
+        # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
+        m_mine = np.full(len(mons), -1, dtype=np.int64)
+        for d in np.flatnonzero(self.mine_owner >= 0):
+            near = (m_target < 0) & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
+                                     < MINE_R + KIND_STATS[kind[mons], REACH])
+            m_mine[near] = d
 
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
@@ -696,6 +717,8 @@ class World:
         atk = sold[s_target[sold] >= 0]
         np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * dt)
         self.hp -= dmg
+        if (m_mine >= 0).any():
+            self._hit_mines(m_mine, mons, dt)
         dead = a & (self.hp <= 0)
         if dead.any():
             self._share_gold(atk, s_target, dead)
@@ -727,11 +750,18 @@ class World:
         mt_full[mons0] = m_target
         tgt_alive = mt_full[mons]
         fighting = (tgt_alive >= 0) & self.alive[np.maximum(tgt_alive, 0)]
+        mm_full = np.full(CAP, -1, dtype=np.int64)
+        mm_full[mons0] = m_mine
+        at_mine = mm_full[mons]
+        at_mine = np.where(self.mine_owner[np.maximum(at_mine, 0)] >= 0, at_mine, -1)   # mine encore debout
+        fighting |= at_mine >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
         self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
-        tx = np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx)
-        ty = np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy)
+        tx = np.where(at_mine >= 0, self.dep[np.maximum(at_mine, 0), 0],
+                      np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx))
+        ty = np.where(at_mine >= 0, self.dep[np.maximum(at_mine, 0), 1],
+                      np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
@@ -853,7 +883,13 @@ class World:
                 np.add.at(self.depot, (self.reg_owner[self.reg[s_in]], self.kind[s_in]), 1)
                 self.alive[s_in] = False
 
-        # --- 7. La horde est réalimentée (par bouffées) jusqu'au nombre visé
+        # --- 7. Revenu des mines (or par seconde, au propriétaire)
+        built = self.mine_owner >= 0
+        if built.any():
+            np.add.at(self.gold, self.mine_owner[built], self.dep[built, 2] * dt)
+            np.add.at(self.gold_earned, self.mine_owner[built], self.dep[built, 2] * dt)
+
+        # --- 8. La horde est réalimentée (par bouffées) jusqu'au nombre visé
         n_mons = int((self.alive & (self.team == 1)).sum())
         if n_mons < self.s.monsters and self.tick % 10 == 0:
             self._spawn_monsters(min(self.s.monsters - n_mons, 150))
@@ -877,8 +913,8 @@ class World:
         return occ
 
     def _update_flow(self, sold: np.ndarray) -> None:
-        """Recalcule la carte de la horde : elle vise le QG ET les soldats qui tiennent la ligne (la plus proche
-        des deux cibles l'emporte), si bien que la marée vient s'écraser sur le front."""
+        """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
+        la plus proche l'emporte), si bien que la marée vient s'écraser sur le front... ou sur une mine exposée."""
         t0 = time.perf_counter()
         src = _base_sources()
         hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
@@ -886,6 +922,8 @@ class World:
             cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, COLS - 1)
             cy = np.clip((self.y[hold] // CELL).astype(np.int64), 0, ROWS - 1)
             src[cx, cy] = True
+        for d in np.flatnonzero(self.mine_owner >= 0):                # les mines attirent aussi la horde
+            src[int(self.dep[d, 0] // CELL), int(self.dep[d, 1] // CELL)] = True
         _, self.fdx, self.fdy = _flow_field(self.cost, src)
         self.flow_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -905,6 +943,32 @@ class World:
         owners = self.reg_owner[self.reg[a2]]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
+
+    def build_mine(self, owner: int, dep: int) -> bool:
+        """Construire une mine sur le gisement `dep` (payée tout de suite, en service aussitôt). Refusé si le
+        gisement est déjà pris ou sans assez d'or."""
+        if not (0 <= owner < OWNERS and 0 <= dep < len(self.dep)) or self.mine_owner[dep] >= 0:
+            return False
+        if self.gold[owner] < MINE_COST:
+            return False
+        self.gold[owner] -= MINE_COST
+        self.mine_owner[dep] = owner
+        self.mine_hp[dep] = MINE_HP
+        return True
+
+    def _hit_mines(self, m_mine: np.ndarray, mons: np.ndarray, dt: float) -> None:
+        """Dégâts des monstres sur les mines ; une mine à 0 PV est détruite (le gisement redevient libre)."""
+        att = m_mine >= 0
+        dmg = np.bincount(m_mine[att], weights=KIND_STATS[self.kind[mons[att]], DPS] * dt, minlength=len(self.dep))
+        self.mine_hp -= dmg
+        gone = (self.mine_owner >= 0) & (self.mine_hp <= 0)
+        self.mine_owner[gone] = -1
+        self.mine_hp[gone] = 0.0
+
+    def mines_state(self) -> dict:
+        """État des mines, commun à tous (JSON) : par gisement, [propriétaire ou -1, PV en %]."""
+        return {"t": "mines", "mines": [[int(o), int(round(100 * h / MINE_HP))]
+                                        for o, h in zip(self.mine_owner, self.mine_hp, strict=True)]}
 
     def recruit(self, owner: int, kind: int) -> bool:
         """Commander un régiment de `kind` (0 épéistes, 1 lanciers, 2 archers, 3 mages) : payé tout de suite, il
@@ -1062,6 +1126,12 @@ class World:
             for post in self.vacant[owner][pending:]:
                 if not self.recruit(owner, post[4]):
                     break
+            # Rien à remplacer : une mine sur le gisement libre le plus proche du QG (s'il est assez à l'abri)
+            if not self.vacant[owner] and not pending and self.gold[owner] >= MINE_COST:
+                free = np.flatnonzero(self.mine_owner < 0)
+                d = np.hypot(self.dep[free, 0] - BASE_X, self.dep[free, 1] - BASE_Y)
+                if len(free) and d.min() < AI_MINE_RANGE:
+                    self.build_mine(owner, int(free[np.argmin(d)]))
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
@@ -1254,7 +1324,9 @@ class World:
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
-                "costs": REG_COST.tolist(), "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER}
+                "costs": REG_COST.tolist(), "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
+                "deposits": [[round(x), round(y), g] for x, y, g in DEPOSITS], "mine_cost": MINE_COST,
+                "mine_r": MINE_R}
 
     def _flags(self, idx: np.ndarray) -> np.ndarray:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8

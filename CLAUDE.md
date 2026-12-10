@@ -56,9 +56,17 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   carte de flux ~4,9 ms toutes les 10 pas. Monstres arrivés au QG : 54 / 38 / 38 -> **5 / 12 / 5**. Ce sont presque
   tous des CHAUVES-SOURIS (volants : seuls archers et mages les touchent), qui passent quand le centre s'effondre
   vers 80-90 s sous une horde de 2 000 monstres réalimentée sans pause. ~2 500 or gagnés par minute (4 commandants).
+- MINES (étape 1c-bis, 10/12) : 6 gisements (`DEPOSITS` dans sim.py : x, y, or/s) : 2 à l'abri derrière le QG
+  (+1,5/s), 2 sur les flancs (+3/s), 2 dans le no man's land (+5/s). Mine = 250 or, 2 000 PV, revenu continu à son
+  propriétaire ; la carte de flux la vise (comme le QG et les soldats) et les monstres à portée l'attaquent ;
+  détruite = plus de revenu, gisement libre. Message `{"t":"build","dep"}` ; état commun `{"t":"mines","mines":
+  [[propriétaire|-1, PV %], …]}` à tous toutes les 0,5 s ; gisements dans `hello` (`deposits`, `mine_cost`,
+  `mine_r`). Client : clic sur un gisement -> bouton « Construire une mine ». IA : construit sur le gisement libre
+  le plus proche du QG (< 900 px, donc à l'abri) quand elle n'a rien à remplacer. Vérifié dans le navigateur :
+  construction, revenu, destruction par la horde d'une mine lointaine.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
-  l'essentiel de la pression et s'effondre vers 80-90 s au banc ; pas encore de mines (1c-bis).
+  l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).
 - **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
 
 ## Étape 0 = prototype de MESURE
@@ -122,7 +130,7 @@ Dans le navigateur (dev) : `window.__commandants` = `{ app, state, net }`.
   services du VPS.
 
 ## Prochaines étapes
-1. v1 (suite, voir ROADMAP) : 1c-bis mines (revenu à défendre) ; 1d moral plus riche (flancs,
+1. v1 (suite, voir ROADMAP) : 1d moral plus riche (flancs,
    charge, encerclement) ; 1e vagues, défaite / victoire, IA des commandants ; reconnexion à une partie en cours.
 2. Sprites CC0 animés (choisir avec l'utilisateur), comptes + sauvegarde (SQLite sur volume Docker).
 3. Races, bestiaire complet, soigneurs, volants, boss ; équilibrage.

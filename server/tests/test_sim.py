@@ -542,3 +542,52 @@ def test_mixed_regiment_is_slower_less_steady_with_melee_in_front():
     for _ in range(30 * TICK_RATE):
         w.step(DT)
     assert w.reg_morale[r] == MIXED_MORALE                      # le moral ne remonte pas au-delà de 70
+
+
+# ---------------------------------------------------------------- étape 1c-bis : mines
+def test_a_mine_costs_gold_then_pays_every_second():
+    from app.sim import DEPOSITS, MINE_COST
+    w = World(Settings(monsters=0))
+    w.claim_commander("joueur")                      # commandant 0 : pas d'IA qui dépense à sa place
+    w.gold[0] = MINE_COST
+    assert w.build_mine(0, 0)
+    assert not w.build_mine(0, 1)                    # plus assez d'or
+    w.gold[1] = 1000
+    assert not w.build_mine(1, 0)                    # gisement déjà pris
+    g0 = w.gold[0]
+    for _ in range(10 * TICK_RATE):
+        w.step(DT)
+    assert w.gold[0] - g0 == pytest.approx(10 * DEPOSITS[0][2], rel=0.02)
+
+
+def test_monsters_destroy_a_mine_and_its_income_stops():
+    from app.sim import BAT, RAT
+    w = World(Settings(monsters=0))
+    w.claim_commander("joueur")
+    w.gold[0] = 1000
+    d = 4                                            # gisement lointain, au milieu de la horde
+    assert w.build_mine(0, d)
+    x, y = w.dep[d, 0], w.dep[d, 1]
+    for i in range(60):                              # une meute colle à la mine (et une chauve-souris)
+        w._spawn(1, RAT if i else BAT, x + 30 * np.cos(i), y + 30 * np.sin(i))
+    for _ in range(30 * TICK_RATE):
+        w.step(DT)
+        if w.mine_owner[d] < 0:
+            break
+    assert w.mine_owner[d] == -1 and w.mine_hp[d] == 0     # détruite : le gisement est libre
+    g = w.gold[0]
+    for _ in range(5 * TICK_RATE):
+        w.step(DT)
+    assert w.gold[0] == pytest.approx(g)             # plus de revenu
+    assert w.mines_state()["mines"][d] == [-1, 0]
+
+
+def test_ai_builds_a_sheltered_mine_once_its_posts_are_filled():
+    from app.sim import AI_MINE_RANGE
+    w = World(Settings(monsters=0))
+    w.gold[:] = 2000
+    for _ in range(40 * TICK_RATE):
+        w.step(DT)
+    built = np.flatnonzero(w.mine_owner >= 0)
+    assert len(built)
+    assert (np.hypot(w.dep[built, 0] - BASE_X, w.dep[built, 1] - BASE_Y) < AI_MINE_RANGE).all()

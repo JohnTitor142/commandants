@@ -38,5 +38,11 @@ class FormMsg(_Msg):
     t: Literal["form"]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg
+class BuildMsg(_Msg):
+    """Construire une mine sur un gisement (numéro dans la liste `deposits` du message hello)."""
+    t: Literal["build"]
+    dep: Annotated[int, Field(ge=0, le=63)]
+
+
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

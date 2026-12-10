@@ -25,7 +25,9 @@ def test_ws_sends_hello_then_keyframe_then_deltas():
         hello = ws.receive_json()
         assert hello["t"] == "hello"
         assert hello["w"] > 0 and hello["obstacles"]
+        assert hello["deposits"] and hello["mine_cost"] > 0
         assert ws.receive_json()["t"] == "players"
+        assert ws.receive_json()["t"] == "mines"
         first = ws.receive_bytes()
         assert np.frombuffer(first, HEADER, 1)[0]["type"] == 1          # état complet d'abord
         second = ws.receive_bytes()
@@ -70,3 +72,17 @@ def test_recruit_spends_gold_and_player_state_is_private():
             me = _next_json(ws, "me")
         assert me["queue"] == [2] or me["mustering"][2] >= 0
         assert len(me["depot"]) == 4
+
+
+def test_build_a_mine_is_seen_by_everyone():
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Mineur"})
+        owner = _next_json(ws, "you")["owner"]
+        world.gold[owner] = 1000
+        free = int(np.flatnonzero(world.mine_owner < 0)[0])
+        ws.send_json({"t": "build", "dep": 99})                             # invalide : ignoré
+        ws.send_json({"t": "build", "dep": free})
+        mines = _next_json(ws, "mines")["mines"]
+        while mines[free][0] != owner:
+            mines = _next_json(ws, "mines")["mines"]
+        assert mines[free][1] == 100                                        # PV en %

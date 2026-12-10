@@ -37,6 +37,8 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 - **Étape 1c, casernes / or / survivants** (commits `2dc50f7` à `f49d172`, PAS encore poussés) : régiments
   dynamiques (64 places), or partagé entre frappeurs, 4 casernes par commandant, recrutement en file, dépôt de
   survivants et reformation pure / mixte, IA qui remplace ses régiments perdus. Détail dans CLAUDE.md.
+- **Équilibrage + étape 1c-bis, mines** (10/12/2026) : réserve IA qui bouche toute brèche (fuites au QG 54 -> ~5) ;
+  6 gisements, mines à construire (revenu / s) que la horde attaque. Détail dans CLAUDE.md.
 - Tests : 31 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
 - En ligne : https://commandants.212.227.181.202.sslip.io. Un `git push` sur `main` lance tests, puis
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
@@ -119,8 +121,9 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
 - **Tests** : or des tués et des mines ; coûts et file ; régiment pur depuis la caserne ; reformation mixte
   depuis le dépôt de survivants avec ses pénalités ; mine détruite = plus de revenu.
 - **Fait** : tout sauf les mines et l'option « compléter avec des recrues ». Or partagé entre frappeurs (décision
-  du 10/12). Reste pour **1c-bis** : gisements dans les données de carte, mines à construire (revenu / s),
-  attaquables par les monstres ; tests « mine détruite = plus de revenu ».
+  du 10/12). **1c-bis FAITE le 10/12** : gisements (constante `DEPOSITS`, pas encore de fichier de carte), mines à
+  construire (revenu / s), attaquées par les monstres ; tests « mine détruite = plus de revenu ». Reste l'option
+  « compléter un régiment avec des recrues ».
 
 ### Étape 1d : moral riche et combat lisible
 **But** : rendre les déroutes compréhensibles et tactiques.
