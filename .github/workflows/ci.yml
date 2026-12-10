@@ -72,7 +72,8 @@ jobs:
             echo "SKIP=1" >> "$GITHUB_ENV"
             exit 0
           fi
-          curl -fsS -G "$COOLIFY_URL/api/v1/deploy" \
+          # POST obligatoire depuis Coolify 4.7 (un GET répond 405 « POST requis ») ; paramètres dans l'adresse (-G)
+          curl -fsS -X POST -G "$COOLIFY_URL/api/v1/deploy" \
             --data-urlencode "uuid=$COOLIFY_APP_UUID" --data-urlencode "force=false" \
             -H "Authorization: Bearer $COOLIFY_TOKEN"
           echo
