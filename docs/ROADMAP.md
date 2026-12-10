@@ -33,8 +33,11 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
   bloc ; moral, déroute, reformation au QG puis retour au dernier objectif.
 - **Étape 1b, mouvement crédible** (commits `a580af0` à `6b441c8`, PAS encore poussés) : horde multi-sources
   lissée qui s'écrase sur le front, mur des lignes, régiments solides qui se contournent et contournent les
-  rochers, IA qui bouche les brèches. 980 -> ~10 monstres au QG en 2 min (banc).
-- Tests : 25 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
+  rochers, IA qui bouche les brèches. 980 -> ~10 monstres au QG en 2 min (banc). EN LIGNE (`f9c8055`).
+- **Étape 1c, casernes / or / survivants** (commits `2dc50f7` à `f49d172`, PAS encore poussés) : régiments
+  dynamiques (64 places), or partagé entre frappeurs, 4 casernes par commandant, recrutement en file, dépôt de
+  survivants et reformation pure / mixte, IA qui remplace ses régiments perdus. Détail dans CLAUDE.md.
+- Tests : 31 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
 - En ligne : https://commandants.212.227.181.202.sslip.io. Un `git push` sur `main` lance tests, puis
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
   `/api/v1/deploy`.
@@ -43,7 +46,9 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 1. (1b) La horde suit encore les couloirs entre les rochers et quelques filets le long des bords de la carte
    (étalement mesuré 0,44 -> 0,54 cases par monstre) ; pistes : apparition étalée sur tout le bord, cohésion.
 2. (1b) Une ligne d'un seul rang cède quand un soldat meurt (trou de ~45 px le temps que les rangs se resserrent).
-3. (1b) Temps serveur x1,6 en CPU (≈ 7 ms par pas estimés) : à remesurer sur PC calme (le 10/12, un jeu tournait).
+3. (1c) Plus de monstres au QG (19 -> 54 en 2 min au banc) : un régiment perdu laisse un trou le temps d'être
+   remplacé. Pistes : départ en 2 rangs, IA qui garde une réserve, recrutement plus rapide. Temps serveur remesuré
+   au calme : ~5 ms par pas (1b comme 1c).
 4. Combat simplifié : une seule cible candidate par case de 32 px, dégâts continus, pas de projectiles visibles,
    les mages ne font pas encore de dégâts de zone.
 5. Pics de temps serveur isolés (jusqu'à ~27-50 ms, ramasse-miettes ou système ?) à surveiller.
@@ -93,7 +98,7 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
 - **Terminé quand** : une capture d'écran montre une marée qui bute sur la ligne, et le nombre de monstres arrivés
   au QG est proche de zéro avec une ligne fermée.
 
-### Étape 1c : casernes, recrutement, reformation pure ou mixte
+### Étape 1c : casernes, recrutement, reformation pure ou mixte — FAITE le 10/12/2026 (sauf mines : 1c-bis)
 **But** : le cœur Cossacks + Total War, c'est-à-dire produire, encadrer, reformer.
 - Chaque commandant a des casernes dans la base commune (emplacements fixes au début), une par type (épéistes,
   lanciers, archers, mages).
@@ -111,6 +116,9 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
   joueur (pas dans le snapshot commun).
 - **Tests** : or des tués et des mines ; coûts et file ; régiment pur depuis la caserne ; reformation mixte
   depuis le dépôt de survivants avec ses pénalités ; mine détruite = plus de revenu.
+- **Fait** : tout sauf les mines et l'option « compléter avec des recrues ». Or partagé entre frappeurs (décision
+  du 10/12). Reste pour **1c-bis** : gisements dans les données de carte, mines à construire (revenu / s),
+  attaquables par les monstres ; tests « mine détruite = plus de revenu ».
 
 ### Étape 1d : moral riche et combat lisible
 **But** : rendre les déroutes compréhensibles et tactiques.

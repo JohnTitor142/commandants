@@ -22,14 +22,23 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : étape 1b = mouvement crédible (10/12/2026, pas encore poussé)
+## Où on en est : étape 1c = casernes, or, survivants (10/12/2026, pas encore poussé ; 1b en ligne)
 - Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres sont tenus par une IA minimale.
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
   perpendiculaire : tracé gauche -> droite = face vers le haut) ; clic droit = avancer en gardant la largeur.
   Caméra : clic molette glissé, ZQSD / flèches, molette = zoom, H. Panneau en bas à gauche.
-- Le régiment marche EN BLOC (80 % de la vitesse du soldat, pivote à 1,5 rad/s), prend orientation et largeur à
-  l'arrivée ; après une déroute il se rassemble à la sortie du QG puis revient à son dernier objectif.
+- Le régiment marche EN BLOC (80 % de la vitesse du plus lent, pivote à 1,5 rad/s), prend orientation et largeur à
+  l'arrivée. Un régiment débandé DISPARAÎT quand ses fuyards sont rentrés (plus de renfort gratuit).
+- Étape 1c : 64 places de régiments (`REG_EMPTY` = libre ; protocole : id en tête, 19 o, seuls les existants),
+  10 par commandant. Or par commandant (départ 300) : un monstre tué rapporte (rat 1, gobelin 2, orc 5, vol. 2),
+  partagé entre les commandants dont les soldats le frappaient. 4 casernes par commandant autour du QG ;
+  recrutement 200 / 200 / 250 / 300, file de 5 ; les recrues sortent une par une (0,25 s) sur la place d'armes.
+  Les rescapés vont au DÉPÔT de survivants (par type) ; « Reformer » (gratuit) forme un régiment des 40 plus
+  nombreux : pur (même incomplet) ou MIXTE (moral max 70, pas du plus lent, pivot x0,6, mêlée devant ; envoyé avec
+  le type 255). Messages `recruit`, `form` ; état privé `me` (or, file, dépôt) toutes les 0,5 s.
+  IA : le régiment qui bouche une brèche garde ce poste ; le sien devient vacant ; l'IA reforme (dépôt >= 20) ou
+  rachète, et le nouveau régiment occupe le poste vacant.
 - Vérifié dans le navigateur intégré : sélection, tracé (silhouettes des objectifs), marche, déroutes au contact.
 - Étape 1b : la horde vise le QG ET les soldats en ligne (Dijkstra multi-sources toutes les 0,5 s ; direction =
   pente de la distance, lissée, lue en bilinéaire ; bord des rochers « cher ») et s'écrase sur le front : les
@@ -38,11 +47,11 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   recouvrent pas en marche (contournement d'un côté, passage en force après 3 s sans progrès), chemin tcod autour
   des rochers. IA : un régiment de mêlée IA immobile bouche la brèche d'un régiment débandé (< 600 px) puis
   revient à son poste (= dernier ordre).
-- Mesures 1b : 980 -> ~10 monstres arrivés au QG en 2 min (banc) ; temps CPU par pas x1,6 (≈ 7 ms estimés sur
-  PC calme ; mesures faussées le 10/12 par un jeu lancé en parallèle : à refaire).
+- Mesures (banc 2 min, PC calme) : ~5,1 ms par pas (carte de flux 4,7 ms toutes les 10 pas), 1c ne coûte rien
+  de plus que 1b. Monstres arrivés au QG : 19 (1b) -> 54 (1c) car un trou reste ouvert le temps de remplacer un
+  régiment perdu : à équilibrer. ~2 000 or gagnés par minute pour les 4 commandants.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
-  long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; pas encore de casernes ni de reformation
-  pure / mixte au choix.
+  long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; pas encore de mines (1c-bis).
 - **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
 
 ## Étape 0 = prototype de MESURE
@@ -106,7 +115,7 @@ Dans le navigateur (dev) : `window.__commandants` = `{ app, state, net }`.
   services du VPS.
 
 ## Prochaines étapes
-1. v1 (suite, voir ROADMAP) : 1c casernes qui recrutent + reformation pure / mixte ; 1d moral plus riche (flancs,
+1. v1 (suite, voir ROADMAP) : 1c-bis mines (revenu à défendre) ; 1d moral plus riche (flancs,
    charge, encerclement) ; 1e vagues, défaite / victoire, IA des commandants ; reconnexion à une partie en cours.
 2. Sprites CC0 animés (choisir avec l'utilisateur), comptes + sauvegarde (SQLite sur volume Docker).
 3. Races, bestiaire complet, soigneurs, volants, boss ; équilibrage.
