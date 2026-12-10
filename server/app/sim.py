@@ -67,6 +67,17 @@ MORALE_REGEN = 1.0             # par seconde
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
+# Économie et casernes (étape 1c)
+REG_COST = np.array([200.0, 200.0, 250.0, 300.0])   # prix d'un régiment : épéistes, lanciers, archers, mages
+START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
+GOLD_BY_KIND = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0])   # or d'un monstre tué (rat, gobelin, orc, vol.)
+QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
+BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
+MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
+MUSTER_SIDE = 62.0             # écart latéral des 2 emplacements d'une rangée (de part et d'autre du milieu)
+MUSTER_FILES = 8               # largeur d'un régiment qui se rassemble (8 x 5 rangs)
+MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régiment n'a son centre à moins de 70 px
+
 # Animation envoyée au client (2 bits)
 ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 
@@ -309,6 +320,30 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
     return out
 
 
+def _barracks() -> list[tuple[float, float, int, int]]:
+    """Casernes : 4 par commandant (épéistes, lanciers, archers, mages), en anneau autour du QG, chacune dans le
+    secteur de son commandant (même découpage de l'arc que la ligne de départ). (x, y, commandant, type)."""
+    out = []
+    for owner in range(OWNERS):
+        for k in range(4):
+            u = (owner * 4 + k + 0.5) / (OWNERS * 4)
+            ang = (u - 0.5) * 2.0 * 1.15
+            out.append((BASE_X + BARRACKS_R * math.cos(ang), BASE_Y + BARRACKS_R * math.sin(ang) * 1.3, owner, k))
+    return out
+
+
+def _muster(owner: int, kind: int) -> tuple[float, float, float]:
+    """Emplacement de la place d'armes où se rassemble le régiment sortant de la caserne (owner, kind) :
+    (x, y, orientation). Au milieu du secteur du commandant, face à l'extérieur."""
+    ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
+    rad = MUSTER_R[kind // 2]
+    side = MUSTER_SIDE if kind % 2 else -MUSTER_SIDE
+    ox, oy = math.cos(ang), math.sin(ang) * 1.3
+    n = math.hypot(ox, oy)
+    tx, ty = -oy / n, ox / n                                # tangente à l'anneau
+    return BASE_X + rad * ox + side * tx, BASE_Y + rad * oy + side * ty, math.atan2(oy, ox)
+
+
 class World:
     def __init__(self, settings: Settings | None = None) -> None:
         self.s = settings or Settings()
@@ -357,6 +392,7 @@ class World:
         self.reg_face = np.zeros(n_reg)
         self.reg_pool = np.zeros(n_reg, dtype=np.int64)   # survivants revenus au QG, prêts à se reformer
         self.reg_timer = np.zeros(n_reg)
+        self.reg_interval = np.full(n_reg, BARRACKS_SPAWN)   # intervalle entre deux soldats qui rejoignent
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
         self.reg_files = np.full(n_reg, FILES, dtype=np.int64)   # largeur de la ligne (soldats par rang)
         # Objectif donné par le commandant : position du centre du 1er rang, orientation, largeur
@@ -376,6 +412,16 @@ class World:
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
         self.humans: dict[int, str] = {}                     # commandant -> nom du joueur qui le tient
+        # Économie : or, file de recrutement (types), dépôt de survivants (par type), postes laissés vacants (IA)
+        self.gold = np.full(OWNERS, START_GOLD)
+        self.gold_earned = np.zeros(OWNERS)
+        self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
+        self.depot = np.zeros((OWNERS, 4), dtype=np.int64)
+        self.vacant: list[list[tuple]] = [[] for _ in range(OWNERS)]
+        self.mustering = np.full((OWNERS, 4), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
+        self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
+        self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
+        self.barracks = _barracks()
         kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
@@ -445,7 +491,22 @@ class World:
         return r
 
     def _free_regiment(self, r: int) -> None:
-        """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain)."""
+        """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain).
+
+        Pour l'IA : si un régiment bouchait sa brèche, il garde ce poste pour de bon et c'est SON ancien poste qui
+        devient vacant ; sinon c'est le poste du disparu. Un régiment IA neuf ira occuper un poste vacant."""
+        owner = int(self.reg_owner[r])
+        post = (float(self.home_x[r]), float(self.home_y[r]), float(self.home_face[r]), int(self.home_files[r]),
+                int(self.reg_kind[r]))
+        for c in np.flatnonzero(self.reg_cover == r):
+            post = (float(self.home_x[c]), float(self.home_y[c]), float(self.home_face[c]),
+                    int(self.home_files[c]), int(self.reg_kind[c]))
+            owner = int(self.reg_owner[c])
+            self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
+            self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
+        if owner not in self.humans:
+            self.vacant[owner].append(post)
+        self.reg_todo[r] = []
         self.reg_state[r] = REG_EMPTY
         self.reg_alive[r] = self.reg_pool[r] = 0
         self.reg_moving[r] = False
@@ -603,6 +664,7 @@ class World:
         self.hp -= dmg
         dead = a & (self.hp <= 0)
         if dead.any():
+            self._share_gold(atk, s_target, dead)
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
@@ -753,7 +815,8 @@ class World:
             s_in = at_base[self.team[at_base] == 0]
             s_in = s_in[self.reg_state[self.reg[s_in]] == REG_ROUT]
             if len(s_in):
-                np.add.at(self.reg_pool, self.reg[s_in], 1)
+                # Les rescapés rejoignent le dépôt de survivants de leur commandant (par type)
+                np.add.at(self.depot, (self.reg_owner[self.reg[s_in]], self.kind[s_in]), 1)
                 self.alive[s_in] = False
 
         # --- 7. La horde est réalimentée (par bouffées) jusqu'au nombre visé
@@ -792,6 +855,79 @@ class World:
         _, self.fdx, self.fdy = _flow_field(self.cost, src)
         self.flow_ms = (time.perf_counter() - t0) * 1000.0
 
+    # ------------------------------------------------------------------ économie : or, recrutement
+    def _share_gold(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
+        """L'or d'un monstre tué est partagé entre les commandants dont les soldats le frappaient à ce pas :
+        chaque attaquant reçoit or / nombre d'attaquants, au profit de son commandant."""
+        if not len(atk):
+            return
+        tgt = s_target[atk]
+        k = dead[tgt] & (self.team[tgt] == 1)
+        a2, t2 = atk[k], tgt[k]
+        if not len(a2):
+            return
+        n = np.bincount(t2, minlength=CAP)
+        share = GOLD_BY_KIND[self.kind[t2]] / n[t2]
+        owners = self.reg_owner[self.reg[a2]]
+        np.add.at(self.gold, owners, share)
+        np.add.at(self.gold_earned, owners, share)
+
+    def recruit(self, owner: int, kind: int) -> bool:
+        """Commander un régiment de `kind` (0 épéistes, 1 lanciers, 2 archers, 3 mages) : payé tout de suite, il
+        sortira de sa caserne dès qu'elle est libre. Refusé sans assez d'or, file pleine ou plafond de régiments."""
+        if not (0 <= owner < OWNERS and 0 <= kind < 4):
+            return False
+        used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
+        if (len(self.queue[owner]) >= QUEUE_MAX or used + len(self.queue[owner]) >= MAX_REGS_PER_OWNER
+                or self.gold[owner] < REG_COST[kind]):
+            return False
+        self.gold[owner] -= REG_COST[kind]
+        self.queue[owner].append(kind)
+        return True
+
+    def _update_recruits(self) -> None:
+        """Chaque caserne libre prend le premier régiment de la file qui la concerne et commence à le faire sortir."""
+        for owner in range(OWNERS):
+            q = self.queue[owner]
+            for kind in list(q):
+                if self.mustering[owner, kind] >= 0:
+                    continue
+                bx, by, _, _ = self.barracks[owner * 4 + kind]
+                mx, my, face = _muster(owner, kind)
+                used = self.reg_state != REG_EMPTY
+                if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
+                    continue                                 # emplacement occupé : on attend qu'il se dégage
+                r = self._new_regiment(owner, kind, mx, my, face)
+                if r < 0:
+                    break
+                self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
+                self.reg_todo[r] = [kind] * REG_SIZE
+                self.reg_interval[r] = BARRACKS_SPAWN
+                self.reg_door[r] = (bx, by)
+                self.mustering[owner, kind] = r
+                q.remove(kind)
+
+    def _on_ready(self, r: int) -> None:
+        """Un régiment vient d'être formé. Celui d'un commandant IA va occuper un poste vacant (du même type si
+        possible) ; sinon il garde sa place, qui devient son poste."""
+        owner = int(self.reg_owner[r])
+        self._set_home([r])
+        if owner in self.humans or not self.vacant[owner]:
+            return
+        posts = self.vacant[owner]
+        same = [p for p in posts if p[4] == self.reg_kind[r]]
+        post = (same or posts)[0]
+        posts.remove(post)
+        self._send(r, post[0], post[1], post[2], post[3])
+        self._set_home([r])
+
+    def player_state(self, owner: int) -> dict:
+        """Ce que seul ce commandant voit (envoyé en JSON, hors snapshot commun)."""
+        return {"t": "me", "gold": int(self.gold[owner]), "queue": list(self.queue[owner]),
+                "depot": self.depot[owner].tolist(),
+                "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
+                "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0]}
+
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
         self.reg_tx[r], self.reg_ty[r] = tx, ty
         self.reg_tface[r], self.reg_tfiles[r] = face, files
@@ -803,14 +939,15 @@ class World:
 
         - Un régiment de mêlée se débande (n'importe quel commandant) : le régiment IA de mêlée immobile le plus
           proche (< AI_COVER_RANGE) prend sa place dans la ligne.
-        - Le régiment débandé est reformé (de nouveau en ligne) : celui qui le remplaçait retourne à son poste.
+        - Le régiment débandé disparaît (ses rescapés au dépôt) : celui qui le remplaçait garde ce poste ; le sien
+          devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner])
         melee = KIND_STATS[self.reg_kind, REACH] < 60
         line = self.reg_state == REG_LINE
         for r in np.flatnonzero(ai & (self.reg_cover >= 0)):
             c = self.reg_cover[r]
-            if not line[r] or self.reg_state[c] not in (REG_ROUT, REG_REFORM):
+            if not line[r] or self.reg_state[c] != REG_ROUT:
                 self.reg_cover[r] = -1
                 if line[r]:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
@@ -830,6 +967,14 @@ class World:
             self.reg_cover[r] = c
             idle[r] = False
             self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
+        # Achats : un commandant IA rachète de quoi occuper ses postes vacants
+        for owner in range(OWNERS):
+            if owner in self.humans:
+                continue
+            pending = len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())   # déjà en route
+            for post in self.vacant[owner][pending:]:
+                if not self.recruit(owner, post[4]):
+                    break
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
@@ -968,38 +1113,30 @@ class World:
         # Moral à zéro : déroute
         broke = line & (self.reg_morale <= 0)
         self.reg_state[broke] = REG_ROUT
-        # Déroute terminée (plus personne sur le terrain) : on se reforme au QG
-        done = (self.reg_state == REG_ROUT) & (self.reg_alive == 0)
-        self.reg_state[done] = REG_REFORM
-        self.reg_timer[done] = 0.0
-        for r in np.flatnonzero(done):
-            # Le régiment se rassemble à la sortie du QG, du côté de son dernier objectif
-            ang = math.atan2(self.reg_ty[r] - BASE_Y, self.reg_tx[r] - BASE_X)
-            self.reg_cx[r] = BASE_X + math.cos(ang) * (BASE_R + 70)
-            self.reg_cy[r] = BASE_Y + math.sin(ang) * (BASE_R + 70)
-            self.reg_face[r] = ang
-            self.reg_files[r] = FILES
-            self.reg_moving[r] = False
-        # Reformation : survivants d'abord (rapide), puis recrues des casernes (plus lent)
+        # Plus personne sur le terrain (déroute terminée, ou anéanti) : le régiment disparaît ; ses rescapés sont au
+        # dépôt de survivants de son commandant
+        for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line)):
+            self._free_regiment(int(r))
+        self._update_recruits()
+        # Rassemblement : les recrues (ou les survivants reformés) sortent une par une et prennent leur place
         for r in np.flatnonzero(self.reg_state == REG_REFORM):
             self.reg_timer[r] -= dt
-            while self.reg_timer[r] <= 0 and self.reg_alive[r] < REG_SIZE:
-                from_pool = self.reg_pool[r] > 0
-                ang = self.reg_face[r] + self.rng.uniform(-0.6, 0.6)
-                i = self._spawn(0, int(self.reg_kind[r]), BASE_X + math.cos(ang) * (BASE_R + 10),
-                                BASE_Y + math.sin(ang) * (BASE_R + 10), reg=int(r), slot=int(self.reg_alive[r]))
+            todo = self.reg_todo[r]
+            while self.reg_timer[r] <= 0 and todo:
+                ang = self.reg_face[r] + self.rng.uniform(-0.8, 0.8)
+                i = self._spawn(0, todo[0], self.reg_door[r, 0] + math.cos(ang) * 12,
+                                self.reg_door[r, 1] + math.sin(ang) * 12, reg=int(r), slot=int(self.reg_alive[r]))
                 if i < 0:
                     break
+                todo.pop(0)
                 self.reg_alive[r] += 1
-                if from_pool:
-                    self.reg_pool[r] -= 1
-                self.reg_timer[r] += POOL_SPAWN if from_pool else BARRACKS_SPAWN
-            if self.reg_alive[r] >= REG_SIZE:
-                self.reg_state[r] = REG_LINE
+                self.reg_timer[r] += self.reg_interval[r]
+            self.reg_pool[r] = len(todo)
+            if not todo:
+                self.reg_state[r] = REG_LINE                 # au complet : il attend les ordres
                 self.reg_morale[r] = 100.0
-                self.reg_pool[r] = 0
-                self.reg_moving[r] = True                    # et repart vers son dernier objectif
-                self._plan_path(int(r))
+                self.mustering[self.mustering == r] = -1
+                self._on_ready(int(r))
         # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
         # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
         # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
@@ -1024,7 +1161,9 @@ class World:
     def static_info(self) -> dict:
         return {"t": "hello", "w": W, "h": H, "base": [BASE_X, BASE_Y, BASE_R], "obstacles": OBSTACLES,
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
-                "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING}
+                "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
+                "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
+                "costs": REG_COST.tolist(), "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER}
 
     def _flags(self, idx: np.ndarray) -> np.ndarray:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8

@@ -27,5 +27,11 @@ class LineMsg(_Msg):
     by: Coord
 
 
-client_msg: TypeAdapter[JoinMsg | LineMsg] = TypeAdapter(
-    Annotated[JoinMsg | LineMsg, Field(discriminator="t")])
+class RecruitMsg(_Msg):
+    """Commander un régiment à sa caserne : 0 épéistes, 1 lanciers, 2 archers, 3 mages."""
+    t: Literal["recruit"]
+    kind: Annotated[int, Field(ge=0, le=3)]
+
+
+AnyMsg = JoinMsg | LineMsg | RecruitMsg
+client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

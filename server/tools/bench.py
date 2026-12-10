@@ -11,7 +11,7 @@ import zlib
 
 import numpy as np
 
-from app.sim import FLOW_EVERY, REG_ROUT, SNAPSHOT_EVERY, TICK_RATE, Settings, World
+from app.sim import FLOW_EVERY, REG_EMPTY, REG_ROUT, SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 
 def main() -> None:
@@ -53,6 +53,9 @@ def main() -> None:
           f" compressé")
     print(f"état complet       : {np.mean(keys) / 1024:.1f} Ko compressé (une fois, à la connexion)")
     print(f"carte de flux      : {np.mean(flows):.2f} ms en moyenne (toutes les {FLOW_EVERY} pas)")
+    regs = int((w.reg_state != REG_EMPTY).sum())
+    print(f"économie           : {w.gold_earned.sum():.0f} or gagné ({w.gold_earned.sum() / (a.seconds / 60):.0f}/min"
+          f" pour 4 commandants) ; {regs} régiments en jeu ; dépôts : {w.depot.sum(axis=1).tolist()}")
     print(f"monstres tués      : {w.kills} ; arrivés au QG : {w.leaks} ({w.leaks / (a.seconds / 60):.0f}/min) ;"
           f" déroutes : {routs}")
 

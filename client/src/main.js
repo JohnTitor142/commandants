@@ -2,7 +2,7 @@
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
-import { Application, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import { buildAtlas, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
@@ -10,6 +10,7 @@ import { connect } from './net.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
+const eco = document.getElementById('eco');
 const app = new Application();
 await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2) });
@@ -38,6 +39,7 @@ let sprites = [];
 let me = null;            // mon commandant (0-3), null = spectateur
 let players = [];
 let selected = new Set();
+let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
 
 function drawMap(h) {
   ground.clear();
@@ -61,7 +63,20 @@ function drawMap(h) {
     ground.circle(bx + dx, by + dy, 22).fill('#7a7064').stroke({ width: 3, color: '#2a251f' });
   }
   ground.rect(bx - 30, by - 30, 60, 60).fill('#8a2f2f');
+  // Casernes : un bâtiment par type et par commandant, toit à sa couleur, initiale du type
+  for (const c of barrackLabels) c.destroy();
+  barrackLabels = [];
+  for (const [x, y, owner, kind] of h.barracks || []) {
+    ground.rect(x - 22, y - 16, 44, 34).fill('#4a3b2a').stroke({ width: 3, color: '#20180f' });
+    ground.rect(x - 25, y - 20, 50, 10).fill(OWNER_COLORS[owner]).stroke({ width: 2, color: '#20180f' });
+    const label = new Text({ text: KIND_NAMES[kind][0], style: { fill: '#f5ecd8', fontSize: 20, fontWeight: '700' } });
+    label.anchor.set(0.5);
+    label.position.set(x, y + 4);
+    world.addChildAt(label, 1);
+    barrackLabels.push(label);
+  }
 }
+let barrackLabels = [];
 
 function setup(h) {
   info = h;
@@ -78,6 +93,7 @@ function setup(h) {
   }
   drawMap(h);
   fitCamera();
+  buildEco();
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
   net.send({ t: 'join', name });
 }
@@ -167,7 +183,8 @@ const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now(
 const net = connect({
   onHello: setup,
   onMessage(msg) {
-    if (msg.t === 'you') me = msg.owner;
+    if (msg.t === 'you') { me = msg.owner; buildEco(); }
+    else if (msg.t === 'me') { mine = msg; updateEco(); }
     else if (msg.t === 'players') players = msg.names;
   },
   onSnapshot(buf) {
@@ -177,11 +194,40 @@ const net = connect({
   },
   onStatus(s) {
     document.getElementById('status').textContent = s;
-    if (s !== 'connecté') { me = null; selected.clear(); }
+    if (s !== 'connecté') { me = null; mine = null; selected.clear(); buildEco(); }
   },
 });
 
-const STATE_LABEL = ['en ligne', 'en déroute', 'se reforme'];
+// --- Économie : or, recrutement aux casernes, dépôt de survivants (état privé reçu dans le message « me »)
+function buildEco() {
+  eco.hidden = me === null || !info;
+  if (eco.hidden) return;
+  eco.innerHTML = `<div>Or : <span class="gold" id="gold">…</span> <span class="small" id="queue"></span></div>
+    <div class="row">${[0, 1, 2, 3].map((k) => `<button data-kind="${k}" title="Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s">
+      ${KIND_NAMES[k]}s · ${info.costs[k]}</button>`).join('')}</div>
+    <div class="small" id="depot"></div>`;
+  for (const b of eco.querySelectorAll('button[data-kind]')) {
+    b.addEventListener('click', () => net.send({ t: 'recruit', kind: Number(b.dataset.kind) }));
+  }
+  updateEco();
+}
+function updateEco() {
+  if (eco.hidden || !mine) return;
+  document.getElementById('gold').textContent = mine.gold;
+  for (const b of eco.querySelectorAll('button[data-kind]')) {
+    b.disabled = mine.gold < info.costs[Number(b.dataset.kind)] || mine.queue.length >= info.queue_max;
+  }
+  const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_NAMES[k]}s : encore ${n}` : null)).filter(Boolean);
+  const wait = mine.queue.map((k) => KIND_NAMES[k] + (mine.blocked.includes(k) ? ' (place d’armes occupée : déplacez le régiment qui y est)' : '')).join(', ');
+  document.getElementById('queue').textContent = [out.length ? `sortent : ${out.join(' · ')}` : '',
+    wait ? `file : ${wait}` : ''].filter(Boolean).join(' — ');
+  const total = mine.depot.reduce((a, b) => a + b, 0);
+  document.getElementById('depot').textContent = total
+    ? `Survivants au QG : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
+    : 'Aucun survivant au QG';
+}
+
+const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 function updateHud(now) {
   if (now - meter.last < 500) return;
   const dt = (now - meter.last) / 1000;

@@ -56,3 +56,17 @@ def test_join_then_order_a_regiment():
             ws.receive()                                                     # laisse le serveur traiter
         assert world.reg_ty[r] == 1000
         assert world.reg_moving[r]
+
+
+def test_recruit_spends_gold_and_player_state_is_private():
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Recruteur"})
+        owner = _next_json(ws, "you")["owner"]
+        world.gold[owner] = 1000
+        ws.send_json({"t": "recruit", "kind": 9})                          # invalide : ignoré
+        ws.send_json({"t": "recruit", "kind": 2})                          # archers : 250
+        me = _next_json(ws, "me")
+        while me["gold"] != 750:
+            me = _next_json(ws, "me")
+        assert me["queue"] == [2] or me["mustering"][2] >= 0
+        assert len(me["depot"]) == 4

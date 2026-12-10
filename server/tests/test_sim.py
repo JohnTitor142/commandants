@@ -13,6 +13,7 @@ from app.sim import (
     KIND_STATS,
     REACH,
     REG_DTYPE,
+    REG_EMPTY,
     REG_LINE,
     REG_REFORM,
     REG_ROUT,
@@ -93,25 +94,22 @@ def test_monsters_never_stand_inside_obstacles():
     assert not w.blocked[(w.x[ground] // 32).astype(int), (w.y[ground] // 32).astype(int)].any()
 
 
-def test_broken_regiment_routs_to_base_then_reforms():
+def test_broken_regiment_routs_to_base_then_its_survivors_join_the_depot():
+    """Moral à zéro : déroute vers le QG ; les rescapés rejoignent le dépôt de leur commandant et le régiment
+    disparaît (plus de renforts gratuits : on rachète ou on reforme)."""
     w = World(Settings(monsters=0))
     r = 0
+    owner, kind = int(w.reg_owner[r]), int(w.reg_kind[r])
     w.reg_morale[r] = -1.0
     w.step(DT)
     assert w.reg_state[r] == REG_ROUT
-    members = np.flatnonzero(w.alive & (w.reg == r))
-    assert len(members) == REG_SIZE
     for _ in range(40 * TICK_RATE):
         w.step(DT)
-        if w.reg_state[r] != REG_ROUT:
+        if w.reg_state[r] == REG_EMPTY:
             break
-    assert w.reg_state[r] == REG_REFORM          # tous rentrés au QG
-    for _ in range(30 * TICK_RATE):
-        w.step(DT)
-        if w.reg_state[r] == REG_LINE:
-            break
-    assert w.reg_state[r] == REG_LINE
-    assert int((w.alive & (w.reg == r)).sum()) == REG_SIZE
+    assert w.reg_state[r] == REG_EMPTY
+    assert w.depot[owner, kind] == REG_SIZE
+    assert not (w.alive & (w.reg == r)).any()
 
 
 def test_losses_drop_morale():
@@ -223,19 +221,6 @@ def test_orders_only_for_own_regiments_in_line():
     assert w.order_line(0, [0], 1000, 1000, 1200, 1000) == []
 
 
-def test_reformed_regiment_marches_back_to_its_last_order():
-    w = World(Settings(monsters=0))
-    w.order_line(0, [0], 1000, 1200, 1200, 1200)
-    _march(w, 0)
-    w.reg_morale[0] = -1
-    for _ in range(90 * TICK_RATE):
-        w.step(DT)
-        if w.reg_state[0] == REG_LINE and not w.reg_moving[0]:
-            break
-    assert w.reg_state[0] == REG_LINE
-    assert abs(w.reg_cx[0] - 1100) < 1 and abs(w.reg_cy[0] - 1200) < 1
-
-
 def test_commanders_are_claimed_and_released():
     w = World(Settings(monsters=0))
     assert [w.claim_commander(n) for n in "abcde"] == [0, 1, 2, 3, None]
@@ -246,9 +231,14 @@ def test_commanders_are_claimed_and_released():
 
 # ---------------------------------------------------------------- étape 1b : mouvement crédible
 def _only_regiments(w: World, keep: list[int]) -> None:
-    """Retire du terrain tous les soldats sauf ceux des régiments `keep` (scénarios de test)."""
+    """Retire du terrain tous les régiments sauf `keep` (scénarios de test) ; l'IA n'a plus d'or pour les racheter."""
     gone = w.alive & (w.team == 0) & ~np.isin(w.reg, keep)
     w.alive[gone] = False
+    for r in np.flatnonzero(w.reg_state != REG_EMPTY):
+        if r not in keep:
+            w._free_regiment(int(r))
+    w.vacant = [[] for _ in w.vacant]
+    w.gold[:] = 0
 
 
 def test_without_soldiers_the_horde_reaches_the_base():
@@ -369,34 +359,32 @@ def test_regiment_walks_around_an_obstacle():
     assert abs(w.reg_cx[r] - 3300) < 1 and abs(w.reg_cy[r] - 1600) < 1
 
 
-def _rout_and_watch(w: World, c: int, seconds: float = 90):
-    """Débande le régiment c ; renvoie le régiment qui a bouché la brèche (ou -1) et ce qu'il est devenu."""
-    w.reg_morale[c] = -1
-    cover = -1
-    for _ in range(int(seconds * TICK_RATE)):
-        w.step(DT)
-        if cover < 0 and (w.reg_cover == c).any():
-            cover = int(np.flatnonzero(w.reg_cover == c)[0])
-        if cover >= 0 and w.reg_state[c] == REG_LINE and not w.reg_moving[c] and not w.reg_moving[cover]:
-            break
-    return cover
-
-
-def test_ai_commander_fills_a_breach_then_goes_back():
+def test_ai_commander_fills_a_breach_keeps_it_and_buys_a_replacement():
+    """Un régiment IA bouche la brèche d'un voisin débandé et garde ce poste quand le débandé disparaît ; l'IA
+    rachète alors un régiment qui va occuper le poste laissé vide."""
     w = World(Settings(monsters=0))
     c = 7                                            # lancier du commandant 1 (tenu par l'IA)
-    home = {r: (w.reg_tx[r], w.reg_ty[r]) for r in range(24)}
+    c_owner, c_kind = int(w.reg_owner[c]), int(w.reg_kind[c])
     breach = (w.reg_tx[c], w.reg_ty[c])
     w.reg_morale[c] = -1
     for _ in range(2 * TICK_RATE):
         w.step(DT)
     cover = int(np.flatnonzero(w.reg_cover == c)[0])
+    owner = int(w.reg_owner[cover])
+    old_post = (w.home_x[cover], w.home_y[cover])
     assert KIND_STATS[w.reg_kind[cover], REACH] < 60                         # un régiment de mêlée
     assert (w.reg_tx[cover], w.reg_ty[cover]) == breach                      # il va boucher la brèche
-    _rout_and_watch(w, c)
-    assert w.reg_state[c] == REG_LINE                                        # le débandé est revenu
-    assert w.reg_cover[cover] == -1
-    assert abs(w.reg_cx[cover] - home[cover][0]) < 1 and abs(w.reg_cy[cover] - home[cover][1]) < 1
+    newcomer = -1
+    for _ in range(120 * TICK_RATE):
+        w.step(DT)
+        here = np.flatnonzero((w.reg_state == REG_LINE) & (w.reg_owner == owner) & ~w.reg_moving
+                              & (np.hypot(w.reg_cx - old_post[0], w.reg_cy - old_post[1]) < 1))
+        if w.depot[c_owner, c_kind] == REG_SIZE and len(here):
+            newcomer = int(here[0])
+            break
+    assert w.depot[c_owner, c_kind] == REG_SIZE                              # le débandé est rentré au dépôt
+    assert (w.home_x[cover], w.home_y[cover]) == breach                      # le remplaçant garde la brèche
+    assert newcomer >= 0 and newcomer != cover                               # un régiment racheté tient l'ancien
 
 
 def test_ai_never_moves_a_human_commanders_regiments():
@@ -429,3 +417,50 @@ def test_regiment_slots_are_freed_reused_and_capped():
     assert w._new_regiment(0, 0, 1000, 1000, 0.0) == -1  # 10 régiments : plafond du commandant atteint
     for _ in range(5 * TICK_RATE):                      # les places vides n'empêchent pas la simulation
         w.step(DT)
+
+
+def test_gold_of_a_kill_is_shared_between_the_commanders_who_hit_it():
+    w = World(Settings(monsters=0))
+    a = int(np.flatnonzero(w.alive & (w.reg == 0))[0])          # soldat du commandant 0
+    b = int(np.flatnonzero(w.alive & (w.reg == 6))[0])          # soldat du commandant 1
+    w.gold[:] = 0
+    m = w._spawn(1, 6, 1000, 1000)                              # un orc (5 pièces d'or)
+    target = np.full(CAP, -1, dtype=np.int64)
+    target[[a, b]] = m
+    dead = np.zeros(CAP, dtype=bool)
+    dead[m] = True
+    w._share_gold(np.array([a, b]), target, dead)
+    assert list(w.gold[:2]) == [2.5, 2.5]                       # deux frappeurs : moitié chacun
+    w._share_gold(np.array([a]), target, dead)
+    assert w.gold[0] == 7.5                                     # un seul frappeur : tout pour lui
+
+
+def test_recruiting_a_regiment_from_the_barracks():
+    w = World(Settings(monsters=0))
+    assert w.gold[0] == 300
+    assert w.recruit(0, 3)                                      # mages : 300 pièces
+    assert w.gold[0] == 0
+    assert not w.recruit(0, 0)                                  # plus assez d'or
+    w.step(DT)
+    r = int(w.mustering[0, 3])
+    assert r >= 0 and w.reg_state[r] == REG_REFORM and w.reg_kind[r] == 3
+    for _ in range(2 * TICK_RATE):
+        w.step(DT)
+    assert 4 <= w.reg_alive[r] < REG_SIZE                       # les recrues sortent une par une
+    for _ in range(12 * TICK_RATE):
+        w.step(DT)
+    assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == REG_SIZE
+    assert (w.kind[w.alive & (w.reg == r)] == 3).all()         # régiment pur
+    assert w.mustering[0, 3] == -1                              # la caserne est libre
+
+
+def test_recruit_queue_and_regiment_cap():
+    w = World(Settings(monsters=0))
+    w.gold[0] = 1e6
+    assert [w.recruit(0, 0) for _ in range(5)] == [True] * 4 + [False]   # 6 + 4 = 10 régiments : plafond
+    w2 = World(Settings(monsters=0))
+    w2.gold[0] = 1e6
+    _only_regiments(w2, [])
+    w2.gold[0] = 1e6
+    assert [w2.recruit(0, 1) for _ in range(6)] == [True] * 5 + [False]  # file de 5 au plus
+    assert w2.gold[0] == 1e6 - 5 * 200

@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from .models import JoinMsg, LineMsg, client_msg
+from .models import JoinMsg, LineMsg, RecruitMsg, client_msg
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
@@ -34,6 +34,8 @@ def settings_from_env() -> Settings:
 world = World(settings_from_env())
 connections: set[WebSocket] = set()
 need_key: set[WebSocket] = set()        # connectés qui attendent leur premier état complet
+owners: dict[WebSocket, int] = {}       # joueur -> son commandant
+PLAYER_EVERY = 10                       # état privé de chaque joueur (or, file, dépôt) toutes les 0,5 s
 stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
 
 
@@ -46,6 +48,13 @@ async def _send(ws: WebSocket, payload: bytes) -> None:
         await asyncio.wait_for(ws.send_bytes(payload), SEND_TIMEOUT)
     except Exception:
         log.debug("envoi impossible", exc_info=True)  # le handler du websocket fera le ménage
+
+
+async def _send_text(ws: WebSocket, text: str) -> None:
+    try:
+        await asyncio.wait_for(ws.send_text(text), SEND_TIMEOUT)
+    except Exception:
+        log.debug("envoi impossible", exc_info=True)
 
 
 async def game_loop() -> None:
@@ -67,6 +76,8 @@ async def game_loop() -> None:
             sends = [_send(ws, key if ws in need_key else delta) for ws in list(connections)]
             need_key.difference_update(fresh)
             await asyncio.gather(*sends)
+        if world.tick % PLAYER_EVERY == 0 and owners:
+            await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -127,14 +138,21 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     continue
                 owner = world.claim_commander(msg.name.strip() or "Commandant")
                 await ws.send_text(dumps({"t": "you", "owner": owner}))   # None = spectateur (4 joueurs déjà)
+                if owner is not None:
+                    owners[ws] = owner
+                    await ws.send_text(dumps(world.player_state(owner)))
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, RecruitMsg) and owner is not None:
+                world.recruit(owner, msg.kind)
+                await ws.send_text(dumps(world.player_state(owner)))
     except (WebSocketDisconnect, RuntimeError, KeyError):
         pass
     finally:
         connections.discard(ws)
         need_key.discard(ws)
+        owners.pop(ws, None)
         if owner is not None:
             world.release_commander(owner)
             await broadcast_players()
