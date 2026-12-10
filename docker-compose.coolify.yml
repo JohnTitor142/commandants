@@ -8,8 +8,7 @@ services:
     build: ./server
     restart: unless-stopped
     environment:
-      FILL_TO: ${FILL_TO:-6}          # commandants IA : 3 contre 3 (ils cèdent leur place aux humains)
-      END_SECONDS: ${END_SECONDS:-10}
+      MONSTERS: ${MONSTERS:-2000}     # taille de la horde (prototype de mesure)
     expose:
       - "8100"
     healthcheck:

@@ -1,4 +1,9 @@
-"""Serveur réseau : FastAPI + WebSocket, boucle à tick fixe. Toute la logique de jeu est dans game.py."""
+"""Serveur réseau : FastAPI + WebSocket, boucle à tick fixe. Toute la simulation est dans sim.py.
+
+Étape 0 (prototype de mesure) : le client ne fait que regarder ; il reçoit un message JSON « hello » (carte), puis
+des snapshots BINAIRES 10 fois par seconde : un état complet à l'arrivée, puis seulement les différences
+(voir World.snapshot et client/src/protocol.js).
+"""
 from __future__ import annotations
 
 import asyncio
@@ -10,48 +15,31 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from pydantic import ValidationError
 
-from .game import SNAPSHOT_EVERY, TICK_RATE, Settings, World
-from .models import AttackMsg, BuildMsg, JoinMsg, MoveMsg, RallyMsg, StopMsg, TrainMsg, client_msg
+from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
 
-MAX_MSGS_PER_SEC = 60              # un client normal envoie quelques ordres par seconde
+MAX_CLIENTS = 16
+MAX_MSGS_PER_SEC = 30
 SEND_TIMEOUT = 0.5
 
 
 def settings_from_env() -> Settings:
-    env = os.environ.get
-    return Settings(
-        map=env("MAP", "vallee"),
-        fill_to=int(env("FILL_TO", 6)),
-        end_seconds=float(env("END_SECONDS", 10)),
-    )
+    return Settings(monsters=int(os.environ.get("MONSTERS", 2000)))
 
 
 world = World(settings_from_env())
-connections: dict[int, WebSocket] = {}
+connections: set[WebSocket] = set()
+need_key: set[WebSocket] = set()        # connectés qui attendent leur premier état complet
+stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
 
 
-def dumps(obj: dict) -> str:
-    return json.dumps(obj, separators=(",", ":"))
-
-
-async def _send(ws: WebSocket, payload: str) -> None:
+async def _send(ws: WebSocket, payload: bytes) -> None:
     try:
-        await asyncio.wait_for(ws.send_text(payload), SEND_TIMEOUT)
+        await asyncio.wait_for(ws.send_bytes(payload), SEND_TIMEOUT)
     except Exception:
         log.debug("envoi impossible", exc_info=True)  # le handler du websocket fera le ménage
-
-
-async def broadcast() -> None:
-    base = dumps(world.snapshot())
-    sends = []
-    for cid, ws in list(connections.items()):
-        sends.append(_send(ws, f'{base[:-1]},"me":{dumps(world.me(cid))}}}'))  # seul "me" diffère par client
-    if sends:
-        await asyncio.gather(*sends)
 
 
 async def game_loop() -> None:
@@ -59,13 +47,21 @@ async def game_loop() -> None:
     next_t = time.perf_counter()
     while True:
         if not connections:
-            await asyncio.sleep(0.1)  # personne : on ne simule pas
+            await asyncio.sleep(0.1)  # personne ne regarde : on ne simule pas
             next_t = time.perf_counter()
             continue
         next_t += dt
+        t0 = time.perf_counter()
         world.step(dt)
         if world.tick % SNAPSHOT_EVERY == 0:
-            await broadcast()
+            # Les clients déjà synchronisés reçoivent les différences ; les nouveaux, un état complet (keyframe).
+            fresh = [ws for ws in connections if ws in need_key]
+            delta, key = world.snapshot(want_key=bool(fresh))
+            stats["snapshot_bytes"] = len(delta)
+            sends = [_send(ws, key if ws in need_key else delta) for ws in list(connections)]
+            need_key.difference_update(fresh)
+            await asyncio.gather(*sends)
+        stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
             await asyncio.sleep(delay)
@@ -76,7 +72,7 @@ async def game_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     gc.collect()
-    gc.freeze()          # les objets créés au démarrage (carte, grille) ne sont plus rescannés par le ramasse-miettes
+    gc.freeze()
     task = asyncio.create_task(game_loop())
     yield
     task.cancel()
@@ -87,20 +83,26 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "players": world.real_count, "commanders": len(world.commanders),
-            "units": len(world.units), "phase": world.phase, "tick": world.tick, "game": world.game_no,
+    soldiers, monsters = world.counts()
+    return {"ok": True, "clients": len(connections), "tick": world.tick, "soldiers": soldiers,
+            "monsters": monsters, "sim_ms": round(world.sim_ms, 2), "tick_ms_max": round(stats["tick_ms_max"], 2),
+            "snapshot_bytes": stats["snapshot_bytes"],
             "commit": os.environ.get("SOURCE_COMMIT", "")}  # fourni par Coolify : la CI vérifie la version en ligne
 
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
-    cid: int | None = None
+    if len(connections) >= MAX_CLIENTS:
+        await ws.close(code=1013)
+        return
+    await ws.send_text(json.dumps(world.static_info(), separators=(",", ":")))
+    need_key.add(ws)
+    connections.add(ws)
     window_start, count = time.monotonic(), 0
     try:
         while True:
-            raw = await ws.receive_text()
-
+            await ws.receive_text()        # étape 0 : aucun ordre n'est encore accepté ; on limite le débit
             now = time.monotonic()
             if now - window_start >= 1.0:
                 window_start, count = now, 0
@@ -108,40 +110,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if count > MAX_MSGS_PER_SEC:
                 await ws.close(code=1008)
                 return
-
-            try:
-                msg = client_msg.validate_json(raw)
-            except ValidationError:
-                continue
-
-            if isinstance(msg, JoinMsg):
-                if cid is not None:
-                    continue
-                c = world.add_player(msg.name)
-                if c is None:
-                    await ws.close(code=1013)  # partie pleine
-                    return
-                cid = c.id
-                connections[cid] = ws
-                await ws.send_text(dumps(world.static_info(cid)))
-            elif cid is None:
-                continue
-            elif isinstance(msg, MoveMsg):
-                world.order_move(cid, msg.ids, msg.x, msg.y, attack=msg.am)
-            elif isinstance(msg, AttackMsg):
-                world.order_attack(cid, msg.ids, msg.target)
-            elif isinstance(msg, StopMsg):
-                world.order_stop(cid, msg.ids)
-            elif isinstance(msg, BuildMsg):
-                if world.build(cid, msg.kind, msg.x, msg.y) is None:
-                    await ws.send_text(dumps({"t": "err", "m": world.last_error}))   # refusé : on dit pourquoi
-            elif isinstance(msg, TrainMsg):
-                world.train(cid, msg.building, msg.kind)
-            elif isinstance(msg, RallyMsg):
-                world.set_rally(cid, msg.building, msg.x, msg.y)
     except (WebSocketDisconnect, RuntimeError, KeyError):
         pass
     finally:
-        if cid is not None:
-            connections.pop(cid, None)
-            world.remove_player(cid)
+        connections.discard(ws)
+        need_key.discard(ws)

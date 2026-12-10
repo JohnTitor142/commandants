@@ -1,0 +1,509 @@
+"""Prototype de mesure (étape 0) : beaucoup d'unités simulées d'un coup avec numpy.
+
+Idée clé : au lieu d'une boucle Python « pour chaque soldat » (trop lente à 3 000 unités), chaque propriété est un
+TABLEAU (x, y, pv…) et chaque règle s'applique à tout le tableau en une opération (on dit « vectorisé »).
+
+- Les monstres suivent une CARTE DE FLUX : une seule carte des distances vers le QG (Dijkstra, tcod), chaque case
+  indique la direction à prendre ; toute la horde « descend la pente », comme un fluide.
+- Les soldats appartiennent à des RÉGIMENTS en ligne : chacun rejoint sa place (« slot ») dans la formation.
+- Moral : chaque mort le fait baisser ; à 0 le régiment se DÉBANDE vers le QG (désordonné, incontrôlable), puis se
+  REFORME au QG (survivants d'abord, puis renforts des casernes) et revient à son poste.
+- Aucune I/O ici : module pur, testable (tests/test_sim.py), mesurable (tools/bench.py).
+"""
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+
+import numpy as np
+import tcod.path
+
+TICK_RATE = 20                 # pas de simulation par seconde
+SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
+CAP = 4096                     # nombre max d'unités (les identifiants tiennent sur 16 bits)
+W, H = 4800, 3200              # taille de la carte en pixels
+CELL = 32                      # case de la grille de navigation
+COLS, ROWS = W // CELL, H // CELL
+DCELL = 16                     # case de la grille de densité (écartement de la foule)
+DCOLS, DROWS = W // DCELL, H // DCELL
+POS_SCALE = 8                  # positions envoyées en 1/8 de pixel sur 16 bits (4800 * 8 < 65536)
+
+BASE_X, BASE_Y, BASE_R = 480.0, 1600.0, 180.0
+OBSTACLES = [  # rectangles (x, y, w, h) : rochers / forêts qui canalisent la horde
+    (2000, 300, 260, 900), (2000, 2000, 260, 900), (2700, 1250, 300, 700),
+    (3400, 200, 240, 1000), (3400, 2100, 240, 900), (1500, 1450, 120, 300),
+]
+
+# Types d'unités : 0-3 soldats, 4-7 monstres.
+SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT = range(8)
+#                   vitesse  pv    dps   portée  vole
+KIND_STATS = np.array([
+    [70.0, 100.0, 14.0, 22.0, 0],    # épéiste
+    [65.0, 110.0, 11.0, 30.0, 0],    # lancier (allonge)
+    [70.0, 60.0, 7.0, 180.0, 0],     # archer (distance)
+    [60.0, 50.0, 5.0, 150.0, 0],     # mage (distance ; zone plus tard)
+    [95.0, 18.0, 4.0, 18.0, 0],      # rat : nombreux, fragiles
+    [75.0, 45.0, 7.0, 20.0, 0],      # gobelin
+    [55.0, 180.0, 16.0, 26.0, 0],    # orc : costaud
+    [90.0, 30.0, 5.0, 18.0, 1],      # chauve-souris : vole (ignore les obstacles)
+], dtype=np.float64)
+SPEED, HP, DPS, REACH, FLY = range(5)
+MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
+
+# Régiments
+OWNERS = 4
+REGS_PER_OWNER = 6
+REG_SIZE = 40
+FILES = 10                     # soldats par rang
+SPACING = 16.0
+REG_LINE, REG_ROUT, REG_REFORM = 0, 1, 2
+MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
+MORALE_REGEN = 1.0             # par seconde
+POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
+BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
+
+# Animation envoyée au client (2 bits)
+ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
+
+SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
+HEADER = np.dtype([("type", "u1"), ("nreg", "u1"), ("count", "<u2"), ("tick", "<u4"), ("sim_ms", "<f4"),
+                   ("leaks", "<u4")])
+REG_DTYPE = np.dtype([("state", "u1"), ("morale", "u1"), ("alive", "u1"), ("pool", "u1")])
+
+NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+
+
+@dataclass
+class Settings:
+    monsters: int = 2000       # nombre de monstres vivants visé (la horde est réalimentée en continu)
+    seed: int = 1
+
+
+def _flow_field(blocked: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Carte des distances vers le QG + direction (vecteur unitaire) vers la case voisine la plus proche du QG."""
+    cost = np.where(blocked, 0, 1).astype(np.int8)
+    dist = tcod.path.maxarray((COLS, ROWS), dtype=np.int32)
+    bx, by = int(BASE_X // CELL), int(BASE_Y // CELL)
+    dist[bx - 2:bx + 3, by - 2:by + 3] = 0
+    tcod.path.dijkstra2d(dist, cost, 2, 3, out=dist)
+    big = np.iinfo(np.int32).max
+    pad = np.pad(dist, 1, constant_values=big)
+    best = np.full((COLS, ROWS), big, dtype=np.int64)
+    dx = np.zeros((COLS, ROWS))
+    dy = np.zeros((COLS, ROWS))
+    for ox, oy in NEIGH:
+        if ox == 0 and oy == 0:
+            continue
+        nb = pad[1 + ox:1 + ox + COLS, 1 + oy:1 + oy + ROWS]
+        better = nb < best
+        best = np.where(better, nb, best)
+        norm = math.hypot(ox, oy)
+        dx = np.where(better, ox / norm, dx)
+        dy = np.where(better, oy / norm, dy)
+    dx[dist == 0] = 0.0
+    dy[dist == 0] = 0.0
+    return dist, dx, dy
+
+
+def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
+    """Pour chaque unité de `src`, une unité de `tgt` à portée ou -1.
+
+    Grille « case -> une unité de cette case » (la dernière écrite), puis 9 lectures (la case et ses 8 voisines) :
+    on garde la plus proche. Approximation assumée (une seule candidate par case) mais tout est vectorisé.
+    """
+    out = np.full(len(src), -1, dtype=np.int64)
+    if len(src) == 0 or len(tgt) == 0:
+        return out
+    cols, rows = int(W // cell) + 3, int(H // cell) + 3
+    table = np.full(cols * rows, -1, dtype=np.int64)
+    table[((x[tgt] // cell).astype(np.int64) + 1) * rows + (y[tgt] // cell).astype(np.int64) + 1] = tgt
+    sx, sy = x[src], y[src]
+    cx = (sx // cell).astype(np.int64) + 1
+    cy = (sy // cell).astype(np.int64) + 1
+    best = np.full(len(src), np.inf)
+    r2 = reach * reach
+    for ox, oy in NEIGH:
+        cand = table[np.clip(cx + ox, 0, cols - 1) * rows + np.clip(cy + oy, 0, rows - 1)]
+        c = np.maximum(cand, 0)
+        d2 = (x[c] - sx) ** 2 + (y[c] - sy) ** 2
+        better = (cand >= 0) & (d2 < best) & (d2 <= r2)
+        best = np.where(better, d2, best)
+        out = np.where(better, cand, out)
+    return out
+
+
+class World:
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.s = settings or Settings()
+        self.rng = np.random.default_rng(self.s.seed)
+        self.tick = 0
+        self.leaks = 0                  # monstres arrivés au QG
+        self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
+        self.kills = 0
+
+        self.blocked = np.zeros((COLS, ROWS), dtype=bool)
+        for ox, oy, ow, oh in OBSTACLES:
+            self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+        self.dist, self.fdx, self.fdy = _flow_field(self.blocked)
+
+        self.x = np.zeros(CAP)
+        self.y = np.zeros(CAP)
+        self.vx = np.zeros(CAP)
+        self.vy = np.zeros(CAP)
+        self.hp = np.zeros(CAP)
+        self.alive = np.zeros(CAP, dtype=bool)
+        self.team = np.zeros(CAP, dtype=np.int8)       # 0 soldat, 1 monstre
+        self.kind = np.zeros(CAP, dtype=np.int64)
+        self.reg = np.full(CAP, -1, dtype=np.int64)
+        self.slot = np.zeros(CAP, dtype=np.int64)
+        self.anim = np.zeros(CAP, dtype=np.uint8)
+        self.face = np.zeros(CAP)                      # angle en radians
+        self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
+        # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
+        self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
+        self.prev_alive = np.zeros(CAP, dtype=bool)
+        self.known_x = np.zeros(CAP, dtype=np.int64)
+        self.known_y = np.zeros(CAP, dtype=np.int64)
+
+        n_reg = OWNERS * REGS_PER_OWNER
+        self.reg_state = np.zeros(n_reg, dtype=np.int64)
+        self.reg_morale = np.full(n_reg, 100.0)
+        self.reg_kind = np.zeros(n_reg, dtype=np.int64)
+        self.reg_owner = np.zeros(n_reg, dtype=np.int64)
+        self.reg_cx = np.zeros(n_reg)
+        self.reg_cy = np.zeros(n_reg)
+        self.reg_face = np.zeros(n_reg)
+        self.reg_pool = np.zeros(n_reg, dtype=np.int64)   # survivants revenus au QG, prêts à se reformer
+        self.reg_timer = np.zeros(n_reg)
+        self.reg_alive = np.zeros(n_reg, dtype=np.int64)
+        kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
+        # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
+        # Chaque commandant tient un secteur de l'arc.
+        melee_n = OWNERS * 4
+        ranged_n = n_reg - melee_n
+        mi = ri = 0
+        for r in range(n_reg):
+            owner, k = divmod(r, REGS_PER_OWNER)
+            self.reg_owner[r] = owner
+            self.reg_kind[r] = kinds[k]
+            if kinds[k] in (ARCHER, MAGE):
+                u = (owner * 2 + ri % 2 + 0.5) / ranged_n
+                ri += 1
+                rad = 560.0
+            else:
+                u = (owner * 4 + mi % 4 + 0.5) / melee_n
+                mi += 1
+                rad = 880.0
+            ang = (u - 0.5) * 2.0 * 1.15                        # -1,15..1,15 rad autour de l'axe est
+            self.reg_cx[r] = BASE_X + rad * math.cos(ang)
+            self.reg_cy[r] = BASE_Y + rad * math.sin(ang) * 1.6
+            self.reg_face[r] = ang * 0.7
+            for s in range(REG_SIZE):
+                sx, sy = self._slot_pos(r, s)
+                self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
+
+    # ------------------------------------------------------------------ outils
+    def _slot_pos(self, r: int, s):
+        f = self.reg_face[r]
+        file = s % FILES
+        rank = s // FILES
+        lx = -rank * SPACING
+        ly = (file - (FILES - 1) / 2) * SPACING
+        c, si = math.cos(f), math.sin(f)
+        return self.reg_cx[r] + lx * c - ly * si, self.reg_cy[r] + lx * si + ly * c
+
+    def _spawn(self, team, kind, x, y, reg=-1, slot=0) -> int:
+        free = np.flatnonzero(~self.alive)
+        if len(free) == 0:
+            return -1
+        i = int(free[0])
+        self.alive[i] = True
+        self.spawned[i] = True
+        self.team[i] = team
+        self.kind[i] = kind
+        self.x[i], self.y[i] = x, y
+        self.vx[i] = self.vy[i] = 0.0
+        self.hp[i] = KIND_STATS[kind, HP]
+        self.reg[i] = reg
+        self.slot[i] = slot
+        self.anim[i] = ANIM_IDLE
+        return i
+
+    def _spawn_monsters(self, n: int) -> None:
+        free = np.flatnonzero(~self.alive)[:n]
+        if len(free) == 0:
+            return
+        k = len(free)
+        kinds = RAT + self.rng.choice(4, size=k, p=MONSTER_WEIGHTS)
+        # Par paquets : une « bouffée » de la horde sort d'un des trois couloirs du bord droit.
+        band = self.rng.integers(0, 3)
+        cy = (0.2 + 0.3 * band) * H
+        self.alive[free] = True
+        self.spawned[free] = True
+        self.team[free] = 1
+        self.kind[free] = kinds
+        self.x[free] = W - self.rng.uniform(20, 160, k)
+        self.y[free] = np.clip(cy + self.rng.normal(0, 220, k), 10, H - 10)
+        self.vx[free] = self.vy[free] = 0.0
+        self.hp[free] = KIND_STATS[kinds, HP]
+        self.reg[free] = -1
+        self.anim[free] = ANIM_WALK
+
+    def counts(self) -> tuple[int, int]:
+        a = self.alive
+        return int((a & (self.team == 0)).sum()), int((a & (self.team == 1)).sum())
+
+    # ------------------------------------------------------------------ simulation
+    def step(self, dt: float) -> None:
+        t0 = time.perf_counter()
+        self.tick += 1
+        a = self.alive
+        sold = np.flatnonzero(a & (self.team == 0))
+        mons = np.flatnonzero(a & (self.team == 1))
+        x, y = self.x, self.y
+        kind = self.kind
+
+        mons0 = mons
+        # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
+        m_target = _nearest_in_reach(x, y, mons, KIND_STATS[kind[mons], REACH], sold, CELL)
+        ground_m = mons[KIND_STATS[kind[mons], FLY] == 0]
+        melee = sold[KIND_STATS[kind[sold], REACH] < 60]
+        ranged = sold[KIND_STATS[kind[sold], REACH] >= 60]
+        s_target = np.full(CAP, -1, dtype=np.int64)
+        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], ground_m, CELL)
+        s_target[ranged] = _nearest_in_reach(x, y, ranged, KIND_STATS[kind[ranged], REACH], mons, 128)
+        routing = np.zeros(CAP, dtype=bool)
+        routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
+        s_target[routing] = -1                            # une troupe en déroute ne se bat plus
+
+        # --- 2. Dégâts (continus : dps x dt)
+        dmg = np.zeros(CAP)
+        hit = mons[m_target >= 0]
+        np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
+        atk = sold[s_target[sold] >= 0]
+        np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * dt)
+        self.hp -= dmg
+        dead = a & (self.hp <= 0)
+        if dead.any():
+            dead_s = np.flatnonzero(dead & (self.team == 0))
+            if len(dead_s):
+                losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
+                self.reg_morale -= losses * MORALE_PER_DEATH
+            self.kills += int((dead & (self.team == 1)).sum())
+            self.alive[dead] = False
+            sold = sold[~dead[sold]]
+            mons = mons[~dead[mons]]
+
+        # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
+        mx, my = x[mons], y[mons]
+        cx = np.clip((mx // CELL).astype(np.int64), 0, COLS - 1)
+        cy = np.clip((my // CELL).astype(np.int64), 0, ROWS - 1)
+        fly = KIND_STATS[kind[mons], FLY] > 0
+        dx = np.where(fly, BASE_X - mx, self.fdx[cx, cy])
+        dy = np.where(fly, BASE_Y - my, self.fdy[cx, cy])
+        norm = np.hypot(dx, dy) + 1e-9
+        spd = KIND_STATS[kind[mons], SPEED]
+        # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
+        mt_full = np.full(CAP, -1, dtype=np.int64)
+        mt_full[mons0] = m_target
+        tgt_alive = mt_full[mons]
+        fighting = (tgt_alive >= 0) & self.alive[np.maximum(tgt_alive, 0)]
+        self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
+        self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
+        self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
+        tx = np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx)
+        ty = np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy)
+        self.face[mons] = np.arctan2(ty - my, tx - mx)
+
+        # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
+        self._update_regiments(dt, sold)
+        sold = np.flatnonzero(self.alive & (self.team == 0))
+        if len(sold):
+            r = self.reg[sold]
+            rout = self.reg_state[r] == REG_ROUT
+            f = self.reg_face[r]
+            file = self.slot[sold] % FILES
+            rank = self.slot[sold] // FILES
+            lx = -rank * SPACING
+            ly = (file - (FILES - 1) / 2) * SPACING
+            gx = self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
+            gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
+            sx, sy = x[sold], y[sold]
+            ddx, ddy = gx - sx, gy - sy
+            d = np.hypot(ddx, ddy) + 1e-9
+            spd = KIND_STATS[kind[sold], SPEED]
+            v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
+            vx, vy = ddx / d * v, ddy / d * v
+            # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
+            ccx = np.clip((sx // CELL).astype(np.int64), 0, COLS - 1)
+            ccy = np.clip((sy // CELL).astype(np.int64), 0, ROWS - 1)
+            ang = np.arctan2(self.fdy[ccx, ccy], self.fdx[ccx, ccy]) + self.wobble[sold] * 0.7
+            rv = spd * 1.25
+            vx = np.where(rout, np.cos(ang) * rv, vx)
+            vy = np.where(rout, np.sin(ang) * rv, vy)
+            st = s_target[sold]
+            st_ok = (st >= 0) & self.alive[np.maximum(st, 0)]
+            melee_fight = st_ok & (KIND_STATS[kind[sold], REACH] < 60)
+            vx = np.where(melee_fight, 0.0, vx)            # au corps à corps on tient sa place
+            vy = np.where(melee_fight, 0.0, vy)
+            self.vx[sold], self.vy[sold] = vx, vy
+            moving = np.hypot(vx, vy) > 8
+            self.anim[sold] = np.where(rout, ANIM_ROUT, np.where(st_ok, ANIM_ATTACK,
+                                                                 np.where(moving, ANIM_WALK, ANIM_IDLE)))
+            face = np.where(moving, np.arctan2(vy, vx), f)
+            face = np.where(st_ok, np.arctan2(y[np.maximum(st, 0)] - sy, x[np.maximum(st, 0)] - sx), face)
+            self.face[sold] = face
+
+        # --- 5. Écartement de la foule : on pousse chacun vers les cases moins denses (effet « fluide »)
+        act = np.flatnonzero(self.alive)
+        dcx = np.clip((x[act] // DCELL).astype(np.int64), 0, DCOLS - 1)
+        dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, DROWS - 1)
+        dens = np.bincount(dcx * DROWS + dcy, minlength=DCOLS * DROWS).reshape(DCOLS, DROWS).astype(np.float64)
+        gx, gy = np.gradient(dens)
+        push_x = -gx[dcx, dcy] * 60.0
+        push_y = -gy[dcx, dcy] * 60.0
+        in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
+        push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
+        push_y[in_line] *= 0.15
+
+        nx = x[act] + (self.vx[act] + push_x) * dt
+        ny = y[act] + (self.vy[act] + push_y) * dt
+        nx = np.clip(nx, 2, W - 2)
+        ny = np.clip(ny, 2, H - 2)
+        flying = KIND_STATS[kind[act], FLY] > 0
+        hit_wall = self.blocked[(nx // CELL).astype(np.int64), (ny // CELL).astype(np.int64)] & ~flying
+        nx = np.where(hit_wall, x[act], nx)
+        ny = np.where(hit_wall, y[act], ny)
+        x[act], y[act] = nx, ny
+
+        # --- 6. Arrivées au QG : monstres = fuite (on compte), soldats en déroute = retour au dépôt
+        d_base = np.hypot(x[act] - BASE_X, y[act] - BASE_Y)
+        at_base = act[d_base < BASE_R]
+        if len(at_base):
+            m_in = at_base[self.team[at_base] == 1]
+            self.leaks += len(m_in)
+            self.alive[m_in] = False
+            s_in = at_base[self.team[at_base] == 0]
+            s_in = s_in[self.reg_state[self.reg[s_in]] == REG_ROUT]
+            if len(s_in):
+                np.add.at(self.reg_pool, self.reg[s_in], 1)
+                self.alive[s_in] = False
+
+        # --- 7. La horde est réalimentée (par bouffées) jusqu'au nombre visé
+        n_mons = int((self.alive & (self.team == 1)).sum())
+        if n_mons < self.s.monsters and self.tick % 10 == 0:
+            self._spawn_monsters(min(self.s.monsters - n_mons, 150))
+
+        ms = (time.perf_counter() - t0) * 1000.0
+        self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
+
+    def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
+        n_reg = len(self.reg_state)
+        self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg) if len(sold) else np.zeros(n_reg, np.int64)
+        line = self.reg_state == REG_LINE
+        self.reg_morale = np.where(line, np.minimum(100.0, self.reg_morale + MORALE_REGEN * dt), self.reg_morale)
+        # Moral à zéro : déroute
+        broke = line & (self.reg_morale <= 0)
+        self.reg_state[broke] = REG_ROUT
+        # Déroute terminée (plus personne sur le terrain) : on se reforme au QG
+        done = (self.reg_state == REG_ROUT) & (self.reg_alive == 0)
+        self.reg_state[done] = REG_REFORM
+        self.reg_timer[done] = 0.0
+        # Reformation : survivants d'abord (rapide), puis recrues des casernes (plus lent)
+        for r in np.flatnonzero(self.reg_state == REG_REFORM):
+            self.reg_timer[r] -= dt
+            while self.reg_timer[r] <= 0 and self.reg_alive[r] < REG_SIZE:
+                from_pool = self.reg_pool[r] > 0
+                ang = self.reg_face[r] + self.rng.uniform(-0.6, 0.6)
+                i = self._spawn(0, int(self.reg_kind[r]), BASE_X + math.cos(ang) * (BASE_R + 10),
+                                BASE_Y + math.sin(ang) * (BASE_R + 10), reg=int(r), slot=int(self.reg_alive[r]))
+                if i < 0:
+                    break
+                self.reg_alive[r] += 1
+                if from_pool:
+                    self.reg_pool[r] -= 1
+                self.reg_timer[r] += POOL_SPAWN if from_pool else BARRACKS_SPAWN
+            if self.reg_alive[r] >= REG_SIZE:
+                self.reg_state[r] = REG_LINE
+                self.reg_morale[r] = 100.0
+                self.reg_pool[r] = 0
+        # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
+        if self.tick % 10 == 0:
+            s = np.flatnonzero(self.alive & (self.team == 0))
+            if len(s):
+                order = s[np.lexsort((self.slot[s], self.reg[s]))]
+                r = self.reg[order]
+                start = np.r_[0, np.flatnonzero(np.diff(r)) + 1]
+                counts = np.diff(np.r_[start, len(order)])
+                self.slot[order] = np.arange(len(order)) - np.repeat(start, counts)
+
+    # ------------------------------------------------------------------ réseau
+    def static_info(self) -> dict:
+        return {"t": "hello", "w": W, "h": H, "base": [BASE_X, BASE_Y, BASE_R], "obstacles": OBSTACLES,
+                "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP}
+
+    def _flags(self, idx: np.ndarray) -> np.ndarray:
+        d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8
+        owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)], 0)
+        return (d8 | (self.anim[idx].astype(np.int64) << 3) | (owner << 5)).astype(np.uint8)
+
+    def _records(self, idx: np.ndarray) -> bytes:
+        units = np.empty(len(idx), dtype=SNAP_DTYPE)
+        units["id"] = idx
+        units["x"] = self.known_x[idx]
+        units["y"] = self.known_y[idx]
+        units["kind"] = self.kind[idx]
+        units["flags"] = self._flags(idx)
+        return units.tobytes()
+
+    def _head(self, typ: int, count: int) -> bytes:
+        n_reg = len(self.reg_state)
+        regs = np.empty(n_reg, dtype=REG_DTYPE)
+        regs["state"] = self.reg_state
+        regs["morale"] = np.clip(self.reg_morale, 0, 100).astype(np.uint8)
+        regs["alive"] = np.minimum(self.reg_alive, 255)
+        regs["pool"] = np.minimum(self.reg_pool, 255)
+        head = np.zeros(1, dtype=HEADER)
+        head["type"] = typ
+        head["nreg"] = n_reg
+        head["count"] = count
+        head["tick"] = self.tick
+        head["sim_ms"] = self.sim_ms
+        head["leaks"] = self.leaks
+        return head.tobytes() + regs.tobytes()
+
+    def snapshot(self, want_key: bool = False) -> tuple[bytes, bytes | None]:
+        """Renvoie (delta, keyframe). Le delta va à tous les clients déjà synchronisés ; la keyframe (si demandée)
+        aux nouveaux venus. Les deux décrivent EXACTEMENT le même état (positions « connues » des clients).
+
+        keyframe (type 1) : en-tête + régiments + toutes les unités (8 o : id, x, y, type, flags).
+        delta    (type 2) : en-tête + régiments + masque des vivants (512 o) + unités NOUVELLES (8 o chacune,
+                            `count` dans l'en-tête) + pour chaque autre vivant, par id croissant : dx, dy (int8, en
+                            1/8 px) et flags. Le déplacement est borné à ±127 : le serveur retient ce que le client
+                            connaît et rattrape l'écart au snapshot suivant (pas de dérive).
+        """
+        alive = self.alive
+        new = alive & (~self.prev_alive | self.spawned)
+        moved = alive & self.prev_alive & ~self.spawned
+        tx = np.clip(np.round(self.x * POS_SCALE), 0, 65535).astype(np.int64)
+        ty = np.clip(np.round(self.y * POS_SCALE), 0, 65535).astype(np.int64)
+        ni = np.flatnonzero(new)
+        mi = np.flatnonzero(moved)
+        self.known_x[ni], self.known_y[ni] = tx[ni], ty[ni]
+        dx = np.clip(tx[mi] - self.known_x[mi], -127, 127)
+        dy = np.clip(ty[mi] - self.known_y[mi], -127, 127)
+        self.known_x[mi] += dx
+        self.known_y[mi] += dy
+        body = np.empty((len(mi), 3), dtype=np.uint8)
+        body[:, 0] = dx.astype(np.int8).view(np.uint8)
+        body[:, 1] = dy.astype(np.int8).view(np.uint8)
+        body[:, 2] = self._flags(mi)
+        delta = self._head(2, len(ni)) + np.packbits(alive).tobytes() + self._records(ni) + body.tobytes()
+        self.prev_alive = alive.copy()
+        self.spawned[:] = False
+        key = None
+        if want_key:
+            idx = np.flatnonzero(alive)
+            key = self._head(1, len(idx)) + self._records(idx)
+        return delta, key

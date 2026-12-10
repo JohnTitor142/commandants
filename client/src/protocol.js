@@ -1,0 +1,142 @@
+// Décodage des snapshots binaires du serveur (miroir de server/app/sim.py, World.snapshot).
+//
+// En-tête (16 o, petit-boutiste) : type u8 (1 = état complet, 2 = différences), nreg u8, count u16, tick u32,
+// sim_ms f32, leaks u32. Puis nreg régiments (4 o : état, moral, vivants, survivants au QG).
+// type 1 : count unités de 8 o (id u16, x u16, y u16 en 1/8 px, type u8, flags u8).
+// type 2 : masque des vivants (cap/8 o, bit de poids fort = plus petit id), count NOUVELLES unités de 8 o, puis pour
+//          chaque autre vivant (id croissant) : dx i8, dy i8, flags u8.
+// flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant.
+
+export const HEADER_SIZE = 16;
+export const REG_SIZE = 4;
+export const REC_SIZE = 8;
+export const ANIM = { IDLE: 0, WALK: 1, ATTACK: 2, ROUT: 3 };
+
+export class WorldState {
+  constructor(cap = 4096) {
+    this.cap = cap;
+    this.alive = new Uint8Array(cap);
+    this.x = new Int32Array(cap);          // position actuelle (1/8 px)
+    this.y = new Int32Array(cap);
+    this.px = new Int32Array(cap);         // position au snapshot précédent (pour interpoler)
+    this.py = new Int32Array(cap);
+    this.kind = new Uint8Array(cap);
+    this.flags = new Uint8Array(cap);
+    this.isNew = new Uint8Array(cap);
+    this.synced = false;                   // a-t-on reçu un état complet ?
+    this.tick = 0;
+    this.simMs = 0;
+    this.leaks = 0;
+    this.regs = [];
+    this.count = 0;
+  }
+
+  /** Applique un snapshot. Renvoie false si c'est un delta reçu avant le premier état complet (ignoré). */
+  apply(buffer) {
+    const v = new DataView(buffer);
+    const type = v.getUint8(0);
+    const nreg = v.getUint8(1);
+    const count = v.getUint16(2, true);
+    if (type === 2 && !this.synced) return false;
+    this.tick = v.getUint32(4, true);
+    this.simMs = v.getFloat32(8, true);
+    this.leaks = v.getUint32(12, true);
+    let off = HEADER_SIZE;
+    this.regs = [];
+    for (let r = 0; r < nreg; r++, off += REG_SIZE) {
+      this.regs.push({ state: v.getUint8(off), morale: v.getUint8(off + 1), alive: v.getUint8(off + 2),
+        pool: v.getUint8(off + 3) });
+    }
+    // La position courante devient la position précédente (base de l'interpolation).
+    this.px.set(this.x);
+    this.py.set(this.y);
+    const cap = this.cap;
+
+    if (type === 1) {
+      this.alive.fill(0);
+      this._records(v, off, count);
+      this.synced = true;
+    } else {
+      const mask = new Uint8Array(buffer, off, cap >> 3);
+      off += cap >> 3;
+      this.isNew.fill(0);
+      const recEnd = off + count * REC_SIZE;
+      for (let o = off; o < recEnd; o += REC_SIZE) this.isNew[v.getUint16(o, true)] = 1;
+      let b = recEnd;
+      for (let id = 0; id < cap; id++) {
+        const on = (mask[id >> 3] >> (7 - (id & 7))) & 1;
+        if (on && this.alive[id] && !this.isNew[id]) {
+          this.x[id] += v.getInt8(b);
+          this.y[id] += v.getInt8(b + 1);
+          this.flags[id] = v.getUint8(b + 2);
+          b += 3;
+        }
+        this.alive[id] = on;
+      }
+      this._records(v, off, count);
+    }
+    let n = 0;
+    for (let id = 0; id < cap; id++) n += this.alive[id];
+    this.count = n;
+    return true;
+  }
+
+  _records(v, off, count) {
+    for (let i = 0; i < count; i++, off += REC_SIZE) {
+      const id = v.getUint16(off, true);
+      this.alive[id] = 1;
+      this.x[id] = this.px[id] = v.getUint16(off + 2, true);   // nouvelle unité : pas d'interpolation depuis
+      this.y[id] = this.py[id] = v.getUint16(off + 4, true);   // l'ancienne position de cet identifiant
+      this.kind[id] = v.getUint8(off + 6);
+      this.flags[id] = v.getUint8(off + 7);
+    }
+  }
+}
+
+/**
+ * Lecture différée : on affiche le monde avec un léger retard (delay) pour toujours avoir deux snapshots entre
+ * lesquels interpoler, même si le réseau a des à-coups. Le temps serveur est tick / tickRate.
+ */
+export class Playback {
+  constructor(state, tickRate = 20, delay = 0.2) {
+    this.state = state;
+    this.tickRate = tickRate;
+    this.delay = delay;
+    this.queue = [];
+    this.offset = null;          // heure locale - heure serveur (estimation)
+    this.tPrev = 0;
+    this.tCur = 0;
+  }
+
+  push(buffer, nowSec) {
+    const tick = new DataView(buffer).getUint32(4, true);
+    const t = tick / this.tickRate;
+    const off = nowSec - t;
+    // On suit le plus petit décalage observé (paquet le moins retardé), en le laissant remonter lentement.
+    this.offset = this.offset === null || off < this.offset ? off : this.offset + (off - this.offset) * 0.01;
+    this.queue.push({ t, buffer });
+    if (this.queue.length > 30) this._advance(Infinity);   // onglet en arrière-plan : on rattrape d'un coup
+  }
+
+  // Dès que l'heure d'affichage atteint le snapshot « actuel », on charge le suivant : l'affichage glisse ainsi
+  // toujours ENTRE deux snapshots connus (précédent -> actuel).
+  _advance(renderT) {
+    while (this.queue.length && renderT >= this.tCur) {
+      const s = this.queue.shift();
+      if (this.state.apply(s.buffer)) {
+        this.tPrev = this.state.synced && this.tCur ? this.tCur : s.t;
+        this.tCur = s.t;
+      }
+    }
+  }
+
+  /** Avance la lecture jusqu'à maintenant - delay ; renvoie le coefficient d'interpolation (0 = précédent, 1 = actuel). */
+  update(nowSec) {
+    if (this.offset === null) return 1;
+    const renderT = nowSec - this.offset - this.delay;
+    this._advance(renderT);
+    const span = this.tCur - this.tPrev;
+    if (span <= 0) return 1;
+    return Math.min(1, Math.max(0, (renderT - this.tPrev) / span));
+  }
+}

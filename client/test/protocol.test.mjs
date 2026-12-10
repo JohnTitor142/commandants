@@ -1,0 +1,79 @@
+// Tests du décodage des snapshots (format décrit dans src/protocol.js et server/app/sim.py).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Playback, WorldState } from '../src/protocol.js';
+
+const CAP = 64;
+
+function header(v, type, nreg, count, tick) {
+  v.setUint8(0, type); v.setUint8(1, nreg); v.setUint16(2, count, true);
+  v.setUint32(4, tick, true); v.setFloat32(8, 4.5, true); v.setUint32(12, 7, true);
+}
+
+function keyframe(tick, units) {
+  const buf = new ArrayBuffer(16 + 4 + units.length * 8);
+  const v = new DataView(buf);
+  header(v, 1, 1, units.length, tick);
+  v.setUint8(16, 1); v.setUint8(17, 42); v.setUint8(18, 30); v.setUint8(19, 5);
+  units.forEach((u, i) => {
+    const o = 20 + i * 8;
+    v.setUint16(o, u.id, true); v.setUint16(o + 2, u.x, true); v.setUint16(o + 4, u.y, true);
+    v.setUint8(o + 6, u.kind); v.setUint8(o + 7, u.flags);
+  });
+  return buf;
+}
+
+function delta(tick, aliveIds, fresh, moves) {
+  const buf = new ArrayBuffer(16 + CAP / 8 + fresh.length * 8 + moves.length * 3);
+  const v = new DataView(buf);
+  header(v, 2, 0, fresh.length, tick);
+  for (const id of aliveIds) v.setUint8(16 + (id >> 3), v.getUint8(16 + (id >> 3)) | (0x80 >> (id & 7)));
+  let o = 16 + CAP / 8;
+  for (const u of fresh) {
+    v.setUint16(o, u.id, true); v.setUint16(o + 2, u.x, true); v.setUint16(o + 4, u.y, true);
+    v.setUint8(o + 6, u.kind); v.setUint8(o + 7, u.flags);
+    o += 8;
+  }
+  for (const [dx, dy, fl] of moves) { v.setInt8(o, dx); v.setInt8(o + 1, dy); v.setUint8(o + 2, fl); o += 3; }
+  return buf;
+}
+
+test('état complet puis différences', () => {
+  const s = new WorldState(CAP);
+  assert.equal(s.apply(delta(1, [], [], [])), false, 'delta ignoré avant le premier état complet');
+  s.apply(keyframe(2, [{ id: 3, x: 800, y: 1600, kind: 5, flags: 9 }, { id: 10, x: 80, y: 80, kind: 0, flags: 0 }]));
+  assert.equal(s.count, 2);
+  assert.equal(s.regs[0].morale, 42);
+  assert.equal(s.simMs, 4.5);
+  // id 3 bouge, id 10 meurt, id 20 apparaît
+  s.apply(delta(4, [3, 20], [{ id: 20, x: 400, y: 400, kind: 7, flags: 1 }], [[-5, 12, 10]]));
+  assert.equal(s.count, 2);
+  assert.equal(s.x[3], 795);
+  assert.equal(s.y[3], 1612);
+  assert.equal(s.flags[3], 10);
+  assert.equal(s.px[3], 800, 'position précédente gardée pour interpoler');
+  assert.equal(s.alive[10], 0);
+  assert.equal(s.kind[20], 7);
+  assert.equal(s.px[20], 400, 'une nouvelle unité ne glisse pas depuis l\'ancienne position de son id');
+});
+
+test('un id réutilisé dans le même intervalle est traité comme nouveau', () => {
+  const s = new WorldState(CAP);
+  s.apply(keyframe(2, [{ id: 5, x: 100, y: 100, kind: 4, flags: 0 }]));
+  s.apply(delta(4, [5], [{ id: 5, x: 3000, y: 3000, kind: 6, flags: 0 }], []));
+  assert.equal(s.x[5], 3000);
+  assert.equal(s.kind[5], 6);
+});
+
+test('lecture différée : interpolation entre deux snapshots', () => {
+  const s = new WorldState(CAP);
+  const p = new Playback(s, 20, 0.2);
+  p.push(keyframe(100, [{ id: 1, x: 0, y: 0, kind: 0, flags: 0 }]), 10.0);          // t serveur = 5,0 s
+  p.push(delta(102, [1], [], [[80, 0, 0]]), 10.1);                                   // t serveur = 5,1 s
+  assert.ok(p.update(10.2001) < 0.01, 'à 5,0 s on montre le 1er état');
+  assert.equal(s.x[1], 80, 'le suivant est déjà chargé comme cible');
+  assert.equal(s.px[1], 0);
+  const a = p.update(10.25);                                                         // 5,05 s : à mi-chemin
+  assert.ok(a > 0.45 && a < 0.55, `alpha ${a}`);
+  assert.equal(p.update(10.4), 1, 'plus de snapshot : on reste sur le dernier état (pas d\'extrapolation)');
+});

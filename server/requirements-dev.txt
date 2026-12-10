@@ -2,5 +2,3 @@
 pytest>=8
 httpx>=0.27
 ruff>=0.5
-pillow>=10              # tools/render_map.py (aperçu des cartes)
-websockets>=12          # tools/netload.py (mesure de bande passante)

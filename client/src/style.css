@@ -1,134 +1,14 @@
-:root {
-  --ink: #0d1014;
-  --panel: rgba(13, 16, 20, .82);
-  --line: #2c3540;
-  --text: #e4e8ee;
-  --muted: #9aa5b1;
-  --gold: #f2c14e;
-  --blue: #3d84ff;
-  --red: #ff3b30;
-  --ok: #6fdc8c;
-  --display: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
-  font-family: "Segoe UI", system-ui, sans-serif;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text); }
-#game, #game canvas { position: fixed; inset: 0; touch-action: none; }
-
-/* --- Menu --- */
-#menu {
-  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
-  background: radial-gradient(ellipse at 50% 30%, rgba(40, 70, 120, .45), rgba(13, 16, 20, .94) 70%);
-}
-#menu[hidden], #hud[hidden] { display: none; }
-#menu-form { width: min(480px, 100%); display: flex; flex-direction: column; gap: 10px; }
-h1 {
-  margin: 0; font: 700 clamp(32px, 8vw, 54px)/1.1 var(--display); letter-spacing: .04em; white-space: nowrap;
-  background: linear-gradient(90deg, var(--blue), #c9d4e3 50%, var(--red));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.lead { margin: 0 0 8px; line-height: 1.55; color: #b9c2cd; }
-label { font-size: 14px; color: var(--muted); }
-input {
-  font: inherit; font-size: 18px; padding: 12px 14px; color: var(--text);
-  background: #151a21; border: 2px solid var(--line); border-radius: 6px;
-}
-input:focus-visible, button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
-#play {
-  font: 700 20px var(--display); letter-spacing: .03em; padding: 12px 18px; cursor: pointer;
-  color: #fff; background: #2f6fdc; border: 0; border-radius: 6px;
-}
-#play:hover { background: #3b7df0; }
-#play:disabled { opacity: .6; cursor: wait; }
-#error { min-height: 1.4em; margin: 0; color: #ff9a9a; }
-.help { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
-.help dt { color: var(--text); white-space: nowrap; }
-.help dd { margin: 0; }
-
-/* --- HUD --- */
-#hud { position: fixed; inset: 0; pointer-events: none; font-size: 14px; text-shadow: 0 1px 3px #000; }
-#topbar {
-  position: absolute; top: 10px; left: 12px; display: flex; gap: 14px; align-items: center;
-  padding: 7px 12px; background: var(--panel); border-radius: 6px; border: 1px solid var(--line);
-}
-#topbar .stat b { font-variant-numeric: tabular-nums; }
-#gold { color: var(--gold); }
-#income { color: var(--muted); }
-#team-label { font-weight: 700; padding: 1px 8px; border-radius: 4px; }
-.team0 { background: rgba(74, 140, 255, .25); color: #a9c8ff; }
-.team1 { background: rgba(255, 90, 90, .25); color: #ffb3b3; }
-#roster {
-  position: absolute; top: 52px; left: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px;
-  padding: 6px 10px; background: var(--panel); border-radius: 6px; font-size: 12.5px; color: var(--muted);
-}
-#roster .me { color: var(--text); font-weight: 700; }
-#roster .t0 { border-left: 3px solid var(--blue); padding-left: 6px; }
-#roster .t1 { border-left: 3px solid var(--red); padding-left: 6px; }
-#banner {
-  position: absolute; top: 18%; left: 50%; transform: translateX(-50%); width: min(90vw, 760px);
-  text-align: center; font: 700 clamp(24px, 4vw, 42px)/1.2 var(--display);
-}
-#banner.win { color: var(--ok); }
-#banner.lose { color: var(--red); }
-#minimap {
-  position: absolute; top: 10px; right: 12px; pointer-events: auto; cursor: crosshair;
-  border: 2px solid rgba(228, 232, 238, .35); border-radius: 4px; background: var(--panel);
-}
-
-#panel {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 10px;
-  align-items: stretch; pointer-events: auto; max-width: calc(100vw - 24px);
-}
-#build { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; align-content: start; padding: 8px; background: var(--panel); border-radius: 6px; border: 1px solid var(--line); }
-#build button, #selection button {
-  font: inherit; font-size: 13px; color: var(--text); background: #1c232d; border: 1px solid var(--line);
-  border-radius: 5px; padding: 6px 10px; cursor: pointer; text-align: left; white-space: nowrap;
-}
-#build button:hover:not(:disabled), #selection button:hover:not(:disabled) { background: #26303d; border-color: #46546a; }
-#build button:disabled, #selection button:disabled { opacity: .45; cursor: not-allowed; }
-#build button.active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
-#build small, #selection small { color: var(--gold); }
-kbd {
-  display: inline-block; min-width: 1.4em; padding: 0 4px; margin-right: 4px; font: 700 11px/1.5 monospace; text-align: center;
-  color: var(--ink); background: #c9d4e3; border-radius: 3px; text-shadow: none;
-}
-#selection {
-  min-width: 300px; max-width: 520px; padding: 8px 12px; background: var(--panel); border-radius: 6px;
-  border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
-}
-#selection:empty { display: none; }
-#selection .title { font-weight: 700; }
-#selection .muted { color: var(--muted); font-size: 12.5px; }
-#selection .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-#selection .train { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#tip {
-  position: absolute; left: 50%; bottom: 170px; transform: translateX(-50%); width: min(460px, calc(100vw - 24px));
-  padding: 8px 12px; background: rgba(13, 16, 20, .94); border: 1px solid #46546a; border-radius: 6px;
-  font-size: 13px; line-height: 1.5; color: var(--text);
-}
-#tip:empty { display: none; }
-#tip i { color: var(--muted); }
-.bar { height: 6px; background: #2a323d; border-radius: 3px; overflow: hidden; min-width: 120px; flex: 1; }
-.bar > i { display: block; height: 100%; background: var(--ok); }
-.bar.prod > i { background: var(--gold); }
-.chip { padding: 1px 7px; border-radius: 10px; background: #263040; font-size: 12.5px; }
-#mode {
-  position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); padding: 5px 12px;
-  background: var(--panel); border-radius: 5px; border-bottom: 2px solid var(--gold); font-weight: 600;
-}
-#mode:empty { display: none; }
-#hint { position: absolute; left: 12px; bottom: 12px; max-width: 250px; font-size: 11.5px; color: #8893a0; line-height: 1.45; }
-#mute {
-  position: absolute; right: 12px; bottom: 12px; pointer-events: auto; cursor: pointer; padding: 7px 12px;
-  font: inherit; font-size: 13px; font-weight: 600; color: var(--text); background: var(--panel);
-  border: 1px solid var(--line); border-radius: 5px;
-}
-#mute[aria-pressed="true"] { color: #7d8794; text-decoration: line-through; }
-#feed { position: fixed; right: 12px; top: 180px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; max-width: 40vw; }
-#feed div { padding: 6px 12px; background: var(--panel); border-right: 3px solid var(--line); font-size: 13.5px; border-radius: 4px; animation: slide .2s ease-out; }
-#feed .err { border-right-color: var(--red); }
-#feed .info { border-right-color: var(--gold); }
-@keyframes slide { from { transform: translateX(20px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #feed div { animation: none; } }
-@media (max-width: 1100px) { #hint { display: none; } }
-@media (max-width: 760px) { #roster { display: none; } #selection { min-width: 0; } }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #e8e2d4;
+  font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+#game { position: fixed; inset: 0; }
+#game canvas { display: block; }
+#panel { position: fixed; top: 12px; left: 12px; max-width: min(460px, calc(100vw - 24px)); padding: 10px 14px;
+  background: rgba(12, 12, 10, 0.78); border: 1px solid #4a4235; border-radius: 8px; pointer-events: auto; }
+#panel h1 { margin: 0 0 6px; font-size: 16px; letter-spacing: 0.12em; color: #d9b45a; }
+#panel h1 small { font-size: 11px; letter-spacing: 0; color: #a39a88; font-weight: normal; }
+#panel b { color: #fff; }
+.hint { margin: 8px 0 0; font-size: 12px; color: #a39a88; }
+a { color: #d9b45a; }
+.bench-bar { position: fixed; top: 12px; left: 12px; padding: 10px 14px; background: rgba(12, 12, 10, 0.85);
+  border: 1px solid #4a4235; border-radius: 8px; z-index: 10; }
+.bench-bar a { margin-right: 8px; }

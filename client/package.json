@@ -10,7 +10,8 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "phaser": "^3.80.1"
+    "phaser": "^4.3.0",
+    "pixi.js": "^8.23.0"
   },
   "devDependencies": {
     "vite": "^5.4.0"

@@ -4,7 +4,7 @@ services:
     build: ./server
     restart: unless-stopped
     environment:
-      FILL_TO: ${FILL_TO:-6}
+      MONSTERS: ${MONSTERS:-2000}
     expose:
       - "8100"
 
