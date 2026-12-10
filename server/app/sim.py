@@ -71,6 +71,23 @@ MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat 
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
 MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
 MORALE_REGEN = 1.0             # par seconde
+# Moral « Total War » (étape 1d) : être attaqué de flanc ou de dos fait perdre du moral en continu (par monstre qui
+# frappe, par seconde) ; une déroute fait paniquer les voisins (une seule fois : la chaîne s'éteint d'elle-même) ;
+# près du QG le moral remonte plus vite. Une charge (mêlée qui arrive au contact après une course) frappe plus fort.
+MORALE_FLANK = 0.12            # moral / s par monstre qui frappe de flanc (60° à 120° de la face)
+MORALE_REAR = 0.35             # moral / s par monstre qui frappe de dos (plus de 120°)
+PANIC_R = 250.0                # px : un régiment qui se débande fait paniquer ceux dont le centre est à moins
+PANIC_HIT = 15.0               # moral perdu d'un coup par les voisins (x 1,5 pour un mixte)
+HQ_CALM_R = 500.0              # px : près du QG le moral remonte 2 fois plus vite
+CAUSE_MEMORY = 5.0             # s : la raison d'une déroute = la cause qui a coûté le plus de moral récemment
+CAUSES = ("pertes", "pris de flanc ou de dos", "panique")
+CHARGE_RUN = 1.5               # s de marche avant le contact pour que ce soit une charge
+CHARGE_GRACE = 1.0             # s : arrêté depuis plus longtemps, ce n'est plus une charge
+CHARGE_TIME = 2.0              # s de coups renforcés après une charge
+CHARGE_MULT = 3.0              # dégâts x 3 pendant la charge
+CHARGE_MORALE = 10.0           # moral gagné en chargeant
+SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
+SPLASH_CELL = 48               # px : taille de la zone touchée
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
@@ -494,6 +511,11 @@ class World:
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
         # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
         self.reg_cover = np.full(n_reg, -1, dtype=np.int64)
+        self.reg_loss = np.zeros((n_reg, len(CAUSES)))     # moral perdu récemment, par cause (raison des déroutes)
+        self.reg_run = np.zeros(n_reg)                      # temps de marche (charge)
+        self.reg_idle = np.zeros(n_reg)                     # temps depuis l'arrêt
+        self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
+        self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
         self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
@@ -760,6 +782,8 @@ class World:
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
+        melee_hit = melee[s_target[melee] >= 0]
+        self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
         # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
         m_mine = np.full(len(mons), -1, dtype=np.int64)
         for d in np.flatnonzero(self.mine_owner >= 0):
@@ -772,7 +796,18 @@ class World:
         hit = mons[m_target >= 0]
         np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
         atk = sold[s_target[sold] >= 0]
-        np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * dt)
+        boost = np.where(self.reg_charge[self.reg[atk]] > 0, CHARGE_MULT, 1.0)
+        np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * boost * dt)
+        mag = atk[kind[atk] == MAGE]
+        if len(mag) and len(mons):
+            # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
+            rows = H // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
+            t = s_target[mag]
+            cell = (x[t] // SPLASH_CELL).astype(np.int64) * rows + (y[t] // SPLASH_CELL).astype(np.int64)
+            zone = np.bincount(cell, minlength=(W // SPLASH_CELL + 1) * rows) * (KIND_STATS[MAGE, DPS] * SPLASH * dt)
+            mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
+            dmg[mons] += zone[mc]
+        self._flank_pressure(mons, m_target, dt)
         self.hp -= dmg
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
@@ -783,6 +818,7 @@ class World:
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
                 self.reg_morale -= losses * MORALE_PER_DEATH
+                self.reg_loss[:, 0] += losses * MORALE_PER_DEATH
             self.kills += int((dead & (self.team == 1)).sum())
             self.alive[dead] = False
             sold = sold[~dead[sold]]
@@ -960,6 +996,51 @@ class World:
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
 
+    def _flank_pressure(self, mons: np.ndarray, m_target: np.ndarray, dt: float) -> None:
+        """Moral perdu par les régiments attaqués de flanc ou de dos : angle entre la face du régiment et la
+        direction d'où vient le coup (0 = de face)."""
+        hit = m_target >= 0
+        if not hit.any():
+            return
+        m, t = mons[hit], m_target[hit]
+        r = self.reg[t]
+        a = np.abs((np.arctan2(self.y[m] - self.y[t], self.x[m] - self.x[t]) - self.reg_face[r] + np.pi)
+                   % (2 * np.pi) - np.pi)
+        w = np.where(a > 2 * np.pi / 3, MORALE_REAR, np.where(a > np.pi / 3, MORALE_FLANK, 0.0)) * dt
+        drain = np.bincount(r, weights=w, minlength=len(self.reg_state))
+        self.reg_morale -= drain
+        self.reg_loss[:, 1] += drain
+
+    def _on_rout(self, broke: np.ndarray) -> None:
+        """Des régiments viennent de se débander : la raison est notée (fil d'événements) et leurs voisins
+        paniquent (une seule fois par déroute)."""
+        for r in broke:
+            self.events.append({"tick": self.tick, "owner": int(self.reg_owner[r]),
+                                "kind": MIXED if self.reg_mixed[r] else int(self.reg_kind[r]),
+                                "reason": CAUSES[int(np.argmax(self.reg_loss[r]))]})
+            near = ((self.reg_state == REG_LINE) & (self.reg_alive > 0)
+                    & (np.hypot(self.reg_cx - self.reg_cx[r], self.reg_cy - self.reg_cy[r]) < PANIC_R))
+            hit = PANIC_HIT * np.where(self.reg_mixed, 1.5, 1.0) * near
+            self.reg_morale -= hit
+            self.reg_loss[:, 2] += hit
+        del self.events[:-20]
+
+    def _update_charges(self, dt: float, sold: np.ndarray) -> None:
+        """Charge : un régiment de mêlée qui marche depuis CHARGE_RUN s (ou s'est arrêté il y a moins de
+        CHARGE_GRACE s) et touche la horde frappe x CHARGE_MULT pendant CHARGE_TIME s et gagne du moral."""
+        self.reg_loss *= math.exp(-dt / CAUSE_MEMORY)
+        line = self.reg_state == REG_LINE
+        moving = line & self.reg_moving
+        self.reg_run = np.where(moving, self.reg_run + dt, self.reg_run)
+        self.reg_idle = np.where(moving, 0.0, self.reg_idle + dt)
+        self.reg_run[(self.reg_idle > CHARGE_GRACE) | ~line] = 0.0
+        self.reg_charge = np.maximum(0.0, self.reg_charge - dt)
+        fighting = getattr(self, "_contact", np.zeros(len(self.reg_state), dtype=bool))
+        go = line & fighting & (self.reg_run >= CHARGE_RUN) & (KIND_STATS[self.reg_kind, REACH] < 60)
+        self.reg_charge[go] = CHARGE_TIME
+        self.reg_morale[go] = np.minimum(self.reg_max_morale[go], self.reg_morale[go] + CHARGE_MORALE)
+        self.reg_run[go] = 0.0
+
     def _update_waves(self, dt: float, n_mons: int) -> None:
         """Déroulé de la partie : pause -> vague -> pause … ; QG à 0 PV = défaite, dernière vague tenue = victoire ;
         après l'écran de fin, nouvelle partie (les joueurs gardent leur commandant)."""
@@ -1007,7 +1088,8 @@ class World:
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
-                "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games}
+                "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
+                "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:]}
 
     def _occupancy(self) -> np.ndarray:
         """Grille fine (OCELL px) des cases occupées par un soldat qui tient la ligne : un disque de rayon BLOCK_R
@@ -1420,11 +1502,14 @@ class World:
         n_reg = len(self.reg_state)
         self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg) if len(sold) else np.zeros(n_reg, np.int64)
         line = self.reg_state == REG_LINE
-        regen = np.minimum(self.reg_max_morale, self.reg_morale + MORALE_REGEN * dt)
+        calm = np.hypot(self.reg_cx - BASE_X, self.reg_cy - BASE_Y) < HQ_CALM_R
+        regen = np.minimum(self.reg_max_morale, self.reg_morale + MORALE_REGEN * np.where(calm, 2.0, 1.0) * dt)
         self.reg_morale = np.where(line, regen, self.reg_morale)
         # Moral à zéro : déroute
         broke = line & (self.reg_morale <= 0)
         self.reg_state[broke] = REG_ROUT
+        self._on_rout(np.flatnonzero(broke))
+        self._update_charges(dt, sold)
         for r in np.flatnonzero(broke):                      # renforts pas encore sortis : remboursés
             if self.reg_todo[r]:
                 k = int(self.reg_kind[r])

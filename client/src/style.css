@@ -31,3 +31,6 @@ details.hint summary { cursor: pointer; color: #d9b45a; }
 #banner h2 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.1em; color: #d9b45a; }
 #banner h2.lost { color: #ef4444; }
 #banner small { color: #a39a88; font-size: 14px; }
+#feed { font-size: 12px; color: #fca5a5; margin: 0 0 4px; }
+#feed div { opacity: 0.9; }
+.up { color: #4ade80; } .down { color: #ef4444; }

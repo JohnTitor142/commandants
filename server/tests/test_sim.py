@@ -734,3 +734,90 @@ def test_a_rich_ai_buys_archers_to_guard_the_hq():
     assert (w.reg_kind[near] == ARCHER).sum() >= 3 * AI_GUARDS - 1             # (le dernier peut encore marcher)
     used = w.reg_state != REG_EMPTY
     assert max(int((used & (w.reg_owner == o)).sum()) for o in range(4)) <= 10
+
+
+# ---------------------------------------------------------------- étape 1d : moral riche, charge, zone
+def _attack_from(angle_offset: float) -> float:
+    """Moral perdu en 3 s par le régiment 0 quand 12 orcs immortels le frappent depuis `angle_offset` (radians,
+    0 = de face). Les pertes sont neutralisées (soldats immortels) pour ne mesurer que la pression."""
+    from app.sim import ORC
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    r = 0
+    f = w.reg_face[r] + angle_offset
+    sold = np.flatnonzero(w.alive & (w.reg == r))
+    cx, cy = w.x[sold].mean(), w.y[sold].mean()
+    for i in range(12):
+        side = (i - 6) * 10
+        m = w._spawn(1, ORC, cx + np.cos(f) * 60 + np.sin(f) * side, cy + np.sin(f) * 60 - np.cos(f) * side)
+        w.hp[m] = 1e9
+    for _ in range(3 * TICK_RATE):
+        w.hp[sold] = 1e9
+        w.step(DT)
+    return 100.0 - float(w.reg_morale[r])
+
+
+def test_attacks_from_the_rear_cost_more_morale_than_from_the_front():
+    front, flank, rear = _attack_from(0.0), _attack_from(np.pi / 2), _attack_from(np.pi)
+    assert front < 0.01 < flank < rear
+
+
+def test_a_rout_makes_neighbours_panic_once_and_the_chain_stops():
+    from app.sim import PANIC_HIT, PANIC_R
+    w = World(Settings(monsters=0, waves=0))
+    for name in "abcd":
+        w.claim_commander(name)                                   # pas d'IA qui bouge les régiments
+    line = np.flatnonzero(w.reg_state == REG_LINE)
+    w.reg_morale[line] = PANIC_HIT + 5                            # tout le monde est fragile
+    w.reg_morale[0] = -1
+    for _ in range(2 * TICK_RATE):
+        w.step(DT)
+    routed = set(np.flatnonzero(w.reg_state == REG_ROUT).tolist())
+    assert routed == {0}                                          # la panique n'a fait fuir personne d'autre
+    near = [r for r in line if r != 0 and np.hypot(w.reg_cx[r] - w.reg_cx[0], w.reg_cy[r] - w.reg_cy[0]) < PANIC_R]
+    assert near and all(w.reg_morale[r] < 10 for r in near)       # mais les voisins ont été ébranlés
+    assert w.events and w.events[0]["reason"] == "pertes" and w.events[0]["owner"] == 0
+
+
+def test_a_rout_reason_is_the_cause_that_cost_the_most_morale():
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    w.reg_loss[0] = [5.0, 2.0, 40.0]
+    w.reg_morale[0] = -1
+    w.step(DT)
+    assert w.events[-1]["reason"] == "panique"
+
+
+def test_a_charge_needs_a_run_before_contact():
+    from app.sim import CHARGE_MULT, CHARGE_RUN, ORC
+    def contact(run: float) -> float:
+        w = World(Settings(monsters=0, waves=0))
+        w.claim_commander("joueur")
+        r = 0
+        w.reg_run[r], w.reg_idle[r] = run, 0.0
+        s = int(np.flatnonzero(w.alive & (w.reg == r))[0])
+        m = w._spawn(1, ORC, w.x[s] + np.cos(w.reg_face[r]) * 15, w.y[s] + np.sin(w.reg_face[r]) * 15)
+        w.hp[m] = 1e6
+        for _ in range(10):
+            w.step(DT)
+        return 1e6 - w.hp[m]
+    walk, charge = contact(0.0), contact(CHARGE_RUN + 0.1)
+    assert walk > 0 and charge > walk * (CHARGE_MULT - 1)
+
+
+def test_mage_spells_hit_the_whole_zone():
+    from app.sim import MAGE, RAT, SPLASH_CELL
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")
+    mage = int(np.flatnonzero(w.alive & (w.kind == MAGE))[0])
+    cx = (w.x[mage] + 100) // SPLASH_CELL * SPLASH_CELL + SPLASH_CELL / 2   # centre d'une case de zone
+    cy = w.y[mage] // SPLASH_CELL * SPLASH_CELL + SPLASH_CELL / 2
+    rats = [w._spawn(1, RAT, cx + dx, cy + dy) for dx, dy in [(0, 0), (8, 8), (-8, 6), (6, -9)]]
+    for m in rats:
+        w.hp[m] = 1e6
+    w.step(DT)
+    hurt = [1e6 - w.hp[m] for m in rats]
+    assert sum(h > 0 for h in hurt) >= 3                           # la zone en touche plusieurs
+    far = w._spawn(1, RAT, 4790, 3190)                               # un monstre au coin opposé de la carte
+    w.step(DT)                                                       # (bug corrigé : index de case hors limites)
+    assert w.alive[far] and w.hp[far] == pytest.approx(KIND_STATS[RAT, 1])

@@ -82,6 +82,14 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   Partie IA complète (`tools.bench --waves 20 --seconds 2400`) : défaite à la vague 9 (1e-1) -> **vague 16**
   (~32 min, QG intact jusqu'à la vague 14) ; les joueurs doivent faire la différence pour atteindre la vague 20.
   Reste : l'IA du centre accumule de l'or (jusqu'à ~12 000) car elle bute sur le plafond de 10 régiments.
+- MORAL ET COMBAT (étape 1d, 10/12) : pression de moral continue par monstre qui frappe de FLANC (60-120° de la
+  face : 0,12/s) ou de DOS (> 120° : 0,35/s) ; PANIQUE : une déroute retire 15 de moral (x 1,5 mixte) aux
+  régiments à moins de 250 px, une seule fois (chaîne bornée) ; près du QG (< 500 px) le moral remonte 2 fois plus
+  vite ; raison de chaque déroute = cause qui a coûté le plus de moral sur ~5 s (pertes / flanc ou dos / panique),
+  diffusée dans `game.events` et affichée dans le fil du panneau ; flèche ▲▼ de tendance du moral (client).
+  CHARGE : mêlée qui a marché >= 1,5 s (ou arrêtée depuis < 1 s) au contact : dégâts x 3 pendant 2 s, +10 moral.
+  MAGES : dégâts de ZONE (x 0,6 sur tous les monstres de la case de 48 px de la cible). Partie IA complète :
+  défaite à la vague 14 (16 avant : le moral est plus exigeant et l'IA ne charge pas). ~4,9 ms par pas.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

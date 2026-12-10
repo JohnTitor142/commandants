@@ -309,6 +309,10 @@ function updateGame() {
   const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres restants`
     : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans ${Math.ceil(g.timer)} s`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
+  // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
+  const recent = (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse();
+  document.getElementById('feed').innerHTML = recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
+    e.kind === 255 ? 'Mixtes' : KIND_NAMES[e.kind] + 's'} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max} PV
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
   if (g.phase === 'pause') {
@@ -326,6 +330,16 @@ function updateGame() {
 }
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
+// Tendance du moral : comparaison avec la valeur d'il y a ~1 s (affichage seulement)
+const moralePast = new Map();
+let moraleStamp = 0;
+function trend(r, now) {
+  const past = moralePast.get(r.id);
+  if (past === undefined) return '';
+  if (r.morale > past + 0.5) return ' <span class="up">▲</span>';
+  if (r.morale < past - 0.5) return ' <span class="down">▼</span>';
+  return '';
+}
 function updateHud(now) {
   if (now - meter.last < 500) return;
   const dt = (now - meter.last) / 1000;
@@ -340,13 +354,17 @@ function updateHud(now) {
   for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
   updateReinforce();
   const sel = [...selected].map((i) => state.regById[i]);
-  const selTxt = sel.length ? sel.map((r) => `${r.kind === 255 ? 'Mixte' : KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}`
+  const selTxt = sel.length ? sel.map((r) => `${r.kind === 255 ? 'Mixte' : KIND_NAMES[r.kind]} ${r.alive}/${info.reg_size} · moral ${r.morale}${trend(r, now)}`
     + (r.state ? ` · ${STATE_LABEL[r.state]}` : '')).join('<br>') : 'aucun régiment choisi';
   hud.innerHTML = `
     Vous êtes ${who}${others.length ? ` · avec ${others.join(', ')}` : ''}<br>
     <div class="sel">${selTxt}</div>
     <small>${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s ·
     serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}</small>`;
+  if (now - moraleStamp > 1000) {
+    moraleStamp = now;
+    for (const r of state.regs) moralePast.set(r.id, r.morale);
+  }
 }
 function escape(s) {
   return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

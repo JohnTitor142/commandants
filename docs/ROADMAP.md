@@ -125,7 +125,10 @@ côté client, vérification dans le navigateur, puis push (= déploiement).
   construire (revenu / s), attaquées par les monstres ; tests « mine détruite = plus de revenu ». Reste l'option
   « compléter un régiment avec des recrues ».
 
-### Étape 1d : moral riche et combat lisible
+### Étape 1d : moral riche et combat lisible — FAITE le 10/12/2026 (sauf projectiles visibles et cibles multiples)
+Fait : flanc / dos, panique bornée, calme près du QG, raison des déroutes (fil), tendance du moral, charge, zone des
+mages. Reporté à l'étape 2 (habillage) : flèches et sorts VISIBLES (demande un ajout au protocole binaire) ;
+plusieurs cibles candidates par case. L'IA ne charge pas encore.
 **But** : rendre les déroutes compréhensibles et tactiques.
 - Moral modifié par les attaques de flanc et de dos (angle du coup par rapport à la face), les charges (bonus
   d'impact au contact après une course), la panique (régiment voisin qui se débande), les pertes rapides et la

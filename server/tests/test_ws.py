@@ -29,7 +29,7 @@ def test_ws_sends_hello_then_keyframe_then_deltas():
         assert ws.receive_json()["t"] == "players"
         assert ws.receive_json()["t"] == "mines"
         game = ws.receive_json()
-        assert game["t"] == "game" and game["hq"] > 0 and game["waves"] == 20
+        assert game["t"] == "game" and game["hq"] > 0 and game["waves"] == 20 and game["events"] == []
         first = ws.receive_bytes()
         assert np.frombuffer(first, HEADER, 1)[0]["type"] == 1          # état complet d'abord
         second = ws.receive_bytes()
