@@ -66,7 +66,7 @@ class Client:
 
 
 def test_world_runs_with_thousands_of_units():
-    w = World(Settings(monsters=2000))
+    w = World(Settings(monsters=2000, waves=0))
     for _ in range(30 * TICK_RATE):
         w.step(DT)
     soldiers, monsters = w.counts()
@@ -76,7 +76,7 @@ def test_world_runs_with_thousands_of_units():
 
 
 def test_monsters_flow_towards_the_base():
-    w = World(Settings(monsters=300))
+    w = World(Settings(monsters=300, waves=0))
     for _ in range(TICK_RATE):
         w.step(DT)
     m = w.alive & (w.team == 1)
@@ -246,7 +246,7 @@ def _only_regiments(w: World, keep: list[int]) -> None:
 
 
 def test_without_soldiers_the_horde_reaches_the_base():
-    w = World(Settings(monsters=400))
+    w = World(Settings(monsters=400, waves=0))
     _only_regiments(w, [])
     for _ in range(60 * TICK_RATE):
         w.step(DT)
@@ -591,3 +591,88 @@ def test_ai_builds_a_sheltered_mine_once_its_posts_are_filled():
     built = np.flatnonzero(w.mine_owner >= 0)
     assert len(built)
     assert (np.hypot(w.dep[built, 0] - BASE_X, w.dep[built, 1] - BASE_Y) < AI_MINE_RANGE).all()
+
+
+# ---------------------------------------------------------------- étape 1e : vagues, QG, fin de partie
+def test_waves_grow_and_change_composition():
+    from app.sim import wave_plan
+    sizes = [wave_plan(n)[1] for n in range(1, 21)]
+    plain = [sizes[n - 1] for n in range(1, 21) if n % 5 not in (0, 4)]
+    assert plain == sorted(plain) and plain[0] < plain[-1]          # la difficulté croît
+    assert wave_plan(5)[0] == "Nuée" and wave_plan(5)[2][0] > 0.8    # nuée de rats
+    assert wave_plan(4)[0] == "Volants" and wave_plan(4)[2][3] >= 0.5
+    assert wave_plan(3, difficulty=2.0)[1] == 2 * wave_plan(3)[1]
+    for n in range(1, 21):
+        assert wave_plan(n)[2].sum() == pytest.approx(1.0)
+
+
+def test_pause_then_wave_then_pause_and_monsters_hurt_the_hq():
+    from app.sim import BASE_HP, FIRST_PAUSE, RAT
+    w = World(Settings(monsters=2000, waves=3))
+    assert w.phase == "pause" and w.wave == 0
+    for _ in range(int((FIRST_PAUSE + 1) * TICK_RATE)):
+        w.step(DT)
+    assert w.phase == "wave" and w.wave == 1
+    assert (w.alive & (w.team == 1)).any()                           # la vague arrive
+    m = w._spawn(1, RAT, BASE_X + 10, BASE_Y)                        # un rat sur le QG
+    w.step(DT)
+    assert not w.alive[m] and w.base_hp == BASE_HP - 1
+    w.alive[w.team == 1] = False                                     # la vague est vaincue
+    w.wave_left = 0
+    w.step(DT)
+    assert w.phase == "pause" and w.wave == 1
+    assert w.game_state()["next"][0] in ("Vague", "Nuée", "Volants")
+
+
+def test_hq_falls_then_a_new_game_starts_and_players_keep_their_commander():
+    from app.sim import END_PAUSE
+    w = World(Settings(monsters=0, waves=20))
+    w.claim_commander("joueur")
+    w.gold[0] = 5000
+    w.base_hp = 0
+    w.step(DT)
+    assert w.phase == "lost"
+    tick = w.tick
+    for _ in range(int((END_PAUSE + 1) * TICK_RATE)):
+        w.step(DT)
+    assert w.phase == "pause" and w.wave == 0 and w.base_hp > 0 and w.games == 1
+    assert w.humans == {0: "joueur"} and w.gold[0] < 5000             # tout recommence, le joueur reste
+    assert w.tick > tick                                             # le compteur de pas continue (réseau)
+
+
+def test_last_wave_held_is_a_victory():
+    w = World(Settings(monsters=0, waves=2))
+    w.phase, w.wave, w.wave_left = "wave", 2, 0
+    w.step(DT)
+    assert w.phase == "won"
+
+
+def test_a_straggler_cannot_stall_the_game():
+    """Un monstre hors d'atteinte ne bloque pas la partie : la pause démarre WAVE_TIMEOUT s après le dernier lâché."""
+    from app.sim import RAT, WAVE_TIMEOUT
+    w = World(Settings(monsters=2000, waves=20))
+    w.phase, w.wave, w.wave_left = "wave", 1, 0
+    m = w._spawn(1, RAT, 4790, 3190)                                 # un traînard coincé dans un coin
+    for _ in range(int((WAVE_TIMEOUT - 5) * TICK_RATE)):
+        w.x[m], w.y[m] = 4790, 3190
+        w.step(DT)
+    assert w.phase == "wave"
+    for _ in range(10 * TICK_RATE):
+        w.step(DT)
+    assert w.phase == "pause"
+
+
+def test_bats_fly_over_the_crowd_to_the_hq():
+    """Une chauve-souris qui arrive sur une ligne n'est pas bloquée par la poussée de la foule ; si elle descend
+    mordre un soldat, la mêlée peut la frapper (elle n'est jamais intouchable)."""
+    from app.sim import BAT
+    w = World(Settings(monsters=0, waves=0))
+    r = int(np.flatnonzero(w.reg_kind == 0)[0])                      # épéistes de la ligne de mêlée
+    b = w._spawn(1, BAT, w.reg_cx[r] + 60, w.reg_cy[r])
+    x0 = float(w.x[b])
+    for _ in range(3 * TICK_RATE):
+        w.step(DT)
+    for _ in range(10 * TICK_RATE):
+        w.step(DT)
+    bats = w.alive & (w.kind == BAT)                                 # (sa place a pu être reprise par une recrue)
+    assert not (bats & (w.x > x0 - 300)).any()                       # elle a passé la ligne ou elle est morte

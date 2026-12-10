@@ -3,6 +3,7 @@
     python -m tools.bench                  # 2 000 monstres, 60 s de jeu simulées
     python -m tools.bench --monsters 3000 --seconds 120
     python -m tools.bench --seconds 120 --seed 2   # autre tirage (les fuites au QG varient d'une graine à l'autre)
+    python -m tools.bench --waves 20 --seconds 1800   # une partie à vagues jouée par les 4 IA (jusqu'à la fin)
 """
 from __future__ import annotations
 
@@ -20,15 +21,26 @@ def main() -> None:
     p.add_argument("--monsters", type=int, default=2000)
     p.add_argument("--seconds", type=float, default=60)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--waves", type=int, default=0, help="0 = horde sans fin (mesure) ; N = partie de N vagues")
+    p.add_argument("--difficulty", type=float, default=1.0)
     a = p.parse_args()
 
-    w = World(Settings(monsters=a.monsters, seed=a.seed))
+    w = World(Settings(monsters=a.monsters, seed=a.seed, waves=a.waves, difficulty=a.difficulty))
+    last_wave = 0
     dt = 1 / TICK_RATE
     times, raw, comp, keys, units, routs, flows = [], [], [], [], [], 0, []
     prev_state = w.reg_state.copy()
     for _ in range(int(a.seconds * TICK_RATE)):
         t0 = time.perf_counter()
         w.step(dt)
+        if a.waves and w.wave != last_wave:
+            last_wave = w.wave
+            print(f"  {w.tick / TICK_RATE:6.0f} s : vague {w.wave} ; QG {w.base_hp:.0f} PV ; régiments perdus "
+                  f"{w.regs_lost} ; or {w.gold.astype(int).tolist()}")
+        if a.waves and w.phase in ("won", "lost"):
+            print(f"  {w.tick / TICK_RATE:6.0f} s : FIN, {'VICTOIRE' if w.phase == 'won' else 'DÉFAITE'} à la vague "
+                  f"{w.wave} ; QG {w.base_hp:.0f} PV ; tués {w.kills} ; régiments perdus {w.regs_lost}")
+            break
         times.append((time.perf_counter() - t0) * 1000)
         if w.tick % FLOW_EVERY == 1:
             flows.append(w.flow_ms)
@@ -56,9 +68,10 @@ def main() -> None:
     print(f"état complet       : {np.mean(keys) / 1024:.1f} Ko compressé (une fois, à la connexion)")
     print(f"carte de flux      : {np.mean(flows):.2f} ms en moyenne (toutes les {FLOW_EVERY} pas)")
     regs = int((w.reg_state != REG_EMPTY).sum())
-    print(f"économie           : {w.gold_earned.sum():.0f} or gagné ({w.gold_earned.sum() / (a.seconds / 60):.0f}/min"
+    mins = w.tick / TICK_RATE / 60
+    print(f"économie           : {w.gold_earned.sum():.0f} or gagné ({w.gold_earned.sum() / mins:.0f}/min"
           f" pour 4 commandants) ; {regs} régiments en jeu ; dépôts : {w.depot.sum(axis=1).tolist()}")
-    print(f"monstres tués      : {w.kills} ; arrivés au QG : {w.leaks} ({w.leaks / (a.seconds / 60):.0f}/min) ;"
+    print(f"monstres tués      : {w.kills} ; arrivés au QG : {w.leaks} ({w.leaks / mins:.0f}/min) ;"
           f" déroutes : {routs}")
 
 

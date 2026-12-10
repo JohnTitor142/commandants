@@ -22,3 +22,12 @@ details.hint summary { cursor: pointer; color: #d9b45a; }
 #eco button:hover:not(:disabled) { background: #3a3428; }
 #eco button:disabled { opacity: 0.45; cursor: default; }
 #eco .small { font-size: 12px; color: #a39a88; }
+#wave { margin: 0 0 6px; font-size: 13px; }
+#wave .bar { height: 7px; margin-top: 3px; background: #111; border-radius: 3px; overflow: hidden; }
+#wave .bar > i { display: block; height: 100%; }
+#banner { position: fixed; top: 14%; left: 50%; transform: translateX(-50%); padding: 14px 28px; text-align: center;
+  background: rgba(12, 12, 10, 0.82); border: 1px solid #6b5d45; border-radius: 10px; pointer-events: none;
+  font-size: 18px; color: #e8e2d4; }
+#banner h2 { margin: 0 0 4px; font-size: 30px; letter-spacing: 0.1em; color: #d9b45a; }
+#banner h2.lost { color: #ef4444; }
+#banner small { color: #a39a88; font-size: 14px; }

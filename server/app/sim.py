@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import tcod.path
@@ -87,6 +87,20 @@ REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu d
 MIXED = 255                    # « type » envoyé pour un régiment mixte (plusieurs types de soldats)
 MIXED_MORALE = 70.0            # moral maximal d'un régiment mixte (moins soudé qu'un régiment pur)
 MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
+# Partie : vagues, QG, fin. Une vague = un quota de monstres lâchés par bouffées ; elle est finie quand ils sont tous
+# morts (ou arrivés au QG). Pause entre deux vagues ; à la fin (QG tombé ou dernière vague tenue), écran de fin
+# puis nouvelle partie.
+WAVES = 20
+WAVE_BASE = 250                # monstres de la vague 1
+WAVE_GROWTH = 150              # monstres en plus à chaque vague
+WAVE_BURST = 100               # monstres lâchés toutes les 0,5 s pendant la vague
+FIRST_PAUSE = 20.0             # s avant la vague 1 (le temps de s'installer)
+WAVE_PAUSE = 15.0              # s entre deux vagues
+WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
+END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
+BASE_HP = 300.0                # points de vie du QG
+BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 3.0])   # PV de QG perdus par monstre arrivé (par type)
+PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
 MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
@@ -153,8 +167,10 @@ def _occ_index(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 @dataclass
 class Settings:
-    monsters: int = 2000       # nombre de monstres vivants visé (la horde est réalimentée en continu)
+    monsters: int = 2000       # monstres vivants au plus (horde sans fin : nombre visé, réalimenté en continu)
     seed: int = 1
+    waves: int = WAVES         # nombre de vagues à tenir pour gagner ; 0 = horde sans fin (mesures, banc)
+    difficulty: float = 1.0    # multiplie la taille des vagues
 
 
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
@@ -351,6 +367,22 @@ def _barracks() -> list[tuple[float, float, int, int]]:
     return out
 
 
+def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
+    """Vague n (1..) : (nom, nombre de monstres, proportions rat / gobelin / orc / chauve-souris).
+
+    Les proportions glissent de « rats et gobelins » vers « orcs et volants » au fil des vagues ; toutes les 5 vagues
+    une NUÉE (rats, 1,5 fois plus nombreux) ; les vagues 4, 9, 14, 19 sont des vagues de VOLANTS."""
+    u = min(1.0, (n - 1) / 19)
+    w = np.array([0.45, 0.40, 0.10, 0.05]) * (1 - u) + np.array([0.30, 0.30, 0.25, 0.15]) * u
+    count = WAVE_BASE + WAVE_GROWTH * (n - 1)
+    name = "Vague"
+    if n % 5 == 0:
+        name, count, w = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05, 0.0])
+    elif n % 5 == 4:
+        name, w = "Volants", np.array([0.25, 0.15, 0.10, 0.50])
+    return name, int(round(count * difficulty)), w / w.sum()
+
+
 def _reserve_post(owner: int, i: int) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
     déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
@@ -379,6 +411,16 @@ class World:
         self.leaks = 0                  # monstres arrivés au QG
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
         self.kills = 0
+        # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
+        self.phase = PHASE_PAUSE
+        self.wave = 0
+        self.timer = FIRST_PAUSE
+        self.wave_left = 0               # monstres de la vague encore à lâcher
+        self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
+        self.wave_weights = MONSTER_WEIGHTS
+        self.base_hp = BASE_HP
+        self.regs_lost = 0
+        self.games = getattr(self, "games", 0)
 
         self.blocked = np.zeros((COLS, ROWS), dtype=bool)
         for ox, oy, ow, oh in OBSTACLES:
@@ -551,6 +593,7 @@ class World:
             self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
             self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
             self.reg_reserve[c] = self.reg_reserve[r]        # il hérite du poste : de la ligne (ou de réserve)
+        self.regs_lost += 1
         if owner not in self.humans:
             self.vacant[owner].append(post)
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
@@ -595,7 +638,7 @@ class World:
         if len(free) == 0:
             return
         k = len(free)
-        kinds = RAT + self.rng.choice(4, size=k, p=MONSTER_WEIGHTS)
+        kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
         # Par paquets : une « bouffée » de la horde sort d'un des trois couloirs du bord droit.
         band = self.rng.integers(0, 3)
         cy = (0.2 + 0.3 * band) * H
@@ -694,11 +737,11 @@ class World:
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
         m_target = _nearest_in_reach(x, y, mons, KIND_STATS[kind[mons], REACH], sold, CELL)
-        ground_m = mons[KIND_STATS[kind[mons], FLY] == 0]
         melee = sold[KIND_STATS[kind[sold], REACH] < 60]
         ranged = sold[KIND_STATS[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
-        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], ground_m, CELL)
+        # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
+        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], mons, CELL)
         s_target[ranged] = _nearest_in_reach(x, y, ranged, KIND_STATS[kind[ranged], REACH], mons, 128)
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
@@ -829,6 +872,9 @@ class World:
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
+        fly_act = KIND_STATS[kind[act], FLY] > 0           # les volants passent au-dessus de la foule (sinon une
+        push_x[fly_act] = 0.0                              # chauve-souris reste en vol stationnaire devant la ligne,
+        push_y[fly_act] = 0.0                              # hors de portée de tous : la vague ne finit jamais)
 
         vx = self.vx[act] + push_x
         vy = self.vy[act] + push_y
@@ -875,6 +921,7 @@ class World:
         if len(at_base):
             m_in = at_base[self.team[at_base] == 1]
             self.leaks += len(m_in)
+            self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[m_in]].sum()))
             self.alive[m_in] = False
             s_in = at_base[self.team[at_base] == 0]
             s_in = s_in[self.reg_state[self.reg[s_in]] == REG_ROUT]
@@ -889,13 +936,64 @@ class World:
             np.add.at(self.gold, self.mine_owner[built], self.dep[built, 2] * dt)
             np.add.at(self.gold_earned, self.mine_owner[built], self.dep[built, 2] * dt)
 
-        # --- 8. La horde est réalimentée (par bouffées) jusqu'au nombre visé
+        # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
         n_mons = int((self.alive & (self.team == 1)).sum())
-        if n_mons < self.s.monsters and self.tick % 10 == 0:
+        if self.s.waves:
+            self._update_waves(dt, n_mons)
+        elif n_mons < self.s.monsters and self.tick % 10 == 0:
             self._spawn_monsters(min(self.s.monsters - n_mons, 150))
 
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
+
+    def _update_waves(self, dt: float, n_mons: int) -> None:
+        """Déroulé de la partie : pause -> vague -> pause … ; QG à 0 PV = défaite, dernière vague tenue = victoire ;
+        après l'écran de fin, nouvelle partie (les joueurs gardent leur commandant)."""
+        if self.phase in (PHASE_WON, PHASE_LOST):
+            self.timer -= dt
+            if self.timer <= 0:
+                self.restart()
+            return
+        if self.base_hp <= 0:
+            self.phase, self.timer = PHASE_LOST, END_PAUSE
+            return
+        if self.phase == PHASE_PAUSE:
+            self.timer -= dt
+            if self.timer <= 0:
+                self.wave += 1
+                _, self.wave_left, self.wave_weights = wave_plan(self.wave, self.s.difficulty)
+                self.phase, self.wave_tail = PHASE_WAVE, 0.0
+            return
+        if self.wave_left == 0:
+            self.wave_tail += dt
+        if self.wave_left > 0 and self.tick % 10 == 0:
+            n = min(self.wave_left, WAVE_BURST, self.s.monsters - n_mons)
+            if n > 0:
+                self._spawn_monsters(n)
+                self.wave_left -= n
+        elif self.wave_left == 0 and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
+            if self.wave >= self.s.waves:
+                self.phase, self.timer = PHASE_WON, END_PAUSE
+            else:
+                self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE
+
+    def restart(self) -> None:
+        """Nouvelle partie sur place : tout est remis à zéro sauf les joueurs (et le compteur de pas, pour le réseau :
+        le snapshot suivant renvoie toutes les unités comme nouvelles)."""
+        humans, tick, games = self.humans, self.tick, self.games + 1
+        self.s = replace(self.s, seed=self.s.seed + 1)
+        self.__init__(self.s)
+        self.humans, self.tick, self.games = humans, tick, games
+
+    def game_state(self) -> dict:
+        """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
+        name, count, _ = wave_plan(max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1),
+                                   self.s.difficulty)
+        alive = int((self.alive & (self.team == 1)).sum())
+        return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
+                "next": [name, count], "timer": round(max(0.0, self.timer), 1),
+                "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
+                "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games}
 
     def _occupancy(self) -> np.ndarray:
         """Grille fine (OCELL px) des cases occupées par un soldat qui tient la ligne : un disque de rayon BLOCK_R

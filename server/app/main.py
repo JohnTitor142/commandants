@@ -28,7 +28,8 @@ SEND_TIMEOUT = 0.5
 
 
 def settings_from_env() -> Settings:
-    return Settings(monsters=int(os.environ.get("MONSTERS", 2000)))
+    return Settings(monsters=int(os.environ.get("MONSTERS", 2000)), waves=int(os.environ.get("WAVES", 20)),
+                    difficulty=float(os.environ.get("DIFFICULTY", 1.0)))
 
 
 world = World(settings_from_env())
@@ -79,8 +80,8 @@ async def game_loop() -> None:
         if world.tick % PLAYER_EVERY == 0:
             if owners:
                 await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
-            mines = dumps(world.mines_state())                 # commun à tous (spectateurs compris)
-            await asyncio.gather(*[_send_text(ws, mines) for ws in list(connections)])
+            mines, game = dumps(world.mines_state()), dumps(world.game_state())   # communs à tous (spectateurs compris)
+            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (mines, game)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -119,6 +120,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     await ws.send_text(dumps(world.static_info()))
     await ws.send_text(dumps({"t": "players", "names": world.players()}))
     await ws.send_text(dumps(world.mines_state()))
+    await ws.send_text(dumps(world.game_state()))
     need_key.add(ws)
     connections.add(ws)
     owner: int | None = None

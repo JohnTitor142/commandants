@@ -64,6 +64,17 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
   `mine_r`). Client : clic sur un gisement -> bouton « Construire une mine ». IA : construit sur le gisement libre
   le plus proche du QG (< 900 px, donc à l'abri) quand elle n'a rien à remplacer. Vérifié dans le navigateur :
   construction, revenu, destruction par la horde d'une mine lointaine.
+- VAGUES (étape 1e-1, 10/12) : `wave_plan(n)` dans sim.py : 250 monstres + 150 par vague (x `DIFFICULTY`),
+  proportions qui glissent des rats / gobelins vers orcs / volants ; NUÉE toutes les 5 vagues, VOLANTS aux vagues
+  4, 9, 14, 19 ; pas encore de boss. Pause 20 s puis 15 s ; vague finie quand tout est mort (ou 90 s après le
+  dernier lâché). QG 300 PV (rat 1, gobelin 2, orc 5, chauve-souris 3). QG à 0 = défaite, 20e vague tenue =
+  victoire ; écran de fin 20 s puis `restart()` sur place (les joueurs gardent leur commandant). Message JSON
+  commun `game` (phase, vague, pause, PV du QG, bilan) toutes les 0,5 s ; bandeau + barre de PV côté client.
+  `Settings(waves=0)` = ancienne horde sans fin (tests de mécanique, banc par défaut). Variables : `WAVES`,
+  `DIFFICULTY`. Correctifs trouvés en simulant : les volants ignorent la poussée de foule et la mêlée frappe un
+  volant qui la mord (sinon une chauve-souris restait intouchable et la vague ne finissait jamais).
+  Partie IA complète (`tools.bench --waves 20 --seconds 2400`) : DÉFAITE à la vague 9 en ~16 min, 24 régiments
+  perdus ; les IA du centre gardent 3 000 à 6 000 or sans le dépenser -> 1e-2.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

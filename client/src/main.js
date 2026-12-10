@@ -42,6 +42,7 @@ let selected = new Set();
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
+let game = null;          // état de la partie (message « game ») : phase, vague, PV du QG, bilan
 
 function drawMap(h) {
   ground.clear();
@@ -208,6 +209,7 @@ const net = connect({
     if (msg.t === 'you') { me = msg.owner; buildEco(); }
     else if (msg.t === 'me') { mine = msg; updateEco(); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
+    else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'players') players = msg.names;
   },
   onSnapshot(buf) {
@@ -274,6 +276,33 @@ function updateEco() {
   }
 }
 const fmt = (v) => String(v).replace('.', ',');
+
+// --- Partie : vague en cours, PV du QG (panneau) ; compte à rebours et écran de fin (bandeau au centre)
+const waveEl = document.getElementById('wave');
+const banner = document.getElementById('banner');
+function updateGame() {
+  if (!game) return;
+  const g = game;
+  const hp = g.hq / g.hq_max;
+  const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
+  const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres restants`
+    : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans ${Math.ceil(g.timer)} s`
+      : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
+  waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max} PV
+    <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
+  if (g.phase === 'pause') {
+    const [name, count] = g.next;
+    banner.innerHTML = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
+      ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;
+    banner.hidden = false;
+  } else if (g.phase === 'won' || g.phase === 'lost') {
+    banner.innerHTML = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
+      ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
+      <small>${g.kills} monstres tués · ${g.lost} régiments perdus · ${g.leaks} monstres au QG<br>
+      Nouvelle partie dans ${Math.ceil(g.timer)} s</small>`;
+    banner.hidden = false;
+  } else banner.hidden = true;
+}
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 function updateHud(now) {
