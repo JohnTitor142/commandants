@@ -22,8 +22,8 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Compte invité + pseudo / mot de passe (progression sauvegardée côté serveur). Sprites : packs **CC0** (montrer
   les candidats à l'utilisateur avant tout téléchargement).
 
-## Où on en est : étape 1a = commander ses régiments (10/12/2026)
-- Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres régiments restent immobiles.
+## Où on en est : étape 1b = mouvement crédible (10/12/2026, pas encore poussé)
+- Un joueur prend le 1er commandant libre (Bleu, Rouge, Vert, Jaune) ; les autres sont tenus par une IA minimale.
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
   perpendiculaire : tracé gauche -> droite = face vers le haut) ; clic droit = avancer en gardant la largeur.
@@ -31,8 +31,18 @@ quand elles apparaissent, avance par petites étapes testables et **mesure** ava
 - Le régiment marche EN BLOC (80 % de la vitesse du soldat, pivote à 1,5 rad/s), prend orientation et largeur à
   l'arrivée ; après une déroute il se rassemble à la sortie du QG puis revient à son dernier objectif.
 - Vérifié dans le navigateur intégré : sélection, tracé (silhouettes des objectifs), marche, déroutes au contact.
-- Défauts connus : les régiments se traversent ; la horde forme des « rivières » ; pas encore de casernes ni de
-  reformation pure / mixte au choix.
+- Étape 1b : la horde vise le QG ET les soldats en ligne (Dijkstra multi-sources toutes les 0,5 s ; direction =
+  pente de la distance, lissée, lue en bilinéaire ; bord des rochers « cher ») et s'écrase sur le front : les
+  soldats en ligne forment un MUR (grille d'occupation 4 px, disque de 16 px) le long duquel les monstres glissent.
+  Régiments solides : écartement entre soldats de régiments différents, empreintes rectangulaires qui ne se
+  recouvrent pas en marche (contournement d'un côté, passage en force après 3 s sans progrès), chemin tcod autour
+  des rochers. IA : un régiment de mêlée IA immobile bouche la brèche d'un régiment débandé (< 600 px) puis
+  revient à son poste (= dernier ordre).
+- Mesures 1b : 980 -> ~10 monstres arrivés au QG en 2 min (banc) ; temps CPU par pas x1,6 (≈ 7 ms estimés sur
+  PC calme ; mesures faussées le 10/12 par un jeu lancé en parallèle : à refaire).
+- Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
+  long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; pas encore de casernes ni de reformation
+  pure / mixte au choix.
 - **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
 
 ## Étape 0 = prototype de MESURE
@@ -51,7 +61,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - `server/` : Python 3.12, FastAPI + WebSocket, **numpy** (tout est vectorisé : une propriété = un tableau),
   `tcod` (Dijkstra pour la carte de flux). État en mémoire, UN seul worker.
   - `app/sim.py` : simulation pure, **aucune I/O**, constantes en tête. Monstres = carte de flux vers le QG
-    (volants en ligne droite) ; soldats = slots de formation de leur régiment ; voisinage par grille (9 cases) ;
+    et les soldats en ligne (volants en ligne droite), mur des lignes (grille d'occupation) ; soldats = slots de formation de leur régiment ; voisinage par grille (9 cases) ;
     écartement de foule par gradient de densité ; moral / déroute / reformation ; encodage des snapshots.
   - `app/main.py` : WebSocket, boucle 20 Hz, snapshot tous les 2 pas (10/s) : keyframe aux nouveaux venus, deltas
     aux autres. `/health` renvoie le commit (la CI attend que le site serve le bon).
@@ -96,8 +106,7 @@ Dans le navigateur (dev) : `window.__commandants` = `{ app, state, net }`.
   services du VPS.
 
 ## Prochaines étapes
-1. v1 (suite) : collisions entre régiments, horde plus « fluide » (carte de flux lissée, cible = ligne de front),
-   casernes qui recrutent, moral plus riche (flancs, charge, encerclement), reformation pure / mixte au choix, 4-6 monstres en
-   vagues, horde plus « fluide », reconnexion à une partie en cours.
+1. v1 (suite, voir ROADMAP) : 1c casernes qui recrutent + reformation pure / mixte ; 1d moral plus riche (flancs,
+   charge, encerclement) ; 1e vagues, défaite / victoire, IA des commandants ; reconnexion à une partie en cours.
 2. Sprites CC0 animés (choisir avec l'utilisateur), comptes + sauvegarde (SQLite sur volume Docker).
 3. Races, bestiaire complet, soigneurs, volants, boss ; équilibrage.

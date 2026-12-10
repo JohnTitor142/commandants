@@ -31,16 +31,19 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
 - **Étape 1a, ordres** : chaque joueur prend un commandant libre. Sélection (clic, rectangle, Ctrl+A), ligne de
   front tracée au clic droit glissé (longueur = largeur, face perpendiculaire), clic droit = avancer. Marche en
   bloc ; moral, déroute, reformation au QG puis retour au dernier objectif.
-- Tests : 17 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
+- **Étape 1b, mouvement crédible** (commits `a580af0` à `6b441c8`, PAS encore poussés) : horde multi-sources
+  lissée qui s'écrase sur le front, mur des lignes, régiments solides qui se contournent et contournent les
+  rochers, IA qui bouche les brèches. 980 -> ~10 monstres au QG en 2 min (banc).
+- Tests : 25 pytest + 7 Node, ruff propre. `python -m tools.bench` mesure la simulation sans réseau.
 - En ligne : https://commandants.212.227.181.202.sslip.io. Un `git push` sur `main` lance tests, puis
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
   `/api/v1/deploy`.
 
-### Défauts connus (à traiter en 1b)
-1. Les régiments se traversent les uns les autres, et passent à travers les obstacles quand ils marchent.
-2. La horde forme des « rivières » le long des obstacles (carte de flux à 8 directions, qui converge sur le QG) au
-   lieu d'une marée, et elle passe par les trous de la ligne.
-3. Les commandants sans joueur ne font rien (régiments immobiles).
+### Défauts connus
+1. (1b) La horde suit encore les couloirs entre les rochers et quelques filets le long des bords de la carte
+   (étalement mesuré 0,44 -> 0,54 cases par monstre) ; pistes : apparition étalée sur tout le bord, cohésion.
+2. (1b) Une ligne d'un seul rang cède quand un soldat meurt (trou de ~45 px le temps que les rangs se resserrent).
+3. (1b) Temps serveur x1,6 en CPU (≈ 7 ms par pas estimés) : à remesurer sur PC calme (le 10/12, un jeu tournait).
 4. Combat simplifié : une seule cible candidate par case de 32 px, dégâts continus, pas de projectiles visibles,
    les mages ne font pas encore de dégâts de zone.
 5. Pics de temps serveur isolés (jusqu'à ~27-50 ms, ramasse-miettes ou système ?) à surveiller.
@@ -71,7 +74,7 @@ arrêter ces serveurs avant que l'utilisateur lance `start-windows.bat` (sinon �
 Chaque étape doit rester jouable, testée et mesurée : pytest + ruff + `tools.bench` côté serveur, tests Node + build
 côté client, vérification dans le navigateur, puis push (= déploiement).
 
-### Étape 1b : mouvement crédible (régiments solides, horde fluide)
+### Étape 1b : mouvement crédible (régiments solides, horde fluide) — FAITE le 10/12/2026
 **But** : des lignes qui tiennent et ne se traversent pas ; une horde qui déferle en nappe et s'écrase sur le front.
 - **Horde** :
   - remplacer la descente « 8 voisins » par une carte de flux lissée (direction interpolée entre les cases, ou
