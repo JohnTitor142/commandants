@@ -21,8 +21,13 @@ export function connect({ onHello, onMessage, onSnapshot, onStatus }) {
         onSnapshot(e.data);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (closed) return;
+      if (e.code === 4000) {          // notre commandant a été repris dans un autre onglet : on ne le reprend pas
+        closed = true;
+        onStatus?.('commandant repris dans un autre onglet');
+        return;
+      }
       retry = Math.min(retry + 1, 5);
       onStatus?.('déconnecté, nouvel essai…');
       setTimeout(open, 500 * retry);

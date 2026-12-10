@@ -13,8 +13,10 @@ class _Msg(BaseModel):
 
 
 class JoinMsg(_Msg):
+    """Prendre un commandant. `seat` = jeton reçu lors d'une connexion précédente (reprise après une coupure)."""
     t: Literal["join"]
     name: Annotated[str, Field(min_length=1, max_length=16)]
+    seat: Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")] | None = None
 
 
 class LineMsg(_Msg):

@@ -48,6 +48,7 @@ let playback = null;
 let sprites = [];
 let me = null;            // mon commandant (0-3), null = spectateur
 let players = [];
+let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
@@ -91,7 +92,9 @@ function setup(h) {
   fitCamera();
   buildEco();
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
-  net.send({ t: 'join', name });
+  // Jeton de siège (sessionStorage : survit au rafraîchissement, propre à l'onglet) : on retrouve son commandant
+  const seat = sessionStorage.getItem('commandants.seat');
+  net.send(seat ? { t: 'join', name, seat } : { t: 'join', name });
 }
 
 // --- Caméra
@@ -202,11 +205,15 @@ const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now(
 const net = connect({
   onHello: setup,
   onMessage(msg) {
-    if (msg.t === 'you') { me = msg.owner; buildEco(); }
+    if (msg.t === 'you') {
+      me = msg.owner;
+      if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
+      buildEco();
+    }
     else if (msg.t === 'me') { mine = msg; updateEco(); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
-    else if (msg.t === 'players') players = msg.names;
+    else if (msg.t === 'players') { players = msg.names; away = new Set(msg.away || []); }
   },
   onSnapshot(buf) {
     meter.bytes += buf.byteLength;
@@ -364,7 +371,8 @@ function updateHud(now) {
   meter.last = now;
   if (!state) return;
   const who = me === null ? 'spectateur' : `<b style="color:${OWNER_COLORS[me]}">commandant ${OWNER_NAMES[me]}</b>`;
-  const others = players.map((n, i) => (n && i !== me ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}</span>` : null))
+  const others = players.map((n, i) => (n && i !== me
+    ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}${away.has(i) ? ' (déconnecté)' : ''}</span>` : null))
     .filter(Boolean);
   for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
   updateReinforce();

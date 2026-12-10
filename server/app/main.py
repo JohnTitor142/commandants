@@ -18,6 +18,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from .models import BuildMsg, FormMsg, JoinMsg, LineMsg, RecruitMsg, ReinforceMsg, client_msg
+from .seats import Seats
 from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
@@ -36,6 +37,8 @@ world = World(settings_from_env())
 connections: set[WebSocket] = set()
 need_key: set[WebSocket] = set()        # connectés qui attendent leur premier état complet
 owners: dict[WebSocket, int] = {}       # joueur -> son commandant
+seats = Seats()                         # jeton de siège -> commandant (reprise après une coupure, voir seats.py)
+seat_ws: dict[str, WebSocket] = {}      # jeton -> connexion qui tient le siège en ce moment
 PLAYER_EVERY = 10                       # état privé de chaque joueur (or, file, dépôt) toutes les 0,5 s
 stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
 
@@ -62,6 +65,10 @@ async def game_loop() -> None:
     dt = 1.0 / TICK_RATE
     next_t = time.perf_counter()
     while True:
+        if expired := seats.expire(time.monotonic()):      # joueurs partis depuis trop longtemps : l'IA reprend
+            for owner in expired:
+                world.release_commander(owner)
+            await broadcast_players()
         if not connections:
             await asyncio.sleep(0.1)  # personne ne regarde : on ne simule pas
             next_t = time.perf_counter()
@@ -118,12 +125,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await ws.close(code=1013)
         return
     await ws.send_text(dumps(world.static_info()))
-    await ws.send_text(dumps({"t": "players", "names": world.players()}))
+    await ws.send_text(dumps(players_msg()))
     await ws.send_text(dumps(world.mines_state()))
     await ws.send_text(dumps(world.game_state()))
     need_key.add(ws)
     connections.add(ws)
     owner: int | None = None
+    token: str | None = None
     window_start, count = time.monotonic(), 0
     try:
         while True:
@@ -142,9 +150,22 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if isinstance(msg, JoinMsg):
                 if owner is not None:
                     continue
-                owner = world.claim_commander(msg.name.strip() or "Commandant")
-                await ws.send_text(dumps({"t": "you", "owner": owner}))   # None = spectateur (4 joueurs déjà)
+                name = msg.name.strip() or "Commandant"
+                owner = seats.resume(msg.seat)            # il revient : son commandant lui était réservé
                 if owner is not None:
+                    token = msg.seat
+                    old = seat_ws.get(token)
+                    seat_ws[token] = ws                     # avant de fermer l'ancienne, sinon elle quitte le siège
+                    if old is not None and old is not ws:   # même siège ouvert ailleurs : l'ancienne connexion cède
+                        owners.pop(old, None)
+                        await old.close(code=4000)
+                    world.humans[owner] = name
+                else:
+                    owner = world.claim_commander(name)
+                    token = seats.create(owner) if owner is not None else None
+                await ws.send_text(dumps({"t": "you", "owner": owner, "seat": token}))   # None = spectateur
+                if owner is not None:
+                    seat_ws[token] = ws
                     owners[ws] = owner
                     await ws.send_text(dumps(world.player_state(owner)))
                 await broadcast_players()
@@ -169,13 +190,19 @@ async def ws_endpoint(ws: WebSocket) -> None:
         connections.discard(ws)
         need_key.discard(ws)
         owners.pop(ws, None)
-        if owner is not None:
-            world.release_commander(owner)
+        if token is not None and seat_ws.get(token) is ws:   # (pas si une autre connexion a repris le siège)
+            del seat_ws[token]
+            seats.leave(token, time.monotonic())             # commandant réservé : voir seats.py
             await broadcast_players()
 
 
+def players_msg() -> dict:
+    """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé."""
+    return {"t": "players", "names": world.players(), "away": sorted(seats.absent())}
+
+
 async def broadcast_players() -> None:
-    payload = dumps({"t": "players", "names": world.players()})
+    payload = dumps(players_msg())
     for ws in list(connections):
         try:
             await asyncio.wait_for(ws.send_text(payload), SEND_TIMEOUT)

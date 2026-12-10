@@ -4,10 +4,20 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
+from app import main
 from app.main import app, world
 from app.sim import HEADER
+
+
+@pytest.fixture(autouse=True)
+def free_seats():
+    """Les sièges restent réservés après la déconnexion (seats.py) : on les libère entre deux tests."""
+    yield
+    for owner in main.seats.expire(float("inf")):
+        world.release_commander(owner)
 
 
 def test_health_reports_commit(monkeypatch):
@@ -88,3 +98,55 @@ def test_build_a_mine_is_seen_by_everyone():
         while mines[free][0] != owner:
             mines = _next_json(ws, "mines")["mines"]
         assert mines[free][1] == 100                                        # PV en %
+
+
+def test_refresh_resumes_the_same_commander():
+    """Rafraîchir la page : on revient avec son jeton de siège et on retrouve son commandant."""
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"t": "join", "name": "Fidèle"})
+            you = _next_json(ws, "you")
+        owner, seat = you["owner"], you["seat"]
+        assert owner is not None and seat
+        assert world.players()[owner] == "Fidèle"                          # déconnecté mais réservé
+        assert owner in main.seats.absent()
+        with client.websocket_connect("/ws") as ws:                         # un autre joueur arrive entre-temps
+            ws.send_json({"t": "join", "name": "Intrus"})
+            assert _next_json(ws, "you")["owner"] != owner
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"t": "join", "name": "Fidèle", "seat": seat})
+            again = _next_json(ws, "you")
+            assert again == {"t": "you", "owner": owner, "seat": seat}
+            assert owner not in _next_json(ws, "players")["away"]
+
+
+def test_unknown_or_expired_seat_gets_a_new_commander():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"t": "join", "name": "Pressé", "seat": "jeton-inconnu"})
+            you = _next_json(ws, "you")
+        assert you["owner"] is not None and you["seat"] != "jeton-inconnu"
+        assert main.seats.expire(float("inf")) == [you["owner"]]           # délai de grâce écoulé
+        world.release_commander(you["owner"])
+        assert world.players()[you["owner"]] is None                        # l'IA a repris le commandant
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"t": "join", "name": "Pressé", "seat": you["seat"]})
+            assert _next_json(ws, "you")["seat"] != you["seat"]
+
+
+def test_same_seat_in_a_second_tab_takes_over():
+    """Le même siège ouvert deux fois : la nouvelle connexion le prend, l'ancienne est fermée sans le libérer."""
+    with TestClient(app) as client, client.websocket_connect("/ws") as first:
+        first.send_json({"t": "join", "name": "Double"})
+        you = _next_json(first, "you")
+        with client.websocket_connect("/ws") as second:
+            second.send_json({"t": "join", "name": "Double", "seat": you["seat"]})
+            assert _next_json(second, "you")["owner"] == you["owner"]
+            closed = None
+            for _ in range(400):                                        # l'ancienne connexion est fermée
+                msg = first.receive()
+                if msg["type"] == "websocket.close":
+                    closed = msg["code"]
+                    break
+            assert closed == 4000
+            assert you["owner"] not in main.seats.absent()             # le siège reste tenu par la nouvelle
