@@ -83,12 +83,28 @@ WALL_MARGIN = 2                # cases « chères » autour des obstacles (la ho
 WALL_COST = 3
 CROWD_PUSH = 60.0              # écartement par densité (soldats)
 CROWD_PUSH_MONSTER = 100.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
+CROWD_PUSH_MAX = 80.0          # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
 SWAY = 0.45                    # rad : chaque monstre oscille autour du flux (décalage latéral propre)
+OCELL = 4                      # grille d'occupation des soldats (mur que les monstres au sol ne traversent pas)
+OCOLS, OROWS = W // OCELL, H // OCELL
+BLOCK_R = 16.0                 # px : un monstre au sol s'arrête à ~16 px d'un soldat (portée mini des monstres : 18)
+HOLD_SPEED = 30.0              # px/s : un soldat au corps à corps revient à sa place sans quitter le combat
+EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « dans » la ligne en ressort, à reculons
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
 _DIRS8 = [d for d in NEIGH if d != (0, 0)]
 _DIRS8_UX = np.array([ox / math.hypot(ox, oy) for ox, oy in _DIRS8])
 _DIRS8_UY = np.array([oy / math.hypot(ox, oy) for ox, oy in _DIRS8])
+_BR = math.ceil(BLOCK_R / OCELL)
+_DISC_FLAT = np.array([ox * (OROWS + 2 * _BR) + oy for ox in range(-_BR, _BR + 1) for oy in range(-_BR, _BR + 1)
+                       if math.hypot(ox, oy) * OCELL <= BLOCK_R])
+
+
+def _occ_index(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Indice « à plat » dans la grille d'occupation (avec sa bordure de _BR cases)."""
+    cx = (x // OCELL).astype(np.int64) + _BR
+    cy = (y // OCELL).astype(np.int64) + _BR
+    return cx * (OROWS + 2 * _BR) + cy
 
 
 @dataclass
@@ -194,7 +210,7 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
     best = np.full(len(src), np.inf)
     r2 = reach * reach
     for ox, oy in NEIGH:
-        cand = table[np.clip(cx + ox, 0, cols - 1) * rows + np.clip(cy + oy, 0, rows - 1)]
+        cand = table[(cx + ox) * rows + cy + oy]          # marge d'une case : jamais hors table
         c = np.maximum(cand, 0)
         d2 = (x[c] - sx) ** 2 + (y[c] - sy) ** 2
         better = (cand >= 0) & (d2 < best) & (d2 <= r2)
@@ -497,8 +513,11 @@ class World:
             st = s_target[sold]
             st_ok = (st >= 0) & self.alive[np.maximum(st, 0)]
             melee_fight = st_ok & (KIND_STATS[kind[sold], REACH] < 60)
-            vx = np.where(melee_fight, 0.0, vx)            # au corps à corps on tient sa place
-            vy = np.where(melee_fight, 0.0, vy)
+            # Au corps à corps on tient sa place : on ne poursuit pas, mais on y revient doucement si la pression de
+            # la foule nous en a écarté (sinon la ligne se distend et s'ouvre)
+            slow = np.minimum(1.0, HOLD_SPEED / (np.hypot(vx, vy) + 1e-9))
+            vx = np.where(melee_fight, vx * slow, vx)
+            vy = np.where(melee_fight, vy * slow, vy)
             self.vx[sold], self.vy[sold] = vx, vy
             moving = np.hypot(vx, vy) > 8
             self.anim[sold] = np.where(rout, ANIM_ROUT, np.where(st_ok, ANIM_ATTACK,
@@ -516,6 +535,11 @@ class World:
         coef = np.where(self.team[act] == 1, CROWD_PUSH_MONSTER, CROWD_PUSH)
         push_x = -gx[dcx, dcy] * coef
         push_y = -gy[dcx, dcy] * coef
+        # Poussée plafonnée : sinon, dans une mêlée tassée, elle fait sauter les monstres par-dessus la ligne
+        pn = np.hypot(push_x, push_y)
+        cap = np.minimum(1.0, CROWD_PUSH_MAX / (pn + 1e-9))
+        push_x *= cap
+        push_y *= cap
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
@@ -525,9 +549,33 @@ class World:
         nx = np.clip(nx, 2, W - 2)
         ny = np.clip(ny, 2, H - 2)
         flying = KIND_STATS[kind[act], FLY] > 0
-        hit_wall = self.blocked[(nx // CELL).astype(np.int64), (ny // CELL).astype(np.int64)] & ~flying
-        nx = np.where(hit_wall, x[act], nx)
-        ny = np.where(hit_wall, y[act], ny)
+        # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
+        occ = self._occupancy()
+        ground_mon = (self.team[act] == 1) & ~flying
+        ox0, oy0 = x[act], y[act]
+
+        def blocked_at(px, py):
+            wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
+            line = occ[_occ_index(px, py)] & ground_mon
+            return (wall | line) & ~flying
+
+        # Qui est déjà « dans le mur » (un soldat a bougé sur lui) en est éjecté à reculons, à l'opposé du flux qui
+        # le mène aux soldats : il ressort du côté d'où il vient, jamais de l'autre côté de la ligne.
+        inside = occ[_occ_index(ox0, oy0)] & ground_mon
+        if inside.any():
+            fx, fy = _sample(self.fdx, self.fdy, ox0[inside], oy0[inside])
+            nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, W - 2)
+            ny[inside] = np.clip(oy0[inside] - fy * EJECT_SPEED * dt, 2, H - 2)
+        stop = blocked_at(nx, ny) & ~inside
+        wall_in = inside & self.blocked[(nx // CELL).astype(np.int64), (ny // CELL).astype(np.int64)]
+        nx = np.where(wall_in, ox0, nx)
+        ny = np.where(wall_in, oy0, ny)
+        if stop.any():
+            # Glissement : on garde le déplacement en x seul, sinon en y seul, sinon on reste sur place
+            only_x = stop & ~blocked_at(nx, oy0)
+            only_y = stop & ~only_x & ~blocked_at(ox0, ny)
+            nx = np.where(stop & ~only_x, ox0, nx)
+            ny = np.where(stop & ~only_y, oy0, ny)
         x[act], y[act] = nx, ny
 
         # --- 6. Arrivées au QG : monstres = fuite (on compte), soldats en déroute = retour au dépôt
@@ -550,6 +598,21 @@ class World:
 
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
+
+    def _occupancy(self) -> np.ndarray:
+        """Grille fine (OCELL px) des cases occupées par un soldat qui tient la ligne : un disque de rayon BLOCK_R
+        autour de chacun. Avec 16 px entre soldats, les disques se chevauchent : la ligne est un mur continu.
+
+        La grille a une bordure de _BR cases (pas de débordement possible) et s'écrit « à plat » : une seule
+        addition d'indices par case du disque, sans np.clip (coûteux appelé des dizaines de fois par pas)."""
+        occ = np.zeros((OCOLS + 2 * _BR) * (OROWS + 2 * _BR), dtype=bool)
+        sold = np.flatnonzero(self.alive & (self.team == 0))
+        hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+        if len(hold):
+            base = _occ_index(self.x[hold], self.y[hold])
+            for off in _DISC_FLAT:
+                occ[base + off] = True
+        return occ
 
     def _update_flow(self, sold: np.ndarray) -> None:
         """Recalcule la carte de la horde : elle vise le QG ET les soldats qui tiennent la ligne (la plus proche
@@ -626,7 +689,7 @@ class World:
                 diff = (want - self.reg_face[go] + math.pi) % (2 * math.pi) - math.pi
                 self.reg_face[go] += np.clip(diff, -TURN_RATE * dt, TURN_RATE * dt)
         # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
-        if self.tick % 10 == 0:
+        if self.tick % 5 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
             if len(s):
                 order = s[np.lexsort((self.slot[s], self.reg[s]))]

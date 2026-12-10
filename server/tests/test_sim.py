@@ -278,3 +278,40 @@ def test_smoothed_flow_never_points_into_a_wall():
     ni = np.clip(ci + np.round(w.fdx[moving]).astype(int), 0, w.blocked.shape[0] - 1)
     nj = np.clip(cj + np.round(w.fdy[moving]).astype(int), 0, w.blocked.shape[1] - 1)
     assert not w.blocked[ni, nj].any()
+
+
+def _hold_line(w: World, regs: list[int], ax, ay, bx, by) -> None:
+    _only_regiments(w, regs)
+    w.order_line(0, regs, ax, ay, bx, by)
+    for _ in range(60 * TICK_RATE):
+        w.step(DT)
+        if not w.reg_moving[regs].any():
+            break
+    for _ in range(4 * TICK_RATE):                 # les soldats rejoignent leur place
+        w.step(DT)
+
+
+def test_horde_does_not_pass_through_a_closed_line():
+    """Deux régiments côte à côte (tracé vertical de x=1500, face à l'est) ; 200 gobelins chargent de l'est.
+    Soldats invulnérables (pas de trou ouvert par un mort) : aucun monstre ne passe À TRAVERS la ligne, ni entre
+    les deux régiments ; seuls ceux qui contournent un bout de la ligne peuvent arriver derrière."""
+    w = World(Settings(monsters=0))
+    regs = [0, 1]
+    _hold_line(w, regs, 1500, 1100, 1500, 1900)
+    w.hp[w.alive & (w.team == 0)] = 1e9
+    rng = np.random.default_rng(3)
+    for _ in range(200):
+        w._spawn(1, GOBLIN, rng.uniform(1650, 1900), rng.uniform(1150, 1850))
+    mons = np.flatnonzero(w.alive & (w.team == 1))
+    behind = 0
+    flanker = np.zeros(len(mons), dtype=bool)      # passés par un bout de la ligne : attaque de flanc, permise
+    for _ in range(20 * TICK_RATE):
+        w.step(DT)
+        if (w.reg_state[regs] != REG_LINE).any():
+            break
+        flanker |= (w.y[mons] < 1090) | (w.y[mons] > 1910)
+        # Derrière le 2e rang (x = 1484) avec une marge : seul un monstre passé À TRAVERS la ligne peut y être
+        through = w.alive[mons] & ~flanker & (w.x[mons] < 1455)
+        behind = max(behind, int(through.sum()))
+    assert w.kills > 20                            # il y a bien eu combat
+    assert behind == 0
