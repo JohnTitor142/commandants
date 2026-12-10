@@ -673,11 +673,12 @@ function updateDeaths(t) {
   const v = view();
   let seen = 0;
   let seenX = 0;
+  const seenKind = new Array(8).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
     const x = g.x * scale;
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
-    if (inView(x, y, v)) { seen++; seenX += x; }
+    if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const s = spritePool.pop() || new Sprite();
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
@@ -689,7 +690,7 @@ function updateDeaths(t) {
     dying.push(d);
   }
   state.gone.length = 0;
-  if (seen) sound.deaths(seen, panOf(seenX / seen, v), nearness());
+  if (seen) sound.deaths(seenKind, panOf(seenX / seen, v), nearness());
   // Animation de mort ; les volants tombent (ils rapetissent en s'éteignant)
   for (let i = dying.length - 1; i >= 0; i--) {
     const d = dying[i];

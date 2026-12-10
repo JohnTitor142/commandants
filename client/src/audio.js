@@ -16,6 +16,12 @@ const DEFAULT_VOLUMES = { master: 0.8, music: 0.3, sfx: 0.7 };
 const MUSIC_URL = '/music/tactical-march.mp3';
 // Curseur -> gain : au carré, car l'oreille perçoit le volume de façon logarithmique (50 % du curseur = 25 % du gain)
 const gainOf = (v) => v * v;
+// Sons enregistrés (CC0, voir public/sfx/CREDITS.md) : famille -> nombre de variantes (/sfx/<famille><n>.mp3)
+const SFX = { swing: 3, clash: 5, spell: 2, human: 8, slime: 6, beast: 6, ogre: 5 };
+// Voix de mort de chaque type d'unité (0-3 soldats, 4 gelée, 5 gobelin, 6 orc, 7 dragonnet) : famille, hauteur
+const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['slime', 1], ['beast', 1.25],
+  ['ogre', 0.92], ['beast', 1.7]];
+const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 const MAX_VOICES = 10;     // effets simultanés au maximum
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
@@ -47,6 +53,7 @@ class Sound {
       this.sfxBus.connect(this.master);
       this.noise = this.makeNoise();
       this.startMusic();
+      this.loadSamples();
     }
     if (this.ctx.state !== 'running') this.ctx.resume();
     if (this.music?.paused) this.music.play().catch(() => {});
@@ -62,6 +69,32 @@ class Sound {
     this.ctx.createMediaElementSource(el).connect(this.musicGain).connect(this.master);
     this.music = el;
     el.play().catch(() => {});                       // refusé tant que l'utilisateur n'a pas cliqué : on réessaiera
+  }
+
+  /** Charge les sons enregistrés en tâche de fond ; en attendant (ou en cas d'échec), les sons synthétisés servent. */
+  loadSamples() {
+    this.bank = {};
+    for (const [name, n] of Object.entries(SFX)) {
+      for (let i = 1; i <= n; i++) {
+        fetch(`/sfx/${name}${i}.mp3`).then((r) => r.arrayBuffer()).then((b) => this.ctx.decodeAudioData(b))
+          .then((buf) => { (this.bank[name] ??= []).push(buf); })
+          .catch(() => { /* son absent : on garde la synthèse */ });
+      }
+    }
+  }
+
+  /** Joue une variante au hasard de la famille `name` ; false si elle n'est pas (encore) chargée. */
+  sample(dest, t, name, rate = 1, vol = 1) {
+    const set = this.bank?.[name];
+    if (!set?.length) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = set[Math.floor(Math.random() * set.length)];
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g).connect(dest);
+    src.start(t);
+    return true;
   }
 
   /** Règle un volume (`master`, `music` ou `sfx`, 0..1) et le mémorise. */
@@ -157,6 +190,9 @@ class Sound {
     const loud = Math.min(1, 0.45 + fighters / 120);           // une grosse mêlée : un peu plus fort, pas plus dense
     const dest = this.out(0.22 * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.6);
     if (!dest) return;
+    // Sons enregistrés : surtout des lames qui fendent l'air, parfois un choc de lames
+    if (Math.random() < 0.6 ? this.sample(dest, t, 'swing', jitter(0.12), 0.7)
+      : this.sample(dest, t, 'clash', jitter(0.1), 0.45)) return;
     const r = Math.random();
     if (r < 0.45) {                                             // coup sourd sur un bouclier de bois
       this.noiseBurst(dest, t, 0.09, 'lowpass', 380 + Math.random() * 260, 0.9);
@@ -203,19 +239,29 @@ class Sound {
     this.next.spell = t + 0.35 + Math.random() * 0.2;
     const dest = this.out(Math.min(0.6, 0.2 + n / 10) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
+    if (this.sample(dest, t, 'spell', jitter(0.08), 0.8)) return;
     this.tone(dest, t, 1400, 300, 0.35, 0.3, 'sine', 0.02);
     this.tone(dest, t + 0.02, 2100, 450, 0.3, 0.12, 'triangle', 0.02);
     this.noiseBurst(dest, t + 0.3, 0.25, 'lowpass', 1200, 0.35);   // éclat à l'arrivée
   }
 
-  /** `n` morts à l'écran (cris et chutes, pas plus de 4 par seconde). */
-  deaths(n, pan, near) {
+  /**
+   * Morts à l'écran : `counts[k]` = nombre d'unités de type k mortes depuis la dernière image. Une voix au plus
+   * toutes les 0,4 à 0,7 s, celle d'un type tiré au hasard parmi les morts (cri humain, gelée, gobelin, orc…).
+   */
+  deaths(counts, pan, near) {
+    const n = counts.reduce((a, b) => a + b, 0);
     if (!n || !this.ready) return;
     const t = this.ctx.currentTime;
     if (t < this.next.death) return;
     this.next.death = t + 0.4 + Math.random() * 0.3;
     const dest = this.out(Math.min(0.5, 0.15 + n / 20) * (0.35 + 0.65 * near), pan);
     if (!dest) return;
+    let pick = Math.random() * n;
+    let kind = 0;
+    while (pick >= counts[kind]) pick -= counts[kind++];
+    const [voice, pitch] = DEATH_VOICE[kind] ?? DEATH_VOICE[0];
+    if (this.sample(dest, t, voice, pitch * jitter(0.08), 0.9)) return;
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 800;
