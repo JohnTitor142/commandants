@@ -1,0 +1,104 @@
+// Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
+// 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
+// par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
+// commandants (les miens cerclés de blanc), mines, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
+
+const MONSTERS = new Set([4, 5, 6, 7]);
+const POS_SCALE = 8;                    // positions reçues en 1/8 de pixel (protocol.js)
+
+export class Minimap {
+  constructor(canvas, ownerColors) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.colors = ownerColors;
+    this.bg = null;
+    this.info = null;
+    this.last = 0;
+  }
+
+  /** Nouvelle carte (message hello) : fond dessiné une fois. */
+  setup(info) {
+    this.info = info;
+    const { width: w, height: h } = this.canvas;
+    const k = w / info.w;
+    const bg = document.createElement('canvas');
+    bg.width = w;
+    bg.height = h;
+    const g = bg.getContext('2d');
+    g.fillStyle = '#26301d';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#14110b';
+    for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
+    const [bx, by, br] = info.base;
+    g.fillStyle = '#6b6257';
+    g.beginPath();
+    g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#5c4a1c';
+    for (const [x, y] of info.deposits || []) g.fillRect(x * k - 2, y * k - 2, 4, 4);
+    this.bg = bg;
+  }
+
+  /** Redessine si le dernier dessin date de plus de `every` ms. view = [x0, y0, x1, y1] (monde). */
+  draw(now, state, mines, me, view, every = 120) {
+    if (!this.bg || now - this.last < every) return;
+    this.last = now;
+    const { ctx, canvas, info } = this;
+    const w = canvas.width;
+    const h = canvas.height;
+    const k = w / info.w;
+    ctx.drawImage(this.bg, 0, 0);
+    if (state?.synced) {
+      // Unités : un pixel chacune, dans une image (rapide) ; les monstres s'accumulent (densité visible)
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      const f = k / POS_SCALE;
+      for (let i = 0; i < state.cap; i++) {
+        if (!state.alive[i]) continue;
+        const px = (state.x[i] * f) | 0;
+        const py = (state.y[i] * f) | 0;
+        if (px < 0 || py < 0 || px >= w || py >= h) continue;
+        const o = (py * w + px) * 4;
+        if (MONSTERS.has(state.kind[i])) {
+          d[o] = Math.min(255, d[o] + 90);
+          d[o + 1] >>= 1;
+          d[o + 2] >>= 1;
+        } else {
+          d[o] = 200; d[o + 1] = 200; d[o + 2] = 185;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      // Régiments : carré à la couleur du commandant ; les miens cerclés de blanc ; en déroute : pâles
+      for (const r of state.regs) {
+        const x = r.cx * k;
+        const y = r.cy * k;
+        ctx.globalAlpha = r.state === 1 ? 0.45 : 1;
+        ctx.fillStyle = this.colors[r.owner] || '#ccc';
+        ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        if (r.owner === me) {
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Mines construites : losange à la couleur du propriétaire
+    (info.deposits || []).forEach(([x, y], i) => {
+      const o = mines?.[i]?.[0] ?? -1;
+      if (o < 0) return;
+      ctx.fillStyle = this.colors[o] || '#ccc';
+      ctx.beginPath();
+      ctx.moveTo(x * k, y * k - 4);
+      ctx.lineTo(x * k + 4, y * k);
+      ctx.lineTo(x * k, y * k + 4);
+      ctx.lineTo(x * k - 4, y * k);
+      ctx.fill();
+    });
+    // Cadre de la vue
+    const [x0, y0, x1, y1] = view;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x0 * k) + 0.5, Math.round(y0 * k) + 0.5, Math.round((x1 - x0) * k), Math.round((y1 - y0) * k));
+  }
+}

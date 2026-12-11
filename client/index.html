@@ -15,6 +15,7 @@
       <small id="income"></small></div>
     <div id="wave"></div>
     <div id="players"></div>
+    <button id="fullscreen-btn" title="Plein écran : la souris reste dans la fenêtre, le défilement au bord est fiable">⛶</button>
     <button id="menu-btn" title="Menu (Échap)">☰ Menu</button>
   </header>
   <div id="feed"></div>
@@ -23,6 +24,9 @@
 
   <!-- Barre de commandes du bas : sélection · recrutement · ordres -->
   <footer id="bottombar">
+    <section id="minimap-panel" title="Clic : aller à ce point · clic droit : y envoyer les régiments choisis">
+      <canvas id="minimap" width="180" height="120"></canvas>
+    </section>
     <section id="sel-panel">
       <h3>Sélection</h3>
       <div id="hud">—</div>
@@ -60,12 +64,17 @@
           <label>Musique <input type="range" min="0" max="100" data-vol="music"><span></span></label>
           <label>Effets <input type="range" min="0" max="100" data-vol="sfx"><span></span></label>
           <p class="small"><span id="snd-key">M</span> : couper / rétablir le son (<span id="snd"></span>)</p>
+          <h2 class="sub">Caméra</h2>
+          <label class="check"><input type="checkbox" id="edge-on"> Défilement au bord de l'écran</label>
+          <label>Vitesse <input type="range" min="10" max="200" step="10" id="edge-speed"><span></span></label>
+          <p class="small">Fiable en plein écran (⛶ en haut) : la souris ne sort plus de la fenêtre.</p>
         </section>
       </div>
       <details class="help"><summary>Commandes</summary>
         Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle<br>
         Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
-        Molette : zoom · clic molette glissé : caméra · Échap : désélectionner, puis menu<br>
+        Molette : zoom · clic molette glissé, flèches, bord de l'écran : caméra · Échap : désélectionner, puis menu<br>
+        Mini-carte : clic (ou glisser) = y aller · clic droit = y envoyer les régiments choisis<br>
         Les autres touches se règlent dans « Raccourcis clavier » ci-dessous.</details>
       <details class="help keybinds"><summary>Raccourcis clavier</summary>
         <p class="small">Cliquez sur une touche puis appuyez sur la nouvelle (Échap : annuler, Retour arrière :

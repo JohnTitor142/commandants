@@ -31,7 +31,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
   perpendiculaire : tracé gauche -> droite = face vers le haut) ; clic droit = avancer en gardant la largeur.
-  Caméra : clic molette glissé, flèches, molette = zoom, H. Touches réglables (C1). Panneau en bas à gauche.
+  Caméra : clic molette glissé, flèches, bord de l'écran, mini-carte, molette = zoom, H. Touches réglables (C1). Panneau en bas à gauche.
 - Le régiment marche EN BLOC (80 % de la vitesse du plus lent, pivote à 1,5 rad/s), prend orientation et largeur à
   l'arrivée. Un régiment débandé DISPARAÎT quand ses fuyards sont rentrés (plus de renfort gratuit).
 - Étape 1c : 64 places de régiments (`REG_EMPTY` = libre ; protocole : id en tête, 19 o, seuls les existants),
@@ -138,6 +138,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `localStorage['commandants.keybinds']`, compte = colonne `keybinds` (JSON, ajoutée au démarrage aux bases
   anciennes) via `GET /api/me` / `PUT /api/keybinds` (forme validée par `models.Keybinds`) ; un nouveau compte
   adopte les réglages de l'invité. Menu : section « Raccourcis clavier ». Caméra : flèches seules (ZQSD libéré).
+- CAMÉRA (étape C2, 12/12/2026) : `client/src/camera.js` (pur, testé : `test/camera.test.mjs`) : défilement au bord
+  (8 px, réglable au menu : activé + vitesse, `localStorage['commandants.camera']`), limites (la carte ne sort pas
+  de l'écran au-delà de 160 px), plein écran (bouton ⛶ + action `fullscreen`, F11). `client/src/minimap.js` :
+  mini-carte 180 x 120 dans la barre du bas, redessinée ~8 fois/s (monstres en rouge selon la densité, soldats,
+  régiments aux couleurs des commandants, les miens cerclés de blanc, mines, cadre de la vue) ; clic / glisser =
+  centrer, clic droit = message `line` à longueur nulle (avancer) pour la sélection. Pas encore : pings alliés,
+  héros (à ajouter en H2).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

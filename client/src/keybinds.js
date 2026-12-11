@@ -20,6 +20,7 @@ export const ACTIONS = [
   { id: 'selectAll', label: 'Choisir tous mes régiments', keys: ['Ctrl+KeyA'], mnemonic: true },
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
+  { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
 ];
 const BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 // Touches réservées : jamais réglables (Échap = annuler / menu ; modificateurs seuls)

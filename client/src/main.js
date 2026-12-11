@@ -1,7 +1,7 @@
 // Étape 1a : on prend un des 4 commandants et on commande ses régiments « à la Total War ».
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
-//   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
+//   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ACTIONS, actionFor, comboOf, conflicts, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
@@ -15,6 +15,8 @@ import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
+import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
+import { Minimap } from './minimap.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
@@ -100,6 +102,7 @@ function setup(h) {
     unitsLayer.addChild(s);
   }
   drawMap(h);
+  minimap.setup(h);
   setupCorpses(h);
   fitCamera();
   buildEco();
@@ -121,11 +124,15 @@ function joinGame() {
 
 // --- Caméra
 const cam = { x: 0, y: 0, z: 0.25 };
+// Hauteurs des barres du haut et du bas (zone visible de la carte entre les deux), relues au redimensionnement
+let barsCache = null;
+const bars = () => (barsCache ||= [document.getElementById('topbar').offsetHeight,
+  document.getElementById('bottombar').offsetHeight]);
+window.addEventListener('resize', () => { barsCache = null; });
 function fitCamera() {
   if (!info) return;
   // la carte tient entre la barre du haut et la barre de commandes du bas
-  const top = document.getElementById('topbar').offsetHeight;
-  const bottom = document.getElementById('bottombar').offsetHeight;
+  const [top, bottom] = bars();
   const h = app.screen.height - top - bottom;
   cam.z = Math.min(app.screen.width / info.w, h / info.h) * 0.98;
   cam.x = (app.screen.width - info.w * cam.z) / 2;
@@ -142,6 +149,62 @@ app.canvas.addEventListener('wheel', (e) => {
   cam.z = z;
 }, { passive: false });
 app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Défilement au bord (étape C2) : réglages du menu, gardés dans ce navigateur
+const CAM_KEY = 'commandants.camera';
+const camOpts = { edge: true, speed: 1, ...JSON.parse(localStorage.getItem(CAM_KEY) || '{}') };
+const mouse = { x: -1, y: -1 };                    // -1 = hors de la fenêtre
+window.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+document.documentElement.addEventListener('pointerleave', () => { mouse.x = mouse.y = -1; });
+window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
+{
+  const on = document.getElementById('edge-on');
+  const speed = document.getElementById('edge-speed');
+  const show = () => { speed.nextElementSibling.textContent = `${Math.round(camOpts.speed * 100)} %`; speed.disabled = !camOpts.edge; };
+  const save = () => { localStorage.setItem(CAM_KEY, JSON.stringify(camOpts)); show(); };
+  on.checked = camOpts.edge;
+  speed.value = Math.round(camOpts.speed * 100);
+  on.addEventListener('change', () => { camOpts.edge = on.checked; save(); });
+  speed.addEventListener('input', () => { camOpts.speed = speed.value / 100; save(); });
+  show();
+}
+
+// Plein écran : la souris ne peut plus sortir de la fenêtre, le défilement au bord devient fiable
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+document.getElementById('fullscreen-btn').addEventListener('click', toggleFullscreen);
+
+// Mini-carte : clic gauche (ou glisser) = centrer la caméra ; clic droit = envoyer les régiments choisis
+const minimapEl = document.getElementById('minimap');
+const minimap = new Minimap(minimapEl, OWNER_COLORS);
+let miniDrag = false;
+function miniPoint(e) {
+  const r = minimapEl.getBoundingClientRect();
+  return miniToWorld(e.clientX - r.left, e.clientY - r.top, r.width, r.height, info.w, info.h);
+}
+minimapEl.addEventListener('contextmenu', (e) => e.preventDefault());
+minimapEl.addEventListener('pointerdown', (e) => {
+  if (!info) return;
+  e.preventDefault();
+  const [wx, wy] = miniPoint(e);
+  if (e.button === 0) {
+    miniDrag = true;
+    minimapEl.setPointerCapture(e.pointerId);
+    const [top, bottom] = bars();
+    centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
+  } else if (e.button === 2 && selected.size && me !== null) {
+    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy });   // = clic droit : avancer
+  }
+});
+minimapEl.addEventListener('pointermove', (e) => {
+  if (!miniDrag) return;
+  const [wx, wy] = miniPoint(e);
+  const [top, bottom] = bars();
+  centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
+});
+minimapEl.addEventListener('pointerup', () => { miniDrag = false; });
 
 // --- Souris : gauche = sélection, droit = ordre, molette (bouton du milieu) = déplacer la caméra
 let pan = null;
@@ -302,6 +365,7 @@ window.addEventListener('keydown', (e) => {
   if (act === 'sound') sound.toggle();
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
+  else if (act === 'fullscreen') toggleFullscreen();
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
   }
@@ -923,6 +987,15 @@ app.ticker.add((ticker) => {
   if (held(binds, 'camRight', pressed)) cam.x -= step;
   if (held(binds, 'camUp', pressed)) cam.y += step;
   if (held(binds, 'camDown', pressed)) cam.y -= step;
+  const [top, bottom] = bars();
+  if (camOpts.edge && menuEl.hidden && !pan && !miniDrag) {
+    const [dx, dy] = edgeDir(mouse.x, mouse.y, app.screen.width, app.screen.height);
+    const edgeStep = (EDGE_SPEED * camOpts.speed * ticker.deltaMS) / 1000;
+    cam.x -= dx * edgeStep;
+    cam.y -= dy * edgeStep;
+  }
+  if (info) clampCamera(cam, app.screen.width, app.screen.height, top, bottom, info.w, info.h);
+  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom));
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   updateHud(now);
