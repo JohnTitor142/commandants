@@ -15,6 +15,6 @@ export default defineConfig({
   build: {
     target: 'es2022',                // « await » au niveau du module (initialisation de PixiJS)
     chunkSizeWarningLimit: 2000,
-    rollupOptions: { input: { main: 'index.html', bench: 'bench.html' } },
+    rollupOptions: { input: { main: 'index.html', bench: 'bench.html', editor: 'editor.html' } },
   },
 });

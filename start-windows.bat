@@ -38,7 +38,7 @@ if not exist "client\node_modules" (
 )
 
 echo Demarrage du serveur (port 8100) et du client (port 5174)...
-start "Commandants - serveur" /d "%~dp0server" cmd /k ".venv\Scripts\python.exe -m uvicorn app.main:app --port 8100"
+start "Commandants - serveur" /d "%~dp0server" cmd /k "set MAP_EDITOR_SAVE=1&& .venv\Scripts\python.exe -m uvicorn app.main:app --port 8100"
 start "Commandants - client" /d "%~dp0client" cmd /k "npm run dev"
 
 timeout /t 8 >nul

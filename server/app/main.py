@@ -18,6 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
+from .content.maps import DEFAULT_MAP, catalog, parse, path_for
 from .models import (
     AuthMsg,
     BuildMsg,
@@ -36,7 +37,7 @@ from .models import (
     client_msg,
 )
 from .seats import Seats
-from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World
+from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview
 
 log = logging.getLogger("commandants")
 
@@ -371,3 +372,51 @@ async def broadcast_players() -> None:
             await asyncio.wait_for(ws.send_text(payload), SEND_TIMEOUT)
         except Exception:
             log.debug("envoi impossible", exc_info=True)
+
+
+# ---------------------------------------------------------------- éditeur de cartes (page /editor.html du client)
+def _can_save() -> bool:
+    """Enregistrer une carte écrit dans app/maps/ : réservé au serveur local (MAP_EDITOR_SAVE=1). En ligne, l'éditeur
+    propose de télécharger le fichier JSON (à ajouter au dépôt pour qu'il soit déployé)."""
+    return os.environ.get("MAP_EDITOR_SAVE") == "1"
+
+
+@app.get("/api/maps")
+def list_maps() -> dict:
+    return {"maps": catalog(), "can_save": _can_save()}
+
+
+@app.get("/api/maps/{map_id}")
+def get_map(map_id: str) -> dict:
+    try:
+        path = path_for(map_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    if not path.is_file():
+        raise HTTPException(404, "carte inconnue")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.post("/api/maps/check")
+def check_map(data: dict) -> dict:
+    """Vérifie une carte en cours d'édition : erreurs bloquantes, avertissements et places des commandants."""
+    try:
+        m = parse("brouillon", data)
+    except (ValueError, TypeError, AttributeError) as e:
+        return {"ok": False, "errors": str(e).split(" ; "), "warnings": [], "places": []}
+    return {"ok": True, "errors": [], **map_preview(m)}
+
+
+@app.put("/api/maps/{map_id}")
+def save_map(map_id: str, data: dict) -> dict:
+    if not _can_save():
+        raise HTTPException(403, "Enregistrement désactivé sur ce serveur : téléchargez le fichier JSON")
+    if map_id == DEFAULT_MAP:
+        raise HTTPException(400, "la carte classique ne se remplace pas : choisissez un autre nom")
+    try:
+        path = path_for(map_id)
+        parse(map_id, data)
+    except (ValueError, TypeError, AttributeError) as e:
+        raise HTTPException(400, str(e)) from None
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return {"ok": True, "id": map_id}

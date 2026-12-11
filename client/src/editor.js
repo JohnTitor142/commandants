@@ -1,0 +1,515 @@
+// Éditeur de cartes (editor.html) : on dessine la carte à la souris, le serveur la vérifie en direct
+// (POST /api/maps/check : erreurs, avertissements et places des commandants), puis on télécharge le fichier JSON
+// (à mettre dans server/app/maps/) ou, sur un serveur local lancé avec MAP_EDITOR_SAVE=1, on l'enregistre directement.
+import { OWNER_COLORS } from './atlas.js';
+import {
+  BASE_R, emptyMap, fromJSON, H, hitTest, itemPos, mapId, normRect, placeItem, removeItem, sectorEdges, snap,
+  toJSON, W,
+} from './mapedit.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
+
+const TOOLS = [
+  { id: 'move', key: 'KeyV', label: 'Déplacer (V)', hint: 'Glisser un élément pour le déplacer ; clic droit : supprimer ; Suppr : supprimer la sélection ; Ctrl+Z : annuler.' },
+  { id: 'base', key: 'KeyQ', label: 'QG (Q)', hint: 'Cliquer pour placer le QG (un seul).' },
+  { id: 'obstacle', key: 'KeyO', label: 'Obstacle (O)', hint: 'Glisser pour tracer une forêt ou un rocher (rectangle infranchissable).' },
+  { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or (valeur réglable une fois sélectionné)." },
+  { id: 'spawn', key: 'KeyA', label: 'Arrivée horde (A)', hint: 'Cliquer pour poser un point d’arrivée de la horde (au bord, loin du QG).' },
+];
+
+let map = emptyMap();
+let fileId = mapId(map.name);
+let idTouched = false;                 // l'identifiant de fichier suit le nom tant qu'on ne l'a pas changé à la main
+let tool = 'move';
+let sel = null;                        // { kind, i } : élément sélectionné
+let drag = null;                       // déplacement ou tracé en cours
+let undo = [];
+let check = { ok: true, errors: [], warnings: [], places: [] };
+let checkSeq = 0;
+let canSave = false;
+let lastGold = 3;
+let view = { s: 0.25 };                // échelle terrain -> pixels CSS du canevas
+
+// ------------------------------------------------------------------ modifications
+function commit(next, keepSel = true) {
+  undo.push(map);
+  if (undo.length > 100) undo.shift();
+  map = next;
+  if (!keepSel) sel = null;
+  changed();
+}
+
+function changed() {
+  renderProps();
+  draw();
+  scheduleCheck();
+}
+
+function setMap(next, id) {
+  map = next;
+  fileId = id ?? mapId(next.name);
+  idTouched = id !== undefined;
+  sel = null;
+  undo = [];
+  syncForm();
+  changed();
+}
+
+// ------------------------------------------------------------------ vérification par le serveur
+let checkTimer = 0;
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(runCheck, 200);
+}
+
+async function runCheck() {
+  const seq = ++checkSeq;
+  try {
+    const r = await fetch('/api/maps/check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(map),
+    });
+    const data = await r.json();
+    if (seq !== checkSeq) return;                       // une vérification plus récente est partie
+    check = r.ok ? data : { ok: false, errors: ['réponse inattendue du serveur'], warnings: [], places: [] };
+  } catch {
+    if (seq !== checkSeq) return;
+    check = { ok: false, errors: ['serveur injoignable : la carte ne peut pas être vérifiée'], warnings: [], places: [] };
+  }
+  renderStatus();
+  draw();
+}
+
+function renderStatus() {
+  const lines = [];
+  if (check.ok && !check.warnings.length) lines.push('<div class="ok">✔ Carte jouable</div>');
+  else if (check.ok) lines.push('<div class="ok">✔ Carte jouable, mais :</div>');
+  for (const e of check.errors) lines.push(`<div class="err">✖ ${escape(e)}</div>`);
+  for (const w of check.warnings) lines.push(`<div class="warn">⚠ ${escape(w)}</div>`);
+  $('status').innerHTML = lines.join('');
+  $('save').disabled = !check.ok;
+}
+
+function escape(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// ------------------------------------------------------------------ panneaux
+function renderTools() {
+  $('tools').innerHTML = TOOLS.map((t) => `<button data-tool="${t.id}" class="${t.id === tool ? 'on' : ''}">${t.label}</button>`).join('');
+  $('hint').textContent = TOOLS.find((t) => t.id === tool).hint;
+}
+
+function setTool(id) {
+  tool = id;
+  drag = null;
+  renderTools();
+  draw();
+}
+
+function num(id, label, value, step = 20) {
+  return `<label>${label} <input data-f="${id}" type="number" step="${step}" value="${value}" /></label>`;
+}
+
+function renderProps() {
+  const el = $('props');
+  if (!sel) { el.innerHTML = ''; return; }
+  if (sel.kind === 'base') {
+    el.innerHTML = `<b>QG</b><div class="grid">${num('x', 'x', map.base[0])}${num('y', 'y', map.base[1])}</div>`;
+  } else if (sel.kind === 'obstacle') {
+    const [x, y, w, h] = map.obstacles[sel.i];
+    el.innerHTML = `<b>Obstacle ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
+      + `${num('w', 'largeur', w)}${num('h', 'hauteur', h)}</div>`;
+  } else if (sel.kind === 'deposit') {
+    const [x, y, g] = map.deposits[sel.i];
+    el.innerHTML = `<b>Gisement ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}</div>`
+      + `${num('g', 'or par seconde (1,5 près du QG, 3 au milieu, 5 loin)', g, 0.5)}`;
+  } else {
+    const [x, y, dx, dy] = map.spawns[sel.i];
+    el.innerHTML = `<b>Arrivée de la horde ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
+      + `${num('dx', 'écart en x', dx)}${num('dy', 'écart en y', dy)}</div>`;
+  }
+  el.insertAdjacentHTML('beforeend', '<button data-act="del">Supprimer</button>');
+  if (sel.kind === 'base') el.lastChild.remove();
+}
+
+$('props').addEventListener('change', (e) => {
+  const f = e.target.dataset.f;
+  const v = Number(e.target.value);
+  if (!f || !sel || !Number.isFinite(v)) return;
+  const m = structuredClone(map);
+  const idx = { x: 0, y: 1, w: 2, h: 3, g: 2, dx: 2, dy: 3 }[f];
+  const row = sel.kind === 'base' ? m.base : m[{ obstacle: 'obstacles', deposit: 'deposits', spawn: 'spawns' }[sel.kind]][sel.i];
+  row[idx] = f === 'g' ? Math.max(0.5, v) : Math.max(0, Math.round(v));
+  if (f === 'g') lastGold = row[idx];
+  commit(m);
+});
+$('props').addEventListener('click', (e) => {
+  if (e.target.dataset.act === 'del') commit(removeItem(map, sel), false);
+});
+
+function syncForm() {
+  $('name').value = map.name;
+  $('desc').value = map.desc;
+  $('mapid').value = fileId;
+  $('facing').value = map.sectors.facing;
+  $('arc').value = map.sectors.arc;
+  $('ellipse').checked = !!map.sectors.ellipse;
+  $('fan').value = map.sectors.fan;
+}
+
+function formChanged(e) {
+  const m = structuredClone(map);
+  m.name = $('name').value;
+  m.desc = $('desc').value;
+  const num = (id, def) => (Number.isFinite(Number($(id).value)) && $(id).value !== '' ? Number($(id).value) : def);
+  m.sectors = {
+    facing: num('facing', 0), arc: num('arc', 360), ellipse: $('ellipse').checked, fan: num('fan', 1),
+  };
+  if (e.target.id === 'mapid') { idTouched = true; fileId = $('mapid').value; }
+  if (e.target.id === 'name' && !idTouched) { fileId = mapId(m.name); $('mapid').value = fileId; }
+  // Les frappes dans le nom ou la description ne remplissent pas la pile d'annulation lettre par lettre.
+  if (e.type === 'change' || ['facing', 'arc', 'ellipse', 'fan'].includes(e.target.id)) commit(m);
+  else { map = m; scheduleCheck(); }
+}
+for (const id of ['name', 'desc', 'mapid', 'facing', 'arc', 'ellipse', 'fan']) {
+  $(id).addEventListener('input', formChanged);
+}
+
+// ------------------------------------------------------------------ souris
+function toMap(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) / view.s, (e.clientY - r.top) / view.s];
+}
+
+function defaultSpread(x, y) {
+  const edgeX = Math.min(x, W - x), edgeY = Math.min(y, H - y);
+  if (edgeY < 300 && edgeY <= edgeX) return [360, 40];       // bord haut ou bas : bouffée étalée en largeur
+  if (edgeX < 300) return [40, 360];                          // bord gauche ou droit : étalée en hauteur
+  return [200, 200];
+}
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  const [x, y] = toMap(e);
+  if (e.button === 2) {                                       // clic droit : supprimer ce qui est sous la souris
+    const hit = hitTest(map, x, y);
+    if (hit && hit.kind !== 'base') commit(removeItem(map, hit), false);
+    return;
+  }
+  if (e.button !== 0) return;
+  canvas.setPointerCapture(e.pointerId);
+  if (tool === 'move') {
+    sel = hitTest(map, x, y);
+    if (sel) {
+      const [px, py] = itemPos(map, sel);
+      drag = { kind: 'move', ox: px - x, oy: py - y, start: map, moved: false };
+    }
+    renderProps();
+    draw();
+  } else if (tool === 'base') {
+    commit(placeItem(map, { kind: 'base', i: 0 }, x, y));
+    sel = { kind: 'base', i: 0 };
+    changed();
+  } else if (tool === 'obstacle') {
+    drag = { kind: 'rect', x0: x, y0: y, x1: x, y1: y };
+  } else if (tool === 'deposit') {
+    const m = structuredClone(map);
+    m.deposits.push([snap(x), snap(y), lastGold]);
+    sel = { kind: 'deposit', i: m.deposits.length - 1 };
+    commit(m);
+  } else if (tool === 'spawn') {
+    const m = structuredClone(map);
+    m.spawns.push([snap(x), snap(y), ...defaultSpread(x, y)]);
+    sel = { kind: 'spawn', i: m.spawns.length - 1 };
+    commit(m);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const [x, y] = toMap(e);
+  $('coords').textContent = `x ${Math.round(x)} · y ${Math.round(y)}`;
+  if (!drag) return;
+  if (drag.kind === 'move') {
+    map = placeItem(map, sel, x + drag.ox, y + drag.oy);
+    drag.moved = true;
+    renderProps();
+  } else {
+    drag.x1 = x;
+    drag.y1 = y;
+  }
+  draw();
+});
+
+canvas.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (d.kind === 'move' && d.moved) {
+    undo.push(d.start);
+    changed();
+  } else if (d.kind === 'rect') {
+    const r = normRect(d.x0, d.y0, d.x1, d.y1);
+    if (r[2] >= 20 && r[3] >= 20) {
+      const m = structuredClone(map);
+      m.obstacles.push(r);
+      sel = { kind: 'obstacle', i: m.obstacles.length - 1 };
+      commit(m);
+    } else {
+      draw();
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+    if (undo.length) { map = undo.pop(); sel = null; syncForm(); changed(); }
+    e.preventDefault();
+    return;
+  }
+  if ((e.code === 'Delete' || e.code === 'Backspace') && sel) {
+    commit(removeItem(map, sel), false);
+    return;
+  }
+  if (e.code === 'Escape') { sel = null; drag = null; changed(); return; }
+  const t = TOOLS.find((x) => x.key === e.code);
+  if (t && !e.ctrlKey && !e.metaKey) setTool(t.id);
+});
+
+$('tools').addEventListener('click', (e) => {
+  if (e.target.dataset.tool) setTool(e.target.dataset.tool);
+});
+
+// ------------------------------------------------------------------ dessin
+function fit() {
+  const st = $('stage');
+  const s = Math.min((st.clientWidth - 20) / W, (st.clientHeight - 30) / H);
+  view.s = s;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = `${Math.round(W * s)}px`;
+  canvas.style.height = `${Math.round(H * s)}px`;
+  canvas.width = Math.round(W * s * dpr);
+  canvas.height = Math.round(H * s * dpr);
+  draw();
+}
+
+function alpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const s = view.s * dpr;
+  const px = 1 / view.s;                                      // 1 pixel à l'écran, en unités du terrain
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+  ctx.fillStyle = '#3a5a30';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = px;
+  for (let x = 400; x < W; x += 400) line(x, 0, x, H);
+  for (let y = 400; y < H; y += 400) line(0, y, W, y);
+
+  const [bx, by] = map.base;
+  // Secteurs des commandants (part de l'arc autour du QG)
+  const edges = sectorEdges(map.sectors);
+  const k = map.sectors.ellipse ? 1.6 : 1;
+  for (let o = 0; o < 4; o++) {
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale(1, k);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 1150, edges[o], edges[o + 1]);
+    ctx.closePath();
+    ctx.restore();
+    ctx.fillStyle = alpha(OWNER_COLORS[o], 0.13);
+    ctx.fill();
+  }
+  // Distances minimales : obstacles à 400 px du QG, arrivées à 1 000 px
+  ctx.setLineDash([12 * px, 10 * px]);
+  ctx.lineWidth = 1.5 * px;
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  circle(bx, by, 400, false, true);
+  ctx.strokeStyle = 'rgba(248,113,113,0.45)';
+  circle(bx, by, 1000, false, true);
+  ctx.setLineDash([]);
+
+  // Obstacles
+  map.obstacles.forEach(([x, y, w, h], i) => {
+    ctx.fillStyle = '#1d3019';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = isSel('obstacle', i) ? '#fde047' : '#0e180c';
+    ctx.lineWidth = (isSel('obstacle', i) ? 3 : 1.5) * px;
+    ctx.strokeRect(x, y, w, h);
+  });
+
+  // Arrivées de la horde : zone de dispersion, ligne vers le QG
+  map.spawns.forEach(([x, y, dx, dy], i) => {
+    ctx.fillStyle = 'rgba(220,38,38,0.18)';
+    ctx.fillRect(x - dx, y - 2 * dy, 2 * dx, 4 * dy);
+    ctx.setLineDash([20 * px, 14 * px]);
+    ctx.strokeStyle = 'rgba(248,113,113,0.5)';
+    ctx.lineWidth = 1.5 * px;
+    line(x, y, bx, by);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#b91c1c';
+    circle(x, y, 9 * px + 20, true);
+    ctx.strokeStyle = isSel('spawn', i) ? '#fde047' : '#450a0a';
+    ctx.lineWidth = (isSel('spawn', i) ? 3 : 1.5) * px;
+    circle(x, y, 9 * px + 20, false, true);
+    label(`☠ ${i}`, x, y - 14 * px - 30, '#fecaca', px);
+  });
+
+  // Gisements d'or
+  map.deposits.forEach(([x, y, g], i) => {
+    ctx.fillStyle = '#ca8a04';
+    circle(x, y, 6 * px + 24, true);
+    ctx.strokeStyle = isSel('deposit', i) ? '#fde047' : '#713f12';
+    ctx.lineWidth = (isSel('deposit', i) ? 3 : 1.5) * px;
+    circle(x, y, 6 * px + 24, false, true);
+    label(String(g).replace('.', ','), x, y + 14 * px + 34, '#fde68a', px);
+  });
+
+  // Places des commandants calculées par le serveur (ligne de départ, casernes, héros)
+  for (const p of check.places) {
+    const c = OWNER_COLORS[p.owner];
+    ctx.fillStyle = c;
+    if (p.kind === 'ligne') {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.face + Math.PI / 2);
+      ctx.fillRect(-80, -22, 160, 44);
+      ctx.restore();
+    } else if (p.kind === 'caserne') {
+      ctx.fillRect(p.x - 26, p.y - 26, 52, 52);
+    } else {
+      circle(p.x, p.y, 34, true);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2 * px;
+      circle(p.x, p.y, 34, false, true);
+    }
+  }
+
+  // QG
+  ctx.fillStyle = '#6b4f2a';
+  circle(bx, by, BASE_R, true);
+  ctx.strokeStyle = isSel('base', 0) ? '#fde047' : '#2b1d0e';
+  ctx.lineWidth = 3 * px;
+  circle(bx, by, BASE_R, false, true);
+  label('QG', bx, by + 6 * px, '#fff', px, 16);
+
+  // Noms des commandants au bout de leur secteur
+  for (let o = 0; o < 4; o++) {
+    const a = (edges[o] + edges[o + 1]) / 2;
+    label(OWNER_NAMES[o], bx + 1250 * Math.cos(a), by + 1250 * Math.sin(a) * k, OWNER_COLORS[o], px, 15);
+  }
+
+  if (drag?.kind === 'rect') {
+    const [x, y, w, h] = normRect(drag.x0, drag.y0, drag.x1, drag.y1);
+    ctx.fillStyle = 'rgba(29,48,25,0.7)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2 * px;
+    ctx.strokeRect(x, y, w, h);
+  }
+}
+
+function isSel(kind, i) {
+  return sel && sel.kind === kind && sel.i === i;
+}
+
+function line(x0, y0, x1, y1) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+function circle(x, y, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+
+function label(text, x, y, color, px, size = 12) {
+  ctx.font = `bold ${size * px}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 3 * px;
+  ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+// ------------------------------------------------------------------ fichiers
+$('new').addEventListener('click', () => {
+  if (undo.length && !confirm('Abandonner la carte en cours ?')) return;
+  setMap(emptyMap());
+});
+
+$('open').addEventListener('change', async (e) => {
+  const id = e.target.value;
+  e.target.value = '';
+  if (!id || (undo.length && !confirm('Abandonner la carte en cours ?'))) return;
+  const r = await fetch(`/api/maps/${id}`);
+  if (r.ok) setMap(fromJSON(await r.text()), id);
+});
+
+$('load-file').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    setMap(fromJSON(await f.text()), mapId(f.name.replace(/\.json$/i, '')));
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$('download').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([toJSON(map)], { type: 'application/json' }));
+  a.download = `${mapId(fileId)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  $('saved').textContent = `Fichier ${a.download} téléchargé : mettez-le dans server/app/maps/ puis poussez-le pour `
+    + "qu'il apparaisse dans le salon.";
+});
+
+$('save').addEventListener('click', async () => {
+  const id = mapId(fileId);
+  const r = await fetch(`/api/maps/${id}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: toJSON(map),
+  });
+  const data = await r.json().catch(() => ({}));
+  $('saved').textContent = r.ok
+    ? `Enregistrée sous server/app/maps/${id}.json : elle est au choix dans le salon.`
+    : `Échec : ${data.detail ?? r.status}`;
+  if (r.ok) loadCatalog();
+});
+
+async function loadCatalog() {
+  try {
+    const data = await (await fetch('/api/maps')).json();
+    canSave = data.can_save;
+    $('save').hidden = !canSave;
+    $('open').innerHTML = '<option value="">Ouvrir une carte…</option>'
+      + data.maps.map((m) => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('');
+  } catch {
+    // serveur injoignable : le statut de vérification le dira
+  }
+}
+
+window.addEventListener('resize', fit);
+renderTools();
+syncForm();
+fit();
+changed();
+loadCatalog();
+window.__editor = { get map() { return map; }, get check() { return check; } };

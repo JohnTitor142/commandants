@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
-from .content.maps import CLASSIC, MapDef, catalog
+from .content.maps import CLASSIC, MapDef, catalog, reachable
 from .content.maps import load as load_map
 from .content.spells import Damage, Dash, Rally, SpellDef
 from .content.stats import Stat
@@ -506,6 +506,33 @@ def hero_spawn(owner: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
     l'extérieur. (x, y, orientation)."""
     ox, oy = m.out(m.angle((owner + 0.5) / OWNERS), 1.3)
     return m.base[0] + HERO_SPAWN_R * ox, m.base[1] + HERO_SPAWN_R * oy, math.atan2(oy, ox)
+
+
+def map_preview(m: MapDef) -> dict:
+    """Pour l'éditeur de cartes : où chaque commandant se tient sur la carte `m` (ligne de départ : 2 régiments de
+    tir puis 4 de mêlée, mêmes calculs qu'à la création du monde ; casernes ; héros) et les AVERTISSEMENTS (une place
+    hors du terrain ou dans un obstacle, une arrivée de la horde sans chemin vers le QG)."""
+    pts = []
+    for owner in range(OWNERS):
+        for i in range(2):
+            ang = m.angle((owner * 2 + i + 0.5) / (OWNERS * 2))
+            pts.append(("ligne", owner, *m.at(ang, 620.0, 1.6), m.face(ang)))
+        for i in range(4):
+            ang = m.angle((owner * 4 + i + 0.5) / (OWNERS * 4))
+            pts.append(("ligne", owner, *m.at(ang, 880.0, 1.6), m.face(ang)))
+        pts.append(("heros", owner, *hero_spawn(owner, m)))
+    pts += [("caserne", o, x, y, 0.0) for x, y, o, _ in _barracks(m)]
+    names = ("Bleu", "Rouge", "Vert", "Jaune")
+    warn = []
+    for kind, owner, x, y, _ in pts:
+        bad = not (40 <= x <= W - 40 and 40 <= y <= H - 40) or any(
+            ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.obstacles)
+        msg = f"commandant {names[owner]} : une place ({kind}) est hors du terrain ou dans un obstacle"
+        if bad and msg not in warn:
+            warn.append(msg)
+    warn += [f"arrivée {i} : aucun chemin à pied jusqu'au QG" for i, ok in enumerate(reachable(m)) if not ok]
+    return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
+                       for k, o, x, y, f in pts], "warnings": warn}
 
 
 def hero_respawn_delay(wave: int) -> float:

@@ -127,6 +127,8 @@ def validate(m: MapDef) -> list[str]:
     for i, (x, y, g) in enumerate(m.deposits):
         if g <= 0 or not (0 <= x <= W and 0 <= y <= H) or any(_inside(x, y, r) for r in m.obstacles):
             e.append(f"gisement {i} : hors du terrain, dans un obstacle ou sans or")
+    if len(m.obstacles) > 200 or len(m.spawns) > 32:
+        e.append("200 obstacles et 32 arrivées au plus")
     if len(m.deposits) > 64:
         e.append("64 gisements au plus")
     if not 0 < m.arc <= 2 * math.pi + 1e-6:
@@ -136,11 +138,41 @@ def validate(m: MapDef) -> list[str]:
     return e
 
 
+def reachable(m: MapDef, cell: int = 40) -> list[bool]:
+    """Pour chaque arrivée de la horde : un chemin à pied mène-t-il au QG (parcours en largeur sur une grille de
+    `cell` px où les obstacles bloquent) ? Sinon les monstres à pied resteraient coincés."""
+    gw, gh = W // cell, H // cell
+    blocked = [[False] * gw for _ in range(gh)]
+    for ox, oy, ow, oh in m.obstacles:
+        for gy in range(max(int(oy // cell), 0), min(int((oy + oh - 1) // cell) + 1, gh)):
+            for gx in range(max(int(ox // cell), 0), min(int((ox + ow - 1) // cell) + 1, gw)):
+                blocked[gy][gx] = True
+    start = (min(int(m.base[1] // cell), gh - 1), min(int(m.base[0] // cell), gw - 1))
+    seen = [[False] * gw for _ in range(gh)]
+    seen[start[0]][start[1]] = True
+    todo = [start]
+    while todo:
+        y, x = todo.pop()
+        for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+            if 0 <= ny < gh and 0 <= nx < gw and not seen[ny][nx] and not blocked[ny][nx]:
+                seen[ny][nx] = True
+                todo.append((ny, nx))
+    return [seen[min(int(y // cell), gh - 1)][min(int(x // cell), gw - 1)] for x, y, _, _ in m.spawns]
+
+
 def load(map_id: str) -> MapDef:
     path = MAPS_DIR / f"{map_id}.json"
     if not map_id.replace("-", "").replace("_", "").isalnum() or not path.is_file():
         raise ValueError(f"carte inconnue : {map_id!r}")
     return parse(map_id, json.loads(path.read_text(encoding="utf-8")))
+
+
+def path_for(map_id: str) -> Path:
+    """Fichier d'une carte ; ValueError si l'identifiant n'est pas sûr (minuscules, chiffres, - ou _)."""
+    if not map_id or len(map_id) > 32 or not all(c.islower() or c.isdigit() or c in "-_" for c in map_id) \
+            or not map_id.isascii():
+        raise ValueError("identifiant de carte : minuscules, chiffres, - ou _ (32 caractères au plus)")
+    return MAPS_DIR / f"{map_id}.json"
 
 
 def available() -> list[str]:

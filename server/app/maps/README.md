@@ -4,6 +4,15 @@ Une carte = **un fichier JSON** dans ce dossier. Le nom du fichier (sans `.json`
 est son identifiant. Toute carte valide apparaît d'elle-même dans le **salon** (boutons « Carte : … ») ; au serveur,
 la variable d'environnement `MAP` choisit celle du démarrage (défaut : `classique`).
 
+## Le plus simple : l'éditeur
+Page **/editor.html** du jeu (lien « Créer une carte… » dans le salon). On pose le QG, trace les obstacles, pose les
+gisements et les arrivées de la horde à la souris ; le serveur vérifie la carte en direct (erreurs en rouge,
+avertissements en orange : place d'un commandant dans un obstacle, arrivée sans chemin jusqu'au QG) et affiche où se
+tient chaque commandant (ligne de départ, casernes, héros).
+- **Serveur local** (`start-windows.bat`, ou `MAP_EDITOR_SAVE=1`) : bouton « Enregistrer sur le serveur » ; la carte
+  est écrite ici et apparaît aussitôt dans le salon.
+- **En ligne** : « Télécharger le JSON », puis mettre le fichier dans ce dossier et le pousser (git) pour le déployer.
+
 ## Le terrain
 - Taille fixe pour l'instant : **4 800 x 3 200 px**. Origine en haut à gauche, **x vers la droite, y vers le bas**.
 - Repères : un régiment fait ~160 px de large ; la ligne de départ est à 620 px (tireurs) et 880 px (mêlée) du QG.

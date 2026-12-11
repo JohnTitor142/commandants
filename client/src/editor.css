@@ -1,0 +1,26 @@
+/* Éditeur de cartes (editor.html) */
+body.editor { display: flex; overflow: hidden; }
+#side { width: 300px; flex: none; height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 10px 14px 20px;
+  background: var(--bg); border-right: 2px solid var(--edge); }
+#side h1 { font-size: 17px; margin: 2px 0 10px; color: var(--gold); }
+#side h2 { font-size: 13px; margin: 16px 0 6px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.04em; }
+#side label { display: block; margin: 6px 0; font-size: 12px; color: var(--dim); }
+#side label.check { display: flex; gap: 6px; align-items: center; }
+#side input:not([type=checkbox]):not([type=range]), #side textarea, #side select { display: block; width: 100%;
+  box-sizing: border-box; margin-top: 2px; padding: 4px 6px; font: inherit; font-size: 13px; color: var(--text);
+  background: #0b0a08; border: 1px solid var(--edge); border-radius: 4px; }
+#side input[type=range] { width: 100%; }
+#side .row { display: flex; gap: 6px; margin: 6px 0; }
+#side .row > * { flex: 1; }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.tools button.on { background: #5a4d38; border-color: var(--gold); color: #fff; }
+button.primary { border-color: var(--gold); }
+#props { margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--edge); border-radius: 4px; }
+#props:empty { display: none; }
+#props .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.status div { font-size: 12px; margin: 3px 0; }
+.status .ok { color: #4ade80; } .status .err { color: #f87171; } .status .warn { color: #fbbf24; }
+#stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; background: #0a0a0a; }
+#view { display: block; cursor: crosshair; box-shadow: 0 0 0 2px var(--edge); }
+#coords { position: absolute; right: 10px; bottom: 6px; }
+#side [hidden] { display: none !important; }

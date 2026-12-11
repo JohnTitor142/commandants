@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Commandants — éditeur de cartes</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <link rel="stylesheet" href="/src/editor.css" />
+</head>
+<body class="editor">
+  <aside id="side">
+    <h1>Éditeur de cartes</h1>
+    <div class="row">
+      <select id="open"><option value="">Ouvrir une carte…</option></select>
+      <button id="new" title="Repartir d'une carte vide">Nouvelle</button>
+    </div>
+    <div class="row">
+      <button id="load-file">Ouvrir un fichier…</button>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+    </div>
+
+    <h2>Outils</h2>
+    <div id="tools" class="tools"></div>
+    <p id="hint" class="small"></p>
+
+    <div id="props"></div>
+
+    <h2>Carte</h2>
+    <label>Nom <input id="name" maxlength="40" /></label>
+    <label>Description <textarea id="desc" maxlength="200" rows="2"></textarea></label>
+    <label>Fichier <input id="mapid" maxlength="32" /></label>
+
+    <h2>Secteurs des commandants</h2>
+    <label>Direction du milieu (°) <input id="facing" type="number" step="5" /></label>
+    <label>Ouverture de l'arc (°) <input id="arc" type="number" min="10" max="360" step="5" /></label>
+    <label class="check"><input id="ellipse" type="checkbox" /> Arc étiré en hauteur</label>
+    <label>Orientation des régiments <input id="fan" type="range" min="0" max="1" step="0.05" />
+      <span class="small">0 = tous vers la direction, 1 = chacun vers l'extérieur</span></label>
+
+    <h2>Vérification</h2>
+    <div id="status" class="status"></div>
+
+    <div class="row">
+      <button id="download" class="primary">Télécharger le JSON</button>
+      <button id="save" hidden>Enregistrer sur le serveur</button>
+    </div>
+    <p id="saved" class="small"></p>
+    <p class="small"><a href="/" target="_blank">Ouvrir le jeu</a> · format : server/app/maps/README.md</p>
+  </aside>
+  <main id="stage"><canvas id="view"></canvas><div id="coords" class="small"></div></main>
+  <script type="module" src="/src/editor.js"></script>
+</body>
+</html>

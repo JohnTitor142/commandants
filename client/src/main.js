@@ -614,6 +614,7 @@ function renderMapChoice(show) {
   el.dataset.sig = sig;
   el.innerHTML = `<span class="small">Carte :</span>${maps.map((m) => `<button data-map="${escape(m.id)}"
     class="${m.id === cur ? 'on' : ''}" title="${escape(m.desc)}" ${me === null ? 'disabled' : ''}>${escape(m.name)}</button>`).join('')}
+    <a class="small" href="/editor.html" target="_blank">Créer une carte…</a>
     <div class="small">${escape(maps.find((m) => m.id === cur)?.desc ?? '')}</div>`;
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.map !== cur) net.send({ t: 'map', map: b.dataset.map });

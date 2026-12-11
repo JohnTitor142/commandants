@@ -2,12 +2,13 @@
 le Carrefour met un commandant de chaque côté du QG et la horde arrive des 4 côtés ; changement de carte au salon."""
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
 import pytest
 
-from app.content.maps import CLASSIC, available, catalog, load, parse, validate
+from app.content.maps import CLASSIC, available, catalog, load, parse, path_for, reachable, validate
 from app.models import client_msg
 from app.sim import (
     BASE_X,
@@ -21,6 +22,7 @@ from app.sim import (
     World,
     _barracks,
     hero_spawn,
+    map_preview,
 )
 
 
@@ -119,3 +121,43 @@ def test_map_message_is_validated():
     for bad in ("", "../x", "A B", "x" * 40):
         with pytest.raises(ValueError):
             client_msg.validate_python({"t": "map", "map": bad})
+
+
+def test_preview_places_each_commander_and_warns_about_blocked_paths():
+    good = json.loads(path_for("carrefour").read_text(encoding="utf-8"))
+    p = map_preview(load("carrefour"))
+    assert p["warnings"] == []
+    lines = [q for q in p["places"] if q["kind"] == "ligne"]
+    assert len(lines) == 24 and {q["owner"] for q in lines} == {0, 1, 2, 3}
+    north = [q for q in lines if q["owner"] == 0]
+    assert all(q["y"] < 1600 for q in north)                      # Bleu au nord du QG
+    assert reachable(load("carrefour")) == [True] * 4
+    walled = parse("t", {**good, "obstacles": [*good["obstacles"], [800, 200, 3200, 80]]})  # arrivée nord murée
+    assert reachable(walled)[0] is False
+    assert any("aucun chemin" in w for w in map_preview(walled)["warnings"])
+
+
+def test_editor_api_checks_lists_and_saves_only_when_allowed(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.content import maps
+    good = json.loads(path_for("carrefour").read_text(encoding="utf-8"))
+    with TestClient(main.app) as client:
+        assert {m["id"] for m in client.get("/api/maps").json()["maps"]} >= {"classique", "carrefour"}
+        assert client.get("/api/maps/carrefour").json()["base"] == [2400, 1600]
+        assert client.get("/api/maps/inconnue").status_code == 404
+        assert client.get("/api/maps/A..B").status_code == 400
+        r = client.post("/api/maps/check", json=good).json()
+        assert r["ok"] and len(r["places"]) == 4 * 6 + 4 + 4 * 5
+        r = client.post("/api/maps/check", json={**good, "base": [100, 100]}).json()
+        assert not r["ok"] and any("QG" in e for e in r["errors"])
+        assert not client.post("/api/maps/check", json={**good, "sectors": 3}).json()["ok"]
+        monkeypatch.delenv("MAP_EDITOR_SAVE", raising=False)
+        assert client.put("/api/maps/essai", json=good).status_code == 403
+        monkeypatch.setenv("MAP_EDITOR_SAVE", "1")
+        monkeypatch.setattr(maps, "MAPS_DIR", tmp_path)
+        assert client.put("/api/maps/classique", json=good).status_code == 400
+        assert client.put("/api/maps/essai", json={**good, "base": [1, 1]}).status_code == 400
+        assert client.put("/api/maps/essai", json=good).json()["ok"]
+        assert json.loads((tmp_path / "essai.json").read_text(encoding="utf-8"))["base"] == [2400, 1600]

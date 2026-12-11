@@ -217,6 +217,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   des 4 côtés : XP des héros équilibrée, niveaux [11, 14, 11, 11] à la vague 10 contre [5, 14, 16, 2] en classique).
   Salon : message `map {map}` -> `World.set_map` (joueur assis, salon seulement) relance la partie sur cette carte et
   renvoie `hello` à tous ; `hello.maps` = catalogue. Banc : `tools.bench --map <nom>`.
+- ÉDITEUR DE CARTES (11/12/2026) : page `client/editor.html` + `src/editor.js` (canvas 2D, outils V/Q/O/G/A, Ctrl+Z,
+  clic droit = supprimer), logique pure `src/mapedit.js` (tests `test/mapedit.test.mjs`). API : `GET /api/maps`,
+  `GET /api/maps/{id}`, `POST /api/maps/check` (erreurs + avertissements + places des commandants via
+  `sim.map_preview` ; chemin horde -> QG : `maps.reachable`), `PUT /api/maps/{id}` seulement si `MAP_EDITOR_SAVE=1`
+  (serveur local ; en ligne : télécharger le JSON et le pousser).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
