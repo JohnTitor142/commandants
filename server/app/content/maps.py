@@ -1,9 +1,10 @@
 """Cartes (données) : un fichier JSON par carte dans `app/maps/` (le nom du fichier = identifiant). Format et méthode
 pour en créer une : `app/maps/README.md`. Ce module charge, VALIDE et fournit la géométrie dont la simulation a besoin.
 
-La taille du terrain est fixe pour l'instant (4 800 x 3 200 px : les grilles de sim.py en dépendent). Une carte
-définit le QG, les obstacles, les gisements d'or, les points d'arrivée de la horde et les SECTEURS des commandants :
-chacun défend une part d'un arc de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, héros…).
+Chaque carte a sa taille (`size` : [largeur, hauteur] en px, multiples de 160, de 2 400 x 1 600 à 16 000 x 16 000 ; 4
+800 x 3 200 par défaut) : les grilles de sim.py sont dimensionnées d'après elle. Une carte définit le QG, les obstacles,
+les gisements d'or, les points d'arrivée de la horde et les SECTEURS des commandants : chacun défend une part d'un arc
+de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, héros…).
 - `facing` (degrés) : direction du milieu de l'arc (0 = est, 90 = sud : l'axe y descend à l'écran) ;
 - `arc` (degrés) : ouverture totale, partagée en 4 secteurs égaux (360 = tout autour du QG) ;
 - `ellipse` : arc aplati (positions plus étalées en y), comme sur la carte classique ;
@@ -16,7 +17,9 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-W, H = 4800, 3200
+W, H = 4800, 3200                 # taille par défaut (carte sans champ "size")
+SIZE_STEP = 160                   # largeur et hauteur : multiples de 160 px (les grilles de sim.py tombent juste)
+MIN_W, MIN_H, MAX_SIZE = 2400, 1600, 16000
 OWNERS = 4
 MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
 DEFAULT_MAP = "classique"
@@ -35,6 +38,15 @@ class MapDef:
     arc: float                     # radians
     ellipse: bool
     fan: float
+    size: tuple[int, int] = (W, H)  # px : largeur, hauteur du terrain
+
+    @property
+    def w(self) -> int:
+        return self.size[0]
+
+    @property
+    def h(self) -> int:
+        return self.size[1]
 
     @property
     def full(self) -> bool:
@@ -61,7 +73,7 @@ class MapDef:
         return self.facing + (ang - self.facing) * self.fan
 
     def info(self) -> dict:
-        return {"id": self.id, "name": self.name, "desc": self.desc}
+        return {"id": self.id, "name": self.name, "desc": self.desc, "size": list(self.size)}
 
 
 def _num(v, what: str) -> float:
@@ -85,7 +97,10 @@ def parse(map_id: str, data: dict) -> MapDef:
     if not isinstance(b, list) or len(b) != 2:
         raise ValueError("base : [x, y] attendu")
     base = (_num(b[0], "base"), _num(b[1], "base"))
-    m = MapDef(
+    sz = data.get("size", [W, H])
+    if not isinstance(sz, list) or len(sz) != 2:
+        raise ValueError("size : [largeur, hauteur] attendu")
+    m = MapDef(size=(int(_num(sz[0], "size")), int(_num(sz[1], "size"))),
         id=map_id, name=str(data.get("name", map_id))[:40], desc=str(data.get("desc", ""))[:200], base=base,
         obstacles=tuple(tuple(int(v) for v in r) for r in rows("obstacles", 4)),
         deposits=tuple(rows("deposits", 3)), spawns=tuple(rows("spawns", 4)),
@@ -106,6 +121,10 @@ def _inside(x: float, y: float, rect: tuple) -> bool:
 def validate(m: MapDef) -> list[str]:
     """Erreurs de conception d'une carte (liste vide si elle est jouable). Vérifiées au chargement et par les tests."""
     e = []
+    W, H = m.size
+    if not (MIN_W <= W <= MAX_SIZE and MIN_H <= H <= MAX_SIZE) or W % SIZE_STEP or H % SIZE_STEP:
+        e.append(f"size : de {MIN_W} x {MIN_H} à {MAX_SIZE} x {MAX_SIZE} px, en multiples de {SIZE_STEP}")
+        return e
     bx, by = m.base
     if not (400 <= bx <= W - 400 and 400 <= by <= H - 400):
         e.append("le QG doit être à au moins 400 px des bords")
@@ -141,7 +160,7 @@ def validate(m: MapDef) -> list[str]:
 def reachable(m: MapDef, cell: int = 40) -> list[bool]:
     """Pour chaque arrivée de la horde : un chemin à pied mène-t-il au QG (parcours en largeur sur une grille de
     `cell` px où les obstacles bloquent) ? Sinon les monstres à pied resteraient coincés."""
-    gw, gh = W // cell, H // cell
+    gw, gh = m.w // cell, m.h // cell
     blocked = [[False] * gw for _ in range(gh)]
     for ox, oy, ow, oh in m.obstacles:
         for gy in range(max(int(oy // cell), 0), min(int((oy + oh - 1) // cell) + 1, gh)):

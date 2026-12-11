@@ -48,12 +48,13 @@ from .hero import Hero
 TICK_RATE = 20                 # pas de simulation par seconde
 SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
 CAP = 4096                     # nombre max d'unités (les identifiants tiennent sur 16 bits)
-W, H = 4800, 3200              # taille de la carte en pixels
+W, H = 4800, 3200              # taille de la carte CLASSIQUE (px) ; chaque monde a la sienne : self.w, self.h
 CELL = 32                      # case de la grille de navigation
 COLS, ROWS = W // CELL, H // CELL
 DCELL = 16                     # case de la grille de densité (écartement de la foule)
 DCOLS, DROWS = W // DCELL, H // DCELL
-POS_SCALE = 8                  # positions envoyées en 1/8 de pixel sur 16 bits (4800 * 8 < 65536)
+POS_SCALE = 8                  # positions envoyées en 1/8 de pixel sur 16 bits (4800 * 8 < 65536) ; une carte plus
+                               # grande prend une échelle plus petite (World.pos_scale : 4 jusqu'à 16 000 px)
 
 # Carte : données dans app/maps/*.json (content/maps.py). Constantes ci-dessous = carte CLASSIQUE (défaut, tests).
 BASE_X, BASE_Y = CLASSIC.base
@@ -232,15 +233,19 @@ _DIRS8 = [d for d in NEIGH if d != (0, 0)]
 _DIRS8_UX = np.array([ox / math.hypot(ox, oy) for ox, oy in _DIRS8])
 _DIRS8_UY = np.array([oy / math.hypot(ox, oy) for ox, oy in _DIRS8])
 _BR = math.ceil(BLOCK_R / OCELL)
-_DISC_FLAT = np.array([ox * (OROWS + 2 * _BR) + oy for ox in range(-_BR, _BR + 1) for oy in range(-_BR, _BR + 1)
-                       if math.hypot(ox, oy) * OCELL <= BLOCK_R])
 
 
-def _occ_index(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+def _disc_flat(orows: int) -> np.ndarray:
+    """Décalages « à plat » des cases d'un disque de rayon BLOCK_R dans une grille d'occupation de `orows` lignes."""
+    return np.array([ox * (orows + 2 * _BR) + oy for ox in range(-_BR, _BR + 1) for oy in range(-_BR, _BR + 1)
+                     if math.hypot(ox, oy) * OCELL <= BLOCK_R])
+
+
+def _occ_index(x: np.ndarray, y: np.ndarray, orows: int = OROWS) -> np.ndarray:
     """Indice « à plat » dans la grille d'occupation (avec sa bordure de _BR cases)."""
     cx = (x // OCELL).astype(np.int64) + _BR
     cy = (y // OCELL).astype(np.int64) + _BR
-    return cx * (OROWS + 2 * _BR) + cy
+    return cx * (orows + 2 * _BR) + cy
 
 
 @dataclass
@@ -273,8 +278,8 @@ def _nav_cost(blocked: np.ndarray) -> np.ndarray:
     return np.where(blocked, 0, np.where(near, WALL_COST, 1)).astype(np.int8)
 
 
-def _base_sources(x: float = BASE_X, y: float = BASE_Y) -> np.ndarray:
-    src = np.zeros((COLS, ROWS), dtype=bool)
+def _base_sources(x: float = BASE_X, y: float = BASE_Y, shape: tuple[int, int] = (COLS, ROWS)) -> np.ndarray:
+    src = np.zeros(shape, dtype=bool)
     bx, by = int(x // CELL), int(y // CELL)
     src[bx - 2:bx + 3, by - 2:by + 3] = True
     return src
@@ -283,6 +288,7 @@ def _base_sources(x: float = BASE_X, y: float = BASE_Y) -> np.ndarray:
 def _sample(field_x: np.ndarray, field_y: np.ndarray, x: np.ndarray, y: np.ndarray):
     """Lecture d'une carte de flux en INTERPOLATION BILINÉAIRE : la direction varie continûment à l'intérieur
     d'une case (mélange des 4 cases voisines selon la position), au lieu de sauter d'une case à l'autre."""
+    COLS, ROWS = field_x.shape  # noqa: N806 (mêmes noms que les constantes de la carte classique)
     u = x / CELL - 0.5
     v = y / CELL - 0.5
     i0 = np.floor(u).astype(np.int64)
@@ -305,6 +311,7 @@ def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.n
        entre zones.)
     2. Puis FLOW_BLUR lissages 3×3, renormalisés : le champ tourne en douceur, la horde avance en nappe.
     La direction « case voisine » sert de secours (cases sans pente, et pour ne jamais pointer dans un mur)."""
+    COLS, ROWS = cost.shape  # noqa: N806
     dist = tcod.path.maxarray((COLS, ROWS), dtype=np.int32)
     dist[sources & (cost > 0)] = 0
     tcod.path.dijkstra2d(dist, cost, 2, 3, out=dist)
@@ -343,7 +350,7 @@ def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.n
     return dist, fx, fy
 
 
-def _apart(x, y, grp, idx, radius, cell) -> tuple[np.ndarray, np.ndarray]:
+def _apart(x, y, grp, idx, radius, cell, w: float = W, h: float = H) -> tuple[np.ndarray, np.ndarray]:
     """Écartement entre unités de GROUPES différents (ici : régiments) : pour chaque unité de `idx`, somme des
     directions « loin du voisin » pondérées par (1 - d / radius). Même grille « une unité par case » que
     _nearest_in_reach (9 cases lues), donc vectorisé."""
@@ -351,7 +358,7 @@ def _apart(x, y, grp, idx, radius, cell) -> tuple[np.ndarray, np.ndarray]:
     py = np.zeros(len(idx))
     if len(idx) < 2:
         return px, py
-    cols, rows = int(W // cell) + 3, int(H // cell) + 3
+    cols, rows = int(w // cell) + 3, int(h // cell) + 3
     table = np.full(cols * rows, -1, dtype=np.int64)
     cx = (x[idx] // cell).astype(np.int64) + 1
     cy = (y[idx] // cell).astype(np.int64) + 1
@@ -404,12 +411,12 @@ def _line_clear(grid: np.ndarray, x0: float, y0: float, x1: float, y1: float) ->
     n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 8) + 2)
     xs = np.linspace(x0, x1, n)
     ys = np.linspace(y0, y1, n)
-    i = np.clip((xs // CELL).astype(np.int64), 0, COLS - 1)
-    j = np.clip((ys // CELL).astype(np.int64), 0, ROWS - 1)
+    i = np.clip((xs // CELL).astype(np.int64), 0, grid.shape[0] - 1)
+    j = np.clip((ys // CELL).astype(np.int64), 0, grid.shape[1] - 1)
     return bool((grid[i, j] > 0).all())
 
 
-def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
+def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H) -> np.ndarray:
     """Pour chaque unité de `src`, une unité de `tgt` à portée ou -1.
 
     Grille « case -> une unité de cette case » (la dernière écrite), puis 9 lectures (la case et ses 8 voisines) :
@@ -418,7 +425,7 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
     out = np.full(len(src), -1, dtype=np.int64)
     if len(src) == 0 or len(tgt) == 0:
         return out
-    cols, rows = int(W // cell) + 3, int(H // cell) + 3
+    cols, rows = int(w // cell) + 3, int(h // cell) + 3
     table = np.full(cols * rows, -1, dtype=np.int64)
     table[((x[tgt] // cell).astype(np.int64) + 1) * rows + (y[tgt] // cell).astype(np.int64) + 1] = tgt
     sx, sy = x[src], y[src]
@@ -525,7 +532,7 @@ def map_preview(m: MapDef) -> dict:
     names = ("Bleu", "Rouge", "Vert", "Jaune")
     warn = []
     for kind, owner, x, y, _ in pts:
-        bad = not (40 <= x <= W - 40 and 40 <= y <= H - 40) or any(
+        bad = not (40 <= x <= m.w - 40 and 40 <= y <= m.h - 40) or any(
             ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.obstacles)
         msg = f"commandant {names[owner]} : une place ({kind}) est hors du terrain ou dans un obstacle"
         if bad and msg not in warn:
@@ -547,6 +554,13 @@ class World:
         self.s = settings or Settings()
         self.map = CLASSIC if self.s.map == CLASSIC.id else load_map(self.s.map)   # ValueError si inconnue
         self.bx, self.by = self.map.base
+        # Taille du terrain et des grilles (propres à la carte)
+        self.w, self.h = self.map.size
+        self.cols, self.rows = self.w // CELL, self.h // CELL
+        self.dcols, self.drows = self.w // DCELL, self.h // DCELL
+        self.ocols, self.orows = self.w // OCELL, self.h // OCELL
+        self.disc_flat = _disc_flat(self.orows)
+        self.pos_scale = min(POS_SCALE, 65535 // max(self.w, self.h))
         self.rng = np.random.default_rng(self.s.seed)
         self.tick = 0
         self.leaks = 0                  # monstres arrivés au QG
@@ -568,13 +582,13 @@ class World:
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
 
-        self.blocked = np.zeros((COLS, ROWS), dtype=bool)
+        self.blocked = np.zeros((self.cols, self.rows), dtype=bool)
         for ox, oy, ow, oh in self.map.obstacles:
             self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
-        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by))
+        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
 
@@ -810,7 +824,7 @@ class World:
             d = math.hypot(x - hx, y - hy)
             if d > sp.range:                                    # trop loin : au bout de la portée, dans sa direction
                 x, y = hx + (x - hx) * sp.range / d, hy + (y - hy) * sp.range / d
-            x, y = min(max(x, 0.0), W - 1.0), min(max(y, 0.0), H - 1.0)
+            x, y = min(max(x, 0.0), self.w - 1.0), min(max(y, 0.0), self.h - 1.0)
             if any(isinstance(e, Dash) for e in sp.effects) and self.blocked[int(x // CELL), int(y // CELL)]:
                 return None
         else:
@@ -1075,8 +1089,8 @@ class World:
         self.spawned[free] = True
         self.team[free] = 1
         self.kind[free] = kinds
-        self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, W - 10)
-        self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, H - 10)
+        self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, self.w - 10)
+        self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, self.h - 10)
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = KIND_STATS[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
@@ -1139,8 +1153,8 @@ class World:
               if 0 <= r < n_reg and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE]
         if not ok:
             return []
-        ax, bx = float(np.clip(ax, 0, W)), float(np.clip(bx, 0, W))
-        ay, by = float(np.clip(ay, 0, H)), float(np.clip(by, 0, H))
+        ax, bx = float(np.clip(ax, 0, self.w)), float(np.clip(bx, 0, self.w))
+        ay, by = float(np.clip(ay, 0, self.h)), float(np.clip(by, 0, self.h))
         # Héros (un homme seul) : il ne prend pas de part de la ligne ; il va au milieu du tracé (au point cliqué),
         # un peu en arrière si des régiments forment la ligne devant lui
         heroes = [r for r in ok if self.reg_hero[r]]
@@ -1154,7 +1168,7 @@ class World:
             else:
                 dx, dy = hx - self.reg_cx[r], hy - self.reg_cy[r]
                 face = math.atan2(dy, dx) if math.hypot(dx, dy) > 1 else float(self.reg_face[r])
-            self._send(r, float(np.clip(hx, 0, W)), float(np.clip(hy, 0, H)), face, 1)
+            self._send(r, float(np.clip(hx, 0, self.w)), float(np.clip(hy, 0, self.h)), face, 1)
         self._set_home(heroes)
         if not ok:
             return heroes
@@ -1181,8 +1195,8 @@ class World:
         for r, wd in zip(ok, widths, strict=True):
             files = int(np.clip(round(wd / SPACING) + 1, 4, REG_SIZE))
             mid = pos + wd / 2
-            self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, W))
-            self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, H))
+            self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, self.w))
+            self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, self.h))
             self.reg_tface[r] = face
             self.reg_tfiles[r] = files
             self.reg_moving[r] = True
@@ -1212,13 +1226,13 @@ class World:
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
-        m_target = _nearest_in_reach(x, y, mons, KIND_STATS[kind[mons], REACH], sold, CELL)
+        m_target = _nearest_in_reach(x, y, mons, KIND_STATS[kind[mons], REACH], sold, CELL, self.w, self.h)
         melee = sold[KIND_STATS[kind[sold], REACH] < 60]
         ranged = sold[KIND_STATS[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
-        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], mons, CELL)
-        s_target[ranged] = _nearest_in_reach(x, y, ranged, KIND_STATS[kind[ranged], REACH], mons, 128)
+        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], mons, CELL, self.w, self.h)
+        s_target[ranged] = _nearest_in_reach(x, y, ranged, KIND_STATS[kind[ranged], REACH], mons, 128, self.w, self.h)
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
@@ -1243,10 +1257,11 @@ class World:
         mag = atk[kind[atk] == MAGE]
         if len(mag) and len(mons):
             # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
-            rows = H // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
+            rows = self.h // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
             t = s_target[mag]
             cell = (x[t] // SPLASH_CELL).astype(np.int64) * rows + (y[t] // SPLASH_CELL).astype(np.int64)
-            zone = np.bincount(cell, minlength=(W // SPLASH_CELL + 1) * rows) * (KIND_STATS[MAGE, DPS] * SPLASH * dt)
+            zone = (np.bincount(cell, minlength=(self.w // SPLASH_CELL + 1) * rows)
+                    * (KIND_STATS[MAGE, DPS] * SPLASH * dt))
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
@@ -1349,7 +1364,7 @@ class World:
             vx = np.where(hold, vx * slow, vx)
             vy = np.where(hold, vy * slow, vy)
             # Les soldats de régiments différents ne se superposent pas (ceux d'un même régiment tiennent leur place)
-            spx, spy = _apart(x, y, self.reg, sold, SEP_R, CELL // 2)
+            spx, spy = _apart(x, y, self.reg, sold, SEP_R, CELL // 2, self.w, self.h)
             vx = np.where(rout, vx, vx + spx * SEP_PUSH)
             vy = np.where(rout, vy, vy + spy * SEP_PUSH)
             self.vx[sold], self.vy[sold] = vx, vy
@@ -1362,9 +1377,10 @@ class World:
 
         # --- 5. Écartement de la foule : on pousse chacun vers les cases moins denses (effet « fluide »)
         act = np.flatnonzero(self.alive)
-        dcx = np.clip((x[act] // DCELL).astype(np.int64), 0, DCOLS - 1)
-        dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, DROWS - 1)
-        dens = np.bincount(dcx * DROWS + dcy, minlength=DCOLS * DROWS).reshape(DCOLS, DROWS).astype(np.float64)
+        dcols, drows = self.dcols, self.drows
+        dcx = np.clip((x[act] // DCELL).astype(np.int64), 0, dcols - 1)
+        dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, drows - 1)
+        dens = np.bincount(dcx * drows + dcy, minlength=dcols * drows).reshape(dcols, drows).astype(np.float64)
         gx, gy = np.gradient(dens)
         coef = np.where(self.team[act] == 1, CROWD_PUSH_MONSTER, CROWD_PUSH)
         push_x = -gx[dcx, dcy] * coef
@@ -1388,8 +1404,8 @@ class World:
         lim = np.minimum(1.0, MAX_UNIT_SPEED / (vn + 1e-9))
         nx = x[act] + vx * lim * dt
         ny = y[act] + vy * lim * dt
-        nx = np.clip(nx, 2, W - 2)
-        ny = np.clip(ny, 2, H - 2)
+        nx = np.clip(nx, 2, self.w - 2)
+        ny = np.clip(ny, 2, self.h - 2)
         flying = KIND_STATS[kind[act], FLY] > 0
         # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
         occ = self._occupancy()
@@ -1398,16 +1414,16 @@ class World:
 
         def blocked_at(px, py):
             wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
-            line = occ[_occ_index(px, py)] & ground_mon
+            line = occ[_occ_index(px, py, self.orows)] & ground_mon
             return (wall | line) & ~flying
 
         # Qui est déjà « dans le mur » (un soldat a bougé sur lui) en est éjecté à reculons, à l'opposé du flux qui
         # le mène aux soldats : il ressort du côté d'où il vient, jamais de l'autre côté de la ligne.
-        inside = occ[_occ_index(ox0, oy0)] & ground_mon
+        inside = occ[_occ_index(ox0, oy0, self.orows)] & ground_mon
         if inside.any():
             fx, fy = _sample(self.fdx, self.fdy, ox0[inside], oy0[inside])
-            nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, W - 2)
-            ny[inside] = np.clip(oy0[inside] - fy * EJECT_SPEED * dt, 2, H - 2)
+            nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, self.w - 2)
+            ny[inside] = np.clip(oy0[inside] - fy * EJECT_SPEED * dt, 2, self.h - 2)
         stop = blocked_at(nx, ny) & ~inside
         wall_in = inside & self.blocked[(nx // CELL).astype(np.int64), (ny // CELL).astype(np.int64)]
         nx = np.where(wall_in, ox0, nx)
@@ -1596,12 +1612,12 @@ class World:
 
         La grille a une bordure de _BR cases (pas de débordement possible) et s'écrit « à plat » : une seule
         addition d'indices par case du disque, sans np.clip (coûteux appelé des dizaines de fois par pas)."""
-        occ = np.zeros((OCOLS + 2 * _BR) * (OROWS + 2 * _BR), dtype=bool)
+        occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         sold = np.flatnonzero(self.alive & (self.team == 0))
         hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
         if len(hold):
-            base = _occ_index(self.x[hold], self.y[hold])
-            for off in _DISC_FLAT:
+            base = _occ_index(self.x[hold], self.y[hold], self.orows)
+            for off in self.disc_flat:
                 occ[base + off] = True
         return occ
 
@@ -1609,11 +1625,11 @@ class World:
         """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
         la plus proche l'emporte), si bien que la marée vient s'écraser sur le front... ou sur une mine exposée."""
         t0 = time.perf_counter()
-        src = _base_sources(self.bx, self.by)
+        src = _base_sources(self.bx, self.by, (self.cols, self.rows))
         hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
         if len(hold):
-            cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, COLS - 1)
-            cy = np.clip((self.y[hold] // CELL).astype(np.int64), 0, ROWS - 1)
+            cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, self.cols - 1)
+            cy = np.clip((self.y[hold] // CELL).astype(np.int64), 0, self.rows - 1)
             src[cx, cy] = True
         for d in np.flatnonzero(self.mine_owner >= 0):                # les mines attirent aussi la horde
             src[int(self.dep[d, 0] // CELL), int(self.dep[d, 1] // CELL)] = True
@@ -1933,8 +1949,8 @@ class World:
         for grid in (self.march_cost, self.plain_cost):
             if _line_clear(grid, sx, sy, tx, ty):
                 return
-            start = (min(int(sx // CELL), COLS - 1), min(int(sy // CELL), ROWS - 1))
-            goal = (min(int(tx // CELL), COLS - 1), min(int(ty // CELL), ROWS - 1))
+            start = (min(int(sx // CELL), self.cols - 1), min(int(sy // CELL), self.rows - 1))
+            goal = (min(int(tx // CELL), self.cols - 1), min(int(ty // CELL), self.rows - 1))
             if grid[start] == 0 or grid[goal] == 0:
                 continue
             cells = tcod.path.path2d(grid, start_points=[start], end_points=[goal], cardinal=2, diagonal=3)
@@ -2027,7 +2043,7 @@ class World:
         for off in offsets:
             h = heading + off
             nx, ny = cx + math.cos(h) * step, cy + math.sin(h) * step
-            if off and self.blocked[min(int(nx // CELL), COLS - 1), min(int(ny // CELL), ROWS - 1)]:
+            if off and self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]:
                 continue
             nb = _obb(nx, ny, face, files, alive)
             if not any(hits(nb, b) for b in others):
@@ -2119,10 +2135,10 @@ class World:
 
     # ------------------------------------------------------------------ réseau
     def static_info(self) -> dict:
-        return {"t": "hello", "w": W, "h": H, "base": [self.bx, self.by, BASE_R],
+        return {"t": "hello", "w": self.w, "h": self.h, "base": [self.bx, self.by, BASE_R],
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "talents": {h.defn.id: [n.info() for n in h.defn.talents] for h in self.heroes},
-                "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
+                "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
@@ -2212,8 +2228,8 @@ class World:
         alive = self.alive
         new = alive & (~self.prev_alive | self.spawned)
         moved = alive & self.prev_alive & ~self.spawned
-        tx = np.clip(np.round(self.x * POS_SCALE), 0, 65535).astype(np.int64)
-        ty = np.clip(np.round(self.y * POS_SCALE), 0, 65535).astype(np.int64)
+        tx = np.clip(np.round(self.x * self.pos_scale), 0, 65535).astype(np.int64)
+        ty = np.clip(np.round(self.y * self.pos_scale), 0, 65535).astype(np.int64)
         ni = np.flatnonzero(new)
         mi = np.flatnonzero(moved)
         self.known_x[ni], self.known_y[ni] = tx[ni], ty[ni]
