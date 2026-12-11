@@ -5,6 +5,7 @@
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
+import { activeKind, cycle, MIXED, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
@@ -65,6 +66,7 @@ let factions = [];        // faction de chaque commandant (message « players »
 let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
+let activeSub = null;     // type du sous-groupe actif de la sélection (étape C4)
 // Groupes de contrôle (étape C3), gardés pour l'onglet (un rechargement les conserve) avec le commandant concerné
 const GROUPS_KEY = 'commandants.groups';
 let groups = new ControlGroups();
@@ -92,6 +94,7 @@ function useGroup(n, mode, now) {
   }
   saveGroups();
   updateGroups();
+  renderSelection();
 }
 function updateGroups() {
   const el = document.getElementById('groups');
@@ -254,7 +257,9 @@ let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
 let order = null;         // { ax, ay, bx, by } en coordonnées monde
 app.canvas.addEventListener('pointerdown', (e) => {
   if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
-  else if (e.button === 0) box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey };
+  else if (e.button === 0) {
+    box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey, same: e.ctrlKey };
+  }
   else if (e.button === 2 && selected.size) {
     const [x, y] = toWorld(e.clientX, e.clientY);
     order = { ax: x, ay: y, bx: x, by: y };
@@ -287,8 +292,14 @@ function finishSelection(b) {
   const [x0, y0] = toWorld(b.x0, b.y0);
   const [x1, y1] = toWorld(b.x1, b.y1);
   const small = Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6;
-  const ids = small ? [pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))].filter((i) => i >= 0)
+  let ids = small ? [pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))].filter((i) => i >= 0)
     : boxSelect(state.regs, x0, y0, x1, y1, me, sp);
+  // Ctrl + clic sur un régiment : tous mes régiments du même type
+  if (small && b.same && ids.length) {
+    const kind = state.regById[ids[0]].kind;
+    ids = sameKind(state.regs, kind, me);
+    activeSub = kind;
+  }
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
   if (small && !ids.length) {
@@ -297,7 +308,8 @@ function finishSelection(b) {
     updateEco();
   }
   if (!b.add) selected = new Set(ids);
-  else for (const i of ids) (small && selected.has(i) ? selected.delete(i) : selected.add(i));
+  else for (const i of ids) (small && selected.has(i) && !b.same ? selected.delete(i) : selected.add(i));
+  renderSelection();
 }
 
 // Son : le navigateur n'en autorise qu'après une action de l'utilisateur
@@ -414,8 +426,13 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
   else if (act === 'fullscreen') toggleFullscreen();
+  else if (act === 'nextSub' || act === 'prevSub') {
+    activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
+    renderSelection();
+  } else if (act.startsWith('ability')) flashSlot(Number(act.slice(7)) - 1);
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
+    renderSelection();
   }
 });
 window.addEventListener('keyup', (e) => pressed.delete(e.code));
@@ -721,17 +738,7 @@ function updateHud(now) {
   // Panneau de sélection : un régiment par ligne, effectif et moral en barres
   updateReinforce();
   updateGroups();
-  const sel = [...selected].map((i) => state.regById[i]);
-  hud.innerHTML = sel.length ? sel.map((r) => {
-    const tags = groups.of(r.id).map((n) => `<span class="gtag">${groupLabel(n)}</span>`).join('');
-    const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
-    const m = Math.max(0, Math.min(100, r.morale));
-    const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
-    return `<div class="reg"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
-      <span class="small">moral ${r.morale}${trend(r)}</span>
-      <div class="meter"><i style="width:${(100 * r.alive / info.reg_size).toFixed(0)}%;background:#93c5fd"></i></div>
-      <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
-  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
+  renderSelection();
   if (!statsEl.hidden) {
     statsEl.textContent = `${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s · `
       + `serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}`;
@@ -740,6 +747,63 @@ function updateHud(now) {
     moraleStamp = now;
     for (const r of state.regs) moralePast.set(r.id, r.morale);
   }
+}
+
+// --- Sélection (étape C4) : sous-groupes par type (portraits cliquables), régiments, carte de commandes
+function currentSubs() {
+  return state ? subgroups([...selected].map((i) => state.regById[i]).filter(Boolean)) : [];
+}
+function renderSelection() {
+  if (!state || !info) return;
+  const subs = currentSubs();
+  activeSub = activeKind(subs, activeSub);
+  const subsEl = document.getElementById('subs');
+  subsEl.replaceChildren(...(subs.length > 1 ? subs : []).map((s) => {
+    const b = document.createElement('button');
+    b.className = `sub${s.kind === activeSub ? ' on' : ''}`;
+    const name = s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
+    b.title = `${name} : ${s.ids.length} régiment${s.ids.length > 1 ? 's' : ''} (clic : activer · Maj : retirer · Ctrl : ne garder qu'eux)`;
+    if (s.kind !== MIXED) b.append(unitIcon(s.kind));
+    b.append(`${s.kind === MIXED ? 'Mixtes ' : ''}×${s.ids.length}`);
+    b.addEventListener('click', (e) => {
+      if (e.shiftKey) for (const i of s.ids) selected.delete(i);
+      else if (e.ctrlKey) selected = new Set(s.ids);
+      activeSub = e.shiftKey ? activeSub : s.kind;
+      renderSelection();
+    });
+    return b;
+  }));
+  const sel = [...selected].map((i) => state.regById[i]).filter(Boolean);
+  const mixedSel = subs.length > 1;
+  hud.innerHTML = sel.length ? sel.map((r) => {
+    const tags = groups.of(r.id).map((n) => `<span class="gtag">${groupLabel(n)}</span>`).join('');
+    const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
+    const m = Math.max(0, Math.min(100, r.morale));
+    const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
+    return `<div class="reg${mixedSel && r.kind !== activeSub ? ' off' : ''}"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
+      <span class="small">moral ${r.morale}${trend(r)}</span>
+      <div class="meter"><i style="width:${(100 * r.alive / info.reg_size).toFixed(0)}%;background:#93c5fd"></i></div>
+      <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
+  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
+  renderAbilities(subs);
+}
+// Carte de commandes : les compétences du sous-groupe actif, sur la grille de touches Z X C V (places physiques).
+// Aucun type n'en a encore (étape H6) : les cases montrent la touche et restent grises.
+function renderAbilities(subs) {
+  const el = document.getElementById('abil');
+  if (!el) return;
+  const s = subs.find((x) => x.kind === activeSub);
+  const name = !s ? 'Rien de choisi' : s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
+  const keys = [1, 2, 3, 4].map((n) => binds[`ability${n}`]?.[0]);
+  const sig = name + keys.join();
+  if (el.dataset.sig === sig) return;                  // rien n'a changé : on ne recrée pas les boutons
+  el.dataset.sig = sig;
+  el.innerHTML = keys.map((k) => `<button class="slot" disabled title="${name} (sous-groupe actif, Tab pour changer) : compétence à venir">${k ? keyLabel(k, layout) : '—'}</button>`).join('');
+}
+function flashSlot(i) {
+  const b = document.querySelectorAll('#abil .slot')[i];
+  if (!b) return;
+  b.animate([{ background: '#5a4d38' }, { background: '' }], { duration: 250 });
 }
 function escape(s) {
   return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

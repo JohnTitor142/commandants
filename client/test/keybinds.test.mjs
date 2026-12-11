@@ -16,9 +16,8 @@ test('défauts : actions toutes présentes, sans conflit ; ZQSD libérées (cam�
   const b = resolve();
   assert.deepEqual(Object.keys(b), ACTIONS.map((a) => a.id));
   assert.deepEqual(conflicts(b), {});
-  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyZ']) {
-    assert.ok(!Object.values(b).flat().includes(code), code);
-  }
+  const camera = [b.camUp, b.camDown, b.camLeft, b.camRight].flat();
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyZ']) assert.ok(!camera.includes(code), code);
 });
 
 test('le code physique décide, pas la lettre : la même touche marche en AZERTY et en QWERTY', () => {

@@ -1,6 +1,6 @@
 :root {
   --bg: rgba(16, 14, 11, 0.92); --edge: #5a4d38; --edge-hi: #8a7550; --gold: #d9b45a; --text: #e8e2d4;
-  --dim: #a39a88; --btn: #2a2620; --btn-hi: #3a3428; --top-h: 44px; --bottom-h: 132px;
+  --dim: #a39a88; --btn: #2a2620; --btn-hi: #3a3428; --top-h: 44px; --bottom-h: 150px;
 }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: var(--text);
   font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
@@ -49,7 +49,17 @@ button:disabled { opacity: 0.4; cursor: default; }
 #groups .grp.on { border-color: var(--gold); color: var(--gold); }
 .gtag { display: inline-block; min-width: 13px; margin-right: 4px; padding: 0 3px; font-size: 10px; line-height: 14px;
   text-align: center; color: #111; background: var(--gold); border-radius: 3px; }
-#hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 38px); }
+#subs { display: flex; gap: 4px; margin-bottom: 4px; flex-wrap: wrap; }
+#subs:empty { display: none; }
+.sub { display: flex; align-items: center; gap: 2px; padding: 1px 5px 1px 1px; font-size: 11px; }
+.sub canvas { width: 22px; height: 22px; image-rendering: pixelated; }
+.sub.on { border-color: var(--gold); color: var(--gold); background: var(--btn-hi); }
+.reg.off { opacity: 0.45; }
+#abil { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; vertical-align: middle;
+  text-transform: none; letter-spacing: 0; font-weight: normal; }
+#abil .slot { width: 26px; height: 18px; padding: 0; font-size: 10px; line-height: 16px; }
+#abil .who { max-width: 90px; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 68px); }
 .reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }
 .reg .meter { height: 5px; background: #0b0a08; border-radius: 2px; overflow: hidden; }
 .reg .meter > i { display: block; height: 100%; }

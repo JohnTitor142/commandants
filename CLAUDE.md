@@ -150,6 +150,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Maj + chiffre = ajouter à la sélection ; touches de base réglables (actions `group1`…`group0`, modificateurs
   par-dessus). Client seul (le serveur ne reçoit que des ordres) ; gardés en `sessionStorage` avec le commandant ;
   régiments disparus retirés À CHAQUE IMAGE (les numéros de régiments sont réutilisés). Badges dans le panneau.
+- SÉLECTION MIXTE (étape C4, 12/12/2026) : `client/src/selection.js` (pur, testé : `test/selection.test.mjs`) :
+  sous-groupes par type (héros d'abord quand `hero`, mixtes à la fin), sous-groupe ACTIF (Tab / Maj+Tab, clic sur
+  un portrait ; Maj+clic = retirer, Ctrl+clic = ne garder que lui) ; Ctrl+clic sur la carte = tous mes régiments
+  du même type. Carte de commandes : cases Z X C V (actions `ability1..4`, places physiques) dans l'en-tête
+  « Ordres », grisées tant qu'aucun type n'a de compétence (H6). Barre du bas : 150 px.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

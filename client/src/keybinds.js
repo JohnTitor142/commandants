@@ -21,6 +21,11 @@ export const ACTIONS = [
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
+  // Sélection mixte (étape C4) : sous-groupe actif ; compétences du sous-groupe actif sur une grille de PLACES
+  { id: 'nextSub', label: 'Sous-groupe suivant', keys: ['Tab'] },
+  { id: 'prevSub', label: 'Sous-groupe précédent', keys: ['Shift+Tab'] },
+  ...[1, 2, 3, 4].map((n) => ({ id: `ability${n}`, label: `Compétence ${n} du sous-groupe`,
+    keys: [['KeyZ', 'KeyX', 'KeyC', 'KeyV'][n - 1]] })),
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),
