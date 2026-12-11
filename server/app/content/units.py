@@ -1,0 +1,98 @@
+"""Types d'unités (troupes et monstres) : une ligne de données par type (`UnitDef`).
+
+La simulation est VECTORISÉE (numpy) : elle ne manipule pas ces objets pendant un pas, elle lit des TABLEAUX indexés
+par le numéro de type (`KIND_STATS[kind, SPEED]`, `REG_COST[kind]`…). Ce module construit ces tableaux une fois, au
+chargement, à partir du registre `UNITS`. Ajouter un type = ajouter un `UnitDef` à la fin de `UNITS` (son numéro est
+sa position : les numéros existants ne doivent JAMAIS changer, ils circulent dans le protocole).
+
+Rôles (`role`) : forme de l'icône du régiment (docs/HEROES_DESIGN.md § 10) — "tank" bouclier, "melee" épée,
+"ranged" arc, "support" croix, "monster" pour la horde.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+CHARGE_MULT = 3.0              # dégâts multipliés pendant une charge (valeur par défaut d'un type)
+RANGED_REACH = 60.0            # px : à partir de cette portée, une unité est un tireur (ligne de tir, cible lointaine)
+
+
+@dataclass(frozen=True)
+class UnitDef:
+    id: str                    # identifiant stable, en minuscules (sert aux fichiers de contenu et aux tests)
+    name: str                  # nom affiché
+    role: str                  # "tank" | "melee" | "ranged" | "support" | "monster"
+    speed: float               # px/s
+    hp: float
+    dps: float                 # dégâts par seconde (continus)
+    reach: float               # px : portée d'attaque
+    fly: bool = False          # volant : ignore obstacles, mur des lignes et poussée de foule
+    cost: float = 0.0          # prix d'un régiment complet (troupes)
+    gold: float = 0.0          # or rapporté quand on le tue (monstres)
+    base_dmg: float = 0.0      # PV du QG perdus quand il y arrive (monstres)
+    shot_period: float = 0.0   # s entre deux tirs VISIBLES (0 = pas de projectile affiché)
+    charge: float = CHARGE_MULT    # dégâts multipliés pendant une charge
+    morale_taken: float = 1.0      # moral perdu (morts, coups de flanc) : x 0,5 = deux fois plus solide
+    bonus: dict[str, float] = field(default_factory=dict)   # contres : id du type visé -> multiplicateur de dégâts
+
+
+UNITS: tuple[UnitDef, ...] = (
+    # 0-3 : soldats du Royaume
+    UnitDef("sword", "Épéistes", "melee", 70.0, 100.0, 14.0, 22.0, cost=200.0),
+    UnitDef("spear", "Lanciers", "melee", 65.0, 110.0, 11.0, 30.0, cost=200.0,
+            bonus={"orc": 1.5}),                       # les lanciers tiennent les gros monstres à distance
+    UnitDef("archer", "Archers", "ranged", 70.0, 60.0, 7.0, 180.0, cost=250.0, shot_period=1.2),
+    UnitDef("mage", "Mages", "ranged", 60.0, 50.0, 5.0, 150.0, cost=300.0, shot_period=1.5),   # zone : SPLASH
+    # 4-7 : monstres (numéros inchangés depuis la v1 : protocole)
+    UnitDef("rat", "Rat", "monster", 95.0, 18.0, 4.0, 18.0, gold=1.0, base_dmg=1.0),           # nombreux, fragiles
+    UnitDef("goblin", "Gobelin", "monster", 75.0, 45.0, 7.0, 20.0, gold=2.0, base_dmg=2.0),
+    UnitDef("orc", "Orc", "monster", 55.0, 180.0, 16.0, 26.0, gold=5.0, base_dmg=5.0),          # costaud
+    UnitDef("bat", "Chauve-souris", "monster", 90.0, 30.0, 5.0, 18.0, fly=True, gold=2.0, base_dmg=2.0),
+    # 8 : Royaume (étape 4a) ; 9-11 : Nains
+    UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 24.0, cost=350.0,
+            charge=5.0),                               # rapide, charge dévastatrice, moyen ensuite
+    UnitDef("warden", "Gardiens au pavois", "tank", 45.0, 230.0, 7.0, 24.0, cost=250.0,
+            morale_taken=0.5),                         # très lent, moral solide
+    UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 22.0, cost=250.0,
+            bonus={"orc": 1.3}),                       # hache à deux mains : gros dégâts, peu de défense
+    UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 210.0, cost=300.0, shot_period=2.2,
+            bonus={"orc": 2.0}),                       # longue portée, tir lent, une balle traverse le cuir d'un orc
+)
+
+NK = len(UNITS)
+KIND_INDEX: dict[str, int] = {u.id: i for i, u in enumerate(UNITS)}
+MONSTER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "monster")
+
+# Tableaux lus par la simulation (une ligne / case par type)
+SPEED, HP, DPS, REACH, FLY = range(5)
+KIND_STATS = np.array([[u.speed, u.hp, u.dps, u.reach, float(u.fly)] for u in UNITS], dtype=np.float64)
+REG_COST = np.array([u.cost for u in UNITS])
+GOLD_BY_KIND = np.array([u.gold for u in UNITS])
+BASE_DMG = np.array([u.base_dmg for u in UNITS])
+SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
+KIND_CHARGE = np.array([u.charge for u in UNITS])
+MORALE_TAKEN = np.array([u.morale_taken for u in UNITS])
+BONUS = np.ones((NK, NK))                              # BONUS[attaquant, cible]
+for _a, _u in enumerate(UNITS):
+    for _target, _mult in _u.bonus.items():
+        BONUS[_a, KIND_INDEX[_target]] = _mult
+
+
+def validate() -> list[str]:
+    """Erreurs de cohérence du registre (vide = tout va bien). Appelée par les tests."""
+    errors = []
+    ids = [u.id for u in UNITS]
+    if len(set(ids)) != len(ids):
+        errors.append("identifiants en double")
+    for u in UNITS:
+        if u.role not in ("tank", "melee", "ranged", "support", "monster"):
+            errors.append(f"{u.id} : rôle inconnu {u.role!r}")
+        if not u.name or u.speed <= 0 or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
+            errors.append(f"{u.id} : statistiques invalides")
+        if (u.role == "monster") != (u.cost == 0):
+            errors.append(f"{u.id} : une troupe a un prix, un monstre n'en a pas")
+        if (u.role == "ranged") != (u.reach >= RANGED_REACH):
+            errors.append(f"{u.id} : rôle et portée incohérents (tireur = portée >= {RANGED_REACH:.0f})")
+        errors += [f"{u.id} : contre vers un type inconnu {t!r}" for t in u.bonus if t not in KIND_INDEX]
+    return errors

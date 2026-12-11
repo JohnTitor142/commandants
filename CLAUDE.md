@@ -117,6 +117,10 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   - `app/sim.py` : simulation pure, **aucune I/O**, constantes en tête. Monstres = carte de flux vers le QG
     et les soldats en ligne (volants en ligne droite), mur des lignes (grille d'occupation) ; soldats = slots de formation de leur régiment ; voisinage par grille (9 cases) ;
     écartement de foule par gradient de densité ; moral / déroute / reformation ; encodage des snapshots.
+  - `app/content/units.py` (étape H0, 11/12/2026) : registre des types d'unités (`UnitDef` : stats, prix, or,
+    dégâts au QG, charge, moral, contres, rôle) ; construit les tableaux numpy lus par `sim.py` (`KIND_STATS`,
+    `REG_COST`, `BONUS`…). Ajouter un type = un `UnitDef` à la FIN de `UNITS` (numéro = position, protocole).
+    Tests : `tests/test_content.py`. Héros, sorts, talents iront dans `app/content/` (docs/HEROES_DESIGN.md).
   - `app/main.py` : WebSocket, boucle 20 Hz, snapshot tous les 2 pas (10/s) : keyframe aux nouveaux venus, deltas
     aux autres. `/health` renvoie le commit (la CI attend que le site serve le bon).
   - `app/seats.py` (pur) : jeton de SIÈGE par joueur ; après une coupure, son commandant lui reste réservé 60 s

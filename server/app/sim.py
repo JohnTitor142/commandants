@@ -19,6 +19,25 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.units import (
+    BASE_DMG,
+    BONUS,
+    CHARGE_MULT,  # noqa: F401  (réexporté : multiplicateur de charge par défaut)
+    DPS,
+    FLY,
+    GOLD_BY_KIND,
+    HP,
+    KIND_CHARGE,
+    KIND_STATS,
+    MONSTER_KINDS,  # noqa: F401  (réexporté)
+    MORALE_TAKEN,
+    NK,
+    REACH,
+    REG_COST,
+    SHOT_PERIOD,
+    SPEED,
+)
+
 TICK_RATE = 20                 # pas de simulation par seconde
 SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
 CAP = 4096                     # nombre max d'unités (les identifiants tiennent sur 16 bits)
@@ -42,27 +61,10 @@ DEPOSITS = [
     (1750, 900, 5.0), (1750, 2300, 5.0),
 ]
 
-# Types d'unités : 0-3 soldats du Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains (étape 4a). Les numéros
-# des monstres ne bougent pas (protocole) : les nouvelles troupes s'ajoutent à la fin.
+# Types d'unités : 0-3 soldats du Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains (étape 4a). Les données
+# (statistiques, prix, or, contres…) sont dans content/units.py ; les numéros des monstres ne bougent pas (protocole) :
+# les nouvelles troupes s'ajoutent à la fin.
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
-NK = 12                        # nombre de types d'unités
-MONSTER_KINDS = (RAT, GOBLIN, ORC, BAT)
-#                   vitesse  pv    dps   portée  vole
-KIND_STATS = np.array([
-    [70.0, 100.0, 14.0, 22.0, 0],    # épéiste
-    [65.0, 110.0, 11.0, 30.0, 0],    # lancier (allonge)
-    [70.0, 60.0, 7.0, 180.0, 0],     # archer (distance)
-    [60.0, 50.0, 5.0, 150.0, 0],     # mage (distance ; zone plus tard)
-    [95.0, 18.0, 4.0, 18.0, 0],      # rat : nombreux, fragiles
-    [75.0, 45.0, 7.0, 20.0, 0],      # gobelin
-    [55.0, 180.0, 16.0, 26.0, 0],    # orc : costaud
-    [90.0, 30.0, 5.0, 18.0, 1],      # chauve-souris : vole (ignore les obstacles)
-    [115.0, 130.0, 10.0, 24.0, 0],   # cavalier : rapide, charge dévastatrice (KIND_CHARGE), moyen ensuite
-    [45.0, 230.0, 7.0, 24.0, 0],     # gardien au pavois (nain) : tank très lent, moral solide (MORALE_TAKEN)
-    [62.0, 95.0, 22.0, 22.0, 0],     # brise-fer (nain) : hache à deux mains, gros dégâts, peu de défense
-    [55.0, 70.0, 10.0, 210.0, 0],    # arquebusier (nain) : longue portée, tir lent, perce les gros (BONUS)
-], dtype=np.float64)
-SPEED, HP, DPS, REACH, FLY = range(5)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
 
 # Régiments
@@ -91,17 +93,9 @@ CAUSES = ("pertes", "pris de flanc ou de dos", "panique")
 CHARGE_RUN = 1.5               # s de marche avant le contact pour que ce soit une charge
 CHARGE_GRACE = 1.0             # s : arrêté depuis plus longtemps, ce n'est plus une charge
 CHARGE_TIME = 2.0              # s de coups renforcés après une charge
-CHARGE_MULT = 3.0              # dégâts x 3 pendant la charge
+#                                dégâts pendant une charge : KIND_CHARGE (x 3 par défaut, CHARGE_MULT)
 CHARGE_MORALE = 10.0           # moral gagné en chargeant
-# Particularités par type (étape 4a)
-KIND_CHARGE = np.full(NK, CHARGE_MULT)         # dégâts multipliés pendant une charge
-KIND_CHARGE[KNIGHT] = 5.0
-MORALE_TAKEN = np.ones(NK)                     # moral perdu (morts, coups de flanc) : x 0,5 = deux fois plus solide
-MORALE_TAKEN[WARDEN] = 0.5
-BONUS = np.ones((NK, NK))                      # BONUS[attaquant, cible] : contres
-BONUS[SPEAR, ORC] = 1.5                        # les lanciers tiennent les gros monstres à distance
-BONUS[GUN, ORC] = 2.0                          # une balle d'arquebuse traverse le cuir d'un orc
-BONUS[AXE, ORC] = 1.3
+# Particularités par type (étape 4a) : KIND_CHARGE, MORALE_TAKEN, BONUS[attaquant, cible] (content/units.py)
 
 # Factions (étape 4a) : chaque commandant en a une ; elle donne ses casernes (ROSTER_MAX au plus), son armée de
 # départ (4 régiments de mêlée devant, 2 de tir derrière), la réserve achetée par l'IA et la garde du QG.
@@ -116,18 +110,15 @@ SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la
 SPLASH_CELL = 48               # px : taille de la zone touchée
 # Tirs VISIBLES (purement visuels : les dégâts restent continus) : un archer / un mage qui a une cible « tire » une
 # fois par période (± 25 % selon l'unité, pour désynchroniser les rangs) ; le snapshot envoie (tireur, point visé).
-SHOT_PERIOD = np.array([0.0, 0.0, 1.2, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.2])
+#                                période : SHOT_PERIOD (content/units.py)
 MAX_SHOTS = 600                # tirs envoyés au plus par snapshot (au-delà, les plus anciens sont omis)
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
 # Économie et casernes (étape 1c)
-# Prix d'un régiment par type (0 pour les monstres) : épéistes, lanciers, archers, mages, …, cavaliers, gardiens,
-# brise-fer, arquebusiers
-REG_COST = np.array([200.0, 200.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 350.0, 250.0, 250.0, 300.0])
+# Prix d'un régiment par type : REG_COST (content/units.py)
 START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
-# or d'un monstre tué (rat, gobelin, orc, volant), par type
-GOLD_BY_KIND = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0])
+# or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
 BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
 MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
@@ -150,8 +141,7 @@ WAVE_PAUSE = 15.0              # s entre deux vagues
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
 BASE_HP = 300.0                # points de vie du QG
-# PV de QG perdus par monstre arrivé, par type
-BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0])
+# PV de QG perdus par monstre arrivé : BASE_DMG (content/units.py)
 PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
