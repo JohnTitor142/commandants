@@ -590,6 +590,7 @@ document.getElementById('ready').addEventListener('click', () => {
 function renderLobby() {
   const el = document.getElementById('lobby');
   el.hidden = game?.phase !== 'lobby';
+  renderMapChoice(!el.hidden);
   if (el.hidden) return;
   const ready = new Set(game.ready || []);
   el.innerHTML = [0, 1, 2, 3].map((o) => {
@@ -599,6 +600,24 @@ function renderLobby() {
     return `<div class="${o === me ? 'me' : ''}"><b style="color:${OWNER_COLORS[o]}">${OWNER_NAMES[o]}</b><br>${who}
       · ${FACTION_NAMES[factions[o]] || ''}<br>${st}</div>`;
   }).join('');
+}
+// Choix de la carte (salon) : tout joueur assis peut en changer ; le serveur relance alors la partie sur cette carte
+// et renvoie la carte (message « hello ») à tout le monde
+function renderMapChoice(show) {
+  const el = document.getElementById('mapchoice');
+  const maps = info?.maps || [];
+  el.hidden = !show || maps.length < 2;
+  if (el.hidden) return;
+  const cur = game?.map ?? info?.map?.id;
+  const sig = `${cur}|${me}|${maps.map((m) => m.id).join()}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.innerHTML = `<span class="small">Carte :</span>${maps.map((m) => `<button data-map="${escape(m.id)}"
+    class="${m.id === cur ? 'on' : ''}" title="${escape(m.desc)}" ${me === null ? 'disabled' : ''}>${escape(m.name)}</button>`).join('')}
+    <div class="small">${escape(maps.find((m) => m.id === cur)?.desc ?? '')}</div>`;
+  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.map !== cur) net.send({ t: 'map', map: b.dataset.map });
+  }));
 }
 document.getElementById('resume').addEventListener('click', () => showMenu(false));
 document.getElementById('leave').addEventListener('click', () => {

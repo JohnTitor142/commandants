@@ -1,0 +1,163 @@
+"""Cartes (données) : un fichier JSON par carte dans `app/maps/` (le nom du fichier = identifiant). Format et méthode
+pour en créer une : `app/maps/README.md`. Ce module charge, VALIDE et fournit la géométrie dont la simulation a besoin.
+
+La taille du terrain est fixe pour l'instant (4 800 x 3 200 px : les grilles de sim.py en dépendent). Une carte
+définit le QG, les obstacles, les gisements d'or, les points d'arrivée de la horde et les SECTEURS des commandants :
+chacun défend une part d'un arc de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, héros…).
+- `facing` (degrés) : direction du milieu de l'arc (0 = est, 90 = sud : l'axe y descend à l'écran) ;
+- `arc` (degrés) : ouverture totale, partagée en 4 secteurs égaux (360 = tout autour du QG) ;
+- `ellipse` : arc aplati (positions plus étalées en y), comme sur la carte classique ;
+- `fan` : orientation des régiments, de 0 (tous face à `facing`) à 1 (chacun face à l'extérieur, dans l'axe du QG).
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+W, H = 4800, 3200
+OWNERS = 4
+MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
+DEFAULT_MAP = "classique"
+
+
+@dataclass(frozen=True)
+class MapDef:
+    id: str
+    name: str
+    desc: str
+    base: tuple[float, float]
+    obstacles: tuple[tuple[int, int, int, int], ...]
+    deposits: tuple[tuple[float, float, float], ...]
+    spawns: tuple[tuple[float, float, float, float], ...]   # (x, y, écart en x, écart en y) d'une bouffée de la horde
+    facing: float                  # radians
+    arc: float                     # radians
+    ellipse: bool
+    fan: float
+
+    @property
+    def full(self) -> bool:
+        """Secteurs tout autour du QG (pas de « derrière »)."""
+        return self.arc >= 2 * math.pi - 1e-6
+
+    def angle(self, u: float) -> float:
+        """Angle (rad) de la fraction `u` (0..1) de l'arc complet ; le secteur du commandant o va de o/4 à (o+1)/4."""
+        return self.facing + (u - 0.5) * self.arc
+
+    def at(self, ang: float, rad: float, squash: float = 1.0) -> tuple[float, float]:
+        """Point à `rad` px du QG dans la direction `ang` ; `squash` étire en y si la carte est en ellipse."""
+        k = squash if self.ellipse else 1.0
+        return self.base[0] + rad * math.cos(ang), self.base[1] + rad * math.sin(ang) * k
+
+    def out(self, ang: float, squash: float = 1.0) -> tuple[float, float]:
+        """Direction unitaire vers l'extérieur à l'angle `ang` (en tenant compte de l'ellipse)."""
+        ox, oy = math.cos(ang), math.sin(ang) * (squash if self.ellipse else 1.0)
+        n = math.hypot(ox, oy)
+        return ox / n, oy / n
+
+    def face(self, ang: float) -> float:
+        """Orientation d'un régiment posté à l'angle `ang`."""
+        return self.facing + (ang - self.facing) * self.fan
+
+    def info(self) -> dict:
+        return {"id": self.id, "name": self.name, "desc": self.desc}
+
+
+def _num(v, what: str) -> float:
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+        raise ValueError(f"{what} : nombre attendu, reçu {v!r}")
+    return float(v)
+
+
+def parse(map_id: str, data: dict) -> MapDef:
+    """Construit une carte depuis le contenu d'un fichier JSON ; ValueError (message en français) si invalide."""
+    def rows(key: str, n: int) -> list[tuple[float, ...]]:
+        out = []
+        for i, row in enumerate(data.get(key, [])):
+            if not isinstance(row, list) or len(row) != n:
+                raise ValueError(f"{key}[{i}] : {n} nombres attendus")
+            out.append(tuple(_num(v, f"{key}[{i}]") for v in row))
+        return out
+
+    sec = data.get("sectors", {})
+    b = data.get("base")
+    if not isinstance(b, list) or len(b) != 2:
+        raise ValueError("base : [x, y] attendu")
+    base = (_num(b[0], "base"), _num(b[1], "base"))
+    m = MapDef(
+        id=map_id, name=str(data.get("name", map_id))[:40], desc=str(data.get("desc", ""))[:200], base=base,
+        obstacles=tuple(tuple(int(v) for v in r) for r in rows("obstacles", 4)),
+        deposits=tuple(rows("deposits", 3)), spawns=tuple(rows("spawns", 4)),
+        facing=math.radians(_num(sec.get("facing", 0), "sectors.facing")),
+        arc=math.radians(_num(sec.get("arc", 131.78029288008), "sectors.arc")),
+        ellipse=bool(sec.get("ellipse", False)), fan=_num(sec.get("fan", 1.0), "sectors.fan"))
+    errors = validate(m)
+    if errors:
+        raise ValueError(" ; ".join(errors))
+    return m
+
+
+def _inside(x: float, y: float, rect: tuple) -> bool:
+    ox, oy, ow, oh = rect
+    return ox <= x < ox + ow and oy <= y < oy + oh
+
+
+def validate(m: MapDef) -> list[str]:
+    """Erreurs de conception d'une carte (liste vide si elle est jouable). Vérifiées au chargement et par les tests."""
+    e = []
+    bx, by = m.base
+    if not (400 <= bx <= W - 400 and 400 <= by <= H - 400):
+        e.append("le QG doit être à au moins 400 px des bords")
+    for i, r in enumerate(m.obstacles):
+        ox, oy, ow, oh = r
+        if ow <= 0 or oh <= 0 or ox < 0 or oy < 0 or ox + ow > W or oy + oh > H:
+            e.append(f"obstacle {i} : hors du terrain ou de taille nulle")
+        if math.hypot(max(ox - bx, 0, bx - ox - ow), max(oy - by, 0, by - oy - oh)) < 400:
+            e.append(f"obstacle {i} : trop près du QG (moins de 400 px)")
+    if not m.spawns:
+        e.append("il faut au moins un point d'arrivée de la horde (spawns)")
+    for i, (x, y, dx, dy) in enumerate(m.spawns):
+        if not (0 <= x <= W and 0 <= y <= H) or dx < 0 or dy < 0:
+            e.append(f"arrivée {i} : hors du terrain")
+        elif any(_inside(x, y, r) for r in m.obstacles):
+            e.append(f"arrivée {i} : dans un obstacle")
+        elif math.hypot(x - bx, y - by) < 1000:
+            e.append(f"arrivée {i} : à moins de 1 000 px du QG")
+    for i, (x, y, g) in enumerate(m.deposits):
+        if g <= 0 or not (0 <= x <= W and 0 <= y <= H) or any(_inside(x, y, r) for r in m.obstacles):
+            e.append(f"gisement {i} : hors du terrain, dans un obstacle ou sans or")
+    if len(m.deposits) > 64:
+        e.append("64 gisements au plus")
+    if not 0 < m.arc <= 2 * math.pi + 1e-6:
+        e.append("sectors.arc : entre 0 et 360 degrés")
+    if not 0 <= m.fan <= 1:
+        e.append("sectors.fan : entre 0 et 1")
+    return e
+
+
+def load(map_id: str) -> MapDef:
+    path = MAPS_DIR / f"{map_id}.json"
+    if not map_id.replace("-", "").replace("_", "").isalnum() or not path.is_file():
+        raise ValueError(f"carte inconnue : {map_id!r}")
+    return parse(map_id, json.loads(path.read_text(encoding="utf-8")))
+
+
+def available() -> list[str]:
+    """Identifiants des cartes présentes (classique d'abord)."""
+    ids = sorted(p.stem for p in MAPS_DIR.glob("*.json"))
+    return sorted(ids, key=lambda i: i != DEFAULT_MAP)
+
+
+def catalog() -> list[dict]:
+    """Cartes jouables (id, nom, description) pour le salon ; une carte invalide est ignorée (voir les tests)."""
+    out = []
+    for i in available():
+        try:
+            out.append(load(i).info())
+        except ValueError:
+            continue
+    return out
+
+
+CLASSIC = load(DEFAULT_MAP)

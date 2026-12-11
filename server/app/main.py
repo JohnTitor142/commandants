@@ -29,6 +29,7 @@ from .models import (
     Keybinds,
     LeaveMsg,
     LineMsg,
+    MapMsg,
     ReadyMsg,
     RecruitMsg,
     ReinforceMsg,
@@ -52,7 +53,8 @@ def settings_from_env() -> Settings:
         factions = ("royaume", "nains", "royaume", "nains")
     return Settings(monsters=int(os.environ.get("MONSTERS", 2000)), waves=int(os.environ.get("WAVES", 20)),
                     difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
-                    lobby=os.environ.get("LOBBY", "1") != "0")   # LOBBY=0 : pas de salon avant les parties
+                    lobby=os.environ.get("LOBBY", "1") != "0",   # LOBBY=0 : pas de salon avant les parties
+                    map=os.environ.get("MAP", "classique"))       # carte de départ (app/maps/<MAP>.json)
 
 
 world = World(settings_from_env())
@@ -217,6 +219,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, MapMsg) and owner is not None:
+                if world.set_map(owner, msg.map):              # nouvelle carte : tout le monde recharge le décor
+                    hello, game = dumps(world.static_info()), dumps(world.game_state())
+                    need_key.update(connections)
+                    await asyncio.gather(*[_send_text(c, t) for c in list(connections) for t in (hello, game)])
+                    mine = [_send_text(c, dumps(world.player_state(o))) for c, o in list(owners.items())]
+                    await asyncio.gather(*mine)
             elif isinstance(msg, CastMsg) and owner is not None:
                 if (fx := world.cast(owner, msg.slot, msg.x, msg.y)) is not None:
                     text = dumps(fx)                            # tout le monde voit le sort (effet visuel)

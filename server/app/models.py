@@ -79,6 +79,12 @@ class ReadyMsg(_Msg):
     ready: bool
 
 
+class MapMsg(_Msg):
+    """Changer de carte pendant le salon (identifiant = nom du fichier app/maps/<map>.json)."""
+    t: Literal["map"]
+    map: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_-]+$")]
+
+
 class CastMsg(_Msg):
     """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par sim.World.cast."""
     t: Literal["cast"]
@@ -105,5 +111,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg | CastMsg)
+          | ReadyMsg | CastMsg | MapMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

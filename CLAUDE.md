@@ -209,6 +209,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Message `cast {slot,x,y}` ; réponse diffusée `fx` (effet visuel). Héros IA : tourbillon si entouré, cri si un régiment
   flanche, frappe sur un gros groupe. Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée
   (clic = lancer, clic droit / Échap = annuler, même touche = lancer sous la souris).
+- CARTES EN DONNÉES (11/12/2026) : un JSON par carte dans `server/app/maps/` (format et méthode : `maps/README.md`),
+  chargé et validé par `content/maps.py` (`MapDef` : QG, obstacles, gisements, arrivées de la horde `spawns`, secteurs
+  `facing/arc/ellipse/fan`). Toute la géométrie de sim.py (ligne de départ, casernes, place d'armes, réserves, garde,
+  héros, arrivées) passe par `self.map` / `self.bx, self.by` ; les constantes `BASE_X`, `OBSTACLES`, `DEPOSITS` = carte
+  classique (tests). Taille fixe 4 800 x 3 200. Cartes : `classique` (défaut, env `MAP`), `carrefour` (QG au centre, horde
+  des 4 côtés : XP des héros équilibrée, niveaux [11, 14, 11, 11] à la vague 10 contre [5, 14, 16, 2] en classique).
+  Salon : message `map {map}` -> `World.set_map` (joueur assis, salon seulement) relance la partie sur cette carte et
+  renvoie `hello` à tous ; `hello.maps` = catalogue. Banc : `tools.bench --map <nom>`.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

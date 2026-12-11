@@ -19,6 +19,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.maps import CLASSIC, MapDef, catalog
+from .content.maps import load as load_map
 from .content.spells import Damage, Dash, Rally, SpellDef
 from .content.stats import Stat
 from .content.units import (
@@ -53,18 +55,11 @@ DCELL = 16                     # case de la grille de densité (écartement de l
 DCOLS, DROWS = W // DCELL, H // DCELL
 POS_SCALE = 8                  # positions envoyées en 1/8 de pixel sur 16 bits (4800 * 8 < 65536)
 
-BASE_X, BASE_Y, BASE_R = 480.0, 1600.0, 180.0
-OBSTACLES = [  # rectangles (x, y, w, h) : rochers / forêts qui canalisent la horde
-    (2000, 300, 260, 900), (2000, 2000, 260, 900), (2700, 1250, 300, 700),
-    (3400, 200, 240, 1000), (3400, 2100, 240, 900), (1500, 1450, 120, 300),
-]
-# Gisements d'or (x, y, or par seconde d'une mine) : à l'abri derrière le QG (peu), sur les flancs au bout de la
-# ligne (moyen), loin dans le no man's land (beaucoup, mais en pleine horde).
-DEPOSITS = [
-    (230, 1050, 1.5), (230, 2150, 1.5),
-    (1150, 350, 3.0), (1150, 2850, 3.0),
-    (1750, 900, 5.0), (1750, 2300, 5.0),
-]
+# Carte : données dans app/maps/*.json (content/maps.py). Constantes ci-dessous = carte CLASSIQUE (défaut, tests).
+BASE_X, BASE_Y = CLASSIC.base
+BASE_R = 180.0
+OBSTACLES = [list(r) for r in CLASSIC.obstacles]
+DEPOSITS = list(CLASSIC.deposits)
 
 # Types d'unités : 0-3 soldats du Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains (étape 4a). Les données
 # (statistiques, prix, or, contres…) sont dans content/units.py ; les numéros des monstres ne bougent pas (protocole) :
@@ -256,6 +251,7 @@ class Settings:
     factions: tuple[str, ...] = ("royaume",) * OWNERS   # faction de départ de chaque commandant
     difficulty: float = 1.0    # multiplie la taille des vagues
     lobby: bool = False        # salon avant chaque partie (serveur réel) ; False = la partie démarre tout de suite
+    map: str = CLASSIC.id      # carte (fichier app/maps/<map>.json)
 
 
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
@@ -277,9 +273,9 @@ def _nav_cost(blocked: np.ndarray) -> np.ndarray:
     return np.where(blocked, 0, np.where(near, WALL_COST, 1)).astype(np.int8)
 
 
-def _base_sources() -> np.ndarray:
+def _base_sources(x: float = BASE_X, y: float = BASE_Y) -> np.ndarray:
     src = np.zeros((COLS, ROWS), dtype=bool)
-    bx, by = int(BASE_X // CELL), int(BASE_Y // CELL)
+    bx, by = int(x // CELL), int(y // CELL)
     src[bx - 2:bx + 3, by - 2:by + 3] = True
     return src
 
@@ -440,16 +436,15 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
     return out
 
 
-def _barracks() -> list[tuple[float, float, int, int]]:
+def _barracks(m: MapDef = CLASSIC) -> list[tuple[float, float, int, int]]:
     """Casernes : ROSTER_MAX emplacements par commandant (la i-e troupe de sa faction sort de la i-e), en anneau autour
     du QG, chacune dans le secteur de son commandant (même découpage de l'arc que la ligne de départ).
     (x, y, commandant, emplacement)."""
     out = []
     for owner in range(OWNERS):
         for k in range(ROSTER_MAX):
-            u = (owner * ROSTER_MAX + k + 0.5) / (OWNERS * ROSTER_MAX)
-            ang = (u - 0.5) * 2.0 * 1.15
-            out.append((BASE_X + BARRACKS_R * math.cos(ang), BASE_Y + BARRACKS_R * math.sin(ang) * 1.3, owner, k))
+            ang = m.angle((owner * ROSTER_MAX + k + 0.5) / (OWNERS * ROSTER_MAX))
+            out.append((*m.at(ang, BARRACKS_R, 1.3), owner, k))
     return out
 
 
@@ -469,46 +464,48 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     return name, int(round(count * difficulty)), w / w.sum()
 
 
-def _reserve_post(owner: int, i: int, kind: int) -> tuple:
+def _reserve_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
     déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
-    ang = (((owner + (i + 0.5) / AI_RESERVE_N) / OWNERS) - 0.5) * 2.0 * 1.15
-    return (BASE_X + RESERVE_R * math.cos(ang), BASE_Y + RESERVE_R * math.sin(ang) * 1.6, ang * 0.7, FILES,
-            kind, True)
+    ang = m.angle((owner + (i + 0.5) / AI_RESERVE_N) / OWNERS)
+    return (*m.at(ang, RESERVE_R, 1.6), m.face(ang), FILES, kind, True)
 
 
-def _guard_post(owner: int, i: int, kind: int) -> tuple:
+def _guard_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """i-e poste de la garde du QG d'un commandant : demi-cercle derrière le QG (ouest), face à la horde (est).
     Un poste de la LIGNE (réserve = False) : un régiment de garde perdu est remplacé en priorité."""
+    if m.full:                                       # QG encerclé : pas de « derrière », la garde reste chez lui
+        ang = m.angle((owner + (i + 0.5) / AI_GUARDS) / OWNERS)
+        return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), ang, MUSTER_FILES, kind,
+                False)
     g = owner * AI_GUARDS + i
-    ang = math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
-    return (BASE_X + GUARD_R * math.cos(ang), BASE_Y + GUARD_R * math.sin(ang), 0.0, MUSTER_FILES, kind, False)
+    ang = m.facing + math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
+    return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), m.facing, MUSTER_FILES, kind,
+            False)
 
 
-def _muster(owner: int, slot: int) -> tuple[float, float, float]:
+def _muster(owner: int, slot: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
     """Emplacement de la place d'armes où se rassemble le régiment sortant de la caserne (owner, emplacement 0-4) :
     (x, y, orientation). Au milieu du secteur du commandant, face à l'extérieur. Emplacement 4 (et plus) : la place
     des survivants qui se reforment (REFORM_R)."""
-    ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
+    ang = m.angle((owner + 0.5) / OWNERS)
+    bx, by = m.base
     if slot >= 4:
-        ox, oy = math.cos(ang), math.sin(ang) * 1.3
-        n = math.hypot(ox, oy)
-        return BASE_X + REFORM_R * ox / n, BASE_Y + REFORM_R * oy / n, math.atan2(oy, ox)
+        ox, oy = m.out(ang, 1.3)
+        return bx + REFORM_R * ox, by + REFORM_R * oy, math.atan2(oy, ox)
     rad = MUSTER_R[slot // 2]
     side = MUSTER_SIDE if slot % 2 else -MUSTER_SIDE
-    ox, oy = math.cos(ang), math.sin(ang) * 1.3
+    ox, oy = math.cos(ang), math.sin(ang) * (1.3 if m.ellipse else 1.0)
     n = math.hypot(ox, oy)
     tx, ty = -oy / n, ox / n                                # tangente à l'anneau
-    return BASE_X + rad * ox + side * tx, BASE_Y + rad * oy + side * ty, math.atan2(oy, ox)
+    return bx + rad * ox + side * tx, by + rad * oy + side * ty, math.atan2(oy, ox)
 
 
-def hero_spawn(owner: int) -> tuple[float, float, float]:
+def hero_spawn(owner: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
     """Où le héros d'un commandant apparaît (et réapparaît) : près du QG, au milieu de son secteur, face à
     l'extérieur. (x, y, orientation)."""
-    ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
-    ox, oy = math.cos(ang), math.sin(ang) * 1.3
-    n = math.hypot(ox, oy)
-    return BASE_X + HERO_SPAWN_R * ox / n, BASE_Y + HERO_SPAWN_R * oy / n, math.atan2(oy, ox)
+    ox, oy = m.out(m.angle((owner + 0.5) / OWNERS), 1.3)
+    return m.base[0] + HERO_SPAWN_R * ox, m.base[1] + HERO_SPAWN_R * oy, math.atan2(oy, ox)
 
 
 def hero_respawn_delay(wave: int) -> float:
@@ -521,6 +518,8 @@ def hero_respawn_delay(wave: int) -> float:
 class World:
     def __init__(self, settings: Settings | None = None) -> None:
         self.s = settings or Settings()
+        self.map = CLASSIC if self.s.map == CLASSIC.id else load_map(self.s.map)   # ValueError si inconnue
+        self.bx, self.by = self.map.base
         self.rng = np.random.default_rng(self.s.seed)
         self.tick = 0
         self.leaks = 0                  # monstres arrivés au QG
@@ -543,12 +542,12 @@ class World:
         self.games = getattr(self, "games", 0)
 
         self.blocked = np.zeros((COLS, ROWS), dtype=bool)
-        for ox, oy, ow, oh in OBSTACLES:
+        for ox, oy, ow, oh in self.map.obstacles:
             self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
-        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources())
+        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by))
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
 
@@ -638,16 +637,16 @@ class World:
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
         # Faction de chaque commandant : gardée d'une partie à l'autre (restart), sinon celle des réglages
         self.faction = list(self.faction) if hasattr(self, "faction") else list(self.s.factions)
-        self.vacant: list[list[tuple]] = [[_reserve_post(o, i, FACTIONS[self.faction[o]]["reserve"][i])
+        self.vacant: list[list[tuple]] = [[_reserve_post(o, i, FACTIONS[self.faction[o]]["reserve"][i], self.map)
                                            for i in range(AI_RESERVE_N)] for o in range(OWNERS)]
         self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
         self.mustering = np.full((OWNERS, NK), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
-        self.barracks = _barracks()
+        self.barracks = _barracks(self.map)
         # Mines : une par gisement au plus ; propriétaire (-1 = gisement libre) et points de vie
-        self.dep = np.array(DEPOSITS, dtype=np.float64).reshape(-1, 3)
+        self.dep = np.array(self.map.deposits, dtype=np.float64).reshape(-1, 3)
         self.mine_owner = np.full(len(self.dep), -1, dtype=np.int64)
         self.mine_hp = np.zeros(len(self.dep))
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
@@ -671,10 +670,9 @@ class World:
                 u = (owner * 4 + mi % 4 + 0.5) / melee_n
                 mi += 1
                 rad = 880.0
-            ang = (u - 0.5) * 2.0 * 1.15                        # -1,15..1,15 rad autour de l'axe est
-            self.reg_cx[r] = BASE_X + rad * math.cos(ang)
-            self.reg_cy[r] = BASE_Y + rad * math.sin(ang) * 1.6
-            self.reg_face[r] = ang * 0.7
+            ang = self.map.angle(u)                             # classique : -1,15..1,15 rad autour de l'axe est
+            self.reg_cx[r], self.reg_cy[r] = self.map.at(ang, rad, 1.6)
+            self.reg_face[r] = self.map.face(ang)
             self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
             self.reg_tface[r] = self.reg_face[r]
             for s in range(REG_SIZE):
@@ -736,7 +734,7 @@ class World:
         """(Ré)installe le héros de ce commandant près du QG, PV au maximum, sans ordre. False si plus aucune place
         d'unité libre (il réessaiera une seconde plus tard)."""
         r = int(self.hero_reg[owner])
-        x, y, face = hero_spawn(owner)
+        x, y, face = hero_spawn(owner, self.map)
         self.reg_hero[r] = True
         self.reg_owner[r], self.reg_kind[r], self.reg_mixed[r] = owner, HERO, False
         if self._spawn(0, HERO, x, y, reg=r, slot=0) < 0:
@@ -833,7 +831,7 @@ class World:
         units = self._hero_units()
         for owner, h in enumerate(self.heroes):
             u = int(units[owner])
-            near = u >= 0 and math.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R
+            near = u >= 0 and math.hypot(self.x[u] - self.bx, self.y[u] - self.by) < HERO_REGEN_R
             h.tick(dt, HERO_REGEN * h.mana_max if near else 0.0)
         if self.pending:
             due = [p for p in self.pending if p[0] <= dt]
@@ -907,7 +905,7 @@ class World:
             h = self.heroes[owner]
             top = h.hp_max
             regen = h.stat(Stat.HP_REGEN)                    # régénération permanente (stat du héros)...
-            if math.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R:
+            if math.hypot(self.x[u] - self.bx, self.y[u] - self.by) < HERO_REGEN_R:
                 regen += HERO_REGEN * top                    # ... plus le soin près du QG
             self.hp[u] = min(top, self.hp[u] + regen * dt)
 
@@ -925,16 +923,16 @@ class World:
                 self.hero_flee[owner] = True
             elif frac >= AI_HERO_HEALED:
                 self.hero_flee[owner] = False
-            tx, ty, face = hero_spawn(owner)
+            tx, ty, face = hero_spawn(owner, self.map)
             if not self.hero_flee[owner]:
-                d_hq = np.hypot(self.reg_cx - BASE_X, self.reg_cy - BASE_Y)
+                d_hq = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by)
                 front = np.flatnonzero((self.reg_owner == owner) & (self.reg_state == REG_LINE) & ~self.reg_hero
                                        & (self.reg_alive > 0) & (d_hq > GUARD_R + 100))   # la garde du QG ne compte pas
                 if len(front):
                     mx, my = float(self.reg_cx[front].mean()), float(self.reg_cy[front].mean())
-                    d = math.hypot(mx - BASE_X, my - BASE_Y)
+                    d = math.hypot(mx - self.bx, my - self.by)
                     if d > AI_HERO_BACK + HERO_SPAWN_R:
-                        ux, uy = (mx - BASE_X) / d, (my - BASE_Y) / d
+                        ux, uy = (mx - self.bx) / d, (my - self.by) / d
                         tx, ty, face = mx - ux * AI_HERO_BACK, my - uy * AI_HERO_BACK, math.atan2(uy, ux)
             if math.hypot(tx - self.reg_tx[r], ty - self.reg_ty[r]) > AI_HERO_MOVE:
                 self._send(r, tx, ty, face, 1)
@@ -1029,15 +1027,15 @@ class World:
             return
         k = len(free)
         kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
-        # Par paquets : une « bouffée » de la horde sort d'un des trois couloirs du bord droit.
-        band = self.rng.integers(0, 3)
-        cy = (0.2 + 0.3 * band) * H
+        # Par paquets : une « bouffée » de la horde sort d'un des points d'arrivée de la carte (classique : les trois
+        # couloirs du bord droit)
+        sx, sy, sdx, sdy = self.map.spawns[int(self.rng.integers(0, len(self.map.spawns)))]
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
         self.kind[free] = kinds
-        self.x[free] = W - self.rng.uniform(20, 160, k)
-        self.y[free] = np.clip(cy + self.rng.normal(0, 220, k), 10, H - 10)
+        self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, W - 10)
+        self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, H - 10)
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = KIND_STATS[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
@@ -1247,8 +1245,8 @@ class World:
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
         fx, fy = fx * cs - fy * sn, fx * sn + fy * cs
-        dx = np.where(fly, BASE_X - mx, fx)
-        dy = np.where(fly, BASE_Y - my, fy)
+        dx = np.where(fly, self.bx - mx, fx)
+        dy = np.where(fly, self.by - my, fy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = KIND_STATS[kind[mons], SPEED]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -1382,7 +1380,7 @@ class World:
         x[act], y[act] = nx, ny
 
         # --- 6. Arrivées au QG : monstres = fuite (on compte), soldats en déroute = retour au dépôt
-        d_base = np.hypot(x[act] - BASE_X, y[act] - BASE_Y)
+        d_base = np.hypot(x[act] - self.bx, y[act] - self.by)
         at_base = act[d_base < BASE_R]
         if len(at_base):
             m_in = at_base[self.team[at_base] == 1]
@@ -1510,6 +1508,19 @@ class World:
         self.__init__(self.s)
         self.humans, self.tick, self.games = humans, tick, games
 
+    def set_map(self, owner: int, map_id: str) -> bool:
+        """Un joueur assis change la carte pendant le salon : nouvelle partie sur cette carte (mêmes joueurs, mêmes
+        factions ; les « prêt » sont remis à zéro). Refusé hors salon ou pour une carte inconnue / déjà choisie."""
+        if self.phase != PHASE_LOBBY or owner not in self.humans or map_id == self.map.id:
+            return False
+        try:
+            load_map(map_id)
+        except ValueError:
+            return False
+        self.s = replace(self.s, map=map_id, factions=tuple(self.faction))
+        self.restart()
+        return True
+
     def game_state(self) -> dict:
         """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
         name, count, _ = wave_plan(max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1),
@@ -1521,7 +1532,7 @@ class World:
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "ready": sorted(self.ready), "go": round(self.go, 1) if self.phase == PHASE_LOBBY else None,
-                "heroes": self.heroes_state()}
+                "heroes": self.heroes_state(), "map": self.map.id}
 
     def heroes_state(self) -> list[dict]:
         """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son
@@ -1557,7 +1568,7 @@ class World:
         """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
         la plus proche l'emporte), si bien que la marée vient s'écraser sur le front... ou sur une mine exposée."""
         t0 = time.perf_counter()
-        src = _base_sources()
+        src = _base_sources(self.bx, self.by)
         hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
         if len(hold):
             cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, COLS - 1)
@@ -1704,7 +1715,7 @@ class World:
                     continue
                 slot = self._slot(owner, kind)
                 bx, by, _, _ = self.barracks[owner * ROSTER_MAX + slot]
-                mx, my, face = _muster(owner, slot)
+                mx, my, face = _muster(owner, slot, self.map)
                 used = self.reg_state != REG_EMPTY
                 if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
                     continue                                 # emplacement occupé : on attend qu'il se dégage
@@ -1729,10 +1740,8 @@ class World:
         for k in np.argsort(-self.depot[owner], kind="stable"):
             n = min(room, int(self.depot[owner, k]))
             take[k], room = n, room - n
-        ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
-        ox, oy = math.cos(ang), math.sin(ang) * 1.3
-        n = math.hypot(ox, oy)
-        mx, my, face = _muster(owner, 4)
+        ox, oy = self.map.out(self.map.angle((owner + 0.5) / OWNERS), 1.3)
+        mx, my, face = _muster(owner, 4, self.map)
         if ((self.reg_state != REG_EMPTY) & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
             return False                                     # la place est prise : il faut la dégager
         lead = int(np.argmax(take))
@@ -1743,7 +1752,7 @@ class World:
         self.depot[owner] -= take
         self.reg_todo[r] = [int(k) for k in sorted(kinds, key=lambda k: KIND_STATS[k, REACH]) for _ in range(take[k])]
         self.reg_interval[r] = POOL_SPAWN
-        self.reg_door[r] = (BASE_X + (BASE_R + 10) * ox / n, BASE_Y + (BASE_R + 10) * oy / n)
+        self.reg_door[r] = (self.bx + (BASE_R + 10) * ox, self.by + (BASE_R + 10) * oy)
         self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
         if len(kinds) > 1:
             self.reg_mixed[r] = True
@@ -1854,14 +1863,14 @@ class World:
             guard = FACTIONS[self.faction[owner]]["guard"]
             if (self.guards[owner] < AI_GUARDS and used < MAX_REGS_PER_OWNER
                     and self.gold[owner] >= AI_RICH + REG_COST[guard]):
-                self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard))
+                self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard, self.map))
                 self.guards[owner] += 1
                 continue
             # ... puis une mine sur le gisement libre le plus proche du QG (à l'abri, ou sur les flancs si riche)
             if self.gold[owner] >= MINE_COST:
                 reach = AI_MINE_RANGE_RICH if self.gold[owner] >= AI_RICH else AI_MINE_RANGE
                 free = np.flatnonzero(self.mine_owner < 0)
-                d = np.hypot(self.dep[free, 0] - BASE_X, self.dep[free, 1] - BASE_Y)
+                d = np.hypot(self.dep[free, 0] - self.bx, self.dep[free, 1] - self.by)
                 if len(free) and d.min() < reach:
                     self.build_mine(owner, int(free[np.argmin(d)]))
         # Retour au poste des régiments IA désœuvrés
@@ -2006,7 +2015,7 @@ class World:
             self._hero_down(int(r))
         self.reg_morale[self.reg_hero] = 100.0
         line = self.reg_state == REG_LINE
-        calm = np.hypot(self.reg_cx - BASE_X, self.reg_cy - BASE_Y) < HQ_CALM_R
+        calm = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by) < HQ_CALM_R
         regen = np.minimum(self.reg_max_morale, self.reg_morale + MORALE_REGEN * np.where(calm, 2.0, 1.0) * dt)
         self.reg_morale = np.where(line, regen, self.reg_morale)
         # Moral à zéro : déroute
@@ -2069,14 +2078,15 @@ class World:
 
     # ------------------------------------------------------------------ réseau
     def static_info(self) -> dict:
-        return {"t": "hello", "w": W, "h": H, "base": [BASE_X, BASE_Y, BASE_R], "obstacles": OBSTACLES,
+        return {"t": "hello", "w": W, "h": H, "base": [self.bx, self.by, BASE_R],
+                "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
-                "deposits": [[round(x), round(y), g] for x, y, g in DEPOSITS], "mine_cost": MINE_COST,
+                "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits], "mine_cost": MINE_COST,
                 "mine_r": MINE_R}
 
     def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float) -> None:

@@ -23,9 +23,10 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--waves", type=int, default=0, help="0 = horde sans fin (mesure) ; N = partie de N vagues")
     p.add_argument("--difficulty", type=float, default=1.0)
+    p.add_argument("--map", default="classique", help="carte (app/maps/<map>.json)")
     a = p.parse_args()
 
-    w = World(Settings(monsters=a.monsters, seed=a.seed, waves=a.waves, difficulty=a.difficulty))
+    w = World(Settings(monsters=a.monsters, seed=a.seed, waves=a.waves, difficulty=a.difficulty, map=a.map))
     last_wave = 0
     dt = 1 / TICK_RATE
     times, raw, comp, keys, units, routs, flows = [], [], [], [], [], 0, []
