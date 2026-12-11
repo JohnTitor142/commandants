@@ -6,7 +6,8 @@ chargement, à partir du registre `UNITS`. Ajouter un type = ajouter un `UnitDef
 sa position : les numéros existants ne doivent JAMAIS changer, ils circulent dans le protocole).
 
 Rôles (`role`) : forme de l'icône du régiment (docs/HEROES_DESIGN.md § 10) — "tank" bouclier, "melee" épée,
-"ranged" arc, "support" croix, "monster" pour la horde.
+"ranged" arc, "support" croix, "monster" pour la horde, "hero" pour le héros d'un commandant (étape H2 : un
+régiment d'un seul homme, sans prix, immunisé au moral).
 """
 from __future__ import annotations
 
@@ -58,11 +59,15 @@ UNITS: tuple[UnitDef, ...] = (
             bonus={"orc": 1.3}),                       # hache à deux mains : gros dégâts, peu de défense
     UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 210.0, cost=300.0, shot_period=2.2,
             bonus={"orc": 2.0}),                       # longue portée, tir lent, une balle traverse le cuir d'un orc
+    # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
+    # moral perdu (il ne se débande jamais). Stats de départ du héros « socle » (sorts et niveaux : H3-H4).
+    UnitDef("hero", "Héros", "hero", 95.0, 900.0, 30.0, 26.0, charge=1.0, morale_taken=0.0),
 )
 
 NK = len(UNITS)
 KIND_INDEX: dict[str, int] = {u.id: i for i, u in enumerate(UNITS)}
 MONSTER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "monster")
+HERO_KIND = KIND_INDEX["hero"]         # type du héros (12) : un régiment d'un seul homme par commandant
 
 # Tableaux lus par la simulation (une ligne / case par type)
 SPEED, HP, DPS, REACH, FLY = range(5)
@@ -86,12 +91,14 @@ def validate() -> list[str]:
     if len(set(ids)) != len(ids):
         errors.append("identifiants en double")
     for u in UNITS:
-        if u.role not in ("tank", "melee", "ranged", "support", "monster"):
+        if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero"):
             errors.append(f"{u.id} : rôle inconnu {u.role!r}")
         if not u.name or u.speed <= 0 or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
             errors.append(f"{u.id} : statistiques invalides")
-        if (u.role == "monster") != (u.cost == 0):
-            errors.append(f"{u.id} : une troupe a un prix, un monstre n'en a pas")
+        if (u.role in ("monster", "hero")) != (u.cost == 0):
+            errors.append(f"{u.id} : une troupe a un prix, un monstre ou un héros n'en a pas")
+        if u.role == "hero" and (u.gold or u.base_dmg or u.fly):
+            errors.append(f"{u.id} : un héros ne rapporte pas d'or, ne frappe pas le QG et ne vole pas")
         if (u.role == "ranged") != (u.reach >= RANGED_REACH):
             errors.append(f"{u.id} : rôle et portée incohérents (tireur = portée >= {RANGED_REACH:.0f})")
         errors += [f"{u.id} : contre vers un type inconnu {t!r}" for t in u.bonus if t not in KIND_INDEX]

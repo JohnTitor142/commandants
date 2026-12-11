@@ -7,6 +7,7 @@ obligatoire. On crédite quand même l'auteur.
 |---|---|---|---|---|
 | Soldier-*, Warrior-*, Archer-*, Mage-*, Orc-Peon-Red, Orc-Grunt, Slime | Puny Characters (archive « orcs included », 511 Ko) | Shade | https://opengameart.org/content/puny-characters | CC0 |
 | RedDragon, Keep, Tower, Barracks, RedBarracks, Resources, RedResources, Rocks, Trees, PineTrees, TexturedGrass, SwordsmanRed/Cyan, AxemanRed/Cyan, MusketeerRed/Cyan, RedKnight, CyanKnight (copiés le 11/12/2026 pour l'étape 4a) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
+| Arthax (Characters/Champions, héros de l'étape H2, copié le 12/12/2026 ; tunique bleue repeinte à la couleur du commandant au chargement) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

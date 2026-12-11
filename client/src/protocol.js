@@ -15,6 +15,9 @@
 export const HEADER_SIZE = 16;
 export const REG_SIZE = 19;
 export const REG_STATE = { LINE: 0, ROUT: 1, REFORM: 2 };
+// Héros (étape H2) : régiment d'un seul homme de type 12. Mort, son régiment reste envoyé à l'état REFORM avec
+// 0 vivant (compte à rebours dans le message JSON « game », liste heroes). Le format binaire ne change pas.
+export const HERO_KIND = 12;
 const TURN = (2 * Math.PI) / 256;
 export const REC_SIZE = 8;
 export const SHOT_SIZE = 6;
@@ -69,6 +72,7 @@ export class WorldState {
         cx: v.getUint16(off + 11, true), cy: v.getUint16(off + 13, true),
         tx: v.getUint16(off + 15, true), ty: v.getUint16(off + 17, true),
       };
+      reg.hero = reg.kind === HERO_KIND;            // sélection : le héros passe en tête (selection.js)
       this.regs.push(reg);
       this.regById[id] = reg;
     }

@@ -26,6 +26,7 @@ from .content.units import (
     DPS,
     FLY,
     GOLD_BY_KIND,
+    HERO_KIND,
     HP,
     KIND_CHARGE,
     KIND_STATS,
@@ -65,6 +66,7 @@ DEPOSITS = [
 # (statistiques, prix, or, contres…) sont dans content/units.py ; les numéros des monstres ne bougent pas (protocole) :
 # les nouvelles troupes s'ajoutent à la fin.
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
+HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
 
 # Régiments
@@ -205,6 +207,24 @@ RESERVE_R = 720.0              # px : rayon des postes de réserve (ligne de tir
 AI_RESERVE_RANGE = 1400.0      # px : une réserve va boucher toute brèche (mêlée OU tir) jusqu'à cette distance
 PATH_MARGIN = 2                # cases ajoutées autour des obstacles pour le chemin du centre d'un régiment
 EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « dans » la ligne en ressort, à reculons
+# Héros (étape H2) : chaque commandant (joueur ou IA) a UN héros, régiment d'un seul homme de type HERO, dans une place
+# réservée juste après l'armée de départ (HERO_REGS + commandant), hors du plafond MAX_REGS_PER_OWNER. Il passe dans
+# le flux binaire comme les autres régiments, reçoit l'ordre `line`, et la horde le vise comme un soldat en ligne.
+# Immunisé au moral (jamais de déroute), ignoré par l'IA des régiments, le dépôt, « Compléter » et « Reformer ».
+# Mort : son régiment RESTE, à l'état REG_REFORM avec 0 vivant ; il réapparaît au QG après
+# HERO_RESPAWN_MIN + (vague - 1) x (HERO_RESPAWN_MAX - HERO_RESPAWN_MIN) / 19 s, ou dès la fin de la vague.
+HERO_REGS = OWNERS * REGS_PER_OWNER   # place du héros du commandant o : HERO_REGS + o
+HERO_RESPAWN_MIN = 15.0        # s : délai de réapparition à la vague 1 (et pendant la pause qui la précède)...
+HERO_RESPAWN_MAX = 60.0        # ... et à la vague 20
+HERO_REGEN = 0.02              # part des PV max regagnée par seconde près du QG
+HERO_REGEN_R = 300.0           # px : rayon de la zone de soin autour du QG
+HERO_SPAWN_R = BASE_R + 50     # px : il (ré)apparaît à cette distance du QG, au milieu du secteur de son commandant
+HERO_TURN = 12.0               # rad/s : un homme seul pivote presque sur place
+HERO_BEHIND = 40.0             # px : envoyé avec des régiments tracés en ligne, il se place derrière le milieu
+AI_HERO_BACK = 120.0           # px : le héros IA se tient à cette distance derrière le milieu de ses lignes (côté QG)
+AI_HERO_FLEE = 0.5             # sous cette part de ses PV, le héros IA rentre au QG...
+AI_HERO_HEALED = 0.9           # ... et y reste jusqu'à cette part
+AI_HERO_MOVE = 40.0            # px : l'IA ne redonne un ordre au héros que si son point visé a bougé d'au moins cela
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
 _DIRS8 = [d for d in NEIGH if d != (0, 0)]
@@ -476,6 +496,22 @@ def _muster(owner: int, slot: int) -> tuple[float, float, float]:
     return BASE_X + rad * ox + side * tx, BASE_Y + rad * oy + side * ty, math.atan2(oy, ox)
 
 
+def hero_spawn(owner: int) -> tuple[float, float, float]:
+    """Où le héros d'un commandant apparaît (et réapparaît) : près du QG, au milieu de son secteur, face à
+    l'extérieur. (x, y, orientation)."""
+    ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
+    ox, oy = math.cos(ang), math.sin(ang) * 1.3
+    n = math.hypot(ox, oy)
+    return BASE_X + HERO_SPAWN_R * ox / n, BASE_Y + HERO_SPAWN_R * oy / n, math.atan2(oy, ox)
+
+
+def hero_respawn_delay(wave: int) -> float:
+    """Délai de réapparition d'un héros mort pendant la vague `wave` : 15 s à la vague 1 (0 = la pause qui la
+    précède compte comme la vague 1), 60 s à la vague 20 (et au-delà)."""
+    w = min(max(wave, 1), 20)
+    return HERO_RESPAWN_MIN + (w - 1) * (HERO_RESPAWN_MAX - HERO_RESPAWN_MIN) / 19
+
+
 class World:
     def __init__(self, settings: Settings | None = None) -> None:
         self.s = settings or Settings()
@@ -567,6 +603,11 @@ class World:
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
         self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
+        # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
+        self.reg_hero = np.zeros(n_reg, dtype=bool)          # cette place est celle d'un héros
+        self.hero_reg = HERO_REGS + np.arange(OWNERS)
+        self.hero_respawn = np.zeros(OWNERS)                 # s avant la réapparition (héros mort)
+        self.hero_flee = np.zeros(OWNERS, dtype=bool)        # héros IA rentré se soigner au QG
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -622,6 +663,8 @@ class World:
             for s in range(REG_SIZE):
                 sx, sy = self._slot_pos(r, s)
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
+        for owner in range(OWNERS):                           # un héros par commandant, près du QG
+            self._place_hero(owner)
 
         self._set_home(np.arange(n_reg))
 
@@ -640,13 +683,14 @@ class World:
         """Occupe une place libre pour un nouveau régiment (vide : ses soldats arriveront ensuite). -1 si plus de
         place, ou si le commandant a déjà MAX_REGS_PER_OWNER régiments."""
         used = self.reg_state != REG_EMPTY
-        if int((used & (self.reg_owner == owner)).sum()) >= MAX_REGS_PER_OWNER:
+        if self._used_regs(owner) >= MAX_REGS_PER_OWNER:
             return -1
         free = np.flatnonzero(~used)
         if not len(free):
             return -1
         r = int(free[0])
         self.reg_state[r] = state
+        self.reg_hero[r] = False
         self.reg_owner[r], self.reg_kind[r] = owner, kind
         self.reg_mixed[r] = False
         self.reg_speed[r] = KIND_STATS[kind, SPEED]
@@ -665,6 +709,110 @@ class World:
         self.reg_reserve[r] = False
         self._set_home([r])
         return r
+
+    def _used_regs(self, owner: int) -> int:
+        """Régiments d'un commandant qui comptent dans MAX_REGS_PER_OWNER (son héros n'y compte pas)."""
+        return int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner) & ~self.reg_hero).sum())
+
+    # ------------------------------------------------------------------ héros (étape H2)
+    def _place_hero(self, owner: int) -> bool:
+        """(Ré)installe le héros de ce commandant près du QG, PV au maximum, sans ordre. False si plus aucune place
+        d'unité libre (il réessaiera une seconde plus tard)."""
+        r = int(self.hero_reg[owner])
+        x, y, face = hero_spawn(owner)
+        self.reg_hero[r] = True
+        self.reg_owner[r], self.reg_kind[r], self.reg_mixed[r] = owner, HERO, False
+        if self._spawn(0, HERO, x, y, reg=r, slot=0) < 0:
+            self.reg_state[r] = REG_REFORM
+            self.reg_alive[r] = 0
+            self.hero_respawn[owner] = 1.0
+            return False
+        self.reg_state[r] = REG_LINE
+        self.reg_speed[r] = KIND_STATS[HERO, SPEED] / MARCH_SPEED      # le « bloc » va au pas du héros
+        self.reg_turn[r] = HERO_TURN
+        self.reg_max_morale[r] = self.reg_morale[r] = 100.0
+        self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
+        self.reg_tx[r], self.reg_ty[r], self.reg_tface[r] = x, y, face
+        self.reg_files[r] = self.reg_tfiles[r] = 1
+        self.reg_alive[r], self.reg_pool[r] = 1, 0
+        self.reg_moving[r] = False
+        self.reg_path[r] = []
+        self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
+        self.reg_cover[r] = -1
+        self.reg_reserve[r] = False
+        self.reg_todo[r] = []
+        self.reg_charge[r] = self.reg_run[r] = 0.0
+        self.hero_respawn[owner] = 0.0
+        self.hero_flee[owner] = False
+        self._set_home([r])
+        return True
+
+    def _hero_units(self) -> np.ndarray:
+        """Unité (indice) du héros vivant de chaque commandant, -1 s'il est mort."""
+        out = np.full(OWNERS, -1, dtype=np.int64)
+        idx = np.flatnonzero(self.alive & (self.kind == HERO))
+        out[self.reg_owner[self.reg[idx]]] = idx
+        return out
+
+    def _hero_down(self, r: int) -> None:
+        """Le héros de la place r vient de mourir : son régiment reste (REG_REFORM, 0 vivant) jusqu'à la
+        réapparition."""
+        owner = int(self.reg_owner[r])
+        self.reg_state[r] = REG_REFORM
+        self.reg_moving[r] = False
+        self.reg_path[r] = []
+        self.hero_respawn[owner] = hero_respawn_delay(self.wave)
+        self.hero_flee[owner] = False
+
+    def _revive_heroes(self) -> None:
+        """Fin de vague (ou de partie) : les héros morts réapparaissent tout de suite au QG."""
+        for owner in range(OWNERS):
+            if self.reg_state[self.hero_reg[owner]] == REG_REFORM:
+                self._place_hero(owner)
+
+    def _update_heroes(self, dt: float) -> None:
+        """Réapparition des héros morts quand leur délai est écoulé ; soin près du QG des héros vivants."""
+        for owner in range(OWNERS):                          # 4 héros au plus : boucle Python acceptable
+            if self.reg_state[self.hero_reg[owner]] == REG_REFORM:
+                self.hero_respawn[owner] -= dt
+                if self.hero_respawn[owner] <= 0:
+                    self._place_hero(owner)
+        u = self._hero_units()
+        u = u[u >= 0]
+        near = u[np.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R]
+        if len(near):
+            top = KIND_STATS[HERO, HP]
+            self.hp[near] = np.minimum(top, self.hp[near] + HERO_REGEN * top * dt)
+
+    def _update_hero_ai(self) -> None:
+        """Héros d'un commandant IA : prudent. Il se tient AI_HERO_BACK px derrière le milieu des régiments en ligne de
+        son commandant (côté QG) ; sous AI_HERO_FLEE de ses PV il rentre au QG (zone de soin) et y reste jusqu'à
+        AI_HERO_HEALED. Rien d'autre (pas de sorts)."""
+        units = self._hero_units()
+        top = KIND_STATS[HERO, HP]
+        for owner in range(OWNERS):
+            r, u = int(self.hero_reg[owner]), int(units[owner])
+            if owner in self.humans or u < 0 or self.reg_state[r] != REG_LINE:
+                continue
+            frac = self.hp[u] / top
+            if frac < AI_HERO_FLEE:
+                self.hero_flee[owner] = True
+            elif frac >= AI_HERO_HEALED:
+                self.hero_flee[owner] = False
+            tx, ty, face = hero_spawn(owner)
+            if not self.hero_flee[owner]:
+                d_hq = np.hypot(self.reg_cx - BASE_X, self.reg_cy - BASE_Y)
+                front = np.flatnonzero((self.reg_owner == owner) & (self.reg_state == REG_LINE) & ~self.reg_hero
+                                       & (self.reg_alive > 0) & (d_hq > GUARD_R + 100))   # la garde du QG ne compte pas
+                if len(front):
+                    mx, my = float(self.reg_cx[front].mean()), float(self.reg_cy[front].mean())
+                    d = math.hypot(mx - BASE_X, my - BASE_Y)
+                    if d > AI_HERO_BACK + HERO_SPAWN_R:
+                        ux, uy = (mx - BASE_X) / d, (my - BASE_Y) / d
+                        tx, ty, face = mx - ux * AI_HERO_BACK, my - uy * AI_HERO_BACK, math.atan2(uy, ux)
+            if math.hypot(tx - self.reg_tx[r], ty - self.reg_ty[r]) > AI_HERO_MOVE:
+                self._send(r, tx, ty, face, 1)
+                self._set_home([r])
 
     def _free_regiment(self, r: int) -> None:
         """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain).
@@ -799,6 +947,23 @@ class World:
             return []
         ax, bx = float(np.clip(ax, 0, W)), float(np.clip(bx, 0, W))
         ay, by = float(np.clip(ay, 0, H)), float(np.clip(by, 0, H))
+        # Héros (un homme seul) : il ne prend pas de part de la ligne ; il va au milieu du tracé (au point cliqué),
+        # un peu en arrière si des régiments forment la ligne devant lui
+        heroes = [r for r in ok if self.reg_hero[r]]
+        ok = [r for r in ok if not self.reg_hero[r]]
+        for r in heroes:
+            hx, hy = (ax + bx) / 2, (ay + by) / 2
+            if math.hypot(bx - ax, by - ay) >= 30:
+                face = math.atan2(-(bx - ax), by - ay)       # même avant que la ligne tracée
+                if ok:
+                    hx, hy = hx - math.cos(face) * HERO_BEHIND, hy - math.sin(face) * HERO_BEHIND
+            else:
+                dx, dy = hx - self.reg_cx[r], hy - self.reg_cy[r]
+                face = math.atan2(dy, dx) if math.hypot(dx, dy) > 1 else float(self.reg_face[r])
+            self._send(r, float(np.clip(hx, 0, W)), float(np.clip(hy, 0, H)), face, 1)
+        self._set_home(heroes)
+        if not ok:
+            return heroes
         gap = 12.0
         ux, uy = bx - ax, by - ay
         length = math.hypot(ux, uy)
@@ -831,7 +996,7 @@ class World:
             pos += wd + gap
         self._set_home(ok)                 # le dernier ordre devient le poste (si l'IA reprend ce commandant)
         self.reg_cover[ok] = -1
-        return ok
+        return ok + heroes
 
     def counts(self) -> tuple[int, int]:
         a = self.alive
@@ -944,6 +1109,7 @@ class World:
         if self.tick % AI_EVERY == 0:
             self._update_ai()
         self._update_regiments(dt, sold)
+        self._update_heroes(dt)
         sold = np.flatnonzero(self.alive & (self.team == 0))
         if len(sold):
             r = self.reg[sold]
@@ -973,9 +1139,11 @@ class World:
             melee_fight = st_ok & (KIND_STATS[kind[sold], REACH] < 60)
             # Au corps à corps on tient sa place : on ne poursuit pas, mais on y revient doucement si la pression de
             # la foule nous en a écarté (sinon la ligne se distend et s'ouvre)
+            # (sauf un héros qui a un ordre de marche : il peut se dégager, comme dans un MOBA)
+            hold = melee_fight & ~(self.reg_hero[r] & self.reg_moving[r])
             slow = np.minimum(1.0, HOLD_SPEED / (np.hypot(vx, vy) + 1e-9))
-            vx = np.where(melee_fight, vx * slow, vx)
-            vy = np.where(melee_fight, vy * slow, vy)
+            vx = np.where(hold, vx * slow, vx)
+            vy = np.where(hold, vy * slow, vy)
             # Les soldats de régiments différents ne se superposent pas (ceux d'un même régiment tiennent leur place)
             spx, spy = _apart(x, y, self.reg, sold, SEP_R, CELL // 2)
             vx = np.where(rout, vx, vx + spx * SEP_PUSH)
@@ -1101,7 +1269,7 @@ class World:
             self.events.append({"tick": self.tick, "owner": int(self.reg_owner[r]),
                                 "kind": MIXED if self.reg_mixed[r] else int(self.reg_kind[r]),
                                 "reason": CAUSES[int(np.argmax(self.reg_loss[r]))]})
-            near = ((self.reg_state == REG_LINE) & (self.reg_alive > 0)
+            near = ((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero     # le héros ne panique pas
                     & (np.hypot(self.reg_cx - self.reg_cx[r], self.reg_cy - self.reg_cy[r]) < PANIC_R))
             hit = PANIC_HIT * np.where(self.reg_mixed, 1.5, 1.0) * near
             self.reg_morale -= hit
@@ -1135,6 +1303,7 @@ class World:
         if self.base_hp <= 0:
             self.phase, self.timer = PHASE_LOST, END_PAUSE
             self._finish(won=False)
+            self._revive_heroes()
             return
         if self.phase == PHASE_PAUSE:
             self.timer -= dt
@@ -1156,6 +1325,7 @@ class World:
                 self._finish(won=True)
             else:
                 self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE
+            self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
     def _finish(self, won: bool) -> None:
         """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
@@ -1185,7 +1355,22 @@ class World:
                 "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
-                "ready": sorted(self.ready), "go": round(self.go, 1) if self.phase == PHASE_LOBBY else None}
+                "ready": sorted(self.ready), "go": round(self.go, 1) if self.phase == PHASE_LOBBY else None,
+                "heroes": self.heroes_state()}
+
+    def heroes_state(self) -> list[dict]:
+        """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son
+        régiment ; mort = `dead` et `respawn` (s restantes)."""
+        units = self._hero_units()
+        top = KIND_STATS[HERO, HP]
+        out = []
+        for owner in range(OWNERS):
+            r, u = int(self.hero_reg[owner]), int(units[owner])
+            dead = u < 0
+            out.append({"owner": owner, "reg": r if self.reg_hero[r] else None,
+                        "hp": 0 if dead else int(math.ceil(self.hp[u])), "hp_max": int(top), "dead": dead,
+                        "respawn": round(max(0.0, float(self.hero_respawn[owner])), 1) if dead else 0})
+        return out
 
     def _occupancy(self) -> np.ndarray:
         """Grille fine (OCELL px) des cases occupées par un soldat qui tient la ligne : un disque de rayon BLOCK_R
@@ -1267,7 +1452,8 @@ class World:
         majoritaire. Autant que l'or le permet, dans l'ordre donné ; renvoie le nombre de soldats commandés."""
         total = 0
         for r in dict.fromkeys(regs):
-            if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE):
+            if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
+                    and not self.reg_hero[r]):                # un héros ne se « complète » pas
                 continue
             missing = REG_SIZE - int(self.reg_alive[r]) - len(self.reg_todo[r])
             k = int(self.reg_kind[r])
@@ -1312,7 +1498,7 @@ class World:
         à sa faction."""
         if not (0 <= owner < OWNERS and 0 <= kind < NK and kind in FACTIONS[self.faction[owner]]["roster"]):
             return False
-        used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
+        used = self._used_regs(owner)
         if (len(self.queue[owner]) >= QUEUE_MAX or used + len(self.queue[owner]) >= MAX_REGS_PER_OWNER
                 or self.gold[owner] < REG_COST[kind]):
             return False
@@ -1417,7 +1603,7 @@ class World:
           devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper. Chaque IA commence avec des
           postes de réserve vacants (AI_RESERVE_N) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
-        ai = np.array([o not in self.humans for o in self.reg_owner])
+        ai = np.array([o not in self.humans for o in self.reg_owner]) & ~self.reg_hero   # héros : _update_hero_ai
         melee = KIND_STATS[self.reg_kind, REACH] < 60
         line = self.reg_state == REG_LINE
         for r in np.flatnonzero(ai & (self.reg_cover >= 0)):
@@ -1467,14 +1653,14 @@ class World:
             if self.vacant[owner] or pending:
                 continue
             # Rien à remplacer : compléter les régiments les plus entamés...
-            mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving
+            mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving & ~self.reg_hero
                                   & (REG_SIZE - self.reg_alive >= AI_REINFORCE_AT))
             mine = [int(r) for r in mine[np.argsort(self.reg_alive[mine], kind="stable")] if not self.reg_todo[r]]
             if mine:
                 self.reinforce(owner, mine)
                 continue
             # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
-            used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
+            used = self._used_regs(owner)
             guard = FACTIONS[self.faction[owner]]["guard"]
             if (self.guards[owner] < AI_GUARDS and used < MAX_REGS_PER_OWNER
                     and self.gold[owner] >= AI_RICH + REG_COST[guard]):
@@ -1492,6 +1678,7 @@ class World:
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
                 self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
+        self._update_hero_ai()
 
     def _plan_path(self, r: int) -> None:
         """Chemin du centre du régiment jusqu'à son objectif, autour des obstacles (tcod), réduit à quelques points
@@ -1564,7 +1751,9 @@ class World:
         here = _obb(cx, cy, face, files, alive)
         # Régiments qui gênent : tous les autres régiments solides, sauf ceux en marche de numéro plus grand (c'est
         # à eux de s'écarter : sinon deux régiments face à face s'attendraient l'un l'autre)
-        others = [b for o, b in boxes.items() if o != r and not (self.reg_moving[o] and o > r)]
+        # Un héros (un homme seul) passe entre les régiments : rien ne le gêne
+        others = [] if self.reg_hero[r] else [b for o, b in boxes.items()
+                                              if o != r and not (self.reg_moving[o] and o > r)]
 
         def hits(nb: tuple, b: tuple) -> bool:
             # Gêné si l'on recouvre b ; si on le recouvre DÉJÀ (bousculade), seul un mouvement qui réduit le
@@ -1622,12 +1811,16 @@ class World:
     def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
         n_reg = len(self.reg_state)
         self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg) if len(sold) else np.zeros(n_reg, np.int64)
+        # Héros tombés : leur régiment reste (en attente de la réapparition) ; héros vivants : moral toujours plein
+        for r in np.flatnonzero(self.reg_hero & (self.reg_state == REG_LINE) & (self.reg_alive == 0)):
+            self._hero_down(int(r))
+        self.reg_morale[self.reg_hero] = 100.0
         line = self.reg_state == REG_LINE
         calm = np.hypot(self.reg_cx - BASE_X, self.reg_cy - BASE_Y) < HQ_CALM_R
         regen = np.minimum(self.reg_max_morale, self.reg_morale + MORALE_REGEN * np.where(calm, 2.0, 1.0) * dt)
         self.reg_morale = np.where(line, regen, self.reg_morale)
         # Moral à zéro : déroute
-        broke = line & (self.reg_morale <= 0)
+        broke = line & (self.reg_morale <= 0) & ~self.reg_hero      # un héros ne se débande jamais
         self.reg_state[broke] = REG_ROUT
         self._on_rout(np.flatnonzero(broke))
         self._update_charges(dt, sold)
@@ -1638,13 +1831,13 @@ class World:
                 self.reg_todo[r] = []
         # Plus personne sur le terrain (déroute terminée, ou anéanti) : le régiment disparaît ; ses rescapés sont au
         # dépôt de survivants de son commandant
-        for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line)):
+        for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line) & ~self.reg_hero):
             self._free_regiment(int(r))
         self._update_recruits()
         # Rassemblement : les recrues (ou les survivants reformés, ou les renforts d'un régiment en ligne) sortent une
         # par une et prennent leur place
         filling = np.array([bool(t) for t in self.reg_todo]) & (self.reg_state == REG_LINE)
-        for r in np.flatnonzero((self.reg_state == REG_REFORM) | filling):
+        for r in np.flatnonzero(((self.reg_state == REG_REFORM) & ~self.reg_hero) | filling):
             self.reg_timer[r] -= dt
             todo = self.reg_todo[r]
             while self.reg_timer[r] <= 0 and todo:
@@ -1668,7 +1861,7 @@ class World:
         # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
         mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving)
         if len(mv):
-            solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0))
+            solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0) & ~self.reg_hero)
             boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),
                                   int(self.reg_alive[o])) for o in solid}
             for r in mv:

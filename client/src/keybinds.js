@@ -18,6 +18,9 @@ export const ACTIONS = [
   { id: 'camRight', label: 'Caméra : droite', keys: ['ArrowRight'], hold: true },
   { id: 'overview', label: "Vue d'ensemble", keys: ['KeyH'], mnemonic: true },
   { id: 'selectAll', label: 'Choisir tous mes régiments', keys: ['Ctrl+KeyA'], mnemonic: true },
+  // Héros (étape H2) : la touche sous Échap (« ² » en AZERTY, « ` » en QWERTY) : une PLACE, pas une lettre.
+  // Deux appuis rapprochés (< 350 ms) : la caméra va sur lui.
+  { id: 'selectHero', label: 'Choisir mon héros', keys: ['Backquote'] },
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },

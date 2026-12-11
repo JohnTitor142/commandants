@@ -33,3 +33,23 @@ export function cycle(subs, current, dir = 1) {
 
 /** Tous mes régiments du même type (Ctrl + clic sur un régiment). */
 export const sameKind = (regs, kind, owner) => regs.filter((r) => r.owner === owner && r.kind === kind).map((r) => r.id);
+
+// --- Héros (étape H2) : touche « choisir mon héros » (² par défaut), deux appuis rapprochés = la caméra y va
+export const DOUBLE_TAP = 350;         // ms (comme les groupes de contrôle)
+
+/** Mon héros (régiment marqué `hero` par protocol.js), mort ou vivant ; null si je n'en ai pas. */
+export const myHero = (regs, owner) => regs.find((r) => r.hero && r.owner === owner) ?? null;
+
+/** Détecteur de double appui : tap(t) renvoie true au 2e appui à moins de `gap` ms du précédent (un 3e appui
+ * recommence un cycle). */
+export function doubleTapper(gap = DOUBLE_TAP) {
+  let last = -Infinity;
+  return (t) => {
+    const double = t - last <= gap;
+    last = double ? -Infinity : t;
+    return double;
+  };
+}
+
+/** Couleur de la barre de vie d'un héros selon la part de PV qui lui reste : vert, puis jaune, puis rouge. */
+export const hpColor = (frac) => (frac > 0.5 ? '#4ade80' : frac > 0.25 ? '#facc15' : '#ef4444');

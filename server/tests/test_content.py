@@ -20,21 +20,32 @@ def test_kind_numbers_are_frozen():
 
 
 def test_tables_match_the_values_before_the_refactor():
-    """H0 ne change aucun comportement : les tableaux reconstruits valent les anciennes constantes de sim.py."""
-    assert np.array_equal(sim.KIND_STATS, np.array([
+    """H0 ne change aucun comportement : les tableaux reconstruits valent les anciennes constantes de sim.py.
+    (Les 12 premiers types ; le héros, ajouté en H2, est vérifié à part.)"""
+    assert np.array_equal(sim.KIND_STATS[:12], np.array([
         [70.0, 100.0, 14.0, 22.0, 0], [65.0, 110.0, 11.0, 30.0, 0], [70.0, 60.0, 7.0, 180.0, 0],
         [60.0, 50.0, 5.0, 150.0, 0], [95.0, 18.0, 4.0, 18.0, 0], [75.0, 45.0, 7.0, 20.0, 0],
         [55.0, 180.0, 16.0, 26.0, 0], [90.0, 30.0, 5.0, 18.0, 1], [115.0, 130.0, 10.0, 24.0, 0],
         [45.0, 230.0, 7.0, 24.0, 0], [62.0, 95.0, 22.0, 22.0, 0], [55.0, 70.0, 10.0, 210.0, 0]]))
-    assert sim.REG_COST.tolist() == [200, 200, 250, 300, 0, 0, 0, 0, 350, 250, 250, 300]
-    assert sim.GOLD_BY_KIND.tolist() == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
-    assert sim.BASE_DMG.tolist() == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
-    assert sim.SHOT_PERIOD.tolist() == [0, 0, 1.2, 1.5, 0, 0, 0, 0, 0, 0, 0, 2.2]
-    assert sim.KIND_CHARGE.tolist() == [3.0] * 8 + [5.0, 3.0, 3.0, 3.0]
-    assert sim.MORALE_TAKEN.tolist() == [1.0] * 9 + [0.5, 1.0, 1.0]
-    bonus = np.ones((12, 12))
+    assert sim.REG_COST.tolist()[:12] == [200, 200, 250, 300, 0, 0, 0, 0, 350, 250, 250, 300]
+    assert sim.GOLD_BY_KIND.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
+    assert sim.BASE_DMG.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
+    assert sim.SHOT_PERIOD.tolist()[:12] == [0, 0, 1.2, 1.5, 0, 0, 0, 0, 0, 0, 0, 2.2]
+    assert sim.KIND_CHARGE.tolist()[:12] == [3.0] * 8 + [5.0, 3.0, 3.0, 3.0]
+    assert sim.MORALE_TAKEN.tolist()[:12] == [1.0] * 9 + [0.5, 1.0, 1.0]
+    bonus = np.ones((sim.NK, sim.NK))
     bonus[sim.SPEAR, sim.ORC], bonus[sim.GUN, sim.ORC], bonus[sim.AXE, sim.ORC] = 1.5, 2.0, 1.3
     assert np.array_equal(sim.BONUS, bonus)
+
+
+def test_the_hero_kind_is_number_12_with_neutral_counters():
+    """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
+    assert units.HERO_KIND == sim.HERO == 12 == sim.NK - 1
+    assert units.UNITS[12].role == "hero"
+    assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
+    assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0
+    assert sim.KIND_CHARGE[12] == 1.0 and sim.MORALE_TAKEN[12] == 0.0
+    assert (sim.BONUS[12] == 1).all() and (sim.BONUS[:, 12] == 1).all()
 
 
 def test_ranged_role_matches_reach():

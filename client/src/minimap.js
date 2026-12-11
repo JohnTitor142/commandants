@@ -70,6 +70,7 @@ export class Minimap {
       ctx.putImageData(img, 0, 0);
       // Régiments : carré à la couleur du commandant ; les miens cerclés de blanc ; en déroute : pâles
       for (const r of state.regs) {
+        if (r.hero) continue;
         const x = r.cx * k;
         const y = r.cy * k;
         ctx.globalAlpha = r.state === 1 ? 0.45 : 1;
@@ -82,6 +83,31 @@ export class Minimap {
         }
       }
       ctx.globalAlpha = 1;
+      // Héros (étape H2) : losange plus gros à la couleur de son commandant, par-dessus ; le mien cerclé de blanc ;
+      // mort : rien
+      for (const r of state.regs) {
+        if (!r.hero || r.alive === 0) continue;
+        const x = r.cx * k;
+        const y = r.cy * k;
+        if (r.owner === me) {
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = this.colors[r.owner] || '#ccc';
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 6);
+        ctx.lineTo(x + 6, y);
+        ctx.lineTo(x, y + 6);
+        ctx.lineTo(x - 6, y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
     }
     // Mines construites : losange à la couleur du propriétaire
     (info.deposits || []).forEach(([x, y], i) => {

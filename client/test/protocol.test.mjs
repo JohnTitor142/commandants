@@ -51,7 +51,7 @@ test('état complet puis différences', () => {
   assert.equal(s.count, 2);
   assert.deepEqual({ ...s.regs[0], face: +s.regs[0].face.toFixed(4), tface: +s.regs[0].tface.toFixed(4) }, {
     id: 5, state: 1, moving: true, morale: 42, alive: 30, pool: 5, owner: 2, kind: 1, face: 1.5708, tface: 3.1416,
-    files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500 });
+    files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500, hero: false });
   assert.equal(s.regById[5], s.regs[0], 'régiment retrouvé par son id');
   assert.equal(s.simMs, 4.5);
   // id 3 bouge, id 10 meurt, id 20 apparaît

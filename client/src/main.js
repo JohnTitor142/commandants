@@ -5,13 +5,13 @@
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
-import { activeKind, cycle, MIXED, sameKind, subgroups } from './selection.js';
+import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, KIND_NAMES, KIND_PLURAL, KIND_SCALE,
-  MAGE, OWNER_COLORS, RANGED,
+  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
+  KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { sound } from './audio.js';
@@ -433,8 +433,23 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
-  }
+  } else if (act === 'selectHero' && state && me !== null) selectMyHero(performance.now());
 });
+
+// Héros (étape H2) : ² = le choisir (mort ou vivant : le panneau montre alors le compte à rebours) ; deux appuis
+// rapprochés = la caméra va sur lui (s'il est en vie)
+const heroTap = doubleTapper();
+function selectMyHero(now) {
+  const h = myHero(state.regs, me);
+  if (!h) return;
+  selected = new Set([h.id]);
+  activeSub = h.kind;
+  if (heroTap(now) && h.alive) centerOnRegs([h.id]);
+  updateGroups();
+  renderSelection();
+}
+/** État public du héros d'un commandant (message « game ») ou null. */
+const heroInfo = (owner) => game?.heroes?.find((h) => h.owner === owner) ?? null;
 window.addEventListener('keyup', (e) => pressed.delete(e.code));
 window.addEventListener('blur', () => pressed.clear());
 
@@ -675,7 +690,7 @@ const fmt = (v) => String(v).replace('.', ',');
 function reinforceTargets() {
   if (!state) return [];
   return [...selected].map((i) => state.regById[i]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE
-    && info.reg_size - r.alive - r.pool > 0);
+    && !r.hero && info.reg_size - r.alive - r.pool > 0);
 }
 function updateReinforce() {
   const b = document.getElementById('reinforce');
@@ -813,6 +828,18 @@ function renderSelection() {
   const mixedSel = subs.length > 1;
   hud.innerHTML = sel.length ? sel.map((r) => {
     const tags = groups.of(r.id).map((n) => `<span class="gtag">${groupLabel(n)}</span>`).join('');
+    if (r.hero) {
+      // Héros : ses PV (barre verte -> jaune -> rouge) au lieu de l'effectif et du moral ; mort : le compte à rebours
+      const h = heroInfo(r.owner);
+      const off = mixedSel && r.kind !== activeSub ? ' off' : '';
+      if (!h || h.dead) {
+        return `<div class="reg${off}"><span class="who">${tags}Héros · mort</span>
+          <span class="small">réapparaît au QG dans ${Math.ceil(h?.respawn ?? 0)} s</span></div>`;
+      }
+      const f = Math.max(0, Math.min(1, h.hp / h.hp_max));
+      return `<div class="reg${off}"><span class="who">${tags}Héros · PV ${h.hp} / ${h.hp_max}</span>
+        <div class="meter"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div></div>`;
+    }
     const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
     const m = Math.max(0, Math.min(100, r.morale));
     const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
@@ -881,6 +908,14 @@ function drawMarks(t) {
     const mine = r.owner === me;
     const sel = selected.has(r.id);
     const color = OWNER_COLORS[r.owner];
+    if (r.hero) {
+      // Héros : ni emprise ni drapeau (barre de vie au-dessus de lui, dessinée avec les sprites) ; objectif s'il marche
+      if (sel && r.moving) {
+        orders.moveTo(r.cx, r.cy).lineTo(r.tx, r.ty).stroke({ width: lw, color: '#ffffff', alpha: 0.5 });
+        orders.circle(r.tx, r.ty, 8).stroke({ width: lw, color: '#ffffff', alpha: 0.6 });
+      }
+      continue;
+    }
     if (r.state === REG_STATE.LINE) {
       poly(marks, footprint(r, sp));
       if (sel) marks.fill({ color: '#ffffff', alpha: 0.12 }).stroke({ width: lw * 1.5, color: '#ffffff' });
@@ -953,7 +988,7 @@ function drawBox() {
 const DEATH_FPS = 8;
 const MAX_DYING = 600;                    // au-delà, les morts sont cuites tout de suite (pas d'animation)
 const BLOOD = ['#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#3e6b22', '#4d1010', '#4d1010', '#4d1010',
-  '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f'];
+  '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f'];
 let corpseRT = null;
 let lastTick = 0;
 const dying = [];                         // { s, kind, owner, d8, t0 }
@@ -1131,6 +1166,7 @@ function updateShots(t, alpha) {
 }
 
 // --- Boucle d'affichage
+const heroAt = [null, null, null, null];  // position affichée du héros de chaque commandant (voir drawHeroBars)
 app.ticker.add((ticker) => {
   const now = performance.now();
   const step = (700 * ticker.deltaMS) / 1000;
@@ -1169,6 +1205,7 @@ app.ticker.add((ticker) => {
   const v = view();
   let fighters = 0;
   let fightX = 0;
+  heroAt.fill(null);
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -1192,9 +1229,31 @@ app.ticker.add((ticker) => {
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
+    if (k === HERO) heroAt[owner] = [s.x, s.y];
   }
+  drawHeroBars();
   sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
 });
+
+// Héros : position affichée (interpolée) de chacun, relevée dans la boucle des sprites ; barre de vie au-dessus de
+// la tête (taille constante à l'écran, comme les drapeaux), lue dans game.heroes ; cercle blanc si je l'ai choisi.
+function drawHeroBars() {
+  const z = cam.z;
+  for (let o = 0; o < heroAt.length; o++) {
+    const p = heroAt[o];
+    const h = heroInfo(o);
+    if (!p || !h || h.dead) continue;
+    const reg = h.reg !== null ? state.regById[h.reg] : null;
+    if (reg && selected.has(reg.id)) orders.circle(p[0], p[1], 14).stroke({ width: 1.5 / z, color: '#ffffff' });
+    const w = 30 / z;
+    const bh = 4 / z;
+    const top = p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 8 / z;
+    const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
+    orders.rect(p[0] - w / 2 - 1 / z, top - 1 / z, w + 2 / z, bh + 2 / z).fill(o === me ? '#ffffff' : '#111111');
+    orders.rect(p[0] - w / 2, top, w, bh).fill('#111111');
+    orders.rect(p[0] - w / 2, top, w * frac, bh).fill(hpColor(frac));
+  }
+}
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {

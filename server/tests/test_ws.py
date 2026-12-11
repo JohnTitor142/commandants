@@ -83,7 +83,7 @@ def test_recruit_spends_gold_and_player_state_is_private():
         while me["gold"] != 750:
             me = _next_json(ws, "me")
         assert me["queue"] == [2] or me["mustering"][2] >= 0
-        assert len(me["depot"]) == 12                             # un compteur par type d'unité
+        assert len(me["depot"]) == 13                             # un compteur par type d'unité (héros compris)
 
 
 def test_build_a_mine_is_seen_by_everyone():

@@ -143,8 +143,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   de l'écran au-delà de 160 px), plein écran (bouton ⛶ + action `fullscreen`, F11). `client/src/minimap.js` :
   mini-carte 180 x 120 dans la barre du bas, redessinée ~8 fois/s (monstres en rouge selon la densité, soldats,
   régiments aux couleurs des commandants, les miens cerclés de blanc, mines, cadre de la vue) ; clic / glisser =
-  centrer, clic droit = message `line` à longueur nulle (avancer) pour la sélection. Pas encore : pings alliés,
-  héros (à ajouter en H2).
+  centrer, clic droit = message `line` à longueur nulle (avancer) pour la sélection. Pas encore : pings alliés.
+  Héros (H2) : losange à la couleur du commandant.
 - GROUPES DE CONTRÔLE (étape C3, 12/12/2026) : `client/src/groups.js` (pur, testé : `test/groups.test.mjs`) ;
   Ctrl + chiffre = créer, Ctrl + Maj = ajouter au groupe, chiffre = rappeler (double appui < 350 ms = centrer),
   Maj + chiffre = ajouter à la sélection ; touches de base réglables (actions `group1`…`group0`, modificateurs
@@ -159,7 +159,29 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   défaut ; 0 dans les tests sauf `tests/test_lobby.py`) : rien ne bouge ; message `{"t":"ready","ready"}` ;
   `game` envoie `ready` (commandants prêts) et `go` (compte à rebours). Départ : tous les joueurs assis prêts +
   3 s, ou 90 s au plus, ou 10 s sans joueur assis. Retour au salon après l'écran de fin. On rejoint toujours une
-  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : en H2.
+  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : plus tard (un
+  seul héros « socle » en H2).
+- HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
+  12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
+  contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,
+  places 24-27), marquée `reg_hero`, recréée à chaque partie (`restart()`), HORS du plafond de 10 régiments
+  (`_used_regs`). Il passe donc dans le flux binaire (interpolé, sélectionnable), reçoit l'ordre `line` (il ne
+  prend pas de part de la ligne : il va au point cliqué, ou 40 px derrière le milieu d'un tracé avec des régiments ;
+  aucun régiment ne le gêne en marche, et un héros qui marche n'est pas ralenti par le corps à corps) ; la horde le
+  vise comme un soldat en ligne. Jamais de déroute ni de panique, jamais au dépôt, ni « Compléter », ni
+  « Reformer », ignoré par l'IA des régiments et par `regs_lost`. Mort : son régiment RESTE (état `REG_REFORM`,
+  0 vivant) et il réapparaît près du QG (`hero_spawn`, 230 px, milieu du secteur) après `hero_respawn_delay(vague)`
+  = 15 + (vague - 1) x 45 / 19 s (pause avant la vague 1 = vague 1), ou tout de suite à la fin de la vague (ou de
+  la partie). Soin : 2 % des PV max par seconde à moins de 300 px du QG (`HERO_REGEN`, `HERO_REGEN_R`). Héros IA
+  (`_update_hero_ai`, au rythme `AI_EVERY`) : 120 px derrière le milieu de ses régiments en ligne (la garde du QG
+  ne compte pas), rentre au QG sous 50 % de PV et y reste jusqu'à 90 %. État public : `game.heroes` = par
+  commandant `{owner, reg, hp, hp_max, dead, respawn}`. Client : sprite MiniWorld « Arthax » (tunique bleue
+  repeinte à la couleur du commandant, `tintMask` dans `atlas.js`), échelle 1,7 ; `protocol.js` marque `hero` les
+  régiments de type 12 (portrait en tête de la sélection) ; barre de vie au-dessus de lui (rien s'il est mort),
+  panneau « Héros · PV x / y » ou compte à rebours ; mini-carte : losange (cerclé de blanc pour le mien) ; action
+  `selectHero` (`Backquote` = ², place physique), deux appuis < 350 ms = caméra dessus. Tests :
+  `tests/test_hero.py`, `client/test/hero.test.mjs`. Banc `--waves 20 --seconds 600`, avant / après alternés : 7,09 / 6,93 puis
+  6,21 / 5,92 ms par pas (pas de surcoût mesurable) ; vague 6 atteinte dans les deux cas, QG intact.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
@@ -185,8 +207,9 @@ effets) ; barre du haut (or, vague, QG, joueurs) ; barre de commandes en bas (s�
 mesures. Musique : `public/music/` (Suno, voir CREDITS.md), lue en boucle par `audio.js` (mixeur à 3 bus).
 `{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.
 Factions (étape 4a, 11/12/2026) : `sim.FACTIONS` (casernes, armée de départ, réserve et garde de l'IA). Types :
-0-3 Royaume, 4-7 monstres (numéros inchangés), 8 cavalier, 9 gardien, 10 brise-fer, 11 arquebusier ; `hello`
-envoie `costs` par type (12), `factions` (casernes de chaque faction), `roster_max` (5 casernes par commandant) ;
+0-3 Royaume, 4-7 monstres (numéros inchangés), 8 cavalier, 9 gardien, 10 brise-fer, 11 arquebusier, 12 héros
+(H2 : format binaire INCHANGÉ ; héros mort = régiment à l'état 2 avec 0 vivant ; PV et compte à rebours dans le
+JSON `game.heroes`) ; `hello` envoie `costs` par type (13), `factions` (casernes de chaque faction), `roster_max` (5 casernes par commandant) ;
 `me.depot` / `me.mustering` ont une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
 `BONUS[attaquant, cible]` (contres). Le serveur réel mélange les factions des IA (`FACTIONS=royaume,nains,…`) ;
 `Settings()` reste « tout Royaume » pour les tests. Sprites des nouvelles troupes : MiniWorld (cases de 16 px,

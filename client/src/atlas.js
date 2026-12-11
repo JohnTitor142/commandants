@@ -11,12 +11,15 @@
 // du commandant en gardant la luminosité (ombres et reflets conservés).
 
 export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
-// Types d'unités (numéros du serveur, sim.py) : 0-3 Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains
+// Types d'unités (numéros du serveur, sim.py) : 0-3 Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains,
+// 12 héros (étape H2 : un régiment d'un seul homme par commandant)
 export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
-  'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier'];
+  'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
-  'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers'];
-export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5];
+  'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros'];
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 1.7];
+/** Type du héros (un par commandant). */
+export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
 export const RANGED = new Set([2, 3, 11]);
 export const MAGE = 3;
@@ -87,6 +90,9 @@ const KINDS = [
       return range(0, 4).map((c) => [r, c]);
     } }),
   mw('MusketeerRed', 'MusketeerCyan', 5, 8, 5, 4),                                   // arquebusier
+  // Héros « Arthax » (MiniWorld, Champions) : même agencement que les soldats MiniWorld (5 x 8 cases de 16 px :
+  // marche puis attaque à l'épée, 5 images). Une seule couleur dans le pack : sa tunique BLEUE est repeinte.
+  mw('Arthax', null, 5, 8, 5, 5, { tint: 'blue' }),                                  // héros
 ];
 /** Ligne de la planche pour l'orientation d8 du serveur. */
 function dirRow(k, d8) {
@@ -162,6 +168,17 @@ export function recolor(a, b, hex) {
   return out;
 }
 
+/** Planche qui ne vient qu'en une couleur (héros) : copie où les pixels BLEUS (la teinte d'équipe) sont effacés ;
+ * recolor(a, tintMask(a), couleur) repeint donc exactement ces pixels, comme avec une planche de l'autre couleur. */
+export function tintMask(a) {
+  const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
+  const d = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] && d[i + 2] > d[i] + 60 && d[i + 2] > d[i + 1]) d[i] = d[i + 1] = d[i + 2] = 0;
+  }
+  return out;
+}
+
 /** Recopie chaque case de 16 px d'une planche au centre d'une case de 32 px (même grille que les autres planches). */
 function pad16(src, k) {
   const out = new ImageData(k.cols * CELL, k.rows * CELL);
@@ -190,9 +207,9 @@ export async function buildAtlas() {
   const sheets = [];
   KINDS.forEach((k, kind) => {
     const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
-    if (k.alt) {
+    if (k.alt || k.tint) {
       const a = pixels(imgs[k.src]);
-      const b = pixels(imgs[k.alt]);
+      const b = k.alt ? pixels(imgs[k.alt]) : tintMask(a);
       for (let owner = 0; owner < 4; owner++) {
         sheets.push({ kind, owner, k, data: fit(recolor(a, b, OWNER_COLORS[owner])) });
       }

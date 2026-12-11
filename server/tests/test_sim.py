@@ -461,7 +461,7 @@ def test_regiment_slots_are_freed_reused_and_capped():
     w.step(DT)
     _, key = w.snapshot(want_key=True)
     ids = _reg_ids(key)
-    assert 3 not in ids and len(ids) == 23              # seuls les régiments existants sont envoyés
+    assert 3 not in ids and len(ids) == 27              # seuls les régiments existants sont envoyés (+ 4 héros)
     assert w._new_regiment(0, 0, 1000, 1000, 0.0) == 3  # la place libre est réutilisée
     assert [w._new_regiment(0, 0, 1000, 1000, 0.0) >= 0 for _ in range(4)] == [True] * 4
     assert w._new_regiment(0, 0, 1000, 1000, 0.0) == -1  # 10 régiments : plafond du commandant atteint
@@ -743,7 +743,7 @@ def test_a_rich_ai_buys_archers_to_guard_the_hq():
     near = (w.reg_state == REG_LINE) & (np.hypot(w.reg_cx - BASE_X, w.reg_cy - BASE_Y) < GUARD_R + 5)
     assert (w.reg_kind[near] == ARCHER).sum() >= 3 * AI_GUARDS - 1             # (le dernier peut encore marcher)
     used = w.reg_state != REG_EMPTY
-    assert max(int((used & (w.reg_owner == o)).sum()) for o in range(4)) <= 10
+    assert max(int((used & (w.reg_owner == o) & ~w.reg_hero).sum()) for o in range(4)) <= 10   # héros en plus
 
 
 # ---------------------------------------------------------------- étape 1d : moral riche, charge, zone
@@ -895,7 +895,7 @@ def test_game_result_is_published_once_for_the_players():
 def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
     from app.sim import FACTIONS, GUN, OWNERS, ROSTER_MAX, SWORD, WARDEN, _muster
     w = World(Settings(monsters=0, factions=("nains",) * OWNERS))
-    assert set(w.reg_kind[w.reg_state == REG_LINE].tolist()) == set(FACTIONS["nains"]["start"])
+    assert set(w.reg_kind[(w.reg_state == REG_LINE) & ~w.reg_hero].tolist()) == set(FACTIONS["nains"]["start"])
     w.gold[0] = 1000
     assert not w.recruit(0, SWORD)                               # pas d'épéistes chez les nains
     assert w.recruit(0, GUN)
