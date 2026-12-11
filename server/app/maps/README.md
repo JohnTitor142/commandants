@@ -5,6 +5,8 @@ est son identifiant. Toute carte valide apparaît d'elle-même dans le **salon**
 la variable d'environnement `MAP` choisit celle du démarrage (défaut : `classique`).
 
 ## Le plus simple : l'éditeur
+Guide pas à pas : [docs/GUIDE_CARTES.md](../../../docs/GUIDE_CARTES.md).
+
 Page **/editor.html** du jeu (lien « Créer une carte… » dans le salon). On pose le QG, trace les obstacles, pose les
 gisements et les arrivées de la horde à la souris ; le serveur vérifie la carte en direct (erreurs en rouge,
 avertissements en orange : place d'un commandant dans un obstacle, arrivée sans chemin jusqu'au QG) et affiche où se
