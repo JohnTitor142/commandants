@@ -145,6 +145,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   régiments aux couleurs des commandants, les miens cerclés de blanc, mines, cadre de la vue) ; clic / glisser =
   centrer, clic droit = message `line` à longueur nulle (avancer) pour la sélection. Pas encore : pings alliés,
   héros (à ajouter en H2).
+- GROUPES DE CONTRÔLE (étape C3, 12/12/2026) : `client/src/groups.js` (pur, testé : `test/groups.test.mjs`) ;
+  Ctrl + chiffre = créer, Ctrl + Maj = ajouter au groupe, chiffre = rappeler (double appui < 350 ms = centrer),
+  Maj + chiffre = ajouter à la sélection ; touches de base réglables (actions `group1`…`group0`, modificateurs
+  par-dessus). Client seul (le serveur ne reçoit que des ordres) ; gardés en `sessionStorage` avec le commandant ;
+  régiments disparus retirés À CHAQUE IMAGE (les numéros de régiments sont réutilisés). Badges dans le panneau.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

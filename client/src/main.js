@@ -4,7 +4,8 @@
 //   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
-import { ACTIONS, actionFor, comboOf, conflicts, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
+import { ControlGroups, groupLabel, groupMode } from './groups.js';
+import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
@@ -64,6 +65,47 @@ let factions = [];        // faction de chaque commandant (message « players »
 let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
+// Groupes de contrôle (étape C3), gardés pour l'onglet (un rechargement les conserve) avec le commandant concerné
+const GROUPS_KEY = 'commandants.groups';
+let groups = new ControlGroups();
+function saveGroups() { sessionStorage.setItem(GROUPS_KEY, JSON.stringify({ owner: me, groups })); }
+function loadGroups(owner) {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(GROUPS_KEY)); } catch { /* rien */ }
+  groups = saved && saved.owner === owner ? ControlGroups.from(saved.groups) : new ControlGroups();
+}
+function centerOnRegs(ids) {
+  const regs = ids.map((i) => state.regById[i]).filter(Boolean);
+  if (!regs.length) return;
+  const [top, bottom] = bars();
+  centerOn(cam, regs.reduce((s, r) => s + r.cx, 0) / regs.length, regs.reduce((s, r) => s + r.cy, 0) / regs.length,
+    app.screen.width, app.screen.height, top, bottom);
+}
+function useGroup(n, mode, now) {
+  const mineSel = [...selected].filter((i) => state.regById[i]?.owner === me);
+  if (mode === 'set') { if (mineSel.length) groups.set(n, mineSel); }
+  else if (mode === 'add') groups.add(n, mineSel);
+  else if (mode === 'merge') for (const i of groups.get(n)) selected.add(i);
+  else if (mode === 'recall' && groups.get(n).length) {
+    selected = new Set(groups.get(n));
+    if (groups.tap(n, now)) centerOnRegs(groups.get(n));      // double appui : la caméra va au groupe
+  }
+  saveGroups();
+  updateGroups();
+}
+function updateGroups() {
+  const el = document.getElementById('groups');
+  el.replaceChildren(...groups.toJSON().flatMap((ids, n) => {
+    if (!ids.length) return [];
+    const b = document.createElement('button');
+    b.className = 'grp';
+    b.textContent = `${groupLabel(n)}`;
+    b.title = `Groupe ${groupLabel(n)} : ${ids.length} régiment${ids.length > 1 ? 's' : ''} (double clic : y aller)`;
+    b.classList.toggle('on', ids.every((i) => selected.has(i)));
+    b.addEventListener('click', () => useGroup(n, 'recall', performance.now()));
+    return [b];
+  }));
+}
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
@@ -359,6 +401,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   pressed.add(e.code);
+  const g = groupFor(binds, e);
+  if (g !== null) {
+    const mode = groupMode(e);
+    if (mode && state && me !== null) { e.preventDefault(); useGroup(g, mode, performance.now()); }
+    return;
+  }
   const act = actionFor(binds, e);
   if (!act) return;
   e.preventDefault();
@@ -380,6 +428,8 @@ const net = connect({
   onMessage(msg) {
     if (msg.t === 'you') {
       me = msg.owner;
+      loadGroups(me);
+      updateGroups();
       if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
       else sessionStorage.removeItem('commandants.seat');
       buildEco();
@@ -669,18 +719,19 @@ function updateHud(now) {
     .filter(Boolean);
   document.getElementById('players').innerHTML = `${who}${others.length ? ` · avec ${others.join(', ')}` : ''}`;
   // Panneau de sélection : un régiment par ligne, effectif et moral en barres
-  for (const i of selected) if (!state.regById[i]) selected.delete(i);   // régiment disparu
   updateReinforce();
+  updateGroups();
   const sel = [...selected].map((i) => state.regById[i]);
   hud.innerHTML = sel.length ? sel.map((r) => {
-    const name = r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind];
+    const tags = groups.of(r.id).map((n) => `<span class="gtag">${groupLabel(n)}</span>`).join('');
+    const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
     const m = Math.max(0, Math.min(100, r.morale));
     const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
     return `<div class="reg"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
       <span class="small">moral ${r.morale}${trend(r)}</span>
       <div class="meter"><i style="width:${(100 * r.alive / info.reg_size).toFixed(0)}%;background:#93c5fd"></i></div>
       <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
-  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous.</span>');
+  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
   if (!statsEl.hidden) {
     statsEl.textContent = `${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s · `
       + `serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}`;
@@ -983,6 +1034,12 @@ function updateShots(t, alpha) {
 app.ticker.add((ticker) => {
   const now = performance.now();
   const step = (700 * ticker.deltaMS) / 1000;
+  // Régiments disparus (déroute finie…) : hors de la sélection et des groupes À CHAQUE IMAGE, avant que leur numéro
+  // ne serve à un nouveau régiment
+  if (state) {
+    for (const i of selected) if (!state.regById[i]) selected.delete(i);
+    if (me !== null && groups.prune((i) => state.regById[i]?.owner === me)) { saveGroups(); updateGroups(); }
+  }
   if (held(binds, 'camLeft', pressed)) cam.x += step;
   if (held(binds, 'camRight', pressed)) cam.x -= step;
   if (held(binds, 'camUp', pressed)) cam.y += step;

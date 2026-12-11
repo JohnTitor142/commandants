@@ -21,6 +21,9 @@ export const ACTIONS = [
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
+  // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
+  ...Array.from({ length: 10 }, (_, n) => ({
+    id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),
 ];
 const BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
 // Touches réservées : jamais réglables (Échap = annuler / menu ; modificateurs seuls)
@@ -86,7 +89,8 @@ export function rebind(binds, action, slot, combo) {
 // code compte, le modificateur est ignoré) et qu'elles partagent le même code physique.
 function clash(a, b, actA, actB) {
   if (a === b) return true;
-  const hold = BY_ID[actA]?.hold || BY_ID[actB]?.hold;
+  const byCode = (id) => BY_ID[id]?.hold || BY_ID[id]?.group !== undefined;
+  const hold = byCode(actA) || byCode(actB);
   return hold && codeOf(a) === codeOf(b);
 }
 
@@ -112,7 +116,13 @@ export function conflicts(binds) {
 export function actionFor(binds, e) {
   const combo = comboOf(e);
   if (!combo) return null;
-  return ACTIONS.find((a) => !a.hold && binds[a.id]?.includes(combo))?.id ?? null;
+  return ACTIONS.find((a) => !a.hold && a.group === undefined && binds[a.id]?.includes(combo))?.id ?? null;
+}
+
+/** Numéro du groupe de contrôle dont c'est la touche (modificateurs ignorés : ils disent quoi faire), ou null. */
+export function groupFor(binds, e) {
+  if (!e.code) return null;
+  return ACTIONS.find((a) => a.group !== undefined && binds[a.id]?.some((c) => codeOf(c) === e.code))?.group ?? null;
 }
 
 /** L'action maintenue `id` est-elle active, vu l'ensemble des codes physiques enfoncés ? */
@@ -128,7 +138,8 @@ const MOD_NAMES = { Ctrl: 'Ctrl', Alt: 'Alt', Shift: 'Maj', Meta: 'Méta' };
 export function label(combo, layout) {
   const parts = combo.split('+');
   const code = parts.pop();
-  let key = layout?.get?.(code);
+  // chiffres : toujours le chiffre (en AZERTY, la carte du clavier donnerait « & », « é »…)
+  let key = /^Digit\d$/.test(code) ? code.slice(5) : layout?.get?.(code);
   if (key) key = key.toUpperCase();
   else if (NAMES[code]) key = NAMES[code];
   else if (/^Key[A-Z]$/.test(code)) key = code.slice(3);         // sans carte du clavier : lettre QWERTY

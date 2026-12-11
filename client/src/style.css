@@ -44,6 +44,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 #menu-btn { margin-left: 0; }
 .volumes h2.sub { margin-top: 12px; }
 .volumes label.check { display: flex; gap: 6px; align-items: center; }
+#groups { display: inline-flex; gap: 3px; margin-left: 8px; vertical-align: middle; }
+#groups .grp { font-size: 11px; padding: 0 6px; line-height: 16px; letter-spacing: 0; }
+#groups .grp.on { border-color: var(--gold); color: var(--gold); }
+.gtag { display: inline-block; min-width: 13px; margin-right: 4px; padding: 0 3px; font-size: 10px; line-height: 14px;
+  text-align: center; color: #111; background: var(--gold); border-radius: 3px; }
 #hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 38px); }
 .reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }
 .reg .meter { height: 5px; background: #0b0a08; border-radius: 2px; overflow: hidden; }
