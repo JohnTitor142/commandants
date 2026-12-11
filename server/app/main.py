@@ -28,6 +28,7 @@ from .models import (
     Keybinds,
     LeaveMsg,
     LineMsg,
+    ReadyMsg,
     RecruitMsg,
     ReinforceMsg,
     client_msg,
@@ -49,7 +50,8 @@ def settings_from_env() -> Settings:
         log.warning("FACTIONS invalide (%s) : 4 noms parmi %s attendus", factions, ", ".join(FACTIONS))
         factions = ("royaume", "nains", "royaume", "nains")
     return Settings(monsters=int(os.environ.get("MONSTERS", 2000)), waves=int(os.environ.get("WAVES", 20)),
-                    difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions)
+                    difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
+                    lobby=os.environ.get("LOBBY", "1") != "0")   # LOBBY=0 : pas de salon avant les parties
 
 
 world = World(settings_from_env())
@@ -214,6 +216,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, ReadyMsg) and owner is not None:
+                if world.set_ready(owner, msg.ready):
+                    game = dumps(world.game_state())            # tout le monde voit qui est prêt, sans attendre
+                    await asyncio.gather(*[_send_text(c, game) for c in list(connections)])
             elif isinstance(msg, FactionMsg) and owner is not None:
                 world.set_faction(owner, msg.faction)
                 await ws.send_text(dumps(world.player_state(owner)))

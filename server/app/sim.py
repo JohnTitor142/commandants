@@ -143,6 +143,13 @@ END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
 BASE_HP = 300.0                # points de vie du QG
 # PV de QG perdus par monstre arrivé : BASE_DMG (content/units.py)
 PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
+# Salon (étape H1) : avant chaque partie, les joueurs choisissent leur faction puis se déclarent prêts ; rien ne bouge.
+# Départ : tous les joueurs assis prêts (+ LOBBY_GO s), ou LOBBY_MAX s au plus (un absent ne bloque personne), ou
+# LOBBY_EMPTY s si personne n'est assis (des spectateurs regardent l'IA jouer).
+PHASE_LOBBY = "lobby"
+LOBBY_MAX = 90.0
+LOBBY_GO = 3.0
+LOBBY_EMPTY = 10.0
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
 MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
@@ -222,6 +229,7 @@ class Settings:
     waves: int = WAVES         # nombre de vagues à tenir pour gagner ; 0 = horde sans fin (mesures, banc)
     factions: tuple[str, ...] = ("royaume",) * OWNERS   # faction de départ de chaque commandant
     difficulty: float = 1.0    # multiplie la taille des vagues
+    lobby: bool = False        # salon avant chaque partie (serveur réel) ; False = la partie démarre tout de suite
 
 
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
@@ -479,9 +487,12 @@ class World:
         self.owner_kills = np.zeros(OWNERS)  # monstres tués par commandant (part de chaque tueur ; profil des joueurs)
         self.result: dict | None = None      # bilan de la partie qui vient de finir (lu une fois par main.py)
         # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
-        self.phase = PHASE_PAUSE
+        self.phase = PHASE_LOBBY if self.s.lobby else PHASE_PAUSE
         self.wave = 0
-        self.timer = FIRST_PAUSE
+        self.timer = LOBBY_MAX if self.s.lobby else FIRST_PAUSE
+        self.ready: set[int] = set()     # salon : commandants dont le joueur est prêt
+        self.lobby_t = 0.0               # salon : temps écoulé
+        self.go = LOBBY_GO               # salon : compte à rebours quand tout le monde est prêt
         self.wave_left = 0               # monstres de la vague encore à lâcher
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
         self.wave_weights = MONSTER_WEIGHTS
@@ -747,8 +758,28 @@ class World:
 
     def release_commander(self, owner: int) -> None:
         self.humans.pop(owner, None)
+        self.ready.discard(owner)
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
+
+    def set_ready(self, owner: int, ready: bool) -> bool:
+        """Salon : le joueur de ce commandant se déclare prêt (ou ne l'est plus). Hors du salon : refusé."""
+        if self.phase != PHASE_LOBBY or owner not in self.humans:
+            return False
+        (self.ready.add if ready else self.ready.discard)(owner)
+        return True
+
+    def _update_lobby(self, dt: float) -> None:
+        self.timer -= dt
+        self.lobby_t += dt
+        seated = [o for o in range(OWNERS) if o in self.humans]
+        if seated and all(o in self.ready for o in seated):
+            self.go -= dt
+        else:
+            self.go = LOBBY_GO
+        if self.go <= 0 or self.timer <= 0 or (not seated and self.lobby_t >= LOBBY_EMPTY):
+            self.phase, self.timer = PHASE_PAUSE, FIRST_PAUSE
+            self.ready.clear()
 
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
@@ -810,6 +841,9 @@ class World:
     def step(self, dt: float) -> None:
         t0 = time.perf_counter()
         self.tick += 1
+        if self.phase == PHASE_LOBBY:        # salon : rien ne bouge, on attend les joueurs
+            self._update_lobby(dt)
+            return
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
         mons = np.flatnonzero(a & (self.team == 1))
@@ -1150,7 +1184,8 @@ class World:
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
-                "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:]}
+                "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
+                "ready": sorted(self.ready), "go": round(self.go, 1) if self.phase == PHASE_LOBBY else None}
 
     def _occupancy(self) -> np.ndarray:
         """Grille fine (OCELL px) des cases occupées par un soldat qui tient la ligne : un disque de rayon BLOCK_R

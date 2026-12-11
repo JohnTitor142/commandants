@@ -73,6 +73,12 @@ class FactionMsg(_Msg):
     faction: Faction
 
 
+class ReadyMsg(_Msg):
+    """Salon (étape H1) : le joueur est prêt (ou ne l'est plus)."""
+    t: Literal["ready"]
+    ready: bool
+
+
 class Credentials(_Msg):
     """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
     name: Annotated[str, Field(min_length=1, max_length=32)]
@@ -90,5 +96,6 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
+AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
+          | ReadyMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

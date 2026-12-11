@@ -450,7 +450,7 @@ const net = connect({
       if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
       else sessionStorage.removeItem('commandants.seat');
       buildEco();
-      if (me !== null) showMenu(false);
+      if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
     }
     else if (msg.t === 'me') { mine = msg; updateEco(); }
@@ -484,14 +484,25 @@ function showMenu(on) {
 }
 function updateMenu() {
   const inGame = me !== null;
+  const lobby = game?.phase === 'lobby';
   document.getElementById('play').hidden = inGame;
   document.getElementById('resume').hidden = !inGame;
+  const readyBtn = document.getElementById('ready');
+  const iAmReady = inGame && (game?.ready || []).includes(me);
+  readyBtn.hidden = !(inGame && lobby);
+  readyBtn.classList.toggle('on', iAmReady);
+  readyBtn.textContent = iAmReady ? 'Prêt ✔ (annuler)' : 'Prêt !';
+  document.getElementById('resume').textContent = lobby ? 'Voir la carte' : 'Reprendre';
+  renderLobby();
   document.getElementById('leave').hidden = !inGame;
   const free = players.filter((n) => !n).length;
   document.getElementById('play').disabled = !info || (!inGame && free === 0);
   const g = game;
   const what = !g ? 'Connexion à la partie…'
-    : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
+    : g.phase === 'lobby' ? (g.go !== null && g.go < 3
+      ? `Salon : tout le monde est prêt, départ dans ${Math.ceil(g.go)} s`
+      : `Salon : choisissez votre faction puis « Prêt ». Départ quand tous les joueurs sont prêts (au plus ${Math.ceil(g.timer)} s)`)
+      : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
       : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
         : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
   buildFactions();
@@ -529,6 +540,23 @@ function buildFactions() {
   }
 }
 document.getElementById('play').addEventListener('click', () => joinGame());
+document.getElementById('ready').addEventListener('click', () => {
+  net.send({ t: 'ready', ready: !(game?.ready || []).includes(me) });
+});
+// Salon (étape H1) : les 4 commandants, joueur ou IA, et qui est prêt
+function renderLobby() {
+  const el = document.getElementById('lobby');
+  el.hidden = game?.phase !== 'lobby';
+  if (el.hidden) return;
+  const ready = new Set(game.ready || []);
+  el.innerHTML = [0, 1, 2, 3].map((o) => {
+    const who = players[o] ? escape(players[o]) : 'IA';
+    const st = !players[o] ? '<span class="wait">IA</span>' : ready.has(o) ? '<span class="ok">✔ prêt</span>'
+      : '<span class="wait">choisit…</span>';
+    return `<div class="${o === me ? 'me' : ''}"><b style="color:${OWNER_COLORS[o]}">${OWNER_NAMES[o]}</b><br>${who}
+      · ${FACTION_NAMES[factions[o]] || ''}<br>${st}</div>`;
+  }).join('');
+}
 document.getElementById('resume').addEventListener('click', () => showMenu(false));
 document.getElementById('leave').addEventListener('click', () => {
   wantPlay = false;
@@ -680,14 +708,18 @@ function gameSounds(g) {
   lastEventTick = Math.max(lastEventTick ?? 0, newest);
 }
 
+let wasLobby = false;
 function updateGame() {
   if (!game) return;
   const g = game;
   gameSounds(g);
+  if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
+  wasLobby = g.phase === 'lobby';
   if (!menuEl.hidden) updateMenu();
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
-  const what = g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres`
+  const what = g.phase === 'lobby' ? `<b>Salon</b> · ${(g.ready || []).length} prêt${(g.ready || []).length > 1 ? 's' : ''} · départ au plus tard dans ${Math.ceil(g.timer)} s`
+    : g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres`
     : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
@@ -696,7 +728,11 @@ function updateGame() {
     e.kind === 255 ? 'Mixtes' : KIND_PLURAL[e.kind]} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
-  if (g.phase === 'pause') {
+  if (g.phase === 'lobby') {
+    banner.innerHTML = `<h2>Salon</h2>${g.go !== null && g.go < 3 ? `Départ dans <b>${Math.ceil(g.go)} s</b>`
+      : 'En attente des joueurs'}<br><small>Échap : menu (faction, « Prêt »)</small>`;
+    banner.hidden = false;
+  } else if (g.phase === 'pause') {
     const [name, count] = g.next;
     banner.innerHTML = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
       ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;

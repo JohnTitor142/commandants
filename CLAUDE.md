@@ -155,6 +155,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   un portrait ; Maj+clic = retirer, Ctrl+clic = ne garder que lui) ; Ctrl+clic sur la carte = tous mes régiments
   du même type. Carte de commandes : cases Z X C V (actions `ability1..4`, places physiques) dans l'en-tête
   « Ordres », grisées tant qu'aucun type n'a de compétence (H6). Barre du bas : 150 px.
+- SALON (étape H1, 12/12/2026) : phase `lobby` avant chaque partie (`Settings(lobby=True)`, variable `LOBBY`, 1 par
+  défaut ; 0 dans les tests sauf `tests/test_lobby.py`) : rien ne bouge ; message `{"t":"ready","ready"}` ;
+  `game` envoie `ready` (commandants prêts) et `go` (compte à rebours). Départ : tous les joueurs assis prêts +
+  3 s, ou 90 s au plus, ou 10 s sans joueur assis. Retour au salon après l'écran de fin. On rejoint toujours une
+  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : en H2.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

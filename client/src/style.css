@@ -103,6 +103,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 .faction .units { display: flex; gap: 2px; }
 .faction .units canvas { width: 28px; height: 28px; image-rendering: pixelated; }
 .faction small { color: var(--dim); font-size: 11px; text-align: center; }
+.lobby { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 0; font-size: 12px; }
+.lobby > div { padding: 5px 6px; border: 1px solid #2e281f; border-radius: 4px; text-align: center; }
+.lobby > div.me { border-color: var(--edge-hi); }
+.lobby .ok { color: #4ade80; }
+.lobby .wait { color: var(--dim); }
+#ready.on { background: #14532d; border-color: #4ade80; }
 .menu-actions { display: flex; justify-content: center; gap: 10px; margin: 14px 0 18px; }
 .menu-actions button { font-size: 16px; padding: 9px 26px; }
 button.primary { background: #4a3a1c; border-color: var(--gold); color: #fff; }
