@@ -3,7 +3,9 @@
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, ZQSD / flèches : caméra · molette : zoom
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
-import { authToken, mountAccount } from './account.js';
+import { authToken, mountAccount, saveKeybinds } from './account.js';
+import { ACTIONS, actionFor, comboOf, conflicts, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
+  resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, KIND_NAMES, KIND_PLURAL, KIND_SCALE,
@@ -208,26 +210,104 @@ const nearness = () => Math.min(1, Math.max(0.25, cam.z));
 const panOf = (x, v) => ((x - v[0]) / (v[2] - v[0])) * 2 - 1;
 const inView = (x, y, v) => x > v[0] && x < v[2] && y > v[1] && y < v[3];
 
-const keys = new Set();
-window.addEventListener('keydown', (e) => {
-  const k = e.key.toLowerCase();
-  if (k === 'm' && !e.ctrlKey) sound.toggle();
-  if (e.ctrlKey && k === 'a') {
-    e.preventDefault();
-    if (state && me !== null) selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
-    return;
+// --- Raccourcis (étape C1) : défauts + surcharges du joueur. Invité : gardées dans ce navigateur ; connecté :
+// enregistrées avec le compte (PUT /api/keybinds) et retrouvées sur un autre ordinateur.
+const BINDS_KEY = 'commandants.keybinds';
+let accountBinds = null;               // surcharges du compte connecté (null = invité)
+let layout = null;                     // carte du clavier (lettres réellement gravées), si le navigateur la donne
+let overrides = guestBinds();          // surcharges en vigueur (celles du compte, ou de l'invité)
+let capturing = null;                  // { action, slot } : on attend la nouvelle touche
+function guestBinds() {
+  try { return JSON.parse(localStorage.getItem(BINDS_KEY)) || {}; } catch { return {}; }
+}
+let binds = resolve(overrides);
+function applyOverrides(o) {
+  overrides = o;
+  binds = resolve(o, layout);
+  renderKeybinds();
+}
+function setBinds(next) {
+  const o = overridesOf(next, layout);
+  if (accountBinds) { accountBinds = o; saveKeybinds(o).catch(() => {}); }
+  else localStorage.setItem(BINDS_KEY, JSON.stringify(o));
+  applyOverrides(o);
+}
+// Connexion : les raccourcis du compte remplacent ceux de l'invité ; un compte qui n'en a pas encore (nouveau)
+// adopte ceux que le joueur s'était réglés en invité. Déconnexion (null) : retour à ceux de l'invité.
+function useAccountKeybinds(o) {
+  const guest = guestBinds();
+  if (o === null) { accountBinds = null; applyOverrides(guest); }
+  else if (!Object.keys(o).length && Object.keys(guest).length) {
+    accountBinds = guest;
+    saveKeybinds(guest).catch(() => {});
+    applyOverrides(guest);
+  } else { accountBinds = o; applyOverrides(o); }
+}
+function renderKeybinds() {
+  const list = document.getElementById('keybind-list');
+  const bad = conflicts(binds);
+  list.replaceChildren();
+  const soundKey = document.getElementById('snd-key');
+  if (soundKey) soundKey.textContent = binds.sound.length ? keyLabel(binds.sound[0], layout) : '(aucune touche)';
+  for (const a of ACTIONS) {
+    const row = document.createElement('div');
+    row.className = 'kb-row';
+    row.append(Object.assign(document.createElement('span'), { textContent: a.label }));
+    const keys = binds[a.id];
+    for (let slot = 0; slot < 2; slot++) {
+      const b = document.createElement('button');
+      const combo = keys[slot];
+      const waiting = capturing && capturing.action === a.id && capturing.slot === slot;
+      b.textContent = waiting ? 'Appuyez…' : combo ? keyLabel(combo, layout) : '—';
+      b.className = `kb-key${waiting ? ' wait' : ''}${combo && bad[combo] ? ' clash' : ''}`;
+      if (combo && bad[combo]) b.title = 'Touche utilisée par plusieurs actions';
+      b.disabled = slot > keys.length;                    // pas de 2e touche tant que la 1re est vide
+      b.addEventListener('click', () => { capturing = { action: a.id, slot: Math.min(slot, keys.length) }; renderKeybinds(); });
+      row.append(b);
+    }
+    list.append(row);
   }
-  keys.add(k);
-  if (k === 'h') fitCamera();
-  if (k === 'f3') { e.preventDefault(); statsEl.hidden = !statsEl.hidden; }
-  if (k === 'escape') {
+}
+// Pendant la saisie d'une touche : elle est captée AVANT le jeu et le menu (phase de capture).
+// Échap annule, Retour arrière / Suppr efface ; un modificateur seul (Ctrl, Maj…) attend la touche qui suit.
+window.addEventListener('keydown', (e) => {
+  if (!capturing) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const { action, slot } = capturing;
+  if (e.code === 'Escape') { capturing = null; renderKeybinds(); return; }
+  if (e.code === 'Backspace' || e.code === 'Delete') { capturing = null; setBinds(rebind(binds, action, slot, null)); return; }
+  const combo = comboOf(e);
+  if (!combo) return;
+  capturing = null;
+  setBinds(rebind(binds, action, slot, combo));
+}, true);
+document.getElementById('keybind-reset').addEventListener('click', () => { capturing = null; setBinds(resolve({}, layout)); });
+keyboardLayout().then((m) => { layout = m; applyOverrides(overrides); });
+renderKeybinds();
+
+// --- Clavier : raccourcis modifiables (keybinds.js), liés aux touches PHYSIQUES (e.code), pas aux lettres
+const pressed = new Set();             // codes physiques enfoncés (caméra)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
     else if (selected.size || order) { selected.clear(); order = null; }
     else showMenu(true);
+    return;
+  }
+  pressed.add(e.code);
+  const act = actionFor(binds, e);
+  if (!act) return;
+  e.preventDefault();
+  if (act === 'sound') sound.toggle();
+  else if (act === 'overview') fitCamera();
+  else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
+  else if (act === 'selectAll' && state && me !== null) {
+    selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
   }
 });
-window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('keyup', (e) => pressed.delete(e.code));
+window.addEventListener('blur', () => pressed.clear());
 
 // --- Réseau et mesures
 const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now() };
@@ -340,6 +420,7 @@ for (const input of document.querySelectorAll('input[data-vol]')) {
 // --- Compte joueur (dans le menu ; invité, ou connecté : la partie compte pour son profil)
 const account = mountAccount(document.getElementById('account'), {
   onAuth(token) { if (me !== null) net.send(token ? { t: 'auth', token } : { t: 'auth' }); },
+  onKeybinds: useAccountKeybinds,
 });
 
 // --- Barre de commandes du bas : casernes (recrutement) et ordres (reformer, compléter, mines)
@@ -838,10 +919,10 @@ function updateShots(t, alpha) {
 app.ticker.add((ticker) => {
   const now = performance.now();
   const step = (700 * ticker.deltaMS) / 1000;
-  if (keys.has('arrowleft') || keys.has('q') || keys.has('a')) cam.x += step;
-  if (keys.has('arrowright') || keys.has('d')) cam.x -= step;
-  if (keys.has('arrowup') || keys.has('z') || keys.has('w')) cam.y += step;
-  if (keys.has('arrowdown') || keys.has('s')) cam.y -= step;
+  if (held(binds, 'camLeft', pressed)) cam.x += step;
+  if (held(binds, 'camRight', pressed)) cam.x -= step;
+  if (held(binds, 'camUp', pressed)) cam.y += step;
+  if (held(binds, 'camDown', pressed)) cam.y -= step;
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   updateHud(now);

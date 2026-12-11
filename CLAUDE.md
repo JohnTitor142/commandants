@@ -31,7 +31,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
 - Contrôles « Total War » : clic gauche = choisir (Maj : ajouter), glisser = rectangle, Ctrl+A = tous, Échap ;
   clic droit GLISSÉ = tracer le premier rang (longueur = largeur, partagée entre les régiments choisis, face
   perpendiculaire : tracé gauche -> droite = face vers le haut) ; clic droit = avancer en gardant la largeur.
-  Caméra : clic molette glissé, ZQSD / flèches, molette = zoom, H. Panneau en bas à gauche.
+  Caméra : clic molette glissé, flèches, molette = zoom, H. Touches réglables (C1). Panneau en bas à gauche.
 - Le régiment marche EN BLOC (80 % de la vitesse du plus lent, pivote à 1,5 rad/s), prend orientation et largeur à
   l'arrivée. Un régiment débandé DISPARAÎT quand ses fuyards sont rentrés (plus de renfort gratuit).
 - Étape 1c : 64 places de régiments (`REG_EMPTY` = libre ; protocole : id en tête, 19 o, seuls les existants),
@@ -131,6 +131,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
     pseudo, 30 essais par adresse `X-Real-Ip`, 10 min) ; profil (`record_game` en fin de partie).
   - `tests/` : pytest (`test_sim.py` contient un décodeur de référence miroir du client ; `conftest.py` met la base
     des tests dans un dossier temporaire). `tools/bench.py` : mesure.
+- RACCOURCIS (étape C1, 12/12/2026) : `client/src/keybinds.js` (pur, testé : `test/keybinds.test.mjs`). Touches
+  liées au code PHYSIQUE (`e.code`, "Ctrl+KeyA"), 2 par action ; actions `mnemonic` (A = All, M = son, H) : le
+  défaut suit la LETTRE du clavier du joueur (`navigator.keyboard.getLayoutMap`, sinon QWERTY) ; les autres
+  (futurs sorts Q W E R, grille Z X C V) gardent leur place. On n'enregistre que les surcharges : invité =
+  `localStorage['commandants.keybinds']`, compte = colonne `keybinds` (JSON, ajoutée au démarrage aux bases
+  anciennes) via `GET /api/me` / `PUT /api/keybinds` (forme validée par `models.Keybinds`) ; un nouveau compte
+  adopte les réglages de l'invité. Menu : section « Raccourcis clavier ». Caméra : flèches seules (ZQSD libéré).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

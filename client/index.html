@@ -59,14 +59,21 @@
           <label>Général <input type="range" min="0" max="100" data-vol="master"><span></span></label>
           <label>Musique <input type="range" min="0" max="100" data-vol="music"><span></span></label>
           <label>Effets <input type="range" min="0" max="100" data-vol="sfx"><span></span></label>
-          <p class="small">M : couper / rétablir le son (<span id="snd"></span>)</p>
+          <p class="small"><span id="snd-key">M</span> : couper / rétablir le son (<span id="snd"></span>)</p>
         </section>
       </div>
       <details class="help"><summary>Commandes</summary>
-        Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle · Ctrl+A : tous<br>
+        Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle<br>
         Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
-        Molette : zoom · clic molette glissé, ZQSD / flèches : caméra · H : vue d'ensemble<br>
-        Échap : désélectionner, puis menu · M : son · F3 : mesures (images/s, réseau)</details>
+        Molette : zoom · clic molette glissé : caméra · Échap : désélectionner, puis menu<br>
+        Les autres touches se règlent dans « Raccourcis clavier » ci-dessous.</details>
+      <details class="help keybinds"><summary>Raccourcis clavier</summary>
+        <p class="small">Cliquez sur une touche puis appuyez sur la nouvelle (Échap : annuler, Retour arrière :
+          effacer). Les touches suivent leur place sur le clavier (AZERTY ou QWERTY). Enregistrées avec votre compte,
+          ou dans ce navigateur en invité.</p>
+        <div id="keybind-list"></div>
+        <button id="keybind-reset">Tout réinitialiser</button>
+      </details>
       <p class="small status"><span id="status"></span> · <a href="/bench.html">banc d'essai du rendu</a></p>
     </div>
   </div>

@@ -25,6 +25,7 @@ from .models import (
     FactionMsg,
     FormMsg,
     JoinMsg,
+    Keybinds,
     LeaveMsg,
     LineMsg,
     RecruitMsg,
@@ -290,7 +291,7 @@ def register(body: Credentials, request: Request) -> dict:
         token, profile = accounts.register(body.name, body.password)
     except AccountError as e:
         raise HTTPException(400, str(e)) from None
-    return {"token": token, "profile": profile}
+    return {"token": token, "profile": profile, "keybinds": {}}
 
 
 @app.post("/api/login")
@@ -301,7 +302,7 @@ def login(body: Credentials, request: Request) -> dict:
     except AccountError as e:
         fails_by_name.hit(key, now)
         raise HTTPException(401, str(e)) from None
-    return {"token": token, "profile": profile}
+    return {"token": token, "profile": profile, "keybinds": accounts.keybinds(accounts.account_for(token))}
 
 
 def _bearer(authorization: str | None) -> str:
@@ -309,12 +310,24 @@ def _bearer(authorization: str | None) -> str:
     return token if scheme.lower() == "bearer" else ""
 
 
-@app.get("/api/me")
-def me(authorization: str | None = Header(default=None)) -> dict:
+def _account(authorization: str | None) -> int:
     account = accounts.account_for(_bearer(authorization))
     if account is None:
         raise HTTPException(401, "Non connecté")
-    return {"profile": accounts.profile(account)}
+    return account
+
+
+@app.get("/api/me")
+def me(authorization: str | None = Header(default=None)) -> dict:
+    account = _account(authorization)
+    return {"profile": accounts.profile(account), "keybinds": accounts.keybinds(account)}
+
+
+@app.put("/api/keybinds")
+def put_keybinds(body: Keybinds, authorization: str | None = Header(default=None)) -> dict:
+    """Raccourcis du joueur connecté (étape C1) ; un invité les garde dans son navigateur."""
+    accounts.set_keybinds(_account(authorization), body.keybinds)
+    return {"ok": True}
 
 
 @app.post("/api/logout")

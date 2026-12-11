@@ -5,10 +5,13 @@
 - Connexion = jeton aléatoire remis au navigateur (localStorage) ; la base n'en garde que l'empreinte SHA-256.
 - Limitation des essais (`Limiter`) : pur, horloge passée en paramètre, testé à part.
 - Profil (étape 3c) : parties jouées, victoires, meilleure vague, monstres tués, race préférée.
+- Raccourcis clavier (étape C1) : surcharges du joueur, JSON opaque (le client connaît les actions ; la forme est
+  validée par models.Keybinds).
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 import sqlite3
@@ -34,7 +37,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     wins INTEGER NOT NULL DEFAULT 0,
     best_wave INTEGER NOT NULL DEFAULT 0,
     kills INTEGER NOT NULL DEFAULT 0,
-    race TEXT NOT NULL DEFAULT 'humains'
+    race TEXT NOT NULL DEFAULT 'humains',
+    keybinds TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -43,6 +47,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 """
 PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race")
+# Colonnes ajoutées après la création de la base en ligne : ajoutées au démarrage si elles manquent (migration)
+ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'"}
 
 
 class AccountError(ValueError):
@@ -62,6 +68,10 @@ class Accounts:
         self.hasher = PasswordHasher()
         with closing(self._db()) as db, db:
             db.executescript(SCHEMA)
+            have = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
+            for col, decl in ADDED_COLUMNS.items():
+                if col not in have:
+                    db.execute(f"ALTER TABLE accounts ADD COLUMN {col} {decl}")
 
     def _db(self) -> sqlite3.Connection:
         if self._memory is not None:            # base en mémoire (tests) : une seule connexion partagée
@@ -136,6 +146,16 @@ class Accounts:
                              (account_id,)).fetchone()
         return dict(zip(PROFILE_FIELDS, row, strict=True)) if row else {}
 
+
+    def keybinds(self, account_id: int) -> dict:
+        with closing(self._db()) as db:
+            row = db.execute("SELECT keybinds FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return json.loads(row[0]) if row else {}
+
+    def set_keybinds(self, account_id: int, binds: dict) -> None:
+        with closing(self._db()) as db, db:
+            db.execute("UPDATE accounts SET keybinds = ? WHERE id = ?",
+                       (json.dumps(binds, separators=(",", ":")), account_id))
 
     def record_game(self, account_id: int, won: bool, wave: int, kills: int) -> dict:
         """Ajoute une partie finie au profil ; renvoie le profil à jour."""

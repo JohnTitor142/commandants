@@ -8,18 +8,25 @@ export function authToken() {
   return localStorage.getItem(KEY);
 }
 
-async function call(path, { body, token } = {}) {
+async function call(path, { body, token, method } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const r = await fetch(path, { method: body || path.endsWith('logout') ? 'POST' : 'GET', headers,
+  const r = await fetch(path, { method: method || (body || path.endsWith('logout') ? 'POST' : 'GET'), headers,
     body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Requête refusée');
   return data;
 }
 
-// Monte le bloc « compte » dans `el`. onAuth(token | null) est appelé à chaque connexion / déconnexion.
-export function mountAccount(el, { onAuth }) {
+/** Enregistre les surcharges de raccourcis sur le compte connecté (étape C1). */
+export function saveKeybinds(overrides) {
+  const token = authToken();
+  return token ? call('/api/keybinds', { method: 'PUT', token, body: { keybinds: overrides } }) : Promise.resolve();
+}
+
+// Monte le bloc « compte » dans `el`. onAuth(token | null) est appelé à chaque connexion / déconnexion ;
+// onKeybinds(surcharges | null) quand les raccourcis du compte sont connus (null = déconnecté : ceux de l'invité).
+export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
   let profile = null;
   let mode = null;            // null, 'login' ou 'register' (formulaire ouvert)
   let error = '';
@@ -54,13 +61,14 @@ export function mountAccount(el, { onAuth }) {
     }
   }
 
-  function signedIn(token, p) {
+  function signedIn(token, p, keybinds) {
     localStorage.setItem(KEY, token);
     profile = p;
     mode = null;
     error = '';
     render();
     onAuth(token);
+    onKeybinds(keybinds || {});
   }
 
   el.addEventListener('click', async (e) => {
@@ -72,6 +80,7 @@ export function mountAccount(el, { onAuth }) {
       profile = null;
       render();
       onAuth(null);
+      onKeybinds(null);
       call('/api/logout', { token }).catch(() => {});
     } else {
       mode = act === 'cancel' ? null : act;
@@ -87,21 +96,21 @@ export function mountAccount(el, { onAuth }) {
     lastName = body.name;
     try {
       const data = await call(mode === 'register' ? '/api/register' : '/api/login', { body });
-      signedIn(data.token, data.profile);
+      signedIn(data.token, data.profile, data.keybinds);
     } catch (err) {
       error = err.message;
       render();
     }
   });
 
-  // Les touches tapées dans le formulaire ne doivent pas piloter le jeu (ZQSD, M, H, Ctrl+A…)
+  // Les touches tapées dans le formulaire ne doivent pas piloter le jeu (raccourcis, Ctrl+A…)
   el.addEventListener('keydown', (e) => e.stopPropagation());
 
   render();
   const token = authToken();
   if (token) {
     call('/api/me', { token })
-      .then((data) => { profile = data.profile; render(); })
+      .then((data) => { profile = data.profile; render(); onKeybinds(data.keybinds || {}); })
       .catch(() => { localStorage.removeItem(KEY); });   // jeton expiré ou base remise à zéro : redevient invité
   }
 

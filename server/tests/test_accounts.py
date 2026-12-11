@@ -139,3 +139,47 @@ def test_api_tries_are_limited_per_address(api):
     assert codes[:30] == [401] * 30 and codes[30] == 429
     assert api.post("/api/login", json={"name": "N999", "password": "x"},
                     headers={"X-Real-Ip": "198.51.100.1"}).status_code == 401              # autre adresse : libre
+
+
+# ---------------------------------------------------------------------- raccourcis (étape C1)
+def test_api_keybinds_are_saved_with_the_account(api):
+    token = api.post("/api/register", json={"name": "Baudouin", "password": "jerusalem"}).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    assert api.get("/api/me", headers=auth).json()["keybinds"] == {}
+    binds = {"camUp": ["KeyW", "ArrowUp"], "selectAll": ["Ctrl+Shift+KeyA"], "sound": []}
+    assert api.put("/api/keybinds", json={"keybinds": binds}, headers=auth).status_code == 200
+    assert api.get("/api/me", headers=auth).json()["keybinds"] == binds
+    # ... et rendus à la connexion depuis un autre navigateur
+    assert api.post("/api/login", json={"name": "Baudouin", "password": "jerusalem"}).json()["keybinds"] == binds
+    assert api.put("/api/keybinds", json={"keybinds": {}}).status_code == 401        # invité : pas de compte
+
+
+@pytest.mark.parametrize("binds", [
+    {"camUp": ["KeyW", "KeyZ", "ArrowUp"]},          # 3 touches pour une action
+    {"camUp": ["Key W"]},                             # caractère interdit
+    {"camUp": ["Hyper+KeyW"]},                        # modificateur inconnu
+    {"<script>": ["KeyW"]},                           # nom d'action invalide
+    {f"a{i}": [] for i in range(65)},                 # trop d'actions
+    {"camUp": "KeyW"},                                # pas une liste
+])
+def test_api_keybinds_rejects_bad_shapes(api, binds):
+    token = api.post("/api/register", json={"name": "Raymond", "password": "toulouse"}).json()["token"]
+    r = api.put("/api/keybinds", json={"keybinds": binds}, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 422
+
+
+def test_old_database_gets_the_keybinds_column(tmp_path):
+    """La base en ligne date d'avant C1 : la colonne est ajoutée au démarrage, les comptes sont conservés."""
+    import sqlite3
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            pw_hash TEXT NOT NULL, created REAL NOT NULL, games INTEGER NOT NULL DEFAULT 0,
+            wins INTEGER NOT NULL DEFAULT 0, best_wave INTEGER NOT NULL DEFAULT 0, kills INTEGER NOT NULL DEFAULT 0,
+            race TEXT NOT NULL DEFAULT 'humains');
+            INSERT INTO accounts (name, pw_hash, created, games) VALUES ('Ancien', 'x', 0, 7);""")
+    db = Accounts(path)
+    assert db.profile(1)["games"] == 7
+    assert db.keybinds(1) == {}
+    db.set_keybinds(1, {"sound": ["KeyK"]})
+    assert Accounts(path).keybinds(1) == {"sound": ["KeyK"]}          # redémarrage : pas de seconde migration

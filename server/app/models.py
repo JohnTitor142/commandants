@@ -79,5 +79,16 @@ class Credentials(_Msg):
     password: Annotated[str, Field(min_length=1, max_length=128)]
 
 
+# Raccourcis (étape C1) : { action: [combinaison, …] }, ex. {"camUp": ["KeyW", "ArrowUp"], "sound": []}. Le serveur ne
+# connaît pas la liste des actions (client/src/keybinds.js) : il borne seulement la forme et la taille.
+ActionId = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")]
+Combo = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^((Ctrl|Alt|Shift|Meta)\+)*[A-Za-z0-9]+$")]
+
+
+class Keybinds(_Msg):
+    """Corps de PUT /api/keybinds : les surcharges du joueur (au plus 64 actions, 2 touches chacune)."""
+    keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
+
+
 AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
