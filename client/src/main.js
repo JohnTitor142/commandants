@@ -5,6 +5,7 @@
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
+import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
@@ -51,7 +52,18 @@ const orders = new Graphics();
 const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
-world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, orders);
+const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
+world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, orders, heroLabels);
+// Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
+// qu'à la montée de niveau (drawHeroBars).
+const levelTexts = [0, 1, 2, 3].map(() => {
+  const t = new Text({ text: '1', style: { fontFamily: 'sans-serif', fontSize: 22, fontWeight: 'bold', fill: '#fcd34d',
+    stroke: { color: '#111111', width: 4 } }, resolution: 2 });
+  t.anchor.set(1, 0.5);
+  t.visible = false;
+  heroLabels.addChild(t);
+  return t;
+});
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -109,7 +121,9 @@ function updateGroups() {
     return [b];
   }));
 }
-let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
+let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
+let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées de niveau)
+const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let game = null;          // état de la partie (message « game ») : phase, vague, PV du QG, bilan
@@ -460,6 +474,7 @@ const net = connect({
   onMessage(msg) {
     if (msg.t === 'you') {
       me = msg.owner;
+      myHeroPrev = null;                                   // autre commandant : pas de « montée de niveau » à tort
       loadGroups(me);
       updateGroups();
       if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
@@ -468,7 +483,7 @@ const net = connect({
       if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
     }
-    else if (msg.t === 'me') { mine = msg; updateEco(); }
+    else if (msg.t === 'me') { mine = msg; updateEco(); heroProgress(msg.hero); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
@@ -723,6 +738,29 @@ function gameSounds(g) {
   lastEventTick = Math.max(lastEventTick ?? 0, newest);
 }
 
+// Fil (en haut à droite) : déroutes des 20 dernières secondes (message « game ») + messages propres à ce joueur
+// (montée de niveau de son héros), les plus récents en haut
+function renderFeed() {
+  const g = game;
+  const now = performance.now();
+  while (localFeed.length && localFeed[0].until < now) localFeed.shift();
+  const recent = g ? (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse() : [];
+  document.getElementById('feed').innerHTML = [...localFeed].reverse().map((m) => `<div>${m.html}</div>`).join('')
+    + recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
+      e.kind === 255 ? 'Mixtes' : KIND_PLURAL[e.kind]} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
+}
+
+// Héros (étape H3) : montée de niveau de MON héros = un son court + un message dans le fil
+function heroProgress(hero) {
+  const ups = levelUps(myHeroPrev, hero);
+  myHeroPrev = hero ?? null;
+  if (!ups.length) return;
+  sound.waveCleared();                                     // deux notes montantes (déjà utilisées en fin de vague)
+  const n = ups[ups.length - 1];
+  localFeed.push({ html: `<span class="lvl">★ Votre héros passe niveau ${n}</span>`, until: performance.now() + 8000 });
+  renderFeed();
+}
+
 let wasLobby = false;
 function updateGame() {
   if (!game) return;
@@ -738,9 +776,7 @@ function updateGame() {
     : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
-  const recent = (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse();
-  document.getElementById('feed').innerHTML = recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
-    e.kind === 255 ? 'Mixtes' : KIND_PLURAL[e.kind]} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
+  renderFeed();
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
   if (g.phase === 'lobby') {
@@ -832,13 +868,20 @@ function renderSelection() {
       // Héros : ses PV (barre verte -> jaune -> rouge) au lieu de l'effectif et du moral ; mort : le compte à rebours
       const h = heroInfo(r.owner);
       const off = mixedSel && r.kind !== activeSub ? ' off' : '';
+      // Niveau (public) ; pour MON héros : barre d'XP, points de talent à dépenser, stats en infobulle (message « me »).
+      // L'XP continue de monter pendant la mort : on la montre aussi.
+      const detail = r.owner === me ? mine?.hero : null;
+      const pts = detail?.points ? ` · ${detail.points} point${detail.points > 1 ? 's' : ''} de talent` : '';
+      const xp = detail ? `<div class="meter xp"><i style="width:${(100 * xpProgress(detail)).toFixed(0)}%"></i></div>` : '';
+      const tip = detail ? ` title="${statsTitle(detail)}"` : '';
+      const level = `<span class="small">Niveau ${h?.level ?? detail?.level ?? 1}${pts}</span>${xp}`;
       if (!h || h.dead) {
-        return `<div class="reg${off}"><span class="who">${tags}Héros · mort</span>
-          <span class="small">réapparaît au QG dans ${Math.ceil(h?.respawn ?? 0)} s</span></div>`;
+        return `<div class="reg${off}"${tip}><span class="who">${tags}Héros · mort</span>
+          <span class="small">réapparaît au QG dans ${Math.ceil(h?.respawn ?? 0)} s</span>${level}</div>`;
       }
       const f = Math.max(0, Math.min(1, h.hp / h.hp_max));
-      return `<div class="reg${off}"><span class="who">${tags}Héros · PV ${h.hp} / ${h.hp_max}</span>
-        <div class="meter"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div></div>`;
+      return `<div class="reg${off}"${tip}><span class="who">${tags}Héros · PV ${h.hp} / ${h.hp_max}</span>
+        <div class="meter"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div>${level}</div>`;
     }
     const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
     const m = Math.max(0, Math.min(100, r.morale));
@@ -1242,7 +1285,9 @@ function drawHeroBars() {
   for (let o = 0; o < heroAt.length; o++) {
     const p = heroAt[o];
     const h = heroInfo(o);
-    if (!p || !h || h.dead) continue;
+    const label = levelTexts[o];
+    label.visible = !!(p && h && !h.dead);
+    if (!label.visible) continue;
     const reg = h.reg !== null ? state.regById[h.reg] : null;
     if (reg && selected.has(reg.id)) orders.circle(p[0], p[1], 14).stroke({ width: 1.5 / z, color: '#ffffff' });
     const w = 30 / z;
@@ -1252,6 +1297,10 @@ function drawHeroBars() {
     orders.rect(p[0] - w / 2 - 1 / z, top - 1 / z, w + 2 / z, bh + 2 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#111111');
     orders.rect(p[0] - w / 2, top, w * frac, bh).fill(hpColor(frac));
+    const lvl = String(h.level ?? 1);
+    if (label.text !== lvl) label.text = lvl;
+    label.scale.set(0.5 / z);                                // ~11 px à l'écran quel que soit le zoom
+    label.position.set(p[0] - w / 2 - 3 / z, top + bh / 2);
   }
 }
 

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { actionFor, conflicts, label, resolve } from '../src/keybinds.js';
 import { doubleTapper, hpColor, myHero, subgroups } from '../src/selection.js';
 import { HERO_KIND, REG_STATE, WorldState } from '../src/protocol.js';
+import { levelUps, statsTitle, xpProgress } from '../src/herostats.js';
 
 const key = (code, mods = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
 
@@ -63,4 +64,30 @@ test('barre de vie : vert, puis jaune, puis rouge', () => {
   assert.equal(hpColor(1), '#4ade80');
   assert.equal(hpColor(0.4), '#facc15');
   assert.equal(hpColor(0.1), '#ef4444');
+});
+
+// ------------------------------------------------------------------ étape H3 : niveau, XP, statistiques
+test('barre d\'XP : avancement dans le niveau en cours, pleine au niveau maximal', () => {
+  assert.equal(xpProgress({ level: 3, xp: 150, xp_level: 100, xp_next: 200 }), 0.5);
+  assert.equal(xpProgress({ level: 3, xp: 100, xp_level: 100, xp_next: 200 }), 0);
+  assert.equal(xpProgress({ level: 21, xp: 9999, xp_level: 5000, xp_next: null }), 1);
+  assert.equal(xpProgress(null), 0);
+});
+
+test('montées de niveau : rien au premier message ni à la nouvelle partie, tous les niveaux sautés sinon', () => {
+  assert.deepEqual(levelUps(null, { level: 4 }), []);
+  assert.deepEqual(levelUps({ level: 4 }, { level: 4 }), []);
+  assert.deepEqual(levelUps({ level: 4 }, { level: 5 }), [5]);
+  assert.deepEqual(levelUps({ level: 4 }, { level: 7 }), [5, 6, 7]);
+  assert.deepEqual(levelUps({ level: 12 }, { level: 1 }), []);       // restart : tout repart de 1
+});
+
+test('infobulle : statistiques principales, armure avec sa réduction des dégâts', () => {
+  const t = statsTitle({ level: 3, stats: { hp: 1020, hp_regen: 2.6, attack: 35, armor: 13, move_speed: 95, range: 26 } });
+  assert.equal(t.split('\n')[0], 'Héros niveau 3');
+  assert.match(t, /PV max : 1020/);
+  assert.match(t, /Régénération : 2,6 PV\/s/);
+  assert.match(t, /Attaque : 35 dégâts\/s/);
+  assert.match(t, /Armure : 13 \(−12 % de dégâts reçus\)/);
+  assert.equal(statsTitle(null), '');
 });

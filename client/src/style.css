@@ -63,6 +63,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }
 .reg .meter { height: 5px; background: #0b0a08; border-radius: 2px; overflow: hidden; }
 .reg .meter > i { display: block; height: 100%; }
+.reg .meter.xp { height: 3px; }                                   /* XP du héros (étape H3) */
+.reg .meter.xp > i { background: #a78bfa; }
+#feed .lvl { color: #fcd34d; }
 .reg .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #recruit { display: flex; gap: 8px; }
 .card { width: 76px; height: 84px; padding: 4px; display: flex; flex-direction: column; align-items: center;

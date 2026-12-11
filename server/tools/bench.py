@@ -37,6 +37,7 @@ def main() -> None:
             last_wave = w.wave
             print(f"  {w.tick / TICK_RATE:6.0f} s : vague {w.wave} ; QG {w.base_hp:.0f} PV ; régiments perdus "
                   f"{w.regs_lost} ; or {w.gold.astype(int).tolist()}")
+            print(f"           héros : niveaux {[h.level for h in w.heroes]} ; XP {[round(h.xp) for h in w.heroes]}")
         if a.waves and w.phase in ("won", "lost"):
             print(f"  {w.tick / TICK_RATE:6.0f} s : FIN, {'VICTOIRE' if w.phase == 'won' else 'DÉFAITE'} à la vague "
                   f"{w.wave} ; QG {w.base_hp:.0f} PV ; tués {w.kills} ; régiments perdus {w.regs_lost}")

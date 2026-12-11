@@ -31,6 +31,7 @@ class UnitDef:
     fly: bool = False          # volant : ignore obstacles, mur des lignes et poussée de foule
     cost: float = 0.0          # prix d'un régiment complet (troupes)
     gold: float = 0.0          # or rapporté quand on le tue (monstres)
+    xp: float | None = None    # XP rapportée aux héros quand on le tue (monstres ; None = autant que l'or)
     base_dmg: float = 0.0      # PV du QG perdus quand il y arrive (monstres)
     shot_period: float = 0.0   # s entre deux tirs VISIBLES (0 = pas de projectile affiché)
     charge: float = CHARGE_MULT    # dégâts multipliés pendant une charge
@@ -60,7 +61,8 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 210.0, cost=300.0, shot_period=2.2,
             bonus={"orc": 2.0}),                       # longue portée, tir lent, une balle traverse le cuir d'un orc
     # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
-    # moral perdu (il ne se débande jamais). Stats de départ du héros « socle » (sorts et niveaux : H3-H4).
+    # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
+    # régén. : content/heroes.py (étape H3), appliquées par sim.py en multiplicateurs par unité.
     UnitDef("hero", "Héros", "hero", 95.0, 900.0, 30.0, 26.0, charge=1.0, morale_taken=0.0),
 )
 
@@ -74,6 +76,7 @@ SPEED, HP, DPS, REACH, FLY = range(5)
 KIND_STATS = np.array([[u.speed, u.hp, u.dps, u.reach, float(u.fly)] for u in UNITS], dtype=np.float64)
 REG_COST = np.array([u.cost for u in UNITS])
 GOLD_BY_KIND = np.array([u.gold for u in UNITS])
+XP_BY_KIND = np.array([u.gold if u.xp is None else u.xp for u in UNITS])     # partagée comme l'or (étape H3)
 BASE_DMG = np.array([u.base_dmg for u in UNITS])
 SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
 KIND_CHARGE = np.array([u.charge for u in UNITS])
@@ -97,6 +100,8 @@ def validate() -> list[str]:
             errors.append(f"{u.id} : statistiques invalides")
         if (u.role in ("monster", "hero")) != (u.cost == 0):
             errors.append(f"{u.id} : une troupe a un prix, un monstre ou un héros n'en a pas")
+        if u.role != "monster" and u.xp:
+            errors.append(f"{u.id} : seul un monstre rapporte de l'XP")
         if u.role == "hero" and (u.gold or u.base_dmg or u.fly):
             errors.append(f"{u.id} : un héros ne rapporte pas d'or, ne frappe pas le QG et ne vole pas")
         if (u.role == "ranged") != (u.reach >= RANGED_REACH):

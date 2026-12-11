@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.stats import Stat
 from .content.units import (
     BASE_DMG,
     BONUS,
@@ -37,7 +38,9 @@ from .content.units import (
     REG_COST,
     SHOT_PERIOD,
     SPEED,
+    XP_BY_KIND,
 )
+from .hero import Hero
 
 TICK_RATE = 20                 # pas de simulation par seconde
 SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
@@ -558,6 +561,11 @@ class World:
         self.slot = np.zeros(CAP, dtype=np.int64)
         self.anim = np.zeros(CAP, dtype=np.uint8)
         self.face = np.zeros(CAP)                      # angle en radians
+        # Statistiques des héros (étape H3) dans le chemin vectorisé : multiplicateurs PAR UNITÉ, à 1 pour tout le
+        # monde sauf les héros (recopiés depuis leurs stats résolues par _apply_hero_stats, remis à 1 par _spawn)
+        self.u_atk = np.ones(CAP)                      # x dps du type
+        self.u_taken = np.ones(CAP)                    # x dégâts reçus : 100 / (100 + armure)
+        self.u_speed = np.ones(CAP)                    # x vitesse du type
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
@@ -608,6 +616,8 @@ class World:
         self.hero_reg = HERO_REGS + np.arange(OWNERS)
         self.hero_respawn = np.zeros(OWNERS)                 # s avant la réapparition (héros mort)
         self.hero_flee = np.zeros(OWNERS, dtype=bool)        # héros IA rentré se soigner au QG
+        # Étape H3 : niveau, XP, points de talent, statistiques (objets Python, neufs à chaque partie)
+        self.heroes = [Hero(o) for o in range(OWNERS)]
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -728,7 +738,6 @@ class World:
             self.hero_respawn[owner] = 1.0
             return False
         self.reg_state[r] = REG_LINE
-        self.reg_speed[r] = KIND_STATS[HERO, SPEED] / MARCH_SPEED      # le « bloc » va au pas du héros
         self.reg_turn[r] = HERO_TURN
         self.reg_max_morale[r] = self.reg_morale[r] = 100.0
         self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
@@ -745,7 +754,39 @@ class World:
         self.hero_respawn[owner] = 0.0
         self.hero_flee[owner] = False
         self._set_home([r])
+        self._apply_hero_stats(owner)
+        self.hp[self.reg_unit(r)] = self.heroes[owner].hp_max            # PV au maximum de son niveau
         return True
+
+    def reg_unit(self, r: int) -> int:
+        """Première unité vivante du régiment r (pour un héros : lui), -1 s'il n'en a pas."""
+        idx = np.flatnonzero(self.alive & (self.reg == r))
+        return int(idx[0]) if len(idx) else -1
+
+    def _apply_hero_stats(self, owner: int, hp_gain: float = 0.0) -> None:
+        """Recopie les statistiques résolues du héros dans les tableaux de la simulation : multiplicateurs de son unité
+        (attaque, armure, vitesse) et pas de son régiment. `hp_gain` : PV max gagnés (montée de niveau), ajoutés aussi
+        à ses PV actuels. Sans effet sur un héros mort (sa réapparition rappelle cette fonction)."""
+        h, r = self.heroes[owner], int(self.hero_reg[owner])
+        speed = h.stat(Stat.MOVE_SPEED)
+        self.reg_speed[r] = speed / MARCH_SPEED                         # le « bloc » va au pas du héros
+        u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
+        if u < 0:
+            return
+        self.u_atk[u] = h.stat(Stat.ATTACK) / KIND_STATS[HERO, DPS]
+        self.u_taken[u] = 100.0 / (100.0 + max(0.0, h.stat(Stat.ARMOR)))
+        self.u_speed[u] = speed / KIND_STATS[HERO, SPEED]
+        self.hp[u] = min(h.hp_max, self.hp[u] + hp_gain)
+
+    def grant_xp(self, owner: int, amount: float) -> int:
+        """Donne de l'XP au héros d'un commandant (vivant ou mort) ; applique la montée de niveau. Renvoie le nombre de
+        niveaux gagnés."""
+        h = self.heroes[owner]
+        before = h.hp_max
+        gained = h.gain_xp(amount)
+        if gained:
+            self._apply_hero_stats(owner, hp_gain=h.hp_max - before)
+        return gained
 
     def _hero_units(self) -> np.ndarray:
         """Unité (indice) du héros vivant de chaque commandant, -1 s'il est mort."""
@@ -777,24 +818,26 @@ class World:
                 self.hero_respawn[owner] -= dt
                 if self.hero_respawn[owner] <= 0:
                     self._place_hero(owner)
-        u = self._hero_units()
-        u = u[u >= 0]
-        near = u[np.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R]
-        if len(near):
-            top = KIND_STATS[HERO, HP]
-            self.hp[near] = np.minimum(top, self.hp[near] + HERO_REGEN * top * dt)
+        for owner, u in enumerate(self._hero_units()):
+            if u < 0:
+                continue
+            h = self.heroes[owner]
+            top = h.hp_max
+            regen = h.stat(Stat.HP_REGEN)                    # régénération permanente (stat du héros)...
+            if math.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R:
+                regen += HERO_REGEN * top                    # ... plus le soin près du QG
+            self.hp[u] = min(top, self.hp[u] + regen * dt)
 
     def _update_hero_ai(self) -> None:
         """Héros d'un commandant IA : prudent. Il se tient AI_HERO_BACK px derrière le milieu des régiments en ligne de
         son commandant (côté QG) ; sous AI_HERO_FLEE de ses PV il rentre au QG (zone de soin) et y reste jusqu'à
         AI_HERO_HEALED. Rien d'autre (pas de sorts)."""
         units = self._hero_units()
-        top = KIND_STATS[HERO, HP]
         for owner in range(OWNERS):
             r, u = int(self.hero_reg[owner]), int(units[owner])
             if owner in self.humans or u < 0 or self.reg_state[r] != REG_LINE:
                 continue
-            frac = self.hp[u] / top
+            frac = self.hp[u] / self.heroes[owner].hp_max
             if frac < AI_HERO_FLEE:
                 self.hero_flee[owner] = True
             elif frac >= AI_HERO_HEALED:
@@ -864,6 +907,7 @@ class World:
         self.x[i], self.y[i] = x, y
         self.vx[i] = self.vy[i] = 0.0
         self.hp[i] = KIND_STATS[kind, HP]
+        self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
@@ -886,6 +930,7 @@ class World:
         self.y[free] = np.clip(cy + self.rng.normal(0, 220, k), 10, H - 10)
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = KIND_STATS[kinds, HP]
+        self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
 
@@ -1042,7 +1087,7 @@ class World:
         np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
         atk = sold[s_target[sold] >= 0]
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, KIND_CHARGE[kind[atk]], 1.0)
-        boost *= BONUS[kind[atk], kind[s_target[atk]]]
+        boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk]      # u_atk : attaque d'un héros
         np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * boost * dt)
         self._visible_shots(atk, s_target, dt)
         mag = atk[kind[atk] == MAGE]
@@ -1055,7 +1100,7 @@ class World:
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
-        self.hp -= dmg
+        self.hp -= dmg * self.u_taken                     # u_taken : armure d'un héros (1 pour les autres)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         dead = a & (self.hp <= 0)
@@ -1125,7 +1170,7 @@ class World:
             sx, sy = x[sold], y[sold]
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
-            spd = KIND_STATS[kind[sold], SPEED]
+            spd = KIND_STATS[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
             # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
@@ -1362,14 +1407,15 @@ class World:
         """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son
         régiment ; mort = `dead` et `respawn` (s restantes)."""
         units = self._hero_units()
-        top = KIND_STATS[HERO, HP]
         out = []
         for owner in range(OWNERS):
             r, u = int(self.hero_reg[owner]), int(units[owner])
             dead = u < 0
+            h = self.heroes[owner]
             out.append({"owner": owner, "reg": r if self.reg_hero[r] else None,
-                        "hp": 0 if dead else int(math.ceil(self.hp[u])), "hp_max": int(top), "dead": dead,
-                        "respawn": round(max(0.0, float(self.hero_respawn[owner])), 1) if dead else 0})
+                        "hp": 0 if dead else int(math.ceil(self.hp[u])), "hp_max": int(round(h.hp_max)),
+                        "dead": dead, "respawn": round(max(0.0, float(self.hero_respawn[owner])), 1) if dead else 0,
+                        "level": h.level})
         return out
 
     def _occupancy(self) -> np.ndarray:
@@ -1405,7 +1451,8 @@ class World:
     # ------------------------------------------------------------------ économie : or, recrutement
     def _share_gold(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """L'or d'un monstre tué est partagé entre les commandants dont les soldats le frappaient à ce pas :
-        chaque attaquant reçoit or / nombre d'attaquants, au profit de son commandant."""
+        chaque attaquant reçoit or / nombre d'attaquants, au profit de son commandant. L'XP (étape H3) suit EXACTEMENT
+        le même partage (le héros est un attaquant comme un autre) et va au héros du commandant, même mort."""
         if not len(atk):
             return
         tgt = s_target[atk]
@@ -1419,6 +1466,10 @@ class World:
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
         np.add.at(self.owner_kills, owners, 1.0 / n[t2])
+        xp = np.zeros(OWNERS)
+        np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] / n[t2])
+        for owner in np.flatnonzero(xp > 0):                  # 4 commandants au plus
+            self.grant_xp(int(owner), float(xp[owner]))
 
     def build_mine(self, owner: int, dep: int) -> bool:
         """Construire une mine sur le gisement `dep` (payée tout de suite, en service aussitôt). Refusé si le
@@ -1585,7 +1636,8 @@ class World:
                 "depot": self.depot[owner].tolist(),
                 "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
-                "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0]}
+                "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0],
+                "hero": self.heroes[owner].private_state()}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
         self.reg_tx[r], self.reg_ty[r] = tx, ty

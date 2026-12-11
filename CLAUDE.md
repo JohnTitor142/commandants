@@ -182,6 +182,25 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `selectHero` (`Backquote` = ², place physique), deux appuis < 350 ms = caméra dessus. Tests :
   `tests/test_hero.py`, `client/test/hero.test.mjs`. Banc `--waves 20 --seconds 600`, avant / après alternés : 7,09 / 6,93 puis
   6,21 / 5,92 ms par pas (pas de surcoût mesurable) ; vague 6 atteinte dans les deux cas, QG intact.
+- HÉROS : STATS, XP, NIVEAUX (étape H3, 12/12/2026) : `app/content/stats.py` (pur, testé : `tests/test_stats.py`) :
+  `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
+  critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,
+  stat, flat, mult)`, `remove(source)`) ; valeur finale = `(base(niveau) + bonus fixes) x multiplicateurs`, calculée
+  dans `Modifiers.apply` seulement. `app/content/heroes.py` : héros « socle » (PV 900 +60, attaque 30 +2,5, armure 10
+  +1,5, régén. 2 +0,3 PV/s, vitesse 95) et courbe `XP_LEVELS` (21 niveaux, XP cumulée, 10 880 au niveau 21).
+  `app/hero.py` : `Hero` (un objet par commandant, recréé à chaque partie) : niveau, XP, points de talent (+1 par
+  niveau ; dépense en H5), modificateurs, stats résolues. Dans `sim.py` (chemin vectorisé intact) : multiplicateurs PAR
+  UNITÉ `u_atk`, `u_taken` (= 100 / (100 + armure)), `u_speed`, à 1 sauf pour les héros (`_apply_hero_stats`, remis
+  à 1 par `_spawn`) ; montée de niveau = PV actuels + gain de PV max ; régén. permanente + soin près du QG. XP :
+  `UnitDef.xp` (défaut = l'or), partagée EXACTEMENT comme l'or dans `_share_gold` (troupes ET héros), créditée même
+  héros mort, IA comprises (`World.grant_xp`). Messages : `game.heroes[*]` gagne `level` (`hp_max` suit le niveau) ;
+  `me.hero` = `{level, xp, xp_level, xp_next (null au max), points, stats}`. Client : `src/herostats.js` (pur, testé
+  dans `test/hero.test.mjs`) ; panneau : « Niveau N », barre d'XP violette, points de talent, infobulle des stats ;
+  numéro de niveau (Pixi Text réutilisé) à gauche de la barre de vie ; montée de niveau de MON héros = son
+  `waveCleared` + « Votre héros passe niveau N » dans le fil. `tools.bench` affiche niveaux et XP à chaque vague.
+  Calibrage (3 parties IA) : l'XP d'une vague ≈ 98 % de l'XP de ses monstres (wave_plan) ; commandant MOYEN niveau 21
+  à la fin de la vague 16, mais le CENTRE (commandants 1-2) y est vers la vague 8-9 et les flancs vers 13-18
+  (pression inégale, voir docs/HEROES_DESIGN.md § 7).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

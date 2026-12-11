@@ -1,15 +1,21 @@
 """Héros minimal (étape H2) : un régiment d'un seul homme par commandant (type HERO), immunisé au moral, qui
-réapparaît au QG après sa mort et se soigne près du QG ; héros IA prudent ; état public dans game_state()."""
+réapparaît au QG après sa mort et se soigne près du QG ; héros IA prudent ; état public dans game_state().
+Étape H3 (fin du fichier) : XP partagée comme l'or, niveaux, points de talent, statistiques appliquées."""
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
 import pytest
 
+from app.content.heroes import XP_LEVELS
+from app.content.stats import Stat
+from app.content.units import GOLD_BY_KIND, XP_BY_KIND
 from app.sim import (
     BASE_X,
     BASE_Y,
+    DPS,
     HEADER,
     HERO,
     HERO_REGEN,
@@ -147,7 +153,7 @@ def test_a_dead_hero_keeps_its_regiment_and_respawns_at_the_hq_after_the_delay(w
     x, y, _ = hero_spawn(0)
     assert math.hypot(w.x[u] - x, w.y[u] - y) < 10
     assert w.heroes_state()[0] == {"owner": 0, "reg": r, "hp": int(TOP), "hp_max": int(TOP), "dead": False,
-                                   "respawn": 0}
+                                   "respawn": 0, "level": 1}
 
 
 def test_a_dead_hero_respawns_at_once_when_the_wave_is_over():
@@ -168,17 +174,19 @@ def test_a_dead_hero_respawns_at_once_when_the_wave_is_over():
     assert w.phase == PHASE_LOST and hero_unit(w, 1) >= 0
 
 
-def test_the_hero_heals_near_the_hq_only():
+def test_the_hero_heals_near_the_hq_on_top_of_his_own_regeneration():
     w = quiet()
     w.claim_commander("Alice")                       # pas d'IA : le héros reste où on le met
+    regen = w.heroes[0].stat(Stat.HP_REGEN)          # régénération permanente (étape H3) : 2 PV/s au niveau 1
+    assert regen == pytest.approx(2.0)
     u = hero_unit(w, 0)
     w.hp[u] = TOP / 2
     run(w, 1)
-    assert w.hp[u] == pytest.approx(TOP / 2 + HERO_REGEN * TOP, rel=0.02)
+    assert w.hp[u] == pytest.approx(TOP / 2 + HERO_REGEN * TOP + regen, rel=0.02)
     u = put_hero(w, 0, BASE_X + HERO_REGEN_R + 100, BASE_Y)
     w.hp[u] = TOP / 2
     run(w, 1)
-    assert w.hp[u] == TOP / 2
+    assert w.hp[u] == pytest.approx(TOP / 2 + regen)
 
 
 def test_monsters_hurt_the_hero_and_the_hero_hurts_them():
@@ -273,7 +281,7 @@ def test_game_state_lists_every_hero():
     assert [h["owner"] for h in heroes] == list(range(OWNERS))
     assert [h["dead"] for h in heroes] == [False, False, False, True]
     assert heroes[0] == {"owner": 0, "reg": int(w.hero_reg[0]), "hp": int(TOP), "hp_max": int(TOP), "dead": False,
-                         "respawn": 0}
+                         "respawn": 0, "level": 1}
     assert heroes[3]["hp"] == 0 and 14 < heroes[3]["respawn"] <= 15
 
 
@@ -294,3 +302,146 @@ def test_heroes_travel_in_the_binary_snapshot_alive_or_dead():
         assert g["kind"] == HERO and g["owner"] == owner and g["files"] == 1
         assert (g["state"] & 3, g["alive"]) == ((REG_REFORM, 0) if owner == 1 else (REG_LINE, 1))
     assert int((c.alive & (c.kind == HERO)).sum()) == OWNERS - 1
+
+
+# ---------------------------------------------------------------------------------------------- étape H3 : XP, niveaux
+def fight(level: int, seconds: float = 2.0) -> tuple[float, float]:
+    """Héros du commandant 0 au niveau `level`, seul au milieu de 6 orcs : (PV perdus, PV ôtés aux orcs)."""
+    w = quiet()
+    w.claim_commander("Alice")
+    w.grant_xp(0, XP_LEVELS[level - 1])
+    assert w.heroes[0].level == level
+    u = put_hero(w, 0, 2400, 1600)
+    orcs = [w._spawn(1, ORC, 2400 + 20 * math.cos(k), 1600 + 20 * math.sin(k)) for k in range(6)]
+    hp0 = w.hp[u]
+    run(w, seconds)
+    dealt = sum(KIND_STATS[ORC, HP] - (w.hp[o] if w.alive[o] else 0) for o in orcs)
+    return hp0 - w.hp[u], dealt
+
+
+def test_xp_comes_from_the_heroes_kills_and_from_his_troops_kills():
+    w = quiet()
+    w.claim_commander("Alice")
+    put_hero(w, 0, 2400, 1600)
+    w._spawn(1, ORC, 2420, 1600)                                 # tué par le héros seul
+    run(w, 8)
+    assert w.kills == 1 and w.heroes[0].xp == pytest.approx(XP_BY_KIND[ORC])
+    assert XP_BY_KIND[ORC] == GOLD_BY_KIND[ORC] == 5
+    # Un rat devant le premier régiment du commandant 1 : ses soldats le tuent, l'XP va au héros 1
+    r = 1 * 6
+    w._spawn(1, RAT, w.reg_cx[r] + 25 * math.cos(w.reg_face[r]), w.reg_cy[r] + 25 * math.sin(w.reg_face[r]))
+    run(w, 3)
+    assert w.kills == 2 and w.heroes[1].xp == pytest.approx(XP_BY_KIND[RAT])
+    assert [h.xp for h in w.heroes][2:] == [0, 0]
+
+
+def test_xp_is_shared_like_gold_between_the_commanders_who_hit_the_monster():
+    w = quiet()
+    mon = w._spawn(1, ORC, 3000, 1600)
+    a = int(np.flatnonzero(w.alive & (w.reg == 0))[0])          # un soldat du commandant 0
+    b = int(np.flatnonzero(w.alive & (w.reg == 12))[0])         # un soldat du commandant 2
+    c = int(np.flatnonzero(w.alive & (w.reg == 13))[0])         # un autre soldat du commandant 2
+    s_target = np.full(len(w.x), -1, dtype=np.int64)
+    s_target[[a, b, c]] = mon
+    dead = np.zeros(len(w.x), dtype=bool)
+    dead[mon] = True
+    gold = w.gold.copy()
+    w._share_gold(np.array([a, b, c]), s_target, dead)
+    xp = np.array([h.xp for h in w.heroes])
+    assert xp == pytest.approx([5 / 3, 0, 10 / 3, 0])
+    assert xp == pytest.approx(w.gold - gold)                    # même partage que l'or
+
+
+def test_xp_is_credited_while_the_hero_is_dead():
+    w = quiet()
+    w.claim_commander("Alice")
+    kill_hero(w, 0)
+    assert hero_unit(w, 0) < 0
+    r = 0
+    w._spawn(1, RAT, w.reg_cx[r] + 25 * math.cos(w.reg_face[r]), w.reg_cy[r] + 25 * math.sin(w.reg_face[r]))
+    run(w, 3)
+    assert w.kills == 1 and w.heroes[0].xp == pytest.approx(XP_BY_KIND[RAT]) and hero_unit(w, 0) < 0
+    w.grant_xp(0, XP_LEVELS[4])                                  # mort, il monte quand même de niveau...
+    assert w.heroes[0].level == 5
+    run(w, 16)                                                   # ... et réapparaît avec les PV de son niveau
+    u = hero_unit(w, 0)
+    assert u >= 0 and w.hp[u] == pytest.approx(w.heroes[0].hp_max, abs=1) and w.heroes[0].hp_max == 900 + 4 * 60
+
+
+def test_level_up_at_the_right_xp_one_talent_point_per_level_capped_at_21():
+    w = quiet()
+    h = w.heroes[0]
+    assert (h.level, h.xp, h.points) == (1, 0, 0)
+    assert w.grant_xp(0, XP_LEVELS[1] - 0.5) == 0 and h.level == 1
+    assert w.grant_xp(0, 0.5) == 1 and (h.level, h.points) == (2, 1)
+    assert w.grant_xp(0, XP_LEVELS[5] - h.xp) == 4 and (h.level, h.points) == (6, 5)
+    assert w.grant_xp(0, 10 * XP_LEVELS[-1]) == 15 and (h.level, h.points) == (21, 20)
+    assert w.grant_xp(0, 1000) == 0 and (h.level, h.points) == (21, 20)
+    assert w.grant_xp(0, -50) == 0 and w.grant_xp(0, 0) == 0
+
+
+def test_levelling_up_raises_max_hp_and_current_hp_by_the_same_amount():
+    w = quiet()
+    w.claim_commander("Alice")
+    u = hero_unit(w, 0)
+    w.hp[u] = 500.0
+    w.grant_xp(0, XP_LEVELS[2])                                  # niveau 3 : +120 PV max
+    assert w.heroes[0].hp_max == 1020 and w.hp[u] == pytest.approx(620)
+    assert w.heroes_state()[0]["hp_max"] == 1020 and w.heroes_state()[0]["level"] == 3
+
+
+def test_a_level_10_hero_takes_less_and_deals_more_than_a_level_1_hero():
+    taken1, dealt1 = fight(1)
+    taken10, dealt10 = fight(10)
+    assert taken10 < taken1 * 0.9                                # armure 10 -> 23,5
+    assert dealt10 > dealt1 * 1.6                                # 30 -> 52,5 dps
+    assert taken1 == pytest.approx(6 * KIND_STATS[ORC, DPS] * 2 * 100 / 110 - 2 * 2.0, rel=0.05)
+
+
+def test_hero_stats_reach_the_simulation_arrays_and_others_stay_at_1():
+    w = quiet()
+    w.grant_xp(1, XP_LEVELS[20])
+    u = hero_unit(w, 1)
+    st = w.heroes[1].stats
+    assert w.u_atk[u] == pytest.approx(st[Stat.ATTACK] / 30) and w.u_taken[u] == pytest.approx(100 / (100 + 40))
+    others = np.flatnonzero(w.alive & (w.kind != HERO))
+    assert (w.u_atk[others] == 1).all() and (w.u_taken[others] == 1).all() and (w.u_speed[others] == 1).all()
+    # Un modificateur de vitesse (talent, sort : plus tard) passe par le même chemin
+    w.heroes[1].mods.add("test", Stat.MOVE_SPEED, mult=1.5)
+    w.heroes[1].refresh()
+    w._apply_hero_stats(1)
+    assert w.u_speed[u] == pytest.approx(1.5) and w.reg_speed[w.hero_reg[1]] == pytest.approx(95 * 1.5 / 0.8)
+    # Mort : son unité est réutilisée par un autre (multiplicateurs remis à 1)
+    kill_hero(w, 1)
+    i = w._spawn(1, RAT, 4000, 1600)
+    assert i == u and w.u_atk[i] == w.u_taken[i] == w.u_speed[i] == 1
+
+
+def test_an_ai_hero_gains_xp_too_and_progress_resets_on_restart():
+    w = World(Settings(waves=20))
+    w.phase, w.wave, w.wave_left = PHASE_WAVE, 3, 0
+    r = 2 * 6
+    w._spawn(1, ORC, w.reg_cx[r] + 15 * math.cos(w.reg_face[r]), w.reg_cy[r] + 15 * math.sin(w.reg_face[r]))
+    run(w, 8)
+    assert w.heroes[2].xp == pytest.approx(XP_BY_KIND[ORC])     # commandant IA
+    w.grant_xp(2, XP_LEVELS[8])
+    assert w.heroes[2].level == 9
+    w.restart()
+    assert [(h.level, h.xp, h.points) for h in w.heroes] == [(1, 0, 0)] * OWNERS
+    assert w.heroes_state()[2]["hp_max"] == int(TOP) and w.hp[hero_unit(w, 2)] == TOP
+
+
+def test_player_state_carries_the_private_hero_detail():
+    w = quiet()
+    w.claim_commander("Alice")
+    w.grant_xp(0, XP_LEVELS[3] + 7)
+    me = w.player_state(0)["hero"]
+    assert me["level"] == 4 and me["points"] == 3 and me["xp"] == pytest.approx(XP_LEVELS[3] + 7)
+    assert me["xp_level"] == XP_LEVELS[3] and me["xp_next"] == XP_LEVELS[4]
+    assert me["stats"]["hp"] == 900 + 3 * 60 and me["stats"]["attack"] == 30 + 3 * 2.5
+    assert me["stats"]["armor"] == 14.5 and me["stats"]["hp_regen"] == pytest.approx(2.9)
+    assert me["stats"]["move_speed"] == 95 and "mana" not in me["stats"]
+    w.grant_xp(0, 1e9)
+    top = w.player_state(0)["hero"]
+    assert top["level"] == 21 and top["xp_next"] is None and top["xp_level"] == XP_LEVELS[-1]
+    json.dumps(w.player_state(0))                                # sérialisable tel quel

@@ -163,6 +163,12 @@ atteint avant la fin, héros IA prudent sans mécanique spéciale, soin lent pr�
 3. **Mini-carte** (accord de principe) : héros et vagues visibles, ping pour les alliés ; taille à régler.
 4. **Contenu des 21 niveaux** : par héros (avec l'arbre de talents), quand les idées seront écrites.
 5. Idées de personnages : `docs/heroes/idees.md` (à écrire par l'utilisateur).
+6. **Courbe d'XP calibrée le 12/12** (3 parties IA, graines 1-3 ; l'XP gagnée vaut ~98 % de l'XP des monstres de la
+   vague, répartie sur 4 commandants ; extrapolée au-delà de la vague 16). XP cumulée `XP_LEVELS` = 0, 70, 200, 370,
+   590, 860, 1180, 1550, 1970, 2440, 2960, 3530, 4150, 4820, 5530, 6300, 7120, 7980, 8900, 9860, 10880.
+   Commandant moyen : niveau 2 (v1), 4 (v3), 7 (v5), 11 (v8), 13 (v10), 16 (v12), 18 (v14), 19 (v15), 21 (v16).
+   **À régler en jouant** : la pression est inégale, le centre atteint le niveau 21 vers les vagues 8-9, les flancs
+   vers 13-18 (piste : partager une part de l'XP entre tous les commandants).
 
 ## 8. Ordre de travail révisé (chaque étape jouable et testée)
 Les contrôles changent la caméra, donc les placer **avant** le héros :
