@@ -1,7 +1,7 @@
 """Héros : données (étape H3). Un `HeroDef` = statistiques de base et croissance par niveau ; la courbe d'XP est
 commune à tous les héros.
 
-Pour l'instant un seul héros, le « socle » (sorts : étape H4 ; arbre de talents : H5 ; catalogue d'un fichier par
+Un seul héros pour l'instant, le « socle » (sorts : content/spells.py ; talents : H5 ; un fichier par
 héros : plus tard, voir docs/HEROES_DESIGN.md § 3). Ses valeurs au niveau 1 (PV, attaque, vitesse, portée) sont celles
 du type d'unité `hero` de content/units.py (vérifié par tests/test_stats.py).
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .spells import SOCLE_SPELLS, SpellDef
 from .stats import Stat, Stats
 
 MAX_LEVEL = 21                 # 1 point de talent par niveau gagné : 20 points au niveau 21
@@ -19,6 +20,7 @@ class HeroDef:
     id: str
     name: str
     stats: Stats
+    spells: tuple[SpellDef, ...] = ()   # 4 sorts (étape H4), dans l'ordre des touches
 
 
 SOCLE = HeroDef("socle", "Héros", Stats({
@@ -30,7 +32,9 @@ SOCLE = HeroDef("socle", "Héros", Stats({
     Stat.RANGE: 26.0,
     Stat.ATTACK_SPEED: 1.0,
     Stat.CRIT_DAMAGE: 1.5,
-}))
+    Stat.MANA: (200.0, 10.0),          # 200 -> 400
+    Stat.MANA_REGEN: (3.0, 0.2),       # mana/s : 3 -> 7 (le soin près du QG rend aussi du mana)
+}), SOCLE_SPELLS)
 
 # XP CUMULÉE nécessaire pour atteindre chaque niveau (XP_LEVELS[n - 1] = niveau n ; le niveau 1 = 0). Calibrée le
 # 12/12/2026 sur 3 parties IA complètes (tools.bench --waves 20, graines 1 à 3) : l'XP gagnée par vague suit de très

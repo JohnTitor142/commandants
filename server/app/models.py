@@ -79,6 +79,14 @@ class ReadyMsg(_Msg):
     ready: bool
 
 
+class CastMsg(_Msg):
+    """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par sim.World.cast."""
+    t: Literal["cast"]
+    slot: Annotated[int, Field(ge=0, le=3)]
+    x: Coord | None = None
+    y: Coord | None = None
+
+
 class Credentials(_Msg):
     """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
     name: Annotated[str, Field(min_length=1, max_length=32)]
@@ -97,5 +105,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg)
+          | ReadyMsg | CastMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

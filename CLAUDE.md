@@ -201,6 +201,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Calibrage (3 parties IA) : l'XP d'une vague ≈ 98 % de l'XP de ses monstres (wave_plan) ; commandant MOYEN niveau 21
   à la fin de la vague 16, mais le CENTRE (commandants 1-2) y est vers la vague 8-9 et les flancs vers 13-18
   (pression inégale, voir docs/HEROES_DESIGN.md § 7).
+- SORTS DU HÉROS (étape H4, 11/12/2026) : `content/spells.py` = `SpellDef` (cible none/point, mana, recharge, rayon,
+  portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash`. Héros « socle » : Tourbillon, Cri de ralliement,
+  Bond, Frappe céleste (niv. 6, délai 1 s). `World.cast(owner, slot, x, y)` valide (vie, niveau, recharge, mana, portée,
+  case praticable) ; les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus
+  rapporte or + XP au lanceur (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition.
+  Message `cast {slot,x,y}` ; réponse diffusée `fx` (effet visuel). Héros IA : tourbillon si entouré, cri si un régiment
+  flanche, frappe sur un gros groupe. Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée
+  (clic = lancer, clic droit / Échap = annuler, même touche = lancer sous la souris).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

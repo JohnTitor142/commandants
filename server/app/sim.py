@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.spells import Damage, Dash, Rally, SpellDef
 from .content.stats import Stat
 from .content.units import (
     BASE_DMG,
@@ -227,6 +228,8 @@ HERO_BEHIND = 40.0             # px : envoyé avec des régiments tracés en lig
 AI_HERO_BACK = 120.0           # px : le héros IA se tient à cette distance derrière le milieu de ses lignes (côté QG)
 AI_HERO_FLEE = 0.5             # sous cette part de ses PV, le héros IA rentre au QG...
 AI_HERO_HEALED = 0.9           # ... et y reste jusqu'à cette part
+AI_HERO_WHIRL = 5              # le héros IA lance son sort de zone autour de lui dès ce nombre de monstres touchés
+AI_HERO_SMITE = 12             # ... et son sort de zone ciblé sur un groupe d'au moins ce nombre de monstres
 AI_HERO_MOVE = 40.0            # px : l'IA ne redonne un ordre au héros que si son point visé a bougé d'au moins cela
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
@@ -566,6 +569,10 @@ class World:
         self.u_atk = np.ones(CAP)                      # x dps du type
         self.u_taken = np.ones(CAP)                    # x dégâts reçus : 100 / (100 + armure)
         self.u_speed = np.ones(CAP)                    # x vitesse du type
+        # Sorts des héros (étape H4) : dégâts à appliquer au prochain pas et commandant qui les a lancés (or, XP)
+        self.spell_dmg = np.zeros(CAP)
+        self.spell_by = np.full(CAP, -1, dtype=np.int64)
+        self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
@@ -756,7 +763,83 @@ class World:
         self._set_home([r])
         self._apply_hero_stats(owner)
         self.hp[self.reg_unit(r)] = self.heroes[owner].hp_max            # PV au maximum de son niveau
+        self.heroes[owner].mana = self.heroes[owner].mana_max            # ... et mana plein
         return True
+
+    # ------------------------------------------------------------------ sorts des héros (étape H4)
+    def cast(self, owner: int, slot: int, x: float | None = None, y: float | None = None) -> dict | None:
+        """Le héros de ce commandant lance son sort `slot` (vers x, y pour un sort ciblé, ramené à sa portée).
+        Refusé (None) : partie pas en cours, héros mort, niveau, recharge, mana, bond vers une case impraticable.
+        Renvoie l'effet visuel à diffuser à tous (message `fx`)."""
+        if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS:
+            return None
+        h, r = self.heroes[owner], int(self.hero_reg[owner])
+        u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
+        if u < 0 or not h.can_cast(slot):
+            return None
+        sp = h.defn.spells[slot]
+        hx, hy = float(self.x[u]), float(self.y[u])
+        if sp.target == "point":
+            if x is None or y is None:
+                return None
+            d = math.hypot(x - hx, y - hy)
+            if d > sp.range:                                    # trop loin : au bout de la portée, dans sa direction
+                x, y = hx + (x - hx) * sp.range / d, hy + (y - hy) * sp.range / d
+            x, y = min(max(x, 0.0), W - 1.0), min(max(y, 0.0), H - 1.0)
+            if any(isinstance(e, Dash) for e in sp.effects) and self.blocked[int(x // CELL), int(y // CELL)]:
+                return None
+        else:
+            x, y = hx, hy
+        h.mana -= sp.mana
+        h.cooldowns[slot] = sp.cooldown * (1.0 - min(0.5, h.stats.get(Stat.COOLDOWN_REDUCTION, 0.0)))
+        if sp.delay > 0:
+            self.pending.append((sp.delay, owner, sp, x, y, h.level))
+        else:
+            self._apply_spell(owner, sp, x, y, h.level)
+        return {"t": "fx", "spell": sp.id, "owner": owner, "x": round(x), "y": round(y), "from": [round(hx), round(hy)],
+                "r": sp.radius, "delay": sp.delay}
+
+    def _apply_spell(self, owner: int, sp: SpellDef, x: float, y: float, level: int) -> None:
+        """Applique les briques du sort, dans l'ordre (voir content/spells.py). Les dégâts sont mis de côté et comptés
+        au prochain pas avec les autres (même armure, mêmes morts, or et XP au lanceur)."""
+        for e in sp.effects:
+            if isinstance(e, Dash):
+                r = int(self.hero_reg[owner])
+                u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
+                if u < 0:
+                    return
+                self.x[u], self.y[u] = x, y
+                self.vx[u] = self.vy[u] = 0.0
+                self.reg_cx[r], self.reg_cy[r] = self.reg_tx[r], self.reg_ty[r] = x, y
+                self.reg_moving[r] = False
+                self.reg_path[r] = []
+                self._set_home([r])
+            elif isinstance(e, Damage):
+                mons = np.flatnonzero(self.alive & (self.team == 1))
+                hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= sp.radius]
+                self.spell_dmg[hit] += e.at(level)
+                self.spell_by[hit] = owner
+            elif isinstance(e, Rally):
+                regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
+                                      & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= sp.radius))
+                self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + e.morale)
+                sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
+                sold = sold[np.isin(self.reg[sold], regs)]
+                top = KIND_STATS[self.kind[sold], HP]
+                self.hp[sold] = np.minimum(top, self.hp[sold] + e.heal * top)
+
+    def _update_spells(self, dt: float) -> None:
+        """Recharges, mana (plus vite près du QG, comme les PV) et effets retardés arrivés à échéance."""
+        units = self._hero_units()
+        for owner, h in enumerate(self.heroes):
+            u = int(units[owner])
+            near = u >= 0 and math.hypot(self.x[u] - BASE_X, self.y[u] - BASE_Y) < HERO_REGEN_R
+            h.tick(dt, HERO_REGEN * h.mana_max if near else 0.0)
+        if self.pending:
+            due = [p for p in self.pending if p[0] <= dt]
+            self.pending = [(t - dt, *rest) for t, *rest in self.pending if t > dt]
+            for _, owner, sp, x, y, level in due:
+                self._apply_spell(owner, sp, x, y, level)
 
     def reg_unit(self, r: int) -> int:
         """Première unité vivante du régiment r (pour un héros : lui), -1 s'il n'en a pas."""
@@ -856,6 +939,33 @@ class World:
             if math.hypot(tx - self.reg_tx[r], ty - self.reg_ty[r]) > AI_HERO_MOVE:
                 self._send(r, tx, ty, face, 1)
                 self._set_home([r])
+            self._hero_ai_spells(owner, u)
+
+    def _hero_ai_spells(self, owner: int, u: int) -> None:
+        """Sorts du héros IA (étape H4), règles simples : zone autour de lui s'il est entouré, ralliement si un de ses
+        régiments proches flanche, frappe de zone sur un gros groupe à portée. Il ne saute pas (bond : joueurs)."""
+        h = self.heroes[owner]
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        if not len(mons):
+            return
+        d = np.hypot(self.x[mons] - self.x[u], self.y[mons] - self.y[u])
+        for slot, sp in enumerate(h.defn.spells):
+            if not h.can_cast(slot):
+                continue
+            hits = [e for e in sp.effects if isinstance(e, Damage)]
+            if sp.target == "none" and hits and (d <= sp.radius).sum() >= AI_HERO_WHIRL:
+                self.cast(owner, slot)
+            elif sp.target == "none" and any(isinstance(e, Rally) for e in sp.effects):
+                near = ((self.reg_owner == owner) & (self.reg_state == REG_LINE) & ~self.reg_hero
+                        & (np.hypot(self.reg_cx - self.x[u], self.reg_cy - self.y[u]) <= sp.radius))
+                if (self.reg_morale[near] < 50).any():
+                    self.cast(owner, slot)
+            elif sp.target == "point" and hits and not any(isinstance(e, Dash) for e in sp.effects):
+                inr = mons[d <= sp.range]
+                if len(inr) >= AI_HERO_SMITE:
+                    c = inr[np.argmin(d[d <= sp.range])]             # le plus proche : la tête de la vague
+                    if (np.hypot(self.x[inr] - self.x[c], self.y[inr] - self.y[c]) <= sp.radius).sum() >= AI_HERO_SMITE:
+                        self.cast(owner, slot, float(self.x[c]), float(self.y[c]))
 
     def _free_regiment(self, r: int) -> None:
         """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain).
@@ -1054,6 +1164,7 @@ class World:
         if self.phase == PHASE_LOBBY:        # salon : rien ne bouge, on attend les joueurs
             self._update_lobby(dt)
             return
+        self._update_spells(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
         mons = np.flatnonzero(a & (self.team == 1))
@@ -1100,12 +1211,19 @@ class World:
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
+        spelled = np.flatnonzero(self.spell_by >= 0)       # dégâts des sorts (étape H4), lancés depuis le pas dernier
+        if len(spelled):
+            dmg += self.spell_dmg
         self.hp -= dmg * self.u_taken                     # u_taken : armure d'un héros (1 pour les autres)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         dead = a & (self.hp <= 0)
+        if len(spelled):
+            self.spell_dmg[spelled] = 0.0
         if dead.any():
             self._share_gold(atk, s_target, dead)
+            if len(spelled):
+                self._spell_kills(spelled, atk, s_target, dead)
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
@@ -1117,6 +1235,8 @@ class World:
             sold = sold[~dead[sold]]
             mons = mons[~dead[mons]]
 
+        if len(spelled):
+            self.spell_by[spelled] = -1
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
         if self.tick % FLOW_EVERY == 1:
             self._update_flow(sold)
@@ -1469,6 +1589,24 @@ class World:
         xp = np.zeros(OWNERS)
         np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] / n[t2])
         for owner in np.flatnonzero(xp > 0):                  # 4 commandants au plus
+            self.grant_xp(int(owner), float(xp[owner]))
+
+    def _spell_kills(self, spelled: np.ndarray, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
+        """Monstres tués par un sort et frappés par AUCUN soldat à ce pas (sinon _share_gold les a déjà comptés) :
+        leur or et leur XP vont au commandant qui a lancé le sort."""
+        struck = np.zeros(CAP, dtype=bool)
+        struck[s_target[atk]] = True
+        k = spelled[dead[spelled] & (self.team[spelled] == 1) & ~struck[spelled]]
+        if not len(k):
+            return
+        owners = self.spell_by[k]
+        gold = GOLD_BY_KIND[self.kind[k]]
+        np.add.at(self.gold, owners, gold)
+        np.add.at(self.gold_earned, owners, gold)
+        np.add.at(self.owner_kills, owners, 1.0)
+        xp = np.zeros(OWNERS)
+        np.add.at(xp, owners, XP_BY_KIND[self.kind[k]])
+        for owner in np.flatnonzero(xp > 0):
             self.grant_xp(int(owner), float(xp[owner]))
 
     def build_mine(self, owner: int, dep: int) -> bool:

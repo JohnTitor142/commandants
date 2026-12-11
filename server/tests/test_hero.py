@@ -440,7 +440,7 @@ def test_player_state_carries_the_private_hero_detail():
     assert me["xp_level"] == XP_LEVELS[3] and me["xp_next"] == XP_LEVELS[4]
     assert me["stats"]["hp"] == 900 + 3 * 60 and me["stats"]["attack"] == 30 + 3 * 2.5
     assert me["stats"]["armor"] == 14.5 and me["stats"]["hp_regen"] == pytest.approx(2.9)
-    assert me["stats"]["move_speed"] == 95 and "mana" not in me["stats"]
+    assert me["stats"]["move_speed"] == 95 and me["stats"]["mana"] == 200 + 3 * 10        # mana : étape H4
     w.grant_xp(0, 1e9)
     top = w.player_state(0)["hero"]
     assert top["level"] == 21 and top["xp_next"] is None and top["xp_level"] == XP_LEVELS[-1]

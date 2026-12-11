@@ -1,0 +1,32 @@
+// Sorts du héros (étape H4) : logique pure côté client (le serveur décide : ceci ne sert qu'à l'affichage et à
+// éviter d'envoyer un ordre voué au refus). `hero` = champ `hero` du message privé `me`.
+
+/** Recharge restante (s) d'un sort, en tenant compte du temps écoulé depuis le message `me` (reçu à `at`, ms). */
+export function cdLeft(spell, at, now) {
+  return Math.max(0, spell.cd_left - (now - at) / 1000);
+}
+
+/** Pourquoi le sort ne peut pas partir : 'level' | 'cooldown' | 'mana' | null (prêt). */
+export function blocker(hero, slot, at, now) {
+  const sp = hero?.spells?.[slot];
+  if (!sp) return 'level';
+  if (hero.level < sp.level) return 'level';
+  if (cdLeft(sp, at, now) > 0.05) return 'cooldown';
+  if (hero.mana < sp.mana) return 'mana';
+  return null;
+}
+
+/** Point visé ramené à la portée du sort autour du héros (le serveur fait de même). */
+export function clampToRange(hx, hy, x, y, range) {
+  const d = Math.hypot(x - hx, y - hy);
+  if (d <= range || d === 0) return [x, y];
+  return [hx + (x - hx) * range / d, hy + (y - hy) * range / d];
+}
+
+/** Message `cast` à envoyer : sans point pour un sort sans cible. */
+export function castMessage(slot, spell, x, y) {
+  return spell.target === 'point' ? { t: 'cast', slot, x: Math.round(x), y: Math.round(y) } : { t: 'cast', slot };
+}
+
+/** Couleur de l'effet visuel d'un sort (par identifiant). */
+export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, smite: 0xe0f2ff };

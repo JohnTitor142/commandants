@@ -21,6 +21,7 @@ from .accounts import AccountError, Accounts, Limiter
 from .models import (
     AuthMsg,
     BuildMsg,
+    CastMsg,
     Credentials,
     FactionMsg,
     FormMsg,
@@ -216,6 +217,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, CastMsg) and owner is not None:
+                if (fx := world.cast(owner, msg.slot, msg.x, msg.y)) is not None:
+                    text = dumps(fx)                            # tout le monde voit le sort (effet visuel)
+                    await asyncio.gather(*[_send_text(c, text) for c in list(connections)])
+                    await ws.send_text(dumps(world.player_state(owner)))   # mana et recharge à jour tout de suite
             elif isinstance(msg, ReadyMsg) and owner is not None:
                 if world.set_ready(owner, msg.ready):
                     game = dumps(world.game_state())            # tout le monde voit qui est prêt, sans attendre

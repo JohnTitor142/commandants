@@ -6,6 +6,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
+import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
@@ -122,6 +123,11 @@ function updateGroups() {
   }));
 }
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
+let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
+let aiming = null;        // numéro du sort en visée, ou null
+const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
+let spellSig = '';         // barre de sorts : signature des boutons affichés
+let spellBarAt = 0;
 let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées de niveau)
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
@@ -270,6 +276,10 @@ let pan = null;
 let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
 let order = null;         // { ax, ay, bx, by } en coordonnées monde
 app.canvas.addEventListener('pointerdown', (e) => {
+  if (aiming) {                                   // visée d'un sort : clic gauche = lancer, clic droit = annuler
+    if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
+    if (e.button !== 1) { aiming = null; return; }
+  }
   if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
   else if (e.button === 0) {
     box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey, same: e.ctrlKey };
@@ -421,6 +431,7 @@ renderKeybinds();
 const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (aiming !== null && menuEl.hidden) { aiming = null; return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
     else if (selected.size || order) { selected.clear(); order = null; }
     else showMenu(true);
@@ -443,7 +454,8 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
     renderSelection();
-  } else if (act.startsWith('ability')) flashSlot(Number(act.slice(7)) - 1);
+  } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
+  else if (act.startsWith('ability')) flashSlot(Number(act.slice(7)) - 1);
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
@@ -483,7 +495,8 @@ const net = connect({
       if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
     }
-    else if (msg.t === 'me') { mine = msg; updateEco(); heroProgress(msg.hero); }
+    else if (msg.t === 'me') { mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); }
+    else if (msg.t === 'fx') { spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
@@ -874,7 +887,8 @@ function renderSelection() {
       const pts = detail?.points ? ` · ${detail.points} point${detail.points > 1 ? 's' : ''} de talent` : '';
       const xp = detail ? `<div class="meter xp"><i style="width:${(100 * xpProgress(detail)).toFixed(0)}%"></i></div>` : '';
       const tip = detail ? ` title="${statsTitle(detail)}"` : '';
-      const level = `<span class="small">Niveau ${h?.level ?? detail?.level ?? 1}${pts}</span>${xp}`;
+      const mana = detail?.mana_max ? `<div class="meter mana"><i style="width:${(100 * detail.mana / detail.mana_max).toFixed(0)}%"></i></div>` : '';
+      const level = `<span class="small">Niveau ${h?.level ?? detail?.level ?? 1}${pts}</span>${mana}${xp}`;
       if (!h || h.dead) {
         return `<div class="reg${off}"${tip}><span class="who">${tags}Héros · mort</span>
           <span class="small">réapparaît au QG dans ${Math.ceil(h?.respawn ?? 0)} s</span>${level}</div>`;
@@ -1235,6 +1249,7 @@ app.ticker.add((ticker) => {
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   updateHud(now);
+  updateSpellbar(now);
   drawBox();
   if (!playback) return;
 
@@ -1275,6 +1290,7 @@ app.ticker.add((ticker) => {
     if (k === HERO) heroAt[owner] = [s.x, s.y];
   }
   drawHeroBars();
+  drawSpells(now);
   sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
 });
 
@@ -1304,8 +1320,95 @@ function drawHeroBars() {
   }
 }
 
+// --- Sorts du héros (étape H4) : lancés sans le choisir (touches Q W E R physiques ou clic sur la barre). Un sort sans
+// cible part tout de suite ; un sort ciblé passe en VISÉE (cercle de portée autour du héros, zone sous la souris) :
+// clic gauche = lancer, clic droit / Échap = annuler, la même touche une 2e fois = lancer sous la souris.
+function myHeroAlive() {
+  const h = heroInfo(me);
+  return me !== null && h && !h.dead && heroAt[me];
+}
+function startCast(slot) {
+  const hero = mine?.hero;
+  const sp = hero?.spells?.[slot];
+  if (!sp || !myHeroAlive()) return;
+  if (blocker(hero, slot, mineAt, performance.now())) { flashSpell(slot); return; }
+  if (sp.target !== 'point') { net.send(castMessage(slot, sp)); return; }
+  if (aiming === slot && mouse.x >= 0) { castAt(slot, ...toWorld(mouse.x, mouse.y)); aiming = null; return; }
+  aiming = slot;
+}
+function castAt(slot, x, y) {
+  const sp = mine?.hero?.spells?.[slot];
+  const p = heroAt[me];
+  if (!sp || !p) return;
+  net.send(castMessage(slot, sp, ...clampToRange(p[0], p[1], x, y, sp.range)));
+}
+function flashSpell(slot) {
+  const b = document.querySelectorAll('#spellbar .sp')[slot];
+  b?.animate([{ background: '#7f1d1d' }, { background: '' }], { duration: 300 });
+}
+function updateSpellbar(now) {
+  const bar = document.getElementById('spellbar');
+  const hero = me !== null ? mine?.hero : null;
+  bar.hidden = !hero?.spells?.length || !menuEl.hidden || game?.phase === 'lobby';
+  if (bar.hidden || now - spellBarAt < 100) return;
+  spellBarAt = now;
+  const keys = hero.spells.map((_, i) => binds[`spell${i + 1}`]?.[0]);
+  const sig = hero.spells.map((s) => s.id).join() + keys.join();
+  if (sig !== spellSig) {                                   // (re)création des boutons : seulement si ça change
+    spellSig = sig;
+    bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" title="${escape(
+      `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
+      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span></button>`).join('')}</div>
+      <div class="mana"><i></i></div>`;
+    bar.querySelectorAll('.sp').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
+  }
+  const dead = !myHeroAlive();
+  bar.querySelectorAll('.sp').forEach((b, i) => {
+    const s = hero.spells[i];
+    const left = cdLeft(s, mineAt, now);
+    b.querySelector('.cd').style.height = `${(100 * Math.min(1, left / s.cd)).toFixed(0)}%`;
+    b.querySelector('.n').textContent = left > 0.05 ? Math.ceil(left) : '';
+    b.classList.toggle('locked', dead || hero.level < s.level);
+    b.classList.toggle('nomana', hero.mana < s.mana);
+    b.classList.toggle('aim', aiming === i);
+  });
+  bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
+}
+function drawSpells(now) {
+  const z = cam.z;
+  if (aiming !== null) {
+    const sp = mine?.hero?.spells?.[aiming];
+    const p = heroAt[me];
+    if (!sp || !p || !myHeroAlive()) aiming = null;
+    else {
+      orders.circle(p[0], p[1], sp.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
+      if (mouse.x >= 0) {
+        const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
+        orders.circle(x, y, sp.radius).fill({ color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.18 })
+          .stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
+      }
+    }
+  }
+  for (let i = spellFx.length - 1; i >= 0; i--) {
+    const f = spellFx[i];
+    const age = (now - f.t0) / 1000 - f.delay;
+    const color = SPELL_COLORS[f.spell] ?? 0xffffff;
+    if (age > 0.6) { spellFx.splice(i, 1); continue; }
+    if (age < 0) {                                          // effet retardé : la zone est annoncée au sol
+      const pulse = 0.5 + 0.5 * Math.sin(now / 80);
+      orders.circle(f.x, f.y, f.r).fill({ color, alpha: 0.08 + 0.08 * pulse }).stroke({ width: 2 / z, color, alpha: 0.7 });
+      continue;
+    }
+    const k = age / 0.6;
+    if (f.spell === 'leap') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
+    if (f.spell === 'smite') orders.rect(f.x - 6, f.y - 400 * (1 - k), 12, 400 * (1 - k)).fill({ color, alpha: 1 - k });
+    orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
+      .stroke({ width: 3 / z, color, alpha: 1 - k });
+  }
+}
+
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected };
+    selected: () => selected, get mine() { return mine; } };
 }
