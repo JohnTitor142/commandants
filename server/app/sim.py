@@ -802,7 +802,7 @@ class World:
         u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
         if u < 0 or not h.can_cast(slot):
             return None
-        sp = h.defn.spells[slot]
+        sp = h.spells[slot]
         hx, hy = float(self.x[u]), float(self.y[u])
         if sp.target == "point":
             if x is None or y is None:
@@ -893,8 +893,22 @@ class World:
         before = h.hp_max
         gained = h.gain_xp(amount)
         if gained:
+            if owner not in self.humans:                     # un héros IA dépense ses points tout de suite
+                h.auto_learn()
             self._apply_hero_stats(owner, hp_gain=h.hp_max - before)
         return gained
+
+    def learn_talent(self, owner: int, node_id: str) -> bool:
+        """Le joueur dépense un point de talent de son héros (étape H5). Refusé hors partie (salon, fin) ou si le
+        talent n'est pas achetable (Hero.can_learn). Les PV max gagnés s'ajoutent aussi aux PV actuels."""
+        if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS:
+            return False
+        h = self.heroes[owner]
+        before = h.hp_max
+        if not h.learn(node_id):
+            return False
+        self._apply_hero_stats(owner, hp_gain=max(0.0, h.hp_max - before))
+        return True
 
     def _hero_units(self) -> np.ndarray:
         """Unité (indice) du héros vivant de chaque commandant, -1 s'il est mort."""
@@ -974,7 +988,7 @@ class World:
         if not len(mons):
             return
         d = np.hypot(self.x[mons] - self.x[u], self.y[mons] - self.y[u])
-        for slot, sp in enumerate(h.defn.spells):
+        for slot, sp in enumerate(h.spells):
             if not h.can_cast(slot):
                 continue
             hits = [e for e in sp.effects if isinstance(e, Damage)]
@@ -2107,6 +2121,7 @@ class World:
     def static_info(self) -> dict:
         return {"t": "hello", "w": W, "h": H, "base": [self.bx, self.by, BASE_R],
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
+                "talents": {h.defn.id: [n.info() for n in h.defn.talents] for h in self.heroes},
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],

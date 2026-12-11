@@ -21,6 +21,7 @@ import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
+import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
@@ -28,6 +29,7 @@ const recruitEl = document.getElementById('recruit');
 const actionsEl = document.getElementById('actions');
 const menuEl = document.getElementById('menu');
 const statsEl = document.getElementById('stats');
+const talentsEl = document.getElementById('talents');   // arbre de talents (étape H5)
 const app = new Application();
 await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2) });
@@ -432,6 +434,7 @@ const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (aiming !== null && menuEl.hidden) { aiming = null; return; }
+    if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
     else if (selected.size || order) { selected.clear(); order = null; }
     else showMenu(true);
@@ -450,6 +453,7 @@ window.addEventListener('keydown', (e) => {
   if (act === 'sound') sound.toggle();
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
+  else if (act === 'talents') showTalents(talentsEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
@@ -495,7 +499,9 @@ const net = connect({
       if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
     }
-    else if (msg.t === 'me') { mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); }
+    else if (msg.t === 'me') {
+      mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
+    }
     else if (msg.t === 'fx') { spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
@@ -1366,6 +1372,42 @@ function flashSpell(slot) {
   const b = document.querySelectorAll('#spellbar .sp')[slot];
   b?.animate([{ background: '#7f1d1d' }, { background: '' }], { duration: 300 });
 }
+// Arbre de talents (étape H5) : panneau ouvert par T (réglable) ou le bouton « Talents » de la barre de sorts. Un clic
+// sur un talent achetable envoie {t: 'talent'} ; le serveur répond par un message « me » à jour (rangs, points, stats).
+function showTalents(show) {
+  talentsEl.hidden = !show || me === null || !mine?.hero;
+  renderTalents();
+}
+function renderTalents() {
+  if (talentsEl.hidden) return;
+  const hero = mine?.hero;
+  const tree = info?.talents?.[hero?.hero] ?? [];
+  if (!hero || game?.phase === 'lobby') { talentsEl.hidden = true; return; }
+  const spent = spentByBranch(tree, hero);
+  const sig = JSON.stringify([hero.level, hero.points, hero.talents]);
+  if (talentsEl.dataset.sig === sig) return;
+  talentsEl.dataset.sig = sig;
+  const cols = branches(tree).map((b) => `<div class="col"><h3>${escape(b.name)} <span class="small">${spent[b.name] ?? 0}</span></h3>
+    ${b.tiers.map((t) => `<div class="tier"><span class="lvl">niv. ${t.level}</span>${t.nodes.map((n) => {
+      const st = nodeState(n, hero, tree);
+      const lock = st.state === 'locked' ? `<span class="why">🔒 ${escape(st.why)}</span>` : '';
+      return `<button class="node ${st.state}" data-node="${n.id}" title="${escape(n.desc)}">
+        <b>${escape(n.name)}</b><span class="rk">${st.rank} / ${n.ranks}</span><span class="d">${escape(n.desc)}</span>${lock}</button>`;
+    }).join('')}</div>`).join('')}</div>`).join('');
+  talentsEl.innerHTML = `<div class="head"><b>Talents du héros</b> · niveau ${hero.level} ·
+    <span class="${hero.points ? 'up' : 'small'}">${hero.points} point${hero.points > 1 ? 's' : ''} à dépenser</span>
+    <span class="small">(1 point par niveau)</span><button class="close" title="Fermer (Échap)">✕</button></div>
+    <div class="cols">${cols}</div>`;
+}
+talentsEl.addEventListener('click', (e) => {
+  if (e.target.closest('.close')) { showTalents(false); return; }
+  const b = e.target.closest('.node');
+  const tree = info?.talents?.[mine?.hero?.hero] ?? [];
+  const node = b && tree.find((n) => n.id === b.dataset.node);
+  const msg = node && learnMessage(node, mine.hero, tree);
+  if (msg) net.send(msg);
+});
+
 function updateSpellbar(now) {
   const bar = document.getElementById('spellbar');
   const hero = me !== null ? mine?.hero : null;
@@ -1373,17 +1415,22 @@ function updateSpellbar(now) {
   if (bar.hidden || now - spellBarAt < 100) return;
   spellBarAt = now;
   const keys = hero.spells.map((_, i) => binds[`spell${i + 1}`]?.[0]);
-  const sig = hero.spells.map((s) => s.id).join() + keys.join();
+  const sig = hero.spells.map((s) => s.id).join() + keys.join() + (binds.talents?.[0] ?? '');
   if (sig !== spellSig) {                                   // (re)création des boutons : seulement si ça change
     spellSig = sig;
     bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" title="${escape(
       `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
-      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span></button>`).join('')}</div>
+      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span></button>`).join('')}
+      <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b>Talents<span class="pts"></span></button></div>
       <div class="mana"><i></i></div>`;
-    bar.querySelectorAll('.sp').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
+    bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
+    bar.querySelector('.tal').addEventListener('click', () => showTalents(talentsEl.hidden));
   }
   const dead = !myHeroAlive();
-  bar.querySelectorAll('.sp').forEach((b, i) => {
+  const tal = bar.querySelector('.tal');
+  tal.classList.toggle('glow', hero.points > 0);
+  tal.querySelector('.pts').textContent = hero.points > 0 ? hero.points : '';
+  bar.querySelectorAll('.sp[data-slot]').forEach((b, i) => {
     const s = hero.spells[i];
     const left = cdLeft(s, mineAt, now);
     b.querySelector('.cd').style.height = `${(100 * Math.min(1, left / s.cd)).toFixed(0)}%`;

@@ -93,6 +93,12 @@ class CastMsg(_Msg):
     y: Coord | None = None
 
 
+class TalentMsg(_Msg):
+    """Dépenser un point de talent du héros dans le talent `node`. Vérifié par sim.World.learn_talent."""
+    t: Literal["talent"]
+    node: Annotated[str, Field(pattern=r"^[a-z0-9_]+$", max_length=32)]
+
+
 class Credentials(_Msg):
     """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
     name: Annotated[str, Field(min_length=1, max_length=32)]
@@ -111,5 +117,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg | CastMsg | MapMsg)
+          | ReadyMsg | CastMsg | MapMsg | TalentMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

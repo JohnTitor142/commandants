@@ -222,6 +222,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `GET /api/maps/{id}`, `POST /api/maps/check` (erreurs + avertissements + places des commandants via
   `sim.map_preview` ; chemin horde -> QG : `maps.reachable`), `PUT /api/maps/{id}` seulement si `MAP_EDITOR_SAVE=1`
   (serveur local ; en ligne : télécharger le JSON et le pousser).
+- ÉTAPE H5 TALENTS (11/12/2026) : `content/talents.py` (`TalentNode` : branche, niveau requis, rangs, prérequis
+  déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Héros socle :
+  3 branches (Guerrier, Chef, Arcanes), 36 rangs pour 20 points. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
+  sorts EFFECTIFS (à utiliser à la place de `defn.spells`). `World.learn_talent` (message `talent`), héros IA : achat
+  automatique (`HeroDef.ai_talents`, un identifiant par rang). Arbre dans `hello.talents[<héros>]`, rangs dans
+  `me.hero.talents`. Client : `src/talents.js` (pur), panneau ouvert par T ou le bouton « Talents » de la barre de sorts.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

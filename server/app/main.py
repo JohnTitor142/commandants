@@ -34,6 +34,7 @@ from .models import (
     ReadyMsg,
     RecruitMsg,
     ReinforceMsg,
+    TalentMsg,
     client_msg,
 )
 from .seats import Seats
@@ -232,6 +233,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     text = dumps(fx)                            # tout le monde voit le sort (effet visuel)
                     await asyncio.gather(*[_send_text(c, text) for c in list(connections)])
                     await ws.send_text(dumps(world.player_state(owner)))   # mana et recharge à jour tout de suite
+            elif isinstance(msg, TalentMsg) and owner is not None:
+                if world.learn_talent(owner, msg.node):
+                    await ws.send_text(dumps(world.player_state(owner)))   # rangs, points et stats à jour
             elif isinstance(msg, ReadyMsg) and owner is not None:
                 if world.set_ready(owner, msg.ready):
                     game = dumps(world.game_state())            # tout le monde voit qui est prêt, sans attendre

@@ -23,6 +23,7 @@ export const ACTIONS = [
   { id: 'selectHero', label: 'Choisir mon héros', keys: ['Backquote'] },
   // Sorts du héros (étape H4) : lancés SANS le choisir, sur la rangée physique Q W E R (A Z E R en AZERTY)
   ...[1, 2, 3, 4].map((n) => ({ id: `spell${n}`, label: `Sort ${n} du héros`, keys: [['KeyQ', 'KeyW', 'KeyE', 'KeyR'][n - 1]] })),
+  { id: 'talents', label: 'Arbre de talents du héros', keys: ['KeyT'], mnemonic: true },
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },

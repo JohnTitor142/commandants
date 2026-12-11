@@ -370,6 +370,7 @@ def test_xp_is_credited_while_the_hero_is_dead():
 
 def test_level_up_at_the_right_xp_one_talent_point_per_level_capped_at_21():
     w = quiet()
+    w.claim_commander("Alice")                                   # un joueur : ses points l'attendent (l'IA dépense)
     h = w.heroes[0]
     assert (h.level, h.xp, h.points) == (1, 0, 0)
     assert w.grant_xp(0, XP_LEVELS[1] - 0.5) == 0 and h.level == 1
@@ -403,7 +404,9 @@ def test_hero_stats_reach_the_simulation_arrays_and_others_stay_at_1():
     w.grant_xp(1, XP_LEVELS[20])
     u = hero_unit(w, 1)
     st = w.heroes[1].stats
-    assert w.u_atk[u] == pytest.approx(st[Stat.ATTACK] / 30) and w.u_taken[u] == pytest.approx(100 / (100 + 40))
+    assert w.u_atk[u] == pytest.approx(st[Stat.ATTACK] / 30)
+    assert w.u_taken[u] == pytest.approx(100 / (100 + st[Stat.ARMOR]))
+    assert st[Stat.ARMOR] == 40 + 18                             # l'IA a pris « Cuir épais » 3 fois
     others = np.flatnonzero(w.alive & (w.kind != HERO))
     assert (w.u_atk[others] == 1).all() and (w.u_taken[others] == 1).all() and (w.u_speed[others] == 1).all()
     # Un modificateur de vitesse (talent, sort : plus tard) passe par le même chemin
