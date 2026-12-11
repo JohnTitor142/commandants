@@ -1,6 +1,8 @@
 """Tests de la simulation de masse (étape 0) et du protocole binaire."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
@@ -516,7 +518,7 @@ def test_recruit_queue_and_regiment_cap():
 
 def test_survivors_reform_a_pure_regiment_even_if_incomplete():
     w = World(Settings(monsters=0))
-    w.depot[0] = [0, 0, 25, 0]
+    w.depot[0, :4] = [0, 0, 25, 0]
     assert w.form(0)
     assert not w.form(0)                                        # un seul à la fois
     r = int(w.forming[0])
@@ -529,10 +531,10 @@ def test_survivors_reform_a_pure_regiment_even_if_incomplete():
 
 def test_mixed_regiment_is_slower_less_steady_with_melee_in_front():
     w = World(Settings(monsters=0))
-    w.depot[1] = [12, 0, 30, 5]                                 # 47 survivants : 40 pris, les plus nombreux d'abord
+    w.depot[1, :4] = [12, 0, 30, 5]                                 # 47 survivants : 40 pris, les plus nombreux d'abord
     assert w.form(1)
     r = int(w.forming[1])
-    assert w.depot[1].tolist() == [2, 0, 0, 5]                  # 30 archers + 10 épéistes ; le reste attend
+    assert w.depot[1, :4].tolist() == [2, 0, 0, 5]                  # 30 archers + 10 épéistes ; le reste attend
     for _ in range(6 * TICK_RATE):
         w.step(DT)
     assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == REG_SIZE and w.reg_mixed[r]
@@ -887,3 +889,74 @@ def test_game_result_is_published_once_for_the_players():
     w2.wave, w2.base_hp = 7, 0
     w2.step(DT)
     assert w2.pop_result() == {"won": False, "wave": 7, "kills": {0: 0}}
+
+
+# ---------------------------------------------------------------- étape 4a : factions
+def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
+    from app.sim import FACTIONS, GUN, OWNERS, ROSTER_MAX, SWORD, WARDEN, _muster
+    w = World(Settings(monsters=0, factions=("nains",) * OWNERS))
+    assert set(w.reg_kind[w.reg_state == REG_LINE].tolist()) == set(FACTIONS["nains"]["start"])
+    w.gold[0] = 1000
+    assert not w.recruit(0, SWORD)                               # pas d'épéistes chez les nains
+    assert w.recruit(0, GUN)
+    w.step(DT)
+    r = int(w.mustering[0, GUN])
+    assert r >= 0 and w.reg_kind[r] == GUN
+    slot = FACTIONS["nains"]["roster"].index(GUN)
+    assert (w.reg_cx[r], w.reg_cy[r]) == pytest.approx(_muster(0, slot)[:2])
+    assert tuple(w.reg_door[r]) == pytest.approx(w.barracks[0 * ROSTER_MAX + slot][:2])
+    assert w._roster_kind(0, SWORD) == WARDEN                    # un poste IA d'épéistes : des gardiens à la place
+
+
+def test_knights_muster_on_the_reform_square_and_wait_if_it_is_busy():
+    from app.sim import KNIGHT, _muster
+    w = World(Settings(monsters=0))
+    w.gold[0] = 2000
+    w.depot[0, 0] = 30
+    assert w.form(0)                                              # des survivants occupent la place de reformation
+    assert w.recruit(0, KNIGHT)
+    w.step(DT)
+    assert w.mustering[0, KNIGHT] == -1                           # la 5e caserne attend que la place se libère
+    assert w.queue[0] == [KNIGHT]
+    mx, my, _ = _muster(0, 4)
+    f = int(w.forming[0])
+    assert math.hypot(w.reg_cx[f] - mx, w.reg_cy[f] - my) < 1
+
+
+def test_a_player_gets_a_commander_of_the_faction_he_picked():
+    w = World(Settings(monsters=0, factions=("royaume", "nains", "royaume", "nains")))
+    assert w.claim_commander("A", "nains") == 1
+    assert w.claim_commander("B", "nains") == 3
+    assert w.claim_commander("C", "nains") == 0                  # plus de nains libres : le 1er libre change de camp
+    assert w.faction == ["nains", "nains", "royaume", "nains"]
+    assert w.claim_commander("D") == 2 and w.faction[2] == "royaume"
+    w.restart()
+    assert w.faction == ["nains", "nains", "royaume", "nains"]   # gardées d'une partie à l'autre
+
+
+def test_shield_wardens_lose_half_as_much_morale_per_death():
+    from app.sim import SWORD, WARDEN
+    w = World(Settings(monsters=0, factions=("royaume", "nains", "royaume", "nains")))
+    sw = int(np.flatnonzero((w.reg_owner == 0) & (w.reg_kind == SWORD))[0])
+    wd = int(np.flatnonzero((w.reg_owner == 1) & (w.reg_kind == WARDEN))[0])
+    for r in (sw, wd):
+        w.hp[np.flatnonzero(w.alive & (w.reg == r))[:4]] = -1      # 4 morts dans chaque régiment
+    w.step(DT)
+    lost_sw, lost_wd = 100 - w.reg_morale[sw], 100 - w.reg_morale[wd]
+    assert lost_wd == pytest.approx(lost_sw / 2, abs=0.5)
+
+
+def test_counters_arquebusiers_hit_orcs_twice_as_hard():
+    from app.sim import BONUS, GUN, ORC, OWNERS, RAT
+    w = World(Settings(monsters=0, factions=("nains",) * OWNERS))
+    gun = int(np.flatnonzero(w.alive & (w.kind == GUN))[0])
+    w.alive[(w.team == 0) & (np.arange(CAP) != gun)] = False        # seul l'arquebusier reste
+    hits = {}
+    for k in (RAT, ORC):
+        m = w._spawn(1, k, w.x[gun] + 100, w.y[gun])
+        hp0 = w.hp[m]
+        w.step(DT)
+        hits[k] = hp0 - w.hp[m]
+        w.alive[m] = False
+    assert BONUS[GUN, ORC] == 2.0
+    assert hits[ORC] == pytest.approx(2 * hits[RAT])

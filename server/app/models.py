@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 Coord = Annotated[float, Field(ge=-1000, le=10000, allow_inf_nan=False)]
 Token = Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")]
+Faction = Literal["royaume", "nains"]   # voir sim.FACTIONS
 
 
 class _Msg(BaseModel):
@@ -19,6 +20,7 @@ class JoinMsg(_Msg):
     name: Annotated[str, Field(min_length=1, max_length=16)]
     seat: Token | None = None
     auth: Token | None = None        # jeton de connexion d'un compte (étape 3b) : la partie compte pour son profil
+    faction: Faction | None = None   # faction voulue (étape 4a) : un commandant libre de cette faction de préférence
 
 
 class LineMsg(_Msg):
@@ -32,9 +34,9 @@ class LineMsg(_Msg):
 
 
 class RecruitMsg(_Msg):
-    """Commander un régiment à sa caserne : 0 épéistes, 1 lanciers, 2 archers, 3 mages."""
+    """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
-    kind: Annotated[int, Field(ge=0, le=3)]
+    kind: Annotated[int, Field(ge=0, le=11)]
 
 
 class FormMsg(_Msg):
@@ -65,11 +67,17 @@ class LeaveMsg(_Msg):
     t: Literal["leave"]
 
 
+class FactionMsg(_Msg):
+    """Changer la faction de son commandant (ses casernes changent ; ses régiments restent)."""
+    t: Literal["faction"]
+    faction: Faction
+
+
 class Credentials(_Msg):
     """Corps des routes HTTP /api/register et /api/login (la forme fine du pseudo est vérifiée par accounts.py)."""
     name: Annotated[str, Field(min_length=1, max_length=32)]
     password: Annotated[str, Field(min_length=1, max_length=128)]
 
 
-AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg
+AnyMsg = JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

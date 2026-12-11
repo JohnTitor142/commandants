@@ -42,8 +42,11 @@ DEPOSITS = [
     (1750, 900, 5.0), (1750, 2300, 5.0),
 ]
 
-# Types d'unités : 0-3 soldats, 4-7 monstres.
-SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT = range(8)
+# Types d'unités : 0-3 soldats du Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains (étape 4a). Les numéros
+# des monstres ne bougent pas (protocole) : les nouvelles troupes s'ajoutent à la fin.
+SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
+NK = 12                        # nombre de types d'unités
+MONSTER_KINDS = (RAT, GOBLIN, ORC, BAT)
 #                   vitesse  pv    dps   portée  vole
 KIND_STATS = np.array([
     [70.0, 100.0, 14.0, 22.0, 0],    # épéiste
@@ -54,6 +57,10 @@ KIND_STATS = np.array([
     [75.0, 45.0, 7.0, 20.0, 0],      # gobelin
     [55.0, 180.0, 16.0, 26.0, 0],    # orc : costaud
     [90.0, 30.0, 5.0, 18.0, 1],      # chauve-souris : vole (ignore les obstacles)
+    [115.0, 130.0, 10.0, 24.0, 0],   # cavalier : rapide, charge dévastatrice (KIND_CHARGE), moyen ensuite
+    [45.0, 230.0, 7.0, 24.0, 0],     # gardien au pavois (nain) : tank très lent, moral solide (MORALE_TAKEN)
+    [62.0, 95.0, 22.0, 22.0, 0],     # brise-fer (nain) : hache à deux mains, gros dégâts, peu de défense
+    [55.0, 70.0, 10.0, 210.0, 0],    # arquebusier (nain) : longue portée, tir lent, perce les gros (BONUS)
 ], dtype=np.float64)
 SPEED, HP, DPS, REACH, FLY = range(5)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
@@ -86,25 +93,48 @@ CHARGE_GRACE = 1.0             # s : arrêté depuis plus longtemps, ce n'est pl
 CHARGE_TIME = 2.0              # s de coups renforcés après une charge
 CHARGE_MULT = 3.0              # dégâts x 3 pendant la charge
 CHARGE_MORALE = 10.0           # moral gagné en chargeant
+# Particularités par type (étape 4a)
+KIND_CHARGE = np.full(NK, CHARGE_MULT)         # dégâts multipliés pendant une charge
+KIND_CHARGE[KNIGHT] = 5.0
+MORALE_TAKEN = np.ones(NK)                     # moral perdu (morts, coups de flanc) : x 0,5 = deux fois plus solide
+MORALE_TAKEN[WARDEN] = 0.5
+BONUS = np.ones((NK, NK))                      # BONUS[attaquant, cible] : contres
+BONUS[SPEAR, ORC] = 1.5                        # les lanciers tiennent les gros monstres à distance
+BONUS[GUN, ORC] = 2.0                          # une balle d'arquebuse traverse le cuir d'un orc
+BONUS[AXE, ORC] = 1.3
+
+# Factions (étape 4a) : chaque commandant en a une ; elle donne ses casernes (ROSTER_MAX au plus), son armée de
+# départ (4 régiments de mêlée devant, 2 de tir derrière), la réserve achetée par l'IA et la garde du QG.
+FACTIONS = {
+    "royaume": {"roster": (SWORD, SPEAR, ARCHER, MAGE, KNIGHT), "start": (SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE),
+                "reserve": (SPEAR, ARCHER), "guard": ARCHER},
+    "nains": {"roster": (WARDEN, AXE, GUN), "start": (WARDEN, AXE, AXE, WARDEN, GUN, GUN),
+              "reserve": (WARDEN, GUN), "guard": GUN},
+}
+ROSTER_MAX = 5
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
 SPLASH_CELL = 48               # px : taille de la zone touchée
 # Tirs VISIBLES (purement visuels : les dégâts restent continus) : un archer / un mage qui a une cible « tire » une
 # fois par période (± 25 % selon l'unité, pour désynchroniser les rangs) ; le snapshot envoie (tireur, point visé).
-SHOT_PERIOD = np.array([0.0, 0.0, 1.2, 1.5, 0.0, 0.0, 0.0, 0.0])
+SHOT_PERIOD = np.array([0.0, 0.0, 1.2, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.2])
 MAX_SHOTS = 600                # tirs envoyés au plus par snapshot (au-delà, les plus anciens sont omis)
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
 # Économie et casernes (étape 1c)
-REG_COST = np.array([200.0, 200.0, 250.0, 300.0])   # prix d'un régiment : épéistes, lanciers, archers, mages
+# Prix d'un régiment par type (0 pour les monstres) : épéistes, lanciers, archers, mages, …, cavaliers, gardiens,
+# brise-fer, arquebusiers
+REG_COST = np.array([200.0, 200.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 350.0, 250.0, 250.0, 300.0])
 START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
-GOLD_BY_KIND = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0])   # or d'un monstre tué (rat, gobelin, orc, vol.)
+# or d'un monstre tué (rat, gobelin, orc, volant), par type
+GOLD_BY_KIND = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0])
 QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
 BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
 MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
 MUSTER_SIDE = 62.0             # écart latéral des 2 emplacements d'une rangée (de part et d'autre du milieu)
+REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu du secteur, plus loin que les recrues ;
+#                                la 5e caserne y rassemble aussi ses recrues (l'un attend que l'autre ait dégagé)
 MUSTER_FILES = 8               # largeur d'un régiment qui se rassemble (8 x 5 rangs)
-REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu du secteur, plus loin que les recrues
 MIXED = 255                    # « type » envoyé pour un régiment mixte (plusieurs types de soldats)
 MIXED_MORALE = 70.0            # moral maximal d'un régiment mixte (moins soudé qu'un régiment pur)
 MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
@@ -120,7 +150,8 @@ WAVE_PAUSE = 15.0              # s entre deux vagues
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
 BASE_HP = 300.0                # points de vie du QG
-BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0])   # PV de QG perdus par monstre arrivé (par type)
+# PV de QG perdus par monstre arrivé, par type
+BASE_DMG = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0])
 PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
@@ -171,7 +202,8 @@ STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
 AI_EVERY = 10                  # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
 AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
-AI_RESERVE = (SPEAR, ARCHER)   # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes
+AI_RESERVE_N = 2               # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes (types :
+#                                FACTIONS[…]["reserve"])
 RESERVE_R = 720.0              # px : rayon des postes de réserve (ligne de tir à 620, mêlée à 880)
 AI_RESERVE_RANGE = 1400.0      # px : une réserve va boucher toute brèche (mêlée OU tir) jusqu'à cette distance
 PATH_MARGIN = 2                # cases ajoutées autour des obstacles pour le chemin du centre d'un régiment
@@ -198,6 +230,7 @@ class Settings:
     monsters: int = 2000       # monstres vivants au plus (horde sans fin : nombre visé, réalimenté en continu)
     seed: int = 1
     waves: int = WAVES         # nombre de vagues à tenir pour gagner ; 0 = horde sans fin (mesures, banc)
+    factions: tuple[str, ...] = ("royaume",) * OWNERS   # faction de départ de chaque commandant
     difficulty: float = 1.0    # multiplie la taille des vagues
 
 
@@ -384,12 +417,13 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell) -> np.ndarray:
 
 
 def _barracks() -> list[tuple[float, float, int, int]]:
-    """Casernes : 4 par commandant (épéistes, lanciers, archers, mages), en anneau autour du QG, chacune dans le
-    secteur de son commandant (même découpage de l'arc que la ligne de départ). (x, y, commandant, type)."""
+    """Casernes : ROSTER_MAX emplacements par commandant (la i-e troupe de sa faction sort de la i-e), en anneau autour
+    du QG, chacune dans le secteur de son commandant (même découpage de l'arc que la ligne de départ).
+    (x, y, commandant, emplacement)."""
     out = []
     for owner in range(OWNERS):
-        for k in range(4):
-            u = (owner * 4 + k + 0.5) / (OWNERS * 4)
+        for k in range(ROSTER_MAX):
+            u = (owner * ROSTER_MAX + k + 0.5) / (OWNERS * ROSTER_MAX)
             ang = (u - 0.5) * 2.0 * 1.15
             out.append((BASE_X + BARRACKS_R * math.cos(ang), BASE_Y + BARRACKS_R * math.sin(ang) * 1.3, owner, k))
     return out
@@ -411,28 +445,33 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     return name, int(round(count * difficulty)), w / w.sum()
 
 
-def _reserve_post(owner: int, i: int) -> tuple:
+def _reserve_post(owner: int, i: int, kind: int) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
     déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
-    ang = (((owner + (i + 0.5) / len(AI_RESERVE)) / OWNERS) - 0.5) * 2.0 * 1.15
+    ang = (((owner + (i + 0.5) / AI_RESERVE_N) / OWNERS) - 0.5) * 2.0 * 1.15
     return (BASE_X + RESERVE_R * math.cos(ang), BASE_Y + RESERVE_R * math.sin(ang) * 1.6, ang * 0.7, FILES,
-            AI_RESERVE[i], True)
+            kind, True)
 
 
-def _guard_post(owner: int, i: int) -> tuple:
+def _guard_post(owner: int, i: int, kind: int) -> tuple:
     """i-e poste de la garde du QG d'un commandant : demi-cercle derrière le QG (ouest), face à la horde (est).
     Un poste de la LIGNE (réserve = False) : un régiment de garde perdu est remplacé en priorité."""
     g = owner * AI_GUARDS + i
     ang = math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
-    return (BASE_X + GUARD_R * math.cos(ang), BASE_Y + GUARD_R * math.sin(ang), 0.0, MUSTER_FILES, ARCHER, False)
+    return (BASE_X + GUARD_R * math.cos(ang), BASE_Y + GUARD_R * math.sin(ang), 0.0, MUSTER_FILES, kind, False)
 
 
-def _muster(owner: int, kind: int) -> tuple[float, float, float]:
-    """Emplacement de la place d'armes où se rassemble le régiment sortant de la caserne (owner, kind) :
-    (x, y, orientation). Au milieu du secteur du commandant, face à l'extérieur."""
+def _muster(owner: int, slot: int) -> tuple[float, float, float]:
+    """Emplacement de la place d'armes où se rassemble le régiment sortant de la caserne (owner, emplacement 0-4) :
+    (x, y, orientation). Au milieu du secteur du commandant, face à l'extérieur. Emplacement 4 (et plus) : la place
+    des survivants qui se reforment (REFORM_R)."""
     ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
-    rad = MUSTER_R[kind // 2]
-    side = MUSTER_SIDE if kind % 2 else -MUSTER_SIDE
+    if slot >= 4:
+        ox, oy = math.cos(ang), math.sin(ang) * 1.3
+        n = math.hypot(ox, oy)
+        return BASE_X + REFORM_R * ox / n, BASE_Y + REFORM_R * oy / n, math.atan2(oy, ox)
+    rad = MUSTER_R[slot // 2]
+    side = MUSTER_SIDE if slot % 2 else -MUSTER_SIDE
     ox, oy = math.cos(ang), math.sin(ang) * 1.3
     n = math.hypot(ox, oy)
     tx, ty = -oy / n, ox / n                                # tangente à l'anneau
@@ -535,13 +574,15 @@ class World:
         self.gold = np.full(OWNERS, START_GOLD)
         self.gold_earned = np.zeros(OWNERS)
         self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
-        self.depot = np.zeros((OWNERS, 4), dtype=np.int64)
+        self.depot = np.zeros((OWNERS, NK), dtype=np.int64)
         # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, réserve ?). Au départ, ses postes de
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
-        self.vacant: list[list[tuple]] = [[_reserve_post(o, i) for i in range(len(AI_RESERVE))]
-                                          for o in range(OWNERS)]
+        # Faction de chaque commandant : gardée d'une partie à l'autre (restart), sinon celle des réglages
+        self.faction = list(self.faction) if hasattr(self, "faction") else list(self.s.factions)
+        self.vacant: list[list[tuple]] = [[_reserve_post(o, i, FACTIONS[self.faction[o]]["reserve"][i])
+                                           for i in range(AI_RESERVE_N)] for o in range(OWNERS)]
         self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
-        self.mustering = np.full((OWNERS, 4), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
+        self.mustering = np.full((OWNERS, NK), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
@@ -550,7 +591,6 @@ class World:
         self.dep = np.array(DEPOSITS, dtype=np.float64).reshape(-1, 3)
         self.mine_owner = np.full(len(self.dep), -1, dtype=np.int64)
         self.mine_hp = np.zeros(len(self.dep))
-        kinds = [SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE]
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
         start_n = OWNERS * REGS_PER_OWNER
@@ -559,11 +599,12 @@ class World:
         mi = ri = 0
         for r in range(start_n):
             owner, k = divmod(r, REGS_PER_OWNER)
+            kinds = FACTIONS[self.faction[owner]]["start"]
             self.reg_state[r] = REG_LINE
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
             self.reg_speed[r] = KIND_STATS[kinds[k], SPEED]
-            if kinds[k] in (ARCHER, MAGE):
+            if KIND_STATS[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
                 rad = 620.0
@@ -700,9 +741,14 @@ class World:
         self.anim[free] = ANIM_WALK
 
     # ------------------------------------------------------------------ joueurs et ordres
-    def claim_commander(self, name: str) -> int | None:
-        """Un joueur prend le premier commandant libre (les autres restent tenus par l'IA, immobile pour l'instant)."""
-        for owner in range(OWNERS):
+    def claim_commander(self, name: str, faction: str | None = None) -> int | None:
+        """Un joueur prend un commandant libre : de préférence un de la faction voulue, sinon le premier libre, qui
+        passe à cette faction (ses régiments restent, ses casernes changent)."""
+        free = [o for o in range(OWNERS) if o not in self.humans]
+        same = [o for o in free if self.faction[o] == faction]
+        for owner in (same or free)[:1]:
+            if faction in FACTIONS:
+                self.faction[owner] = faction
             if owner not in self.humans:
                 self.humans[owner] = name
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
@@ -806,7 +852,8 @@ class World:
         hit = mons[m_target >= 0]
         np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
         atk = sold[s_target[sold] >= 0]
-        boost = np.where(self.reg_charge[self.reg[atk]] > 0, CHARGE_MULT, 1.0)
+        boost = np.where(self.reg_charge[self.reg[atk]] > 0, KIND_CHARGE[kind[atk]], 1.0)
+        boost *= BONUS[kind[atk], kind[s_target[atk]]]
         np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * boost * dt)
         self._visible_shots(atk, s_target, dt)
         mag = atk[kind[atk] == MAGE]
@@ -828,8 +875,9 @@ class World:
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
-                self.reg_morale -= losses * MORALE_PER_DEATH
-                self.reg_loss[:, 0] += losses * MORALE_PER_DEATH
+                lost = losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
+                self.reg_morale -= lost
+                self.reg_loss[:, 0] += lost
             self.kills += int((dead & (self.team == 1)).sum())
             self.alive[dead] = False
             sold = sold[~dead[sold]]
@@ -1018,7 +1066,7 @@ class World:
         a = np.abs((np.arctan2(self.y[m] - self.y[t], self.x[m] - self.x[t]) - self.reg_face[r] + np.pi)
                    % (2 * np.pi) - np.pi)
         w = np.where(a > 2 * np.pi / 3, MORALE_REAR, np.where(a > np.pi / 3, MORALE_FLANK, 0.0)) * dt
-        drain = np.bincount(r, weights=w, minlength=len(self.reg_state))
+        drain = np.bincount(r, weights=w, minlength=len(self.reg_state)) * MORALE_TAKEN[self.reg_kind]
         self.reg_morale -= drain
         self.reg_loss[:, 1] += drain
 
@@ -1204,7 +1252,7 @@ class World:
                 continue
             self.gold[owner] -= n * unit
             if not self.reg_todo[r]:
-                bx, by, _, _ = self.barracks[owner * 4 + k]
+                bx, by, _, _ = self.barracks[owner * ROSTER_MAX + self._slot(owner, k)]
                 self.reg_door[r] = (bx, by)
                 self.reg_interval[r] = BARRACKS_SPAWN
                 self.reg_timer[r] = 0.0
@@ -1212,10 +1260,32 @@ class World:
             total += n
         return total
 
+    def _slot(self, owner: int, kind: int) -> int:
+        """Emplacement de caserne d'un type chez ce commandant (0 si sa faction ne l'a pas : vieille troupe)."""
+        roster = FACTIONS[self.faction[owner]]["roster"]
+        return roster.index(kind) if kind in roster else 0
+
+    def _roster_kind(self, owner: int, kind: int) -> int:
+        """`kind` s'il est dans les casernes de la faction de ce commandant, sinon l'équivalent (même catégorie :
+        mêlée ou tir), pour les postes de l'IA hérités d'une autre faction."""
+        roster = FACTIONS[self.faction[owner]]["roster"]
+        if kind in roster:
+            return kind
+        ranged = KIND_STATS[kind, REACH] >= 60
+        return next((k for k in roster if (KIND_STATS[k, REACH] >= 60) == ranged), roster[0])
+
+    def set_faction(self, owner: int, faction: str) -> bool:
+        """Changer la faction d'un commandant : ses casernes changent tout de suite ; ses régiments restent."""
+        if not 0 <= owner < OWNERS or faction not in FACTIONS:
+            return False
+        self.faction[owner] = faction
+        return True
+
     def recruit(self, owner: int, kind: int) -> bool:
-        """Commander un régiment de `kind` (0 épéistes, 1 lanciers, 2 archers, 3 mages) : payé tout de suite, il
-        sortira de sa caserne dès qu'elle est libre. Refusé sans assez d'or, file pleine ou plafond de régiments."""
-        if not (0 <= owner < OWNERS and 0 <= kind < 4):
+        """Commander un régiment de `kind` (un type des casernes de sa faction) : payé tout de suite, il sortira de
+        sa caserne dès qu'elle est libre. Refusé sans assez d'or, file pleine, plafond de régiments ou type étranger
+        à sa faction."""
+        if not (0 <= owner < OWNERS and 0 <= kind < NK and kind in FACTIONS[self.faction[owner]]["roster"]):
             return False
         used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
         if (len(self.queue[owner]) >= QUEUE_MAX or used + len(self.queue[owner]) >= MAX_REGS_PER_OWNER
@@ -1232,8 +1302,9 @@ class World:
             for kind in list(q):
                 if self.mustering[owner, kind] >= 0:
                     continue
-                bx, by, _, _ = self.barracks[owner * 4 + kind]
-                mx, my, face = _muster(owner, kind)
+                slot = self._slot(owner, kind)
+                bx, by, _, _ = self.barracks[owner * ROSTER_MAX + slot]
+                mx, my, face = _muster(owner, slot)
                 used = self.reg_state != REG_EMPTY
                 if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
                     continue                                 # emplacement occupé : on attend qu'il se dégage
@@ -1253,16 +1324,15 @@ class World:
         pas du plus lent, pivot ralenti ; mêlée devant, tireurs derrière). Gratuit."""
         if not 0 <= owner < OWNERS or self.forming[owner] >= 0 or self.depot[owner].sum() == 0:
             return False
-        take = np.zeros(4, dtype=np.int64)
+        take = np.zeros(NK, dtype=np.int64)
         room = REG_SIZE
         for k in np.argsort(-self.depot[owner], kind="stable"):
             n = min(room, int(self.depot[owner, k]))
             take[k], room = n, room - n
         ang = ((owner + 0.5) / OWNERS - 0.5) * 2.0 * 1.15
         ox, oy = math.cos(ang), math.sin(ang) * 1.3
-        face = math.atan2(oy, ox)
         n = math.hypot(ox, oy)
-        mx, my = BASE_X + REFORM_R * ox / n, BASE_Y + REFORM_R * oy / n
+        mx, my, face = _muster(owner, 4)
         if ((self.reg_state != REG_EMPTY) & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
             return False                                     # la place est prise : il faut la dégager
         lead = int(np.argmax(take))
@@ -1291,7 +1361,8 @@ class World:
         if owner in self.humans or not self.vacant[owner]:
             return
         posts = self.vacant[owner]
-        post = min(posts, key=lambda p: (p[5], p[4] != self.reg_kind[r]))   # la ligne d'abord, même type si possible
+        # la ligne d'abord, même type si possible
+        post = min(posts, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
         posts.remove(post)
         self.reg_reserve[r] = post[5]
         self._send(r, post[0], post[1], post[2], post[3])
@@ -1319,7 +1390,7 @@ class World:
           plus proche (< AI_COVER_RANGE), ce qui ouvre un trou ailleurs.
         - Le régiment débandé disparaît (ses rescapés au dépôt) : celui qui le remplaçait garde ce poste ; le sien
           devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper. Chaque IA commence avec des
-          postes de réserve vacants (AI_RESERVE) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
+          postes de réserve vacants (AI_RESERVE_N) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner])
         melee = KIND_STATS[self.reg_kind, REACH] < 60
@@ -1366,7 +1437,7 @@ class World:
             pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
                        + int(self.forming[owner] >= 0))            # déjà en route
             for post in self.vacant[owner][pending:]:
-                if not self.recruit(owner, post[4]):
+                if not self.recruit(owner, self._roster_kind(owner, post[4])):
                     break
             if self.vacant[owner] or pending:
                 continue
@@ -1379,9 +1450,10 @@ class World:
                 continue
             # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
             used = int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner)).sum())
+            guard = FACTIONS[self.faction[owner]]["guard"]
             if (self.guards[owner] < AI_GUARDS and used < MAX_REGS_PER_OWNER
-                    and self.gold[owner] >= AI_RICH + REG_COST[ARCHER]):
-                self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner])))
+                    and self.gold[owner] >= AI_RICH + REG_COST[guard]):
+                self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard))
                 self.guards[owner] += 1
                 continue
             # ... puis une mine sur le gisement libre le plus proche du QG (à l'abri, ou sur les flancs si riche)
@@ -1593,7 +1665,9 @@ class World:
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": POS_SCALE, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
-                "costs": REG_COST.tolist(), "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
+                "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
+                "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
+                "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
                 "deposits": [[round(x), round(y), g] for x, y, g in DEPOSITS], "mine_cost": MINE_COST,
                 "mine_r": MINE_R}
 

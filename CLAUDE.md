@@ -139,8 +139,10 @@ objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta 
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
 VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
-Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?}` (réponse
-`{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé),
+Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?}` (réponse
+`{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé et `factions` =
+faction de chaque commandant), `{"t":"faction","faction"}` (changer de faction en jeu : les casernes changent, les
+régiments restent), `{"t":"recruit","kind"}` (un type de SA faction),
 `{"t":"auth","token"?}` (connexion / déconnexion d'un compte en cours de partie), `{"t":"leave"}` (quitter depuis le menu : le
 commandant retourne tout de suite à l'IA), en fin de partie le serveur
 envoie `{"t":"profile"}` aux joueurs connectés à un compte. HTTP : `/api/register`, `/api/login` (corps
@@ -149,6 +151,13 @@ Interface (11/12/2026) : menu principal (`#menu` : rejoindre / reprendre / quitt
 effets) ; barre du haut (or, vague, QG, joueurs) ; barre de commandes en bas (sélection, casernes, ordres) ; F3 =
 mesures. Musique : `public/music/` (Suno, voir CREDITS.md), lue en boucle par `audio.js` (mixeur à 3 bus).
 `{"t":"line","regs":[…],"ax","ay","bx","by"}`. La géométrie des régiments côté client est dans `src/controls.js`.
+Factions (étape 4a, 11/12/2026) : `sim.FACTIONS` (casernes, armée de départ, réserve et garde de l'IA). Types :
+0-3 Royaume, 4-7 monstres (numéros inchangés), 8 cavalier, 9 gardien, 10 brise-fer, 11 arquebusier ; `hello`
+envoie `costs` par type (12), `factions` (casernes de chaque faction), `roster_max` (5 casernes par commandant) ;
+`me.depot` / `me.mustering` ont une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
+`BONUS[attaquant, cible]` (contres). Le serveur réel mélange les factions des IA (`FACTIONS=royaume,nains,…`) ;
+`Settings()` reste « tout Royaume » pour les tests. Sprites des nouvelles troupes : MiniWorld (cases de 16 px,
+4 directions, voir `atlas.js`).
 
 ## Commandes (Windows, depuis la racine du projet)
 ```bat

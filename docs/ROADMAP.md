@@ -198,6 +198,29 @@ compte ; la limite par adresse se contourne dans la variante autonome (Caddy en 
 - **Tests** : création, connexion, mauvais mot de passe, limitation des essais, reprise de session.
 
 ### Étape 4 : contenu (races, roster, bestiaire)
+**Plan validé le 11/12/2026** : 4 factions, un héros par faction (4 sorts sur temps de recharge, sans mana).
+- **Royaume** : épéiste, lancier (bonus contre les gros), archer, mage, cavalier. Héros : la Porte-Étendard
+  (Ralliement, Charge héroïque, Pluie de flèches, Bénédiction).
+- **Nains de la Forteresse** (race qui construit) : gardien au pavois, brise-fer, arquebusier, ingénieur (palissades,
+  tours, pièges), canonnier. Héros : le Maître des Forges (Rempart, Secousse, Tir de baliste, Tonneau de bière).
+- **Elfes sylvains** : archer long, danselame, druide (soins), chevaucheur de cerf, sentinelle. Héroïne : la
+  Gardienne des Bois (Racines, Marque du chasseur, Brume, Sève).
+- **Veilleurs de la Cendre** : flagellant, acolyte (vol de vie), squelettes relevés, porte-peste. Héroïne : la
+  Nécromancienne (Relever les morts, Peste, Terreur, Moisson).
+- Monstres : chaman gobelin (soigne), troll briseur (frappe de zone, moral), cracheur (distance), boss toutes les
+  5 vagues (Mère-Gelée qui se divise).
+- Découpage : 4a factions en données + Cavalier + Nains sans construction ; 4b héros (Q W E R) ; 4c chamans, trolls,
+  boss ; 4d construction naine ; puis Elfes, Veilleurs, outil de simulation.
+
+**4a FAITE le 11/12/2026** : `sim.FACTIONS` ; types 8-11 (cavalier : charge x5 ; gardien : moral 2 fois plus
+solide ; brise-fer : gros dégâts ; arquebusier : portée 210, x2 contre les orcs) ; lancier x1,5 contre les orcs ;
+5 casernes par commandant (la 5e rassemble sur la place de reformation) ; choix de la faction dans le menu
+principal (on rejoint de préférence un commandant de cette faction ; on peut en changer en jeu). Sprites MiniWorld
+(déjà téléchargés à l'étape 2) : SwordsmanRed/Cyan (gardien), Axeman (brise-fer), Musketeer (arquebusier),
+Knight (cavalier) ; pas d'animation de mort : le soldat bascule. L'arquebusier remplace provisoirement
+l'arbalétrier (pas de sprite d'arbalète). Restes : 5 bâtiments de caserne dessinés même pour les Nains (3 troupes) ;
+les nains MiniWorld ont la taille d'humains (pas de vrais sprites de nains) ; l'IA n'achète jamais de cavaliers.
+
 - Races (humains, elfes, nains…), **choisies par chaque commandant en début de partie**, chacune avec ses casernes
   et des rôles : tank, soigneur, mage de zone, tireur sur
   une seule cible, cavalerie de charge.

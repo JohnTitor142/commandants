@@ -5,7 +5,10 @@
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount } from './account.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
-import { ANCHOR_Y, buildAtlas, DEATH, deathLength, frameIndex, KIND_NAMES, KIND_SCALE, OWNER_COLORS } from './atlas.js';
+import {
+  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, KIND_NAMES, KIND_PLURAL, KIND_SCALE,
+  MAGE, OWNER_COLORS, RANGED,
+} from './atlas.js';
 import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
@@ -52,6 +55,9 @@ let playback = null;
 let sprites = [];
 let me = null;            // mon commandant (0-3), null = spectateur
 let players = [];
+let factions = [];        // faction de chaque commandant (message « players »)
+// Faction voulue (menu principal) : on rejoint un commandant de cette faction, et on peut en changer en jeu
+let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering }
@@ -105,7 +111,7 @@ function joinGame() {
   wantPlay = true;
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
   const seat = sessionStorage.getItem('commandants.seat');
-  const join = { t: 'join', name };
+  const join = { t: 'join', name, faction: myFaction };
   if (seat) join.seat = seat;
   if (authToken()) join.auth = authToken();      // compte connecté : la partie compte pour son profil
   net.send(join);
@@ -240,7 +246,14 @@ const net = connect({
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
-    else if (msg.t === 'players') { players = msg.names; away = new Set(msg.away || []); updateMenu(); }
+    else if (msg.t === 'players') {
+      const before = me !== null ? factions[me] : null;
+      players = msg.names;
+      away = new Set(msg.away || []);
+      factions = msg.factions || [];
+      if (me !== null && factions[me] !== before) buildEco();     // nouvelles casernes
+      updateMenu();
+    }
   },
   onSnapshot(buf) {
     meter.bytes += buf.byteLength;
@@ -270,9 +283,39 @@ function updateMenu() {
     : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
       : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
         : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
+  buildFactions();
+  const mineF = me !== null ? factions[me] : myFaction;
+  for (const b of document.querySelectorAll('.faction')) {
+    b.classList.toggle('on', b.dataset.faction === mineF);
+    b.setAttribute('aria-checked', String(b.dataset.faction === mineF));
+  }
   const names = players.filter(Boolean);
   document.getElementById('menu-game').innerHTML = `${what} · ${names.length} joueur${names.length > 1 ? 's' : ''}
     ${names.length ? `(${names.map(escape).join(', ')})` : ''} · ${free} commandant${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}`;
+}
+// Choix de la faction : une carte par faction (nom, troupes, particularité)
+const FACTION_HINT = {
+  royaume: 'Ligne solide, archers, mages et cavalerie de charge',
+  nains: 'Lents et très solides ; arquebuses qui percent les orcs',
+};
+function buildFactions() {
+  const el = document.getElementById('factions');
+  if (!info?.factions || el.childElementCount) return;
+  for (const [f, roster] of Object.entries(info.factions)) {
+    const b = document.createElement('button');
+    b.className = 'faction';
+    b.dataset.faction = f;
+    b.setAttribute('role', 'radio');
+    b.innerHTML = `<b>${FACTION_NAMES[f] || f}</b><span class="units"></span><small>${FACTION_HINT[f] || ''}</small>`;
+    for (const k of roster) b.querySelector('.units').append(unitIcon(k));
+    b.addEventListener('click', () => {
+      myFaction = f;
+      localStorage.setItem('commandants.faction', f);
+      if (me !== null) net.send({ t: 'faction', faction: f });     // en jeu : les casernes changent tout de suite
+      updateMenu();
+    });
+    el.append(b);
+  }
 }
 document.getElementById('play').addEventListener('click', () => joinGame());
 document.getElementById('resume').addEventListener('click', () => showMenu(false));
@@ -325,13 +368,14 @@ function buildEco() {
     return;
   }
   recruitEl.innerHTML = '';
-  for (const k of [0, 1, 2, 3]) {
+  const roster = info.factions?.[factions[me] || myFaction] || [0, 1, 2, 3];
+  for (const k of roster) {
     const b = document.createElement('button');
     b.className = 'card';
     b.dataset.kind = k;
-    b.title = `Recruter un régiment de ${info.reg_size} ${KIND_NAMES[k].toLowerCase()}s`;
+    b.title = `Recruter un régiment de ${info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`;
     b.append(unitIcon(k));
-    b.insertAdjacentHTML('beforeend', `<span>${KIND_NAMES[k]}s</span><span class="cost">${info.costs[k]}</span><span class="q"></span>`);
+    b.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[k]}</span><span class="cost">${info.costs[k]}</span><span class="q"></span>`);
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
     recruitEl.append(b);
   }
@@ -358,14 +402,14 @@ function updateEco() {
     const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
     b.querySelector('.q').textContent = n ? `×${n}` : '';
   }
-  const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_NAMES[k]}s : encore ${n}` : null)).filter(Boolean);
+  const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_PLURAL[k]} : encore ${n}` : null)).filter(Boolean);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
   const blocked = mine.blocked.length ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
   const total = mine.depot.reduce((a, b) => a + b, 0);
   document.getElementById('form').disabled = !total || mine.forming >= 0;
   document.getElementById('depot').textContent = total
-    ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${KIND_NAMES[k].toLowerCase()}s` : null)).filter(Boolean).join(', ')}`
+    ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${(n > 1 ? KIND_PLURAL : KIND_NAMES)[k].toLowerCase()}` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
   // Mines : les miennes (revenu) et le gisement choisi
   const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
@@ -437,7 +481,7 @@ function updateGame() {
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   const recent = (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse();
   document.getElementById('feed').innerHTML = recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
-    e.kind === 255 ? 'Mixtes' : KIND_NAMES[e.kind] + 's'} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
+    e.kind === 255 ? 'Mixtes' : KIND_PLURAL[e.kind]} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
   if (g.phase === 'pause') {
@@ -484,7 +528,7 @@ function updateHud(now) {
   updateReinforce();
   const sel = [...selected].map((i) => state.regById[i]);
   hud.innerHTML = sel.length ? sel.map((r) => {
-    const name = r.kind === 255 ? 'Mixtes' : `${KIND_NAMES[r.kind]}s`;
+    const name = r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind];
     const m = Math.max(0, Math.min(100, r.morale));
     const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
     return `<div class="reg"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
@@ -612,7 +656,8 @@ function drawBox() {
 // Exception : les disparitions dans le cercle du QG (fuyards rentrés au dépôt, monstres qui frappent le QG).
 const DEATH_FPS = 8;
 const MAX_DYING = 600;                    // au-delà, les morts sont cuites tout de suite (pas d'animation)
-const BLOOD = ['#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#3e6b22', '#4d1010', '#4d1010', '#4d1010'];
+const BLOOD = ['#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#3e6b22', '#4d1010', '#4d1010', '#4d1010',
+  '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f'];
 let corpseRT = null;
 let lastTick = 0;
 const dying = [];                         // { s, kind, owner, d8, t0 }
@@ -673,7 +718,7 @@ function updateDeaths(t) {
   const v = view();
   let seen = 0;
   let seenX = 0;
-  const seenKind = new Array(8).fill(0);           // morts visibles par type (chaque espèce a sa voix)
+  const seenKind = new Array(KIND_NAMES.length).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
     const x = g.x * scale;
     const y = g.y * scale;
@@ -683,8 +728,14 @@ function updateDeaths(t) {
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
     s.scale.set(KIND_SCALE[g.kind]);
-    const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t };
-    if (dying.length >= MAX_DYING) { now.push(d); continue; }
+    s.rotation = 0;
+    // sans animation de mort (soldats MiniWorld), le soldat bascule d'un côté ou de l'autre
+    const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t, side: Math.random() < 0.5 ? -1 : 1 };
+    if (dying.length >= MAX_DYING) {
+      if (falls(d.kind)) s.rotation = d.side * Math.PI / 2;
+      now.push(d);
+      continue;
+    }
     s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, 0)];
     dyingLayer.addChild(s);
     dying.push(d);
@@ -704,6 +755,7 @@ function updateDeaths(t) {
     }
     d.s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, phase)];
     if (d.kind === 7) d.s.scale.set(KIND_SCALE[7] * (1 - phase / len * 0.35));
+    if (falls(d.kind)) d.s.rotation = d.side * (Math.PI / 2) * Math.min(1, phase / len * 1.5);
   }
   bakeDead(now);
 }
@@ -713,6 +765,7 @@ function updateDeaths(t) {
 // taille de la zone touchée (dégâts de zone des mages).
 const ARROW_SPEED = 650;                  // px/s
 const SPELL_SPEED = 380;
+const BULLET_SPEED = 1800;                // balle d'arquebuse : en ligne droite, un trait jaune
 const BURST = 0.35;                       // s : durée de l'éclat d'un sort
 const MAX_FLYING = 1500;
 const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage }
@@ -726,15 +779,16 @@ function updateShots(t, alpha) {
   for (const sh of state.shots) {
     const id = sh.id;
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
-    if (inView(sh.x, sh.y, v)) { const m = kind[id] === 3 ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
+    if (inView(sh.x, sh.y, v)) { const m = kind[id] === MAGE ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
-    const mage = kind[id] === 3;
+    const mage = kind[id] === MAGE;
+    const gun = kind[id] === GUN;
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
     // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
     const j = mage ? 0 : 6;
     flying.push({ sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
-      dur: Math.max(0.12, dist / (mage ? SPELL_SPEED : ARROW_SPEED)), mage });
+      dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : gun ? BULLET_SPEED : ARROW_SPEED)), mage, gun });
   }
   state.shots.length = 0;
   if (heard[0]) sound.arrows(heard[0], panOf(heardX[0] / heard[0], v), nearness());
@@ -759,6 +813,14 @@ function updateShots(t, alpha) {
         fx.circle(f.tx, f.ty, 8 + b * 20).stroke({ width: 3 * (1 - b) + 0.5, color: '#7dd3fc', alpha: 1 - b })
           .circle(f.tx, f.ty, 10 * (1 - b)).fill({ color: '#bae6fd', alpha: 0.5 * (1 - b) });
       }
+      continue;
+    }
+    if (f.gun) {
+      const ax = f.sx + (f.tx - f.sx) * u;
+      const ay = f.sy + (f.ty - f.sy) * u;
+      const len = Math.hypot(f.tx - f.sx, f.ty - f.sy) || 1;
+      const k = Math.min(18, len * u) / len;
+      fx.moveTo(ax - (f.tx - f.sx) * k, ay - (f.ty - f.sy) * k).lineTo(ax, ay).stroke({ width: 1.6, color: '#fde68a' });
       continue;
     }
     // Flèche : trajectoire en cloche (hauteur = 15 % de la distance), dessinée dans le sens du vol
@@ -814,7 +876,7 @@ app.ticker.add((ticker) => {
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
     s.texture = textures[frameIndex(k, owner, fl & 7, a, t * fps + id * 0.37)];
-    if (a === ANIM.ATTACK && k !== 2 && k !== 3 && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
+    if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
     s.scale.set(KIND_SCALE[k]);
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);

@@ -22,6 +22,7 @@ from .models import (
     AuthMsg,
     BuildMsg,
     Credentials,
+    FactionMsg,
     FormMsg,
     JoinMsg,
     LeaveMsg,
@@ -31,7 +32,7 @@ from .models import (
     client_msg,
 )
 from .seats import Seats
-from .sim import SNAPSHOT_EVERY, TICK_RATE, Settings, World
+from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World
 
 log = logging.getLogger("commandants")
 
@@ -41,8 +42,13 @@ SEND_TIMEOUT = 0.5
 
 
 def settings_from_env() -> Settings:
+    # FACTIONS : faction de départ des 4 commandants (ceux de l'IA), séparées par des virgules
+    factions = tuple(f.strip() for f in os.environ.get("FACTIONS", "royaume,nains,royaume,nains").split(","))
+    if len(factions) != OWNERS or any(f not in FACTIONS for f in factions):
+        log.warning("FACTIONS invalide (%s) : 4 noms parmi %s attendus", factions, ", ".join(FACTIONS))
+        factions = ("royaume", "nains", "royaume", "nains")
     return Settings(monsters=int(os.environ.get("MONSTERS", 2000)), waves=int(os.environ.get("WAVES", 20)),
-                    difficulty=float(os.environ.get("DIFFICULTY", 1.0)))
+                    difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions)
 
 
 world = World(settings_from_env())
@@ -181,7 +187,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         await old.close(code=4000)
                     world.humans[owner] = name
                 else:
-                    owner = world.claim_commander(name)
+                    owner = world.claim_commander(name, msg.faction)
                     token = seats.create(owner) if owner is not None else None
                     if owner is not None:
                         account_of.pop(owner, None)
@@ -207,6 +213,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, FactionMsg) and owner is not None:
+                world.set_faction(owner, msg.faction)
+                await ws.send_text(dumps(world.player_state(owner)))
+                await broadcast_players()
             elif isinstance(msg, RecruitMsg) and owner is not None:
                 world.recruit(owner, msg.kind)
                 await ws.send_text(dumps(world.player_state(owner)))
@@ -315,8 +325,9 @@ def logout(authorization: str | None = Header(default=None)) -> dict:
 
 
 def players_msg() -> dict:
-    """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé."""
-    return {"t": "players", "names": world.players(), "away": sorted(seats.absent())}
+    """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé ;
+    `factions` = faction de chaque commandant (ses casernes)."""
+    return {"t": "players", "names": world.players(), "away": sorted(seats.absent()), "factions": world.faction}
 
 
 async def broadcast_players() -> None:

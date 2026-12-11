@@ -11,14 +11,24 @@
 // du commandant en gardant la luminosité (ombres et reflets conservés).
 
 export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
-export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet'];
-export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85];
+// Types d'unités (numéros du serveur, sim.py) : 0-3 Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains
+export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
+  'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier'];
+export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
+  'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers'];
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5];
+/** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
+export const RANGED = new Set([2, 3, 11]);
+export const MAGE = 3;
+export const GUN = 11;
+export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteresse' };
 /** Point d'accroche vertical dans l'image (le personnage n'occupe pas le centre exact de sa case de 32 px). */
 export const ANCHOR_Y = 0.42;
 /** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). */
 export const DEATH = 4;
 
 const CELL = 32;
+const ATLAS_W = 768 * 2;
 let base = [];   // base[kind][owner] = index de la première image de la feuille de ce type (et de ce commandant)
 
 // Puny Characters (Shade, CC0) : 24 colonnes x 8 lignes. Lignes = directions, en partant de « bas » puis dans le
@@ -26,6 +36,28 @@ let base = [];   // base[kind][owner] = index de la première image de la feuill
 // Colonnes : 0-3 marche (0-1 au repos), 4-7 épée, 8-11 arc, 12-14 bâton, 15-18 lancer, 19-20 blessé, 21-23 mort.
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const puny = (attack) => ({ cols: 24, rows: 8, dirs: 8, idle: [0, 1], walk: range(0, 3), attack, death: range(21, 23) });
+
+const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
+
+// Soldats MiniWorld (Shade, CC0) : cases de 16 px (recopiées au centre de nos cases de 32), 4 directions. Lignes 0-3 :
+// marche (bas, haut, droite, gauche : vérifié dans le jeu), 4-7 : attaque (même ordre).
+const MW_ROW = [2, 0, 3, 1];       // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche Pas d'animation de mort : le soldat bascule
+// (`fall`). frames(dir, anim) -> [[ligne, colonne], …], dir = 0 droite, 1 bas, 2 gauche, 3 haut.
+const mw = (src, alt, cols, rows, walkN, atkN, extra = {}) => ({
+  src, alt, cols, rows, cell: 16, dirs: 4, fall: true,
+  frames(dir, anim) {
+    const r = MW_ROW[dir];
+    if (anim === 2) return range(0, atkN - 1).map((c) => [r + 4, c]);
+    if (anim === 0 || anim === DEATH) return [[r, 0]];
+    return range(0, walkN - 1).map((c) => [r, c]);
+  },
+  ...extra,
+});
+// Hache (MiniWorld) : les attaques tiennent sur 2 lignes, colonnes 0-2 vers le bas puis droite, haut, gauche
+const AXE_ATTACK = [[[4, 3], [5, 3]], [[4, 0], [5, 1], [5, 2]], [[4, 5], [5, 5]], [[4, 4], [5, 4]]];
+// Cavalier (MiniWorld, cases de 32 px) : 3 lignes par direction (repos, marche, charge lance baissée), dans l'ordre
+// bas, droite, gauche, haut
+const KNIGHT_BLOCK = [1, 0, 2, 3];
 
 /** Une entrée par type d'unité (index = type envoyé par le serveur). */
 const KINDS = [
@@ -40,9 +72,22 @@ const KINDS = [
   // Dragonnet (MiniWorld, Shade, CC0) : 4 colonnes ; lignes 0-3 vol (bas, haut, gauche, droite), 4-7 attaque
   { src: 'RedDragon', cols: 4, rows: 8, dirs: 4, idle: range(0, 3), walk: range(0, 3), attack: [0, 1], attackRow: 4,
     death: [0] },
+  { src: 'RedKnight', alt: 'CyanKnight', cols: 4, rows: 12, dirs: 4, fall: true,      // cavalier
+    frames(dir, anim) {
+      const b = KNIGHT_BLOCK[dir] * 3;
+      if (anim === DEATH) return [[b, 0]];
+      return range(0, 3).map((c) => [b + (anim === 2 ? 2 : anim === 0 ? 0 : 1), c]);
+    } },
+  mw('SwordsmanRed', 'SwordsmanCyan', 5, 12, 5, 4),                                  // gardien (épée et pavois)
+  mw('AxemanRed', 'AxemanCyan', 6, 6, 5, 0, {                                        // brise-fer
+    frames(dir, anim) {
+      const r = MW_ROW[dir];
+      if (anim === 2) return AXE_ATTACK[dir];
+      if (anim === 0 || anim === DEATH) return [[r, 0]];
+      return range(0, 4).map((c) => [r, c]);
+    } }),
+  mw('MusketeerRed', 'MusketeerCyan', 5, 8, 5, 4),                                   // arquebusier
 ];
-const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
-
 /** Ligne de la planche pour l'orientation d8 du serveur. */
 function dirRow(k, d8) {
   if (k.dirs === 8) return (2 - d8) & 7;
@@ -117,6 +162,21 @@ export function recolor(a, b, hex) {
   return out;
 }
 
+/** Recopie chaque case de 16 px d'une planche au centre d'une case de 32 px (même grille que les autres planches). */
+function pad16(src, k) {
+  const out = new ImageData(k.cols * CELL, k.rows * CELL);
+  for (let r = 0; r < k.rows; r++) {
+    for (let c = 0; c < k.cols; c++) {
+      for (let y = 0; y < 16; y++) {
+        const from = ((r * 16 + y) * src.width + c * 16) * 4;
+        const to = ((r * CELL + 8 + y) * out.width + c * CELL + 8) * 4;
+        out.data.set(src.data.subarray(from, from + 16 * 4), to);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Charge les planches et compose l'atlas. Retourne { canvas, frames } ; `frames` = rectangles des images,
  * à indexer avec frameIndex().
@@ -129,22 +189,36 @@ export async function buildAtlas() {
   // Rangement : cases de 768 x 256 sur 2 colonnes, puis les petites planches sur une dernière bande.
   const sheets = [];
   KINDS.forEach((k, kind) => {
+    const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
     if (k.alt) {
       const a = pixels(imgs[k.src]);
       const b = pixels(imgs[k.alt]);
-      for (let owner = 0; owner < 4; owner++) sheets.push({ kind, owner, k, data: recolor(a, b, OWNER_COLORS[owner]) });
-    } else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
+      for (let owner = 0; owner < 4; owner++) {
+        sheets.push({ kind, owner, k, data: fit(recolor(a, b, OWNER_COLORS[owner])) });
+      }
+    } else if (k.cell === 16) sheets.push({ kind, owner: 0, k, data: fit(pixels(imgs[k.src])) });
+    else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
   });
   const big = sheets.filter((s) => s.k.cols === 24);
   const small = sheets.filter((s) => s.k.cols !== 24);
   const bigRows = Math.ceil(big.length / 2);
   big.forEach((s, i) => { s.x = (i & 1) * 768; s.y = (i >> 1) * 256; });
+  // Petites planches rangées en étagères sous les grandes (on passe à l'étagère suivante quand la ligne est pleine)
   let sx = 0;
-  for (const s of small) { s.x = sx; s.y = bigRows * 256; sx += (s.k.cols + 1) * CELL; }
+  let sy = bigRows * 256;
+  let shelf = 0;
+  for (const s of small) {
+    const w = s.k.cols * CELL;
+    if (sx + w > ATLAS_W) { sx = 0; sy += shelf; shelf = 0; }
+    s.x = sx;
+    s.y = sy;
+    sx += w + CELL;
+    shelf = Math.max(shelf, s.k.rows * CELL);
+  }
 
   const canvas = document.createElement('canvas');
-  canvas.width = 768 * 2;
-  canvas.height = bigRows * 256 + Math.max(...small.map((s) => s.k.rows * CELL));
+  canvas.width = ATLAS_W;
+  canvas.height = sy + shelf;
   const ctx = canvas.getContext('2d');
   const frames = [];
   base = [];
@@ -169,6 +243,11 @@ export function frameIndex(kind, owner, d8, anim, phase) {
   const k = KINDS[kind];
   const b = base[kind];
   const first = b[owner] ?? b[0];
+  if (k.frames) {
+    const seq = k.frames(((d8 + 1) >> 1) & 3, anim === 3 ? 1 : anim);
+    const [row, col] = seq[anim === DEATH ? 0 : Math.floor(phase) % seq.length];
+    return first + row * k.cols + col;
+  }
   const seq = anim === DEATH ? k.death : anim === 2 ? k.attack : anim === 0 ? k.idle : k.walk;
   // la mort s'arrête sur sa dernière image (le cadavre) ; les autres animations bouclent
   const i = anim === DEATH ? Math.min(Math.floor(phase), seq.length - 1) : Math.floor(phase) % seq.length;
@@ -179,5 +258,10 @@ export function frameIndex(kind, owner, d8, anim, phase) {
 
 /** Nombre d'images de l'animation de mort (pour savoir quand elle est finie). */
 export function deathLength(kind) {
-  return KINDS[kind].death.length;
+  return KINDS[kind].death?.length ?? 3;
+}
+
+/** Ce type n'a pas d'animation de mort : il bascule sur le côté (le client fait tourner l'image). */
+export function falls(kind) {
+  return !!KINDS[kind].fall;
 }

@@ -74,6 +74,14 @@ button:disabled { opacity: 0.4; cursor: default; }
 .menu-box h1 { margin: 0; font-size: 34px; letter-spacing: 0.22em; color: var(--gold); text-align: center; }
 .tagline { margin: 4px 0 14px; text-align: center; color: var(--dim); }
 .menu-game { text-align: center; font-size: 13px; color: var(--dim); min-height: 20px; }
+.factions { display: flex; justify-content: center; gap: 10px; margin-top: 14px; }
+.faction { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 190px; padding: 8px 10px;
+  border: 1px solid var(--line, #444); border-radius: 6px; background: rgba(255, 255, 255, 0.03); cursor: pointer; }
+.faction.on { border-color: var(--accent, #e0b04a); background: rgba(224, 176, 74, 0.12); }
+.faction b { font-size: 14px; }
+.faction .units { display: flex; gap: 2px; }
+.faction .units canvas { width: 28px; height: 28px; image-rendering: pixelated; }
+.faction small { color: var(--dim); font-size: 11px; text-align: center; }
 .menu-actions { display: flex; justify-content: center; gap: 10px; margin: 14px 0 18px; }
 .menu-actions button { font-size: 16px; padding: 9px 26px; }
 button.primary { background: #4a3a1c; border-color: var(--gold); color: #fff; }

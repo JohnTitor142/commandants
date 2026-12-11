@@ -83,7 +83,7 @@ def test_recruit_spends_gold_and_player_state_is_private():
         while me["gold"] != 750:
             me = _next_json(ws, "me")
         assert me["queue"] == [2] or me["mustering"][2] >= 0
-        assert len(me["depot"]) == 4
+        assert len(me["depot"]) == 12                             # un compteur par type d'unité
 
 
 def test_build_a_mine_is_seen_by_everyone():
@@ -179,3 +179,23 @@ def test_leave_gives_the_commander_back_to_the_ai_at_once():
         assert world.players()[you["owner"]] is None and you["owner"] not in main.seats.absent()
         ws.send_json({"t": "join", "name": "Pressé", "seat": you["seat"]})   # son ancien jeton ne vaut plus rien
         assert _next_json(ws, "you")["seat"] != you["seat"]
+
+
+def test_join_with_a_faction_then_switch_faction():
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"t": "join", "name": "Nain", "faction": "nains"})
+        owner = _next_json(ws, "you")["owner"]
+        assert world.faction[owner] == "nains"
+        assert _next_json(ws, "players")["factions"][owner] == "nains"
+        world.gold[owner] = 1000
+        ws.send_json({"t": "recruit", "kind": 0})                          # épéistes : pas chez les nains
+        ws.send_json({"t": "faction", "faction": "elfes"})                 # faction inconnue : ignoré
+        ws.send_json({"t": "faction", "faction": "royaume"})
+        players = _next_json(ws, "players")
+        assert players["factions"][owner] == "royaume"
+        assert world.gold[owner] == 1000                                   # l'épéiste refusé n'a rien coûté
+        ws.send_json({"t": "recruit", "kind": 0})
+        me = _next_json(ws, "me")
+        while me["gold"] == 1000:
+            me = _next_json(ws, "me")
+        assert me["gold"] == 800
