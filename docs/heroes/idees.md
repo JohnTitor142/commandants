@@ -1,0 +1,56 @@
+# Idées de personnages (héros)
+
+## Nom du personnage
+- **Idée centrale / fantasme de jeu** : (en une phrase)
+- **Rôle** : tank, soutien, dégâts, invocateur, économie…
+- **Mécanique unique** : ce qui n'existe chez aucun autre (interaction demandée au joueur : clavier, souris,
+  timing, choix ; ce qu'elle produit)
+- **Sorts** 4 sorts, dont un ultime
+- **Talents / évolution** : ce qui se débloque ou s'améliore au fil des niveaux
+- **Ambiance** : visuel, sons, nom de la race si importante
+- **Questions / doutes** :
+
+---
+
+## Taiko
+- **Idée centrale** : un menu dépliable en haut de l'écran fait jouer un jeu de rythme (tambour japonais) ; plus le
+  score est bon, plus l'effet est fort.
+  - **Rôle** : Polyvalent
+- **Mécanique unique** : touches réglables (par défaut `J` et `K`) ; selon le mode choisi (lié aux sorts appris) le
+  bon score motive les troupes alentour, rapporte de l'or ou inflige des dégâts ; mélodies débloquées par talents ;
+  peut aussi donner de l'XP.
+- sort 1 : dégâts : les combos de taiko fait des projectiles de dégâts sur les monstres
+- sort 2 : or : génères plus ou moins d'or
+- sort 3 : motivation : motive les troupes alentours
+- sort ultime : fait apparaître un passage de taiko très rapide et compliqué, qui demande beaucoup de précision et génère les 3 en même temps (dégâts, or, motivation) de manière très augmentés (vu qu'il y a plus de taiko à taper), et si c'est un perfect ça génère une énorme onde de choc qui fait beaucoup de dégâts sur une énorme zone autour du héro.
+- **Talents / évolution** : ce qui se débloque ou s'améliore au fil des niveaux
+- **Ambiance** : tambour visible et on voit le personnage tambouriner quand il fait son minijeu, avec des notes de musiques en effet qui s'échappe
+- **Questions / doutes** :
+
+---
+
+## Gambler
+- **Idée centrale / fantasme de jeu** : un menu dépliable mise sur des marchés fictifs (cryptos fictifs) et essaie de gagner de l'argent dessus (gambling)
+- **Rôle** : économie, dégât
+- **Mécanique unique** : achat revente en point and click en haut de l'écran, les marchés fluctuent complètement aléatoirement et chaotiquement (on peut avoir des chutes brutales, ou des grosses hausses pendant longtemps
+- **Sorts** Oui on fait 4 sorts dont un ultime (on est pas obligé de tous les débloqués au cours d'une partie)
+sort 1 : jette un dé à 6 face : 1 à 3 blesse ses troupes / 4 à 6 heal ses troupes dans une zone autour (même alliés)
+sort 2 : fait apparaître un tarot et le sort devient le sort pioché jusqu'à l'utilisation (après ça redevient la pioche) la liste de sort est à défini,r mais plutôt des trucs basic pour que le personnage soit un minimum jouable même avec peu de chance
+sort 3 : (peut targeté qu'un joueur allié (bot aussi)) le provoque en duel de dés avec une mise (le joueur peut refuser, un bot accepte toujours) et le gagnant gagne la mise.
+sort ultime : il peut défier un boss (ou gros monstre) à un duel de lancé de dés (dé de 12 faces) la différence entre les dés fait plus ou moins de dégâts à l'adversaire (si on tombe sur 12, ça tue direct, même si les deux font 12 les deux meurent).
+- **Talents / évolution** : ce qui se débloque ou s'améliore au fil des niveaux
+- **Ambiance** : visuel classe, grand chapeau, joyeux, petits sons de pièces d'or qui tombent quand il marche
+- **Questions / doutes** :
+
+## Nom du personnage
+- **Idée centrale / fantasme de jeu** : Tyran
+- **Rôle** : dégâts, tank
+- **Mécanique unique** : il pousse ses troupes à se battre plus que la moyenne, c'est à dire qu'ils vont être plus féroces aux combats, et leurs morales sont plus élevés que la moyenne grâce aux buffs du personnage
+- **Sorts**
+sort 1 : motive ses troupes alentours, remontant le moral des troupes concernées (attention ses troupes peuvent se rebeller (devenir des ennemis) si le moral est trop élevé trop longtemps !)
+sort 2 : demande de renfort : fait apparaître une troupe à ses côtés (de petite taille) mais très forte (unité de garde d'élite, ne peut en avoir qu'un en même temps)
+sort 3 : demande de bombardement à un endroit, dégâts AOE d'explosion
+sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (donc ils ne se replieront pas) pendant 1 minute, et au bout d'une minute ils meurent tous de fatigue. par contre les kills pendant ce temps là font x2 en terme de gain d'or.
+- **Talents / évolution** : amélioration sur ses sorts (pas encore décidés précisément)
+- **Ambiance** : Imposant, dictatorial, intimidant, grand
+- **Questions / doutes** :
