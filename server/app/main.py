@@ -33,6 +33,7 @@ from .models import (
     LeaveMsg,
     LineMsg,
     MapMsg,
+    PromptAnswerMsg,
     ReadyMsg,
     RecruitMsg,
     ReinforceMsg,
@@ -114,6 +115,11 @@ async def game_loop() -> None:
             texts = [dumps(fx) for fx in world.fx_out]
             world.fx_out.clear()
             await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in texts])
+        if world.private_out:                               # notices et demandes pour un seul commandant
+            out, world.private_out = world.private_out, []
+            for o, m in out:
+                text = dumps(m)
+                await asyncio.gather(*[_send_text(ws, text) for ws, who in list(owners.items()) if who == o])
         if (result := world.pop_result()) is not None:
             asyncio.create_task(record_result(result))      # en tâche de fond : la base ne retarde pas le pas
         if world.tick % SNAPSHOT_EVERY == 0:
@@ -244,6 +250,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await ws.send_text(dumps(world.player_state(owner)))   # rangs, points et stats à jour
             elif isinstance(msg, HeroInputMsg) and owner is not None:
                 world.hero_input(owner, msg.data)               # pas de réponse : l'état revient dans le message « me »
+            elif isinstance(msg, PromptAnswerMsg) and owner is not None:
+                world.answer_prompt(owner, msg.id, msg.ok)
             elif isinstance(msg, HeroMsg) and owner is not None:
                 if world.set_hero(owner, msg.hero):
                     await ws.send_text(dumps(world.player_state(owner)))

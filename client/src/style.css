@@ -198,3 +198,28 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 .bench-bar { position: fixed; top: 12px; left: 12px; padding: 10px 14px; background: rgba(12, 12, 10, 0.85);
   border: 1px solid #4a4235; border-radius: 8px; z-index: 10; }
 .bench-bar a { margin-right: 8px; }
+
+/* Gambler : marché (menu dépliable en haut) et demande de duel */
+.market { position: fixed; left: 12px; top: calc(var(--top-h) + 8px); z-index: 6; width: 430px; max-width: 94vw; font-size: 12px;
+  background: rgba(12, 12, 10, 0.86); border: 1px solid #6b5d45; border-radius: 8px; }
+.market[hidden], .prompt[hidden] { display: none; }
+.mk-head { width: 100%; text-align: left; background: none; border: 0; color: var(--gold); font-size: 13px; padding: 6px 10px; cursor: pointer; }
+.mk-head small { color: #c4b5fd; margin-left: 6px; }
+.mk-body { padding: 0 10px 8px; }
+.mk-row { display: grid; grid-template-columns: 96px 54px 56px 90px 1fr; gap: 4px 8px; align-items: center; padding: 4px 0; border-top: 1px solid #2e281f; }
+.mk-row .mk-btns { grid-column: 1 / -1; display: flex; gap: 4px; }
+.mk-btns button { flex: 1; padding: 2px 4px; font-size: 11px; }
+.mk-btns .sell { color: #fca5a5; }
+.mk-btns button:disabled { opacity: 0.4; }
+.mk-chg.up, .mk-spark.up { color: #4ade80; stroke: #4ade80; }
+.mk-chg.down, .mk-spark.down { color: #f87171; stroke: #f87171; }
+.mk-spark { width: 90px; height: 26px; fill: none; stroke-width: 1.5; }
+.mk-own { color: var(--dim); font-size: 11px; }
+.mk-note { display: block; color: var(--dim); font-size: 10px; margin-top: 4px; }
+.prompt { position: fixed; top: 30%; left: 50%; transform: translateX(-50%); z-index: 9; padding: 14px 22px; text-align: center;
+  background: rgba(12, 12, 10, 0.94); border: 1px solid var(--gold); border-radius: 10px; font-size: 15px; }
+.prompt p { margin: 0 0 10px; }
+.prompt button { margin: 0 6px; padding: 6px 18px; }
+#spellbar .sp .held { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; font-style: normal; color: #fff;
+  background: rgba(109, 40, 217, 0.9); pointer-events: none; }
+#spellbar .sp .held:empty { display: none; }

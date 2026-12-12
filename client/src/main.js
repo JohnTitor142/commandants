@@ -6,6 +6,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
+import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
@@ -83,6 +84,7 @@ let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 // Héros voulu (étape H6) : choisi au salon (ou avant la 1re vague), gardé d'une partie à l'autre
 let myHeroPick = localStorage.getItem('commandants.hero') || 'socle';
 let heroPicks = [];       // héros de chaque commandant (message « players »)
+const market = new MarketPanel(document.getElementById('market'), (data) => net.send({ t: 'hero_input', data }));
 const taiko = new TaikoGame();            // mini-jeu de rythme du héros Taiko (heroes/taiko.js)
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
@@ -517,7 +519,12 @@ const net = connect({
     else if (msg.t === 'me') {
       mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
       taiko.sync(msg.hero?.mech, mineAt);
+      market.update(msg.hero?.mech, msg.gold);
     }
+    else if (msg.t === 'notice') {
+      localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
+    }
+    else if (msg.t === 'prompt') showPrompt(msg);
     else if (msg.t === 'fx') { spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
@@ -1469,6 +1476,19 @@ function updateTaiko(now) {
   if (show) drawTaiko(taikoCtx, taikoCv.width, taikoCv.height, taiko, now,
     [binds.taiko1?.[0], binds.taiko2?.[0]].map((c) => (c ? keyLabel(c, layout) : '—')));
 }
+// Demande d'un autre commandant (ex. duel de dés du Gambler) : une boîte avec Accepter / Refuser et un compte à rebours ;
+// sans réponse, le serveur refuse tout seul au bout du délai.
+let promptTimer = 0;
+function showPrompt(msg) {
+  const el = document.getElementById('prompt');
+  clearTimeout(promptTimer);
+  el.innerHTML = `<p>${escape(msg.text)}</p><div><button class="yes">Accepter</button><button class="no">Refuser</button></div>`;
+  el.hidden = false;
+  const answer = (ok) => { net.send({ t: 'prompt_answer', id: msg.id, ok }); el.hidden = true; clearTimeout(promptTimer); };
+  el.querySelector('.yes').addEventListener('click', () => answer(true));
+  el.querySelector('.no').addEventListener('click', () => answer(false));
+  promptTimer = setTimeout(() => { el.hidden = true; }, msg.secs * 1000);
+}
 function updateSpellbar(now) {
   const bar = document.getElementById('spellbar');
   const hero = me !== null ? mine?.hero : null;
@@ -1481,7 +1501,7 @@ function updateSpellbar(now) {
     spellSig = sig;
     bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" title="${escape(
       `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
-      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span></button>`).join('')}
+      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span><i class="held"></i></button>`).join('')}
       <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b>Talents<span class="pts"></span></button></div>
       <div class="mana"><i></i></div>`;
     bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
@@ -1499,6 +1519,7 @@ function updateSpellbar(now) {
     b.classList.toggle('locked', dead || hero.level < s.level);
     b.classList.toggle('nomana', hero.mana < s.mana);
     b.classList.toggle('aim', aiming === i);
+    if (s.id === 'gambler_tarot') b.querySelector('.held').textContent = hero.mech?.card ?? '';   // carte piochée
   });
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }

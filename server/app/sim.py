@@ -692,6 +692,9 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
+        self.private_out: list[tuple[int, dict]] = []        # messages pour UN commandant (notices, demandes)
+        self.prompts: dict[int, dict] = {}                   # demandes en attente d'une réponse (duel de dés…)
+        self.prompt_seq = 0
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -888,7 +891,7 @@ class World:
             elif isinstance(e, Play):
                 mech = self.heroes[owner].mechanic
                 if mech is not None:
-                    mech.on_cast(self, owner, sp, e, level)
+                    mech.on_cast(self, owner, sp, e, level, x, y)
             elif isinstance(e, Rally):
                 regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
                                       & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= sp.radius))
@@ -932,6 +935,86 @@ class World:
                               & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= radius))
         self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + morale)
 
+    def gold_of(self, owner: int) -> float:
+        return float(self.gold[owner])
+
+    def spend_gold(self, owner: int, amount: float) -> bool:
+        """Retire de l'or au commandant ; refusé (False) s'il n'en a pas assez."""
+        if amount < 0 or self.gold[owner] < amount:
+            return False
+        self.gold[owner] -= amount
+        return True
+
+    def troops_zone(self, x: float, y: float, radius: float, fraction: float) -> int:
+        """Soigne (`fraction` > 0) ou blesse (< 0) de cette part de leurs PV max les soldats de tous les commandants
+        dans le rayon (héros exclus). Un soldat blessé ne meurt jamais de ça : il reste à 1 PV au moins. Renvoie le
+        nombre de soldats touchés."""
+        sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
+        sold = sold[np.hypot(self.x[sold] - x, self.y[sold] - y) <= radius]
+        top = KIND_STATS[self.kind[sold], HP]
+        self.hp[sold] = np.clip(self.hp[sold] + fraction * top, np.minimum(1.0, self.hp[sold]), top)
+        return len(sold)
+
+    def strongest_monster(self, x: float, y: float, radius: float) -> int | None:
+        """Unité du monstre aux PV actuels les plus élevés dans le rayon, None s'il n'y en a pas."""
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        mons = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
+        return int(mons[int(np.argmax(self.hp[mons]))]) if len(mons) else None
+
+    def hit_unit(self, owner: int, u: int, amount: float) -> None:
+        """Dégâts à UNE unité (monstre ou héros), comptés au prochain pas ; l'or et l'XP du tué vont à `owner`."""
+        self.spell_dmg[u] += amount
+        self.spell_by[u] = owner
+
+    def unit_max_hp(self, u: int) -> float:
+        """PV max de l'unité (de son type ; pour un héros, ceux du type de base)."""
+        return float(KIND_STATS[self.kind[u], HP])
+
+    def hero_unit(self, owner: int) -> int:
+        """Unité du héros vivant de ce commandant, -1 s'il est mort."""
+        return int(self._hero_units()[owner])
+
+    def human_name(self, owner: int) -> str:
+        return self.humans.get(owner, f"Commandant {owner + 1}")
+
+    def notify(self, owner: int, text: str) -> None:
+        """Petit message à un seul commandant (ignoré si c'est une IA : main.py ne l'envoie qu'aux humains)."""
+        self.private_out.append((owner, {"t": "notice", "text": text}))
+
+    def ask(self, src: int, dst: int, kind: str, text: str, on_yes, secs: float = 15.0) -> bool:
+        """Demande entre commandants (étape G, docs/HEROES_DESIGN.md § 9). Une IA accepte tout de suite ; un humain
+        reçoit `{"t": "prompt", "id", "text", "secs"}` et répond par `prompt_answer` (`answer_prompt`) ; sans réponse
+        dans le délai, c'est un refus. `on_yes()` est appelé si accepté. Un seul duel en attente par demandeur."""
+        if dst == src or not 0 <= dst < OWNERS:
+            return False
+        if dst not in self.humans:
+            on_yes()
+            return True
+        if any(p["src"] == src and p["kind"] == kind for p in self.prompts.values()):
+            return False
+        self.prompt_seq += 1
+        self.prompts[self.prompt_seq] = {"src": src, "dst": dst, "kind": kind, "left": secs, "yes": on_yes}
+        self.private_out.append((dst, {"t": "prompt", "id": self.prompt_seq, "text": text, "secs": secs}))
+        return True
+
+    def answer_prompt(self, owner: int, pid: int, ok: bool) -> bool:
+        p = self.prompts.get(pid)
+        if p is None or p["dst"] != owner:
+            return False
+        del self.prompts[pid]
+        if ok:
+            p["yes"]()
+        else:
+            self.notify(p["src"], f"{self.human_name(owner)} refuse.")
+        return True
+
+    def _update_prompts(self, dt: float) -> None:
+        for pid in [k for k, p in self.prompts.items() if p["left"] - dt <= 0]:
+            p = self.prompts.pop(pid)
+            self.notify(p["src"], f"{self.human_name(p['dst'])} n'a pas répondu.")
+        for p in self.prompts.values():
+            p["left"] -= dt
+
     def emit_fx(self, fx: dict) -> None:
         """Effet visuel à montrer à tous (message `fx`) ; main.py vide cette liste à chaque pas."""
         self.fx_out.append(fx)
@@ -958,6 +1041,7 @@ class World:
 
     def _update_spells(self, dt: float) -> None:
         """Recharges, mana (plus vite près du QG, comme les PV) et effets retardés arrivés à échéance."""
+        self._update_prompts(dt)
         units = self._hero_units()
         for owner, h in enumerate(self.heroes):
             u = int(units[owner])

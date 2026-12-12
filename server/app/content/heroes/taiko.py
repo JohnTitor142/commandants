@@ -72,7 +72,8 @@ class TaikoMechanic(HeroMechanic):
         self.last: dict | None = None      # bilan de la dernière partie
 
     # ---- crochets
-    def on_cast(self, world, owner: int, sp: SpellDef, play: Play, level: int) -> None:
+    def on_cast(self, world, owner: int, sp: SpellDef, play: Play, level: int, x: float = 0.0,
+                y: float = 0.0) -> None:
         if play.mode not in PLAN:
             return
         if self.mode is not None:

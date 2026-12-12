@@ -205,6 +205,9 @@ unités de **type « renégat »** (statistiques du type d'origine, côté monst
 vraie équipe. À trancher avant d'implémenter ce héros ; les deux autres n'ont pas ce problème.
 Taiko et Gambler sont réalisables sans la rébellion : le Tyran vient après les services ci-dessus.
 
+FAIT pour le Gambler le 12/12/2026 : économie, hasard serveur, emplacement dynamique (tarot), demande entre joueurs (`ask`),
+mort volontaire / mutuelle. Restent pour le Tyran : états, invocation, bombardement, rébellion.
+
 Ordre de difficulté proposé pour les premiers héros : **Tyran sans rébellion** (états, invocation, bombardement) ->
 **Taiko** (mini-jeu client) -> **Gambler** (hasard, marché, prompt) -> rébellion.
 

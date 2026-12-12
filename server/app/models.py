@@ -89,6 +89,13 @@ class HeroInputMsg(_Msg):
                          Annotated[int, Field(ge=0, le=100000, strict=True)]], Field(max_length=8)]
 
 
+class PromptAnswerMsg(_Msg):
+    """Réponse à une demande reçue d'un autre commandant (message `prompt`, ex. un duel de dés du Gambler)."""
+    t: Literal["prompt_answer"]
+    id: Annotated[int, Field(ge=0, le=10**9)]
+    ok: bool
+
+
 class ReadyMsg(_Msg):
     """Salon (étape H1) : le joueur est prêt (ou ne l'est plus)."""
     t: Literal["ready"]
@@ -133,5 +140,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg)
+          | ReadyMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

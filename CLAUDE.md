@@ -261,6 +261,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (premiers jets à régler en jouant) : tir 40 +3/niveau, or 1,0 +0,02/niveau par point, moral 0,5 +0,01/niveau.
   Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
   XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
+- ÉTAPE G GAMBLER (12/12/2026, `heroes/gambler.py`, autorité SERVEUR) : `Market` (3 monnaies fictives Orcoin / Gobelium /
+  Draconex, marche aléatoire à régimes calme / hausse / baisse / folie + sauts de 10 à 35 %, pas de 0,5 s, graine de la
+  partie, frais 2 %) ; achat / vente par `hero_input {op 1|2, k, q}` (q = or dépensé, ou % détenu) ; le marché tourne même
+  héros mort. Sorts : dé (1-3 blesse, 4-6 soigne les soldats de TOUS les commandants autour, jamais mortel), tarot (1er
+  lancer pioche une carte, 2e la joue : Épée, Coupe, Pièce, Étoile, Soleil), duel de dés (sort « point » : clic sur le héros
+  d'un autre commandant, mise 100 or +15/niveau, une IA accepte, un humain a 15 s pour répondre), ultime niveau 6 « Quitte
+  ou double » (d12 contre le monstre aux PV les plus hauts à < 650 px ; écart x 10 % de ses PV max ; 12 le tue ; double 12 :
+  héros mort aussi). Nouveaux services du monde (sim.py) : `gold_of`, `spend_gold`, `troops_zone`, `strongest_monster`,
+  `hit_unit`, `unit_max_hp`, `hero_unit`, `notify` et `ask` / `answer_prompt` (messages privés `private_out` vidés par
+  main.py : `notice`, `prompt` ; réponse client `{"t":"prompt_answer","id","ok"}`). `on_cast` reçoit maintenant (x, y). Client :
+  `heroes/gambler.js` (panneau « Marchés » dépliable, courbes), notices dans le fil, boîte de demande. Vérifié : marché, achat,
+  dé, tarot dans le navigateur ; PAS vérifié : boîte de duel entre deux humains, visuel de l'ultime. Valeurs à régler en jouant.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

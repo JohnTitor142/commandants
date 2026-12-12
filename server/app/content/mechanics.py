@@ -3,8 +3,8 @@
 Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors du chemin vectorisé de sim.py) branché par
 `HeroDef.mechanic`. Elle reçoit des CROCHETS et ne touche au monde que par ses SERVICES (jamais de code spécial dans
 `sim.py`) :
-- `on_cast(world, owner, sp, play, level)` : un sort à brique `Play` vient d'être lancé (mana et recharge déjà
-  payés ; `sp` = le sort effectif, avec ses talents) ;
+- `on_cast(world, owner, sp, play, level, x, y)` : un sort à brique `Play` vient d'être lancé (mana et recharge
+  déjà payés ; `sp` = le sort effectif, avec ses talents ; (x, y) = point visé, ou la position du héros) ;
 - `on_input(world, owner, data)`      : message client `{"t": "hero_input", "data": {...}}` (entiers seulement) ;
 - `on_tick(world, owner, dt, alive)`  : chaque pas de simulation (`alive` : le héros est en vie et en ligne) ;
 - `on_death(world, owner)`            : le héros vient de mourir ;
@@ -32,7 +32,8 @@ class HeroMechanic:
     def __init__(self, hero: Hero) -> None:
         self.hero = hero
 
-    def on_cast(self, world: World, owner: int, sp: SpellDef, play: Play, level: int) -> None:
+    def on_cast(self, world: World, owner: int, sp: SpellDef, play: Play, level: int, x: float = 0.0,
+                y: float = 0.0) -> None:
         pass
 
     def on_input(self, world: World, owner: int, data: dict[str, int]) -> bool:
