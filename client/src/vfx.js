@@ -45,7 +45,7 @@ export const SPELL_ANIMS = {
   taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'holy/holy-heal',
   taiko_ultimate: 'impacts/shockwave-ring', taiko_shock: 'impacts/shockwave-ring',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
-  gambler_card: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'px/explosion-fire-64-a',
+  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'px/explosion-fire-64-a',
 };
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 

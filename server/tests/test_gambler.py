@@ -21,6 +21,7 @@ def gambler_world(x: float = 2400, y: float = 1600) -> World:
     put_hero(w, 0, x, y)
     w.heroes[0].mana = 999
     w.heroes[0].mechanic._setup(w, 0)
+    w.heroes[0].mechanic.delay = 0.0              # effets immédiats (le délai est testé à part)
     return w
 
 
@@ -324,3 +325,44 @@ def test_a_new_game_resets_the_market_but_not_the_choice():
     mech(w).on_input(w, 0, {"op": 1, "k": 0, "q": 100})
     w.restart()
     assert w.hero_pick[0] == "gambler" and sum(mech(w).units) == 0
+
+
+# ---- animation : l'effet tombe à la fin du lancer (3 s)
+def test_the_animation_delays_the_effect_and_announces_it():
+    w = gambler_world()
+    mech(w).delay = 3.0
+    ids = troops(w, 2, 2450, 1600)
+    top = KIND_STATS[SWORD, HP]
+    force_roll(mech(w), 1)
+    w.fx_out.clear()
+    assert w.cast(0, DICE) is not None
+    fx = [f for f in w.fx_out if f["spell"] == "gambler_roll"]
+    assert fx and fx[0]["roll"] == 1 and fx[0]["dur"] == 3.0 and fx[0]["delay"] == 3.0
+    assert all(w.hp[i] == pytest.approx(top) for i in ids)         # rien encore : le dé roule
+    run(w, 2.5)
+    assert all(w.hp[i] == pytest.approx(top) for i in ids)
+    run(w, 0.8)
+    assert all(w.hp[i] < top for i in ids)                         # le dé s'est arrêté
+
+
+def test_a_second_roll_while_the_first_rolls_is_refused_and_refunded():
+    w = gambler_world()
+    mech(w).delay = 3.0
+    force_roll(mech(w), 4, 5)
+    w.cast(0, DICE)
+    w.heroes[0].mana = mana = w.heroes[0].mana_max - 10
+    w.heroes[0].cooldowns[DICE] = 0
+    w.cast(0, DICE)
+    assert w.heroes[0].mana == mana and w.heroes[0].cooldowns[DICE] == 0
+
+
+def test_the_tarot_card_is_revealed_after_the_animation():
+    w = gambler_world()
+    mech(w).delay = 3.0
+    mech(w).rng = type("R", (), {"choice": staticmethod(lambda seq: "Pièce")})()
+    w.fx_out.clear()
+    w.cast(0, TAROT)
+    assert any(f["spell"] == "gambler_draw" and f["dur"] == 3.0 for f in w.fx_out)
+    assert mech(w).card is None                                    # pas de spoil : la carte est encore face cachée
+    run(w, 3.2)
+    assert mech(w).card == "Pièce"

@@ -123,28 +123,34 @@ export const MODE_LABEL = { damage: 'Roulement de guerre', gold: 'Tambour des ma
 export const MODE_COLOR = { damage: '#f87171', gold: '#facc15', morale: '#4ade80', ultimate: '#e879f9' };
 const NOTE_COLOR = ['#ef4444', '#38bdf8'];
 
-/** Dessine le tambour : notes qui défilent de droite à gauche vers la cible. `labels` = [touche don, touche ka]. */
+/** Dessine le tambour, TRANSLUCIDE, au milieu de l'écran du joueur : la cible est à gauche du canvas (x = CX, au centre de
+ * l'écran) et les notes arrivent de la DROITE. On joue sans quitter le combat des yeux. `labels` = [touche don, touche ka]. */
+export const CX = 92;
 export function drawTaiko(ctx, w, h, g, now, labels = ['J', 'K']) {
   ctx.clearRect(0, 0, w, h);
   const accent = MODE_COLOR[g.mode] ?? '#fcd34d';
-  ctx.fillStyle = 'rgba(14, 11, 8, 0.88)';
-  ctx.fillRect(0, 0, w, h);
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1, 1, w - 2, h - 2);
-  const cy = h * 0.52, cx = 92, r = 24, speed = (w - cx - 20) / APPROACH;           // px par seconde
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.fillRect(cx - 40, cy - 34, w - cx + 20, 68);
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  const cy = 40, cx = CX, r = 24, speed = (w - cx - 20) / APPROACH;                 // px par seconde
+  const lane = ctx.createLinearGradient(cx - 40, 0, w, 0);                          // voie de défilement qui s'estompe à droite
+  lane.addColorStop(0, 'rgba(255,255,255,0.16)');
+  lane.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = lane;
+  ctx.fillRect(cx - 40, cy - 32, w - cx + 40, 64);
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
   ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = accent;
+  ctx.globalAlpha = 0.6;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 1;
   for (let i = g.notes.length - 1; i >= 0; i--) {                                    // les plus proches de la cible par-dessus
     const n = g.notes[i];
     const dt = (g.noteMs(n) - now) / 1000;
     if (dt > APPROACH + 0.1 || dt < -0.5) continue;
     if (n.state === 1 || n.state === 2) continue;                                    // jouée : disparaît
     const x = cx + dt * speed;
-    ctx.globalAlpha = n.state === 3 ? Math.max(0, 0.45 + dt) : 1;
+    const edge = Math.min(1, Math.max(0, (w - 10 - x) / 80));                        // apparition en fondu sur le bord droit
+    ctx.globalAlpha = (n.state === 3 ? Math.max(0, 0.45 + dt) : 0.92) * edge;
     ctx.fillStyle = NOTE_COLOR[n.kind];
     ctx.beginPath(); ctx.arc(x, cy, n.kind ? r - 5 : r, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 3;
@@ -152,14 +158,18 @@ export function drawTaiko(ctx, w, h, g, now, labels = ['J', 'K']) {
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  ctx.font = 'bold 13px system-ui, sans-serif';
   ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.9)';
+  ctx.shadowBlur = 4;
+  ctx.font = 'bold 13px system-ui, sans-serif';
   ctx.fillStyle = accent;
-  const title = MODE_LABEL[g.mode] ?? 'Taiko';
-  ctx.fillText(title, 10, h - 33);                                                   // titre et aide en bas, le haut est pour les jugements
-  ctx.fillStyle = '#d6cfc0';
+  ctx.fillText(MODE_LABEL[g.mode] ?? 'Taiko', cx - r - 4, cy + 38);
+  ctx.fillStyle = '#e7e0d0';
   ctx.textAlign = 'right';
-  ctx.fillText(`Série ${g.combo} · meilleure ${g.best} · ${g.total.p} parfaits / ${g.notes.length}`, w - 10, 8);
+  ctx.fillText(`Série ${g.combo} · meilleure ${g.best} · ${g.total.p} parfaits / ${g.notes.length}`, w - 10, cy + 38);
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = '#c9c0ae';
+  ctx.fillText(`${labels[0]} = disque rouge (don) · ${labels[1]} = disque bleu (ka)`, w - 10, cy + 55);
   ctx.textAlign = 'left';
   const wait = (g.t0 - now) / 1000;
   if (wait > 0) {
@@ -167,20 +177,19 @@ export function drawTaiko(ctx, w, h, g, now, labels = ['J', 'K']) {
     ctx.fillStyle = '#fff';
     ctx.fillText(`Prêt… ${wait.toFixed(1)}`, cx + 60, cy - 12);
   }
-  if (g.flash && now - g.flash.at < 450) {
-    ctx.globalAlpha = 1 - (now - g.flash.at) / 450;
+  if (g.flash && now - g.flash.at < 450) {                                           // jugement au-dessus de la cible
+    const k = (now - g.flash.at) / 450;
+    ctx.globalAlpha = 1 - k;
     ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.fillStyle = g.flash.kind === 'perfect' ? '#fde047' : g.flash.kind === 'good' ? '#86efac' : '#f87171';
-    ctx.fillText(g.flash.text, cx - 36, 8 + 12 * ((now - g.flash.at) / 450));
+    ctx.textAlign = 'center';
+    ctx.fillText(g.flash.text, cx, cy - r - 30 - 10 * k);
+    ctx.textAlign = 'left';
     ctx.globalAlpha = 1;
   }
+  ctx.shadowBlur = 0;
   ctx.fillStyle = 'rgba(255,255,255,0.15)';                                           // barre de temps
-  ctx.fillRect(10, h - 14, w - 20, 5);
+  ctx.fillRect(cx - r - 4, h - 8, w - cx + r - 6, 4);
   ctx.fillStyle = accent;
-  ctx.fillRect(10, h - 14, (w - 20) * g.progress(now), 5);
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.fillStyle = '#a39a88';
-  ctx.textAlign = 'right';
-  ctx.fillText(`${labels[0]} = disque rouge (don) · ${labels[1]} = disque bleu (ka)`, w - 10, h - 32);
-  ctx.textAlign = 'left';
+  ctx.fillRect(cx - r - 4, h - 8, (w - cx + r - 6) * g.progress(now), 4);
 }

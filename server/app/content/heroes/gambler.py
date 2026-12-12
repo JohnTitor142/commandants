@@ -40,7 +40,8 @@ DICE_RADIUS = 220.0
 DICE_HEAL = (-0.30, -0.20, -0.10, 0.15, 0.30, 0.45)        # part des PV max, selon la face 1..6
 CARDS = ("Épée", "Coupe", "Pièce", "Étoile", "Soleil")
 CARD_RADIUS = 260.0
-TAROT_PICK_CD = 1.5         # s : de quoi jouer la carte aussitôt tirée
+ROLL_TIME = 3.0             # s : durée de l'animation (dé qui roule, carte qui se retourne) ; l'effet tombe à la fin
+TAROT_PICK_CD = 0.5         # s APRÈS la révélation de la carte : de quoi la jouer aussitôt
 STAKE = (100.0, 15.0)       # mise d'un duel (base, par niveau)
 DUEL_RANGE = 160.0          # px : on désigne un commandant en cliquant près de son héros
 ULT_RANGE = 650.0           # px : le plus gros monstre à cette distance est défié
@@ -91,6 +92,9 @@ class GamblerMechanic(HeroMechanic):
         self.card: str | None = None               # carte de tarot piochée, pas encore jouée
         self.rng: random.Random | None = None
         self.last = ""                             # dernier résultat de dé (affichage)
+        self.delay = ROLL_TIME                     # 0 : effets immédiats (tests)
+        self.pending: list[list] = []              # [secondes restantes, fonction] : effets en attente
+        self.busy = 0.0                            # s : une animation de dé / carte est en cours (pas de 2e lancer)
 
     # ---- hasard
     def _setup(self, world, owner: int) -> None:
@@ -108,6 +112,20 @@ class GamblerMechanic(HeroMechanic):
         self._setup(world, owner)
         assert self.market is not None
         self.market.tick(dt)
+        self.busy = max(0.0, self.busy - dt)
+        if self.pending:
+            due = [p for p in self.pending if (p.__setitem__(0, p[0] - dt) or p[0]) <= 0]
+            self.pending = [p for p in self.pending if p[0] > 0]
+            for _, fn in due:
+                fn()
+
+    def _later(self, fn) -> None:
+        """Applique `fn` à la fin de l'animation (tout de suite si le délai est nul)."""
+        if self.delay <= 0:
+            fn()
+        else:
+            self.pending.append([self.delay, fn])
+            self.busy = self.delay
 
     def on_input(self, world, owner: int, data: dict[str, int]) -> bool:
         self._setup(world, owner)
@@ -141,6 +159,11 @@ class GamblerMechanic(HeroMechanic):
         if pos is None:
             return
         slot = next((i for i, s in enumerate(self.hero.defn.spells) if s.id == sp.id), 0)
+        if self.busy > 0 and play.mode in ("dice", "tarot", "ultimate"):     # le dé roule encore : patience
+            self.hero.mana = min(self.hero.mana_max, self.hero.mana + sp.mana)
+            self.hero.cooldowns[slot] = 0.0
+            world.notify(owner, "Patience : le sort précédent n'est pas fini.")
+            return
         refund = False
         if play.mode == "dice":
             self._dice(world, owner, sp, play, pos)
@@ -172,20 +195,34 @@ class GamblerMechanic(HeroMechanic):
     def _dice(self, world, owner: int, sp: SpellDef, play: Play, pos) -> None:
         face = self.roll(6)
         frac = DICE_HEAL[face - 1] * play.power
-        n = world.troops_zone(pos[0], pos[1], sp.radius, frac)
-        self.last = f"Dé : {face}"
-        self._fx(world, owner, "gambler_roll", pos, sp.radius, roll=face, faces=6, good=face >= 4)
-        world.notify(owner, f"Dé : {face} - {'soigne' if face >= 4 else 'blesse'} {n} soldats.")
+        self._fx(world, owner, "gambler_roll", pos, sp.radius, roll=face, faces=6, good=face >= 4, dur=self.delay,
+                 delay=self.delay)
+
+        def land() -> None:
+            n = world.troops_zone(pos[0], pos[1], sp.radius, frac)
+            self.last = f"Dé : {face}"
+            world.notify(owner, f"Dé : {face} - {'soigne' if face >= 4 else 'blesse'} {n} soldats.")
+
+        self._later(land)
 
     def _tarot(self, world, owner: int, sp: SpellDef, play: Play, level: int, pos, slot: int) -> None:
         if self.card is None:                                 # 1er lancer : on pioche, le sort devient la carte
-            self.card = self.rng.choice(CARDS) if self.rng else CARDS[0]
-            self.hero.cooldowns[slot] = TAROT_PICK_CD
-            world.notify(owner, f"Tarot : {self.card}. Relancez le sort pour la jouer.")
+            drawn = self.rng.choice(CARDS) if self.rng else CARDS[0]
+            self.hero.cooldowns[slot] = self.delay + TAROT_PICK_CD
+            self._fx(world, owner, "gambler_draw", pos, 30.0, dur=self.delay, delay=self.delay)
+
+            def reveal() -> None:
+                self.card = drawn
+                world.notify(owner, f"Tarot : {drawn}. Relancez le sort pour la jouer.")
+
+            self._later(reveal)
             return
         card, self.card = self.card, None                     # 2e lancer : on joue la carte, recharge complète
         self.hero.cooldowns[slot] = sp.cooldown
-        p = play.power
+        self._fx(world, owner, "gambler_card", pos, CARD_RADIUS, card=card, dur=self.delay, delay=self.delay)
+        self._later(lambda: self._play_card(world, owner, card, play.power, level, pos))
+
+    def _play_card(self, world, owner: int, card: str, p: float, level: int, pos) -> None:
         if card == "Épée":
             world.zone_damage(owner, pos[0], pos[1], CARD_RADIUS, (160.0 + 20.0 * (level - 1)) * p)
         elif card == "Coupe":
@@ -196,7 +233,6 @@ class GamblerMechanic(HeroMechanic):
             self.hero.mana = min(self.hero.mana_max, self.hero.mana + 70.0 * p)
         elif card == "Soleil":
             world.rally_zone(owner, pos[0], pos[1], CARD_RADIUS, 30.0 * p)
-        self._fx(world, owner, "gambler_card", pos, CARD_RADIUS, card=card)
 
     def _duel(self, world, owner: int, sp: SpellDef, play: Play, level: int, x: float, y: float) -> bool:
         """Défie l'autre commandant dont le héros est le plus proche du point visé. False : personne à défier."""
@@ -216,16 +252,24 @@ class GamblerMechanic(HeroMechanic):
                 world.notify(owner, "Duel annulé : pas assez d'or.")
                 return
             a, b = self.roll(6), self.roll(6)
-            winner = owner if a > b else target if b > a else None
-            if winner is None:
-                msg = f"Duel : {a} contre {b}, égalité, personne ne paie."
-            else:
-                loser = target if winner == owner else owner
-                world.spend_gold(loser, amount)
-                world.grant_gold(winner, amount)
-                msg = f"Duel : {a} contre {b}, {world.human_name(winner)} gagne {round(amount)} or."
-            for o in (owner, target):
-                world.notify(o, msg)
+            if (pos := world.hero_position(owner)) is not None:      # les deux joueurs voient rouler les dés
+                self._fx(world, owner, "gambler_roll", pos, 40.0, roll=a, faces=6, foe=b, foe_owner=target, good=a >= b,
+                         dur=self.delay, delay=self.delay)
+
+            def land() -> None:
+                winner = owner if a > b else target if b > a else None
+                if winner is None:
+                    msg = f"Duel : {a} contre {b}, égalité, personne ne paie."
+                else:
+                    loser = target if winner == owner else owner
+                    pay = min(amount, world.gold_of(loser))
+                    world.spend_gold(loser, pay)
+                    world.grant_gold(winner, pay)
+                    msg = f"Duel : {a} contre {b}, {world.human_name(winner)} gagne {round(pay)} or."
+                for o in (owner, target):
+                    world.notify(o, msg)
+
+            self._later(land)
 
         world.ask(owner, target, "duel", f"{world.human_name(owner)} vous défie aux dés (mise {round(stake)} or).",
                   resolve)
@@ -238,16 +282,25 @@ class GamblerMechanic(HeroMechanic):
         a, b = self.roll(12), self.roll(12)
         mx, my = float(world.x[m]), float(world.y[m])
         base, per_level = ULT_DAMAGE
-        if a == 12:
-            world.hit_unit(owner, m, KILL)
-        else:
-            world.hit_unit(owner, m, max(0, a - b) * (base + per_level * (level - 1)) * play.power
-                           * world.unit_max_hp(m))
-        if b == 12 and (hu := world.hero_unit(owner)) >= 0:   # le monstre fait 12 aussi : le héros tombe avec lui
-            world.hit_unit(owner, hu, KILL)
-        self.last = f"Défi : {a} contre {b}"
-        self._fx(world, owner, "gambler_roll", (mx, my), 60.0, roll=a, faces=12, foe=b, good=a >= b)
-        world.notify(owner, f"Quitte ou double ! Vous : {a}. Lui : {b}.")
+        self._fx(world, owner, "gambler_roll", (mx, my), 60.0, roll=a, faces=12, foe=b, good=a >= b, dur=self.delay,
+                 delay=self.delay)
+
+        def land() -> None:
+            target = m
+            if self.delay > 0 and (target := world.strongest_monster(mx, my, 120.0)) is None:
+                world.notify(owner, "Le monstre défié a disparu.")
+                return
+            if a == 12:
+                world.hit_unit(owner, target, KILL)
+            else:
+                world.hit_unit(owner, target, max(0, a - b) * (base + per_level * (level - 1)) * play.power
+                               * world.unit_max_hp(target))
+            if b == 12 and (hu := world.hero_unit(owner)) >= 0:   # le monstre fait 12 aussi : le héros tombe avec lui
+                world.hit_unit(owner, hu, KILL)
+            self.last = f"Défi : {a} contre {b}"
+            world.notify(owner, f"Quitte ou double ! Vous : {a}. Lui : {b}.")
+
+        self._later(land)
         return True
 
 

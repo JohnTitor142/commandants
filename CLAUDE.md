@@ -227,6 +227,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   droite inversées par rapport à Arthax : `rowMap`), Gambler = Zhinja (6 x 9 cases, écharpe rouge repeinte). Types client 19 / 20
   = `ALIAS` vers `KINDS[13]` / `KINDS[14]`. Vérifié : planche composée et orientations (test de pixels + rendu de l'atlas) ;
   PAS vérifié en partie (le volet du navigateur bridait l'affichage : 1 image/s).
+- ANIMATIONS DU GAMBLER ET TAMBOUR CENTRÉ (12/12/2026) : le serveur tire le résultat tout de suite mais n'APPLIQUE l'effet qu'au bout de
+  `ROLL_TIME` = 3 s (`GamblerMechanic._later` / `pending`, `delay` = 0 dans les tests ; `busy` : pas de 2e dé / carte pendant le
+  lancer, sort remboursé) ; le tarot ne révèle la carte (`mech.card`) qu'à la fin. `fx` `gambler_roll` (`roll`, `faces`, `foe`, `foe_owner`,
+  `dur`), `gambler_draw` (carte piochée, face cachée pour les autres), `gambler_card` (carte jouée, `card`). Client : `heroes/gamblerfx.js`
+  (pose pure testée + dessin canvas) sur le canvas plein écran `#gfx` : petit lancer au-dessus du héros pour tous, GRAND lancer au milieu
+  de l'écran du lanceur (et de l'adversaire d'un duel : deux dés, « Vous gagnez ! »). Taiko : le tambour est TRANSLUCIDE, la cible au centre
+  de l'écran de jeu (CSS `#taiko`), notes qui arrivent de la droite. Vérifié : tests, rendu statique des dés / cartes / tambour dans le
+  navigateur ; PAS vérifié en partie (volet bridé à 1 image/s) : placement réel, durée ressentie, tambour au centre.
 - HÉROS : STATS, XP, NIVEAUX (étape H3, 12/12/2026) : `app/content/stats.py` (pur, testé : `tests/test_stats.py`) :
   `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
   critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,

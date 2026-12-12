@@ -158,9 +158,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .hero b { font-size: 14px; }
 .hero .role { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
 .hero small { color: var(--dim); font-size: 11px; }
-#taiko { position: fixed; left: 50%; transform: translateX(-50%); top: calc(var(--top-h) + 8px); z-index: 6; width: 640px;
-  height: 126px; max-width: 96vw; pointer-events: none; border-radius: 6px; }
+/* Tambour : translucide, la cible au CENTRE de l'écran de jeu (entre les barres) et les notes qui arrivent de la droite */
+#taiko { position: fixed; left: calc(50% - 92px); top: calc(var(--top-h) + (100vh - var(--top-h) - var(--bottom-h)) / 2 - 40px);
+  z-index: 6; width: min(calc(50vw + 92px), 780px); height: 112px; pointer-events: none; }
 #taiko[hidden] { display: none; }
+#gfx { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 5; pointer-events: none; }
 .lobby { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 0; font-size: 12px; }
 .lobby > div { padding: 5px 6px; border: 1px solid #2e281f; border-radius: 4px; text-align: center; }
 .lobby > div.me { border-color: var(--edge-hi); }

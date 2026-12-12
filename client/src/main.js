@@ -8,6 +8,7 @@ import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
+import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
@@ -139,6 +140,7 @@ function updateGroups() {
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
 let aiming = null;        // numéro du sort en visée, ou null
+const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
@@ -534,6 +536,7 @@ const net = connect({
     }
     else if (msg.t === 'prompt') showPrompt(msg);
     else if (msg.t === 'fx') {
+      if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
       vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { anim: vfx.spellAnim(msg.spell), size: 2 * (msg.r || 40), delay: msg.delay || 0 });
       vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
@@ -1474,6 +1477,7 @@ app.ticker.add((ticker) => {
   }
   drawHeroBars();
   drawSpells(now);
+  drawGambler(now);
   sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
 });
 
@@ -1608,6 +1612,9 @@ function updateTaiko(now) {
   if (msg) net.send(msg);
   const show = taiko.active && menuEl.hidden && me !== null;
   taikoCv.hidden = !show;
+  if (show && (taikoCv.width !== taikoCv.clientWidth || taikoCv.height !== taikoCv.clientHeight) && taikoCv.clientWidth) {
+    taikoCv.width = taikoCv.clientWidth; taikoCv.height = taikoCv.clientHeight;      // 1 px de canvas = 1 px d'écran
+  }
   if (show) drawTaiko(taikoCtx, taikoCv.width, taikoCv.height, taiko, now,
     [binds.taiko1?.[0], binds.taiko2?.[0]].map((c) => (c ? keyLabel(c, layout) : '—')));
 }
@@ -1707,6 +1714,33 @@ function drawSpells(now) {
     if (f.spell === 'smite') orders.rect(f.x - 6, f.y - 400 * (1 - k), 12, 400 * (1 - k)).fill({ color, alpha: 1 - k });
     orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
       .stroke({ width: 3 / z, color, alpha: 1 - k });
+  }
+}
+
+// Dés et cartes du Gambler : canvas 2D plein écran PAR-DESSUS le jeu. Petit lancer au-dessus du héros (tout le monde le voit),
+// grand lancer au milieu de l'écran pour les joueurs concernés (lanceur ; adversaire d'un duel).
+const gfxCv = document.getElementById('gfx');
+const gfxCtx = gfxCv.getContext('2d');
+let gfxDirty = false;
+function drawGambler(now) {
+  for (let i = gamblerFx.length - 1; i >= 0; i--) if (isOver(gamblerFx[i], now)) gamblerFx.splice(i, 1);
+  if (!gamblerFx.length && !gfxDirty) return;
+  if (gfxCv.width !== innerWidth || gfxCv.height !== innerHeight) { gfxCv.width = innerWidth; gfxCv.height = innerHeight; }
+  gfxCtx.clearRect(0, 0, gfxCv.width, gfxCv.height);
+  gfxDirty = gamblerFx.length > 0;
+  const cs = getComputedStyle(document.documentElement);
+  const topH = parseFloat(cs.getPropertyValue('--top-h')) || 44;
+  const botH = parseFloat(cs.getPropertyValue('--bottom-h')) || 150;
+  const cx = innerWidth / 2;
+  const cy = (topH + innerHeight - botH) / 2;
+  const faceCard = mine?.hero?.mech?.card ?? null;
+  for (const fx of gamblerFx) {
+    const p = heroAt[fx.owner] ?? [fx.x, fx.y];
+    const sx = p[0] * cam.z + cam.x;
+    const sy = p[1] * cam.z + cam.y;
+    drawFx(gfxCtx, fx, now, sx, sy - 70 - 40 * Math.min(cam.z, 2), 30, { faceCard: fx.owner === me ? faceCard : null });
+    if (fx.owner === me) drawFx(gfxCtx, fx, now, cx, cy, 84, { big: true, faceCard });
+    else if (fx.foeOwner === me) drawFx(gfxCtx, { ...fx, roll: fx.foe, foe: fx.roll }, now, cx, cy, 84, { big: true, you: true });
   }
 }
 
