@@ -186,8 +186,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   multiplicateurs du régiment sur `u_atk` / `u_taken` / `u_speed` de ses soldats (les héros gardent les leurs) et sur la
   vitesse de marche du bloc ; ne coûte rien sans effet en cours. Recharges dans `me.abil` ({régiment: [4 recharges, effet]}),
   catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
-  décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. Pas fait : l'IA n'utilise
-  aucune compétence, pas d'effet visuel sur le terrain (halo), sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
+  décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. L'IA les utilise
+  (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px, « Serrez les rangs » sous 50 % du moral ; banc 5,6 ms/pas).
+  Pas fait : pas d'effet visuel sur le terrain (halo), sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,
