@@ -13,6 +13,7 @@ TABLEAU (x, y, pv…) et chaque règle s'applique à tout le tableau en une opé
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass, replace
 
@@ -146,8 +147,8 @@ MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
 # morts (ou arrivés au QG). Pause entre deux vagues ; à la fin (QG tombé ou dernière vague tenue), écran de fin
 # puis nouvelle partie.
 WAVES = 20
-WAVE_BASE = 250                # monstres de la vague 1
-WAVE_GROWTH = 150              # monstres en plus à chaque vague
+WAVE_BASE = int(os.environ.get("WAVE_BASE", 250))                # monstres de la vague 1
+WAVE_GROWTH = int(os.environ.get("WAVE_GROWTH", 150))              # monstres en plus à chaque vague
 WAVE_BURST = 100               # monstres lâchés toutes les 0,5 s pendant la vague
 FIRST_PAUSE = 20.0             # s avant la vague 1 (le temps de s'installer)
 WAVE_PAUSE = 15.0              # s entre deux vagues

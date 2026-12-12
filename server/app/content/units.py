@@ -11,6 +11,7 @@ régiment d'un seul homme, sans prix, immunisé au moral).
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -100,12 +101,26 @@ HERO_KIND = KIND_INDEX["hero"]         # type du héros (12) : un régiment d'un
 SPEED, HP, DPS, REACH, FLY = range(5)
 
 
+# Force des monstres (réglage de difficulté, 12/12/2026) : PV et dégâts des monstres, boss compris. Les variables
+# d'environnement servent au banc (tools.bench) pour chercher la bonne valeur sans toucher au code.
+MONSTER_HP_MULT = float(os.environ.get("MONSTER_HP_MULT", 1.0))
+MONSTER_DPS_MULT = float(os.environ.get("MONSTER_DPS_MULT", 1.0))
+
+
+def _hp(u: UnitDef) -> float:
+    return u.hp * _power(u) * (MONSTER_HP_MULT if u.role == "monster" else 1.0)
+
+
+def _dps(u: UnitDef) -> float:
+    return u.dps * _power(u) * (MONSTER_DPS_MULT if u.role == "monster" else 1.0)
+
+
 def _power(u: UnitDef) -> float:
     """Multiplicateur de PV et de dégâts d'un soldat dont le régiment compte moins que STD_SIZE (troupes seulement)."""
     return 1.0 if u.role in ("monster", "hero") else STD_SIZE / u.size
 
 
-KIND_STATS = np.array([[u.speed, u.hp * _power(u), u.dps * _power(u), u.reach, float(u.fly)] for u in UNITS],
+KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u in UNITS],
                       dtype=np.float64)
 KIND_ABILITIES = [TROOP_ABILITIES.get(u.id, ()) for u in UNITS]     # compétences par type (content/abilities.py)
 KIND_SIZE = np.array([u.size for u in UNITS], dtype=np.int64)     # soldats d'un régiment complet, par type
