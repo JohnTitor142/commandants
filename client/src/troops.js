@@ -27,3 +27,14 @@ export function slotView(def, abil, ids, slot, elapsed) {
   }
   return { ready, total: ids.length, cd: cd === Infinity ? 0 : cd, active };
 }
+
+// Couleur du halo d'un effet de compétence en cours, lue dans game.buffs[régiment] = [x attaque, x dégâts reçus,
+// x vitesse] : défense > attaque > vitesse (Fureur, qui attaque plus et subit plus, est rouge). null = pas d'effet.
+export function buffColor(mul) {
+  if (!mul) return null;
+  const [atk, taken, speed] = mul;
+  if (atk > 1) return '#ef4444';
+  if (taken < 1) return '#60a5fa';
+  if (speed > 1) return '#facc15';
+  return null;
+}

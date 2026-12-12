@@ -188,7 +188,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
   décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. L'IA les utilise
   (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px, « Serrez les rangs » sous 50 % du moral ; banc 5,6 ms/pas).
-  Pas fait : pas d'effet visuel sur le terrain (halo), sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
+  Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
+  `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,

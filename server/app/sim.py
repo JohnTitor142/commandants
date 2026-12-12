@@ -1874,7 +1874,13 @@ class World:
                 "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
-                "heroes": self.heroes_state(), "map": self.map.id}
+                "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state()}
+
+    def buffs_state(self) -> dict:
+        """Effets de compétence en cours, visibles de tous (halo) : {id de régiment: [x attaque, x dégâts reçus,
+        x vitesse]} ; un régiment sans effet temporaire n'y figure pas."""
+        return {int(r): [float(v) for v in self.reg_mul[r]]
+                for r in np.flatnonzero((self.reg_buff > 0) & (self.reg_state != REG_EMPTY))}
 
     def heroes_state(self) -> list[dict]:
         """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son

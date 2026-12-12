@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defsFor, slotView } from '../src/troops.js';
+import { buffColor, defsFor, slotView } from '../src/troops.js';
 
 const rempart = { id: 'bulwark', name: 'Rempart', duration: 8, cooldown: 40 };
 const rangs = { id: 'close_ranks', name: 'Serrez les rangs', duration: 0, cooldown: 45 };
@@ -28,4 +28,13 @@ test('un effet en cours empêche une autre compétence à durée, pas « Serrez 
   assert.equal(v.ready, 0);
   assert.equal(slotView(rempart, abil, [3], 0, 7).active, false, 'l\'effet est fini');
   assert.equal(slotView(rangs, abil, [3], 1, 0).ready, 1);
+});
+
+test('couleur du halo : attaque rouge, défense bleue, vitesse jaune, rien sans effet', () => {
+  assert.equal(buffColor(undefined), null);
+  assert.equal(buffColor([1, 1, 1]), null);
+  assert.equal(buffColor([1.6, 1.3, 1]), '#ef4444', 'Fureur : rouge malgré les dégâts reçus');
+  assert.equal(buffColor([1, 0.5, 1]), '#60a5fa');
+  assert.equal(buffColor([1, 0.35, 0.5]), '#60a5fa', 'Mur de boucliers : bleu malgré la lenteur');
+  assert.equal(buffColor([1, 1, 1.6]), '#facc15');
 });

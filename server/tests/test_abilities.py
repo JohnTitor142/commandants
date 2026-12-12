@@ -172,3 +172,14 @@ def test_ai_uses_abilities_only_when_monsters_are_close():
     w._ai_abilities(w.reg_state == REG_LINE)
     assert w.reg_cd[r, 0] > 0 and w.reg_buff[r] > 0             # Rempart lancé
     assert w.reg_cd[r, 1] > 0                                   # Serrez les rangs aussi (moral bas)
+
+
+def test_active_effects_are_public_in_the_game_state():
+    w = world()
+    assert w.game_state()["buffs"] == {}
+    r = reg_of(w, SWORD)
+    w.use_ability(0, [r], 0)
+    assert w.game_state()["buffs"] == {r: [1.0, 0.5, 1.0]}
+    w.use_ability(0, [reg_of(w, SWORD, 0)], 1)                 # instantané : pas de halo
+    run(w, 9)
+    assert w.game_state()["buffs"] == {}

@@ -17,7 +17,7 @@ import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
-import { defsFor, slotView } from './troops.js';
+import { buffColor, defsFor, slotView } from './troops.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
@@ -1115,6 +1115,12 @@ function drawMarks(t) {
       if (sel) marks.fill({ color: '#ffffff', alpha: 0.12 }).stroke({ width: lw * 1.5, color: '#ffffff' });
       else if (mine) marks.stroke({ width: lw, color, alpha: 0.9 });
       else marks.stroke({ width: lw * 0.6, color, alpha: 0.35 });
+      // Halo d'une compétence en cours (visible de tous) : contour épais qui pulse, voile léger
+      const halo = buffColor(game?.buffs?.[r.id]);
+      if (halo) {
+        poly(marks, footprint(r, sp, 6));
+        marks.fill({ color: halo, alpha: 0.1 }).stroke({ width: lw * 2.5, color: halo, alpha: 0.55 + 0.3 * Math.sin(t * 6) });
+      }
     }
     // Drapeau planté devant le régiment + barre de moral (taille constante à l'écran)
     const fx = r.cx + Math.cos(r.face) * 14;
