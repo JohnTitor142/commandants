@@ -155,12 +155,28 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   un portrait ; Maj+clic = retirer, Ctrl+clic = ne garder que lui) ; Ctrl+clic sur la carte = tous mes régiments
   du même type. Carte de commandes : cases Z X C V (actions `ability1..4`, places physiques) dans l'en-tête
   « Ordres », grisées tant qu'aucun type n'a de compétence (H6). Barre du bas : 150 px.
-- SALON (étape H1, 12/12/2026) : phase `lobby` avant chaque partie (`Settings(lobby=True)`, variable `LOBBY`, 1 par
-  défaut ; 0 dans les tests sauf `tests/test_lobby.py`) : rien ne bouge ; message `{"t":"ready","ready"}` ;
-  `game` envoie `ready` (commandants prêts) et `go` (compte à rebours). Départ : tous les joueurs assis prêts +
-  3 s, ou 90 s au plus, ou 10 s sans joueur assis. Retour au salon après l'écran de fin. On rejoint toujours une
-  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : cartes sous les
-  factions (étape H6).
+- SESSION DE JEU (17/12/2026, remplace le salon à minuterie de H1) : phase `lobby` avant chaque partie (`Settings(lobby=True)`,
+  variable `LOBBY`, 1 par défaut ; 0 dans les tests sauf `tests/test_lobby.py`). Le salon n'a AUCUNE minuterie : rien ne
+  bouge, on y choisit faction, héros et carte. Message `{"t":"session","action":"start"|"stop"|"restart"}` (un joueur
+  assis suffit) : `World.start_game` (salon -> partie, pause de 20 s avant la vague 1), `stop_game` (partie en cours ou
+  terminée -> `restart()` = retour au salon, mêmes joueurs, factions, héros, carte), `restart_game` (partie neuve tout de
+  suite). L'écran de fin (victoire / défaite) ATTEND le choix « Rejouer » / « Retour au salon » (sans salon : relance
+  automatique après `END_PAUSE`, pour les tests et le banc). Faction, héros et carte ne se changent qu'au salon
+  (`World.picks_open()`) ; un joueur qui arrive en cours de partie prend la faction et le héros de l'IA qu'il remplace.
+  Partie abandonnée (plus aucun joueur assis pendant `EMPTY_RESET` = 30 s) : retour au salon, pour que le suivant ne
+  tombe pas au milieu d'une vague. `game` n'envoie plus `ready` / `go`. Client : bouton « Commencer la partie » (menu et
+  bandeau), « Recommencer » / « Arrêter la partie » (menu, avec confirmation), « Rejouer » / « Retour au salon » (bandeau de
+  fin) ; les cartes de faction et de héros ne s'affichent qu'au salon.
+- EFFECTIFS VARIABLES (17/12/2026) : `UnitDef.size` = soldats d'un régiment complet : 40 par défaut ; cavaliers et mages 15 ;
+  gardiens et arquebusiers 30 (valeurs à régler dans `content/units.py`). Pour garder la force du régiment, PV et dégâts
+  de chaque soldat sont multipliés par 40 / size (`KIND_STATS`), la perte de moral par mort aussi, le prix d'un soldat
+  de renfort = prix du régiment / effectif. `World.reg_cap` = effectif du régiment (40 pour un MIXTE, qui se forme avec
+  plusieurs types au dépôt ; un seul type au dépôt = régiment pur à l'effectif de ce type) ; `hello.reg_sizes` ;
+  client `regCap(r)` dans main.js. Tests : `test_sim.py` (effectifs, renforts, formation).
+- SIGLES (17/12/2026, début de HEROES_DESIGN § 10) : pastille de taille constante à l'écran à la couleur du commandant au-dessus
+  du drapeau de chaque régiment (`drawSigil` dans main.js : épée, lance, arc, étoile, chevrons, bouclier, hache, arquebuse,
+  losange = mixte) ; héros : sprite ~3 fois plus grand (`KIND_SCALE[12]` = 3.4), anneau à la couleur du commandant sous les
+  pieds et losange de taille constante au-dessus de la barre de vie. Pas encore : jauge de moral sous l'icône, clic sur l'icône.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,

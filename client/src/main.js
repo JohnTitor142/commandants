@@ -560,11 +560,10 @@ function updateMenu() {
   const lobby = game?.phase === 'lobby';
   document.getElementById('play').hidden = inGame;
   document.getElementById('resume').hidden = !inGame;
-  const readyBtn = document.getElementById('ready');
-  const iAmReady = inGame && (game?.ready || []).includes(me);
-  readyBtn.hidden = !(inGame && lobby);
-  readyBtn.classList.toggle('on', iAmReady);
-  readyBtn.textContent = iAmReady ? 'Prêt ✔ (annuler)' : 'Prêt !';
+  const running = inGame && !!game && !lobby;                    // partie lancée (en cours ou terminée)
+  document.getElementById('start').hidden = !(inGame && lobby);
+  document.getElementById('restart').hidden = !running;
+  document.getElementById('stop').hidden = !running;
   document.getElementById('resume').textContent = lobby ? 'Voir la carte' : 'Reprendre';
   renderLobby();
   document.getElementById('leave').hidden = !inGame;
@@ -572,9 +571,9 @@ function updateMenu() {
   document.getElementById('play').disabled = !info || (!inGame && free === 0);
   const g = game;
   const what = !g ? 'Connexion à la partie…'
-    : g.phase === 'lobby' ? (g.go !== null && g.go < 3
-      ? `Salon : tout le monde est prêt, départ dans ${Math.ceil(g.go)} s`
-      : `Salon : choisissez votre faction et votre héros puis « Prêt ». Départ quand tous les joueurs sont prêts (au plus ${Math.ceil(g.timer)} s)`)
+    : g.phase === 'lobby' ? (inGame
+      ? 'Salon : choisissez votre faction, votre héros et la carte, puis « Commencer la partie »'
+      : 'Salon : cliquez sur « Rejoindre la partie » pour prendre un commandant')
       : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
       : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
         : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
@@ -596,6 +595,7 @@ const FACTION_HINT = {
 };
 function buildFactions() {
   const el = document.getElementById('factions');
+  el.hidden = game?.phase !== 'lobby';                 // la faction se choisit au salon, pas en cours de partie
   if (!info?.factions || el.childElementCount) return;
   for (const [f, roster] of Object.entries(info.factions)) {
     const b = document.createElement('button');
@@ -607,19 +607,19 @@ function buildFactions() {
     b.addEventListener('click', () => {
       myFaction = f;
       localStorage.setItem('commandants.faction', f);
-      if (me !== null) net.send({ t: 'faction', faction: f });     // en jeu : les casernes changent tout de suite
+      if (me !== null) net.send({ t: 'faction', faction: f });     // le serveur n'accepte qu'au salon
       updateMenu();
     });
     el.append(b);
   }
 }
-// Choix du héros (étape H6) : une carte par héros du catalogue ; possible au salon ou avant la 1re vague seulement
+// Choix du héros (étape H6) : une carte par héros du catalogue ; au salon seulement (session de jeu)
 function heroChoiceOpen() {
-  return game?.phase === 'lobby' || (game?.phase === 'pause' && game?.wave === 0);
+  return game?.phase === 'lobby';
 }
 function buildHeroes() {
   const el = document.getElementById('heroes');
-  el.hidden = !info?.heroes?.length || (me !== null && !heroChoiceOpen());
+  el.hidden = !info?.heroes?.length || !heroChoiceOpen();
   if (el.hidden) return;
   if (!el.childElementCount) {
     for (const h of info.heroes) {
@@ -645,20 +645,26 @@ function buildHeroes() {
   }
 }
 document.getElementById('play').addEventListener('click', () => joinGame());
-document.getElementById('ready').addEventListener('click', () => {
-  net.send({ t: 'ready', ready: !(game?.ready || []).includes(me) });
-});
+// Session de jeu : commencer (salon), arrêter (retour au salon) ou recommencer une partie neuve
+function sessionAction(action) {
+  if (me === null) return;
+  if (action === 'stop' && game?.phase !== 'won' && game?.phase !== 'lost'
+    && !confirm('Arrêter la partie en cours ? Tout le monde retourne au salon.')) return;
+  if (action === 'restart' && game?.phase !== 'won' && game?.phase !== 'lost'
+    && !confirm('Recommencer une partie neuve ? La partie en cours est perdue.')) return;
+  net.send({ t: 'session', action });
+  if (action === 'restart') showMenu(false);              // la partie neuve démarre : place au jeu
+}
+for (const a of ['start', 'stop', 'restart']) document.getElementById(a).addEventListener('click', () => sessionAction(a));
 // Salon (étape H1) : les 4 commandants, joueur ou IA, et qui est prêt
 function renderLobby() {
   const el = document.getElementById('lobby');
   el.hidden = game?.phase !== 'lobby';
   renderMapChoice(!el.hidden);
   if (el.hidden) return;
-  const ready = new Set(game.ready || []);
   el.innerHTML = [0, 1, 2, 3].map((o) => {
     const who = players[o] ? escape(players[o]) : 'IA';
-    const st = !players[o] ? '<span class="wait">IA</span>' : ready.has(o) ? '<span class="ok">✔ prêt</span>'
-      : '<span class="wait">choisit…</span>';
+    const st = !players[o] ? '<span class="wait">IA</span>' : '<span class="ok">joueur</span>';
     return `<div class="${o === me ? 'me' : ''}"><b style="color:${OWNER_COLORS[o]}">${OWNER_NAMES[o]}</b><br>${who}
       · ${FACTION_NAMES[factions[o]] || ''}<br>${st}</div>`;
   }).join('');
@@ -738,7 +744,7 @@ function buildEco() {
     const b = document.createElement('button');
     b.className = 'card';
     b.dataset.kind = k;
-    b.title = `Recruter un régiment de ${info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`;
+    b.title = `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`;
     b.append(unitIcon(k));
     b.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[k]}</span><span class="cost">${info.costs[k]}</span><span class="q"></span>`);
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
@@ -797,17 +803,20 @@ function updateEco() {
 const fmt = (v) => String(v).replace('.', ',');
 
 // Régiments choisis qu'on peut compléter (en ligne, à qui il manque des soldats) et prix total
+// Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;
+// un régiment MIXTE (type 255) compte toujours 40
+const regCap = (r) => (r.kind === 255 ? info.reg_size : info.reg_sizes?.[r.kind] ?? info.reg_size);
 function reinforceTargets() {
   if (!state) return [];
   return [...selected].map((i) => state.regById[i]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE
-    && !r.hero && info.reg_size - r.alive - r.pool > 0);
+    && !r.hero && regCap(r) - r.alive - r.pool > 0);
 }
 function updateReinforce() {
   const b = document.getElementById('reinforce');
   if (!b || !info) return;
   const regs = reinforceTargets();
-  const cost = regs.reduce((a, r) => a + ((info.reg_size - r.alive - r.pool) * info.costs[r.kind === 255 ? 0 : r.kind]) / info.reg_size, 0);
-  const n = regs.reduce((a, r) => a + info.reg_size - r.alive - r.pool, 0);
+  const cost = regs.reduce((a, r) => a + ((regCap(r) - r.alive - r.pool) * info.costs[r.kind === 255 ? 0 : r.kind]) / regCap(r), 0);
+  const n = regs.reduce((a, r) => a + regCap(r) - r.alive - r.pool, 0);
   b.textContent = n ? `Compléter : ${n} soldats · ${Math.ceil(cost)}` : 'Compléter (choisir des régiments entamés)';
   b.disabled = !n || !mine || mine.gold < 1;
 }
@@ -862,11 +871,12 @@ function updateGame() {
   const g = game;
   gameSounds(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
+  if (!wasLobby && g.phase === 'lobby' && me !== null) showMenu(true);   // partie arrêtée : retour au salon
   wasLobby = g.phase === 'lobby';
   if (!menuEl.hidden) updateMenu();
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
-  const what = g.phase === 'lobby' ? `<b>Salon</b> · ${(g.ready || []).length} prêt${(g.ready || []).length > 1 ? 's' : ''} · départ au plus tard dans ${Math.ceil(g.timer)} s`
+  const what = g.phase === 'lobby' ? '<b>Salon</b> · la partie n\'a pas commencé'
     : g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres`
     : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
@@ -874,23 +884,28 @@ function updateGame() {
   renderFeed();
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
     <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
+  let html = null;                               // le bandeau n'est réécrit que s'il change (un clic sur un bouton aboutit)
   if (g.phase === 'lobby') {
-    banner.innerHTML = `<h2>Salon</h2>${g.go !== null && g.go < 3 ? `Départ dans <b>${Math.ceil(g.go)} s</b>`
-      : 'En attente des joueurs'}<br><small>Échap : menu (faction, « Prêt »)</small>`;
-    banner.hidden = false;
+    html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Menu (Échap) : « Rejoindre la partie »</small>'
+      : '<h2>Salon</h2><button data-session="start" class="primary">Commencer la partie</button><br><small>Échap : menu (faction, héros, carte)</small>';
   } else if (g.phase === 'pause') {
     const [name, count] = g.next;
-    banner.innerHTML = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
+    html = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
       ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;
-    banner.hidden = false;
   } else if (g.phase === 'won' || g.phase === 'lost') {
-    banner.innerHTML = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
+    html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
       ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
-      <small>${g.kills} monstres tués · ${g.lost} régiments perdus · ${g.leaks} monstres au QG<br>
-      Nouvelle partie dans ${Math.ceil(g.timer)} s</small>`;
-    banner.hidden = false;
-  } else banner.hidden = true;
+      <small>${g.kills} monstres tués · ${g.lost} régiments perdus · ${g.leaks} monstres au QG</small>
+      ${me === null ? '' : `<div class="banner-actions"><button data-session="restart" class="primary">Rejouer</button>
+      <button data-session="stop">Retour au salon</button></div>`}`;
+  }
+  banner.hidden = html === null;
+  if (html !== null && banner.dataset.html !== html) { banner.innerHTML = html; banner.dataset.html = html; }
 }
+banner.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-session]')?.dataset.session;
+  if (a) sessionAction(a);
+});
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 // Tendance du moral : comparaison avec la valeur d'il y a ~1 s (affichage seulement)
@@ -982,9 +997,9 @@ function renderSelection() {
     const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
     const m = Math.max(0, Math.min(100, r.morale));
     const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
-    return `<div class="reg${mixedSel && r.kind !== activeSub ? ' off' : ''}"><span class="who">${name} · ${r.alive}/${info.reg_size}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
+    return `<div class="reg${mixedSel && r.kind !== activeSub ? ' off' : ''}"><span class="who">${name} · ${r.alive}/${regCap(r)}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
       <span class="small">moral ${r.morale}${trend(r)}</span>
-      <div class="meter"><i style="width:${(100 * r.alive / info.reg_size).toFixed(0)}%;background:#93c5fd"></i></div>
+      <div class="meter"><i style="width:${(100 * r.alive / regCap(r)).toFixed(0)}%;background:#93c5fd"></i></div>
       <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
   }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
   renderAbilities(subs);
@@ -1075,6 +1090,7 @@ function drawMarks(t) {
       marks.rect(fx - w / 2, fy + 3 * s, w, 4 * s).fill('#111111');
       const m = r.morale / 100;
       marks.rect(fx - w / 2, fy + 3 * s, w * m, 4 * s).fill(m > 0.5 ? '#4ade80' : m > 0.25 ? '#facc15' : '#ef4444');
+      drawSigil(marks, fx, fy - 36 * s, s, r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
     // Objectif des régiments choisis : trait + silhouette de la ligne visée
     if (sel && r.moving) {
@@ -1379,6 +1395,35 @@ app.ticker.add((ticker) => {
 
 // Héros : position affichée (interpolée) de chacun, relevée dans la boucle des sprites ; barre de vie au-dessus de
 // la tête (taille constante à l'écran, comme les drapeaux), lue dans game.heroes ; cercle blanc si je l'ai choisi.
+// SIGLE de régiment (étape « icônes », docs/HEROES_DESIGN.md § 10) : pastille à la couleur du commandant plantée au-dessus
+// du drapeau, de taille CONSTANTE à l'écran (lisible de loin), avec la silhouette du type (épée, lance, arc, étoile,
+// chevrons de cavalerie, bouclier, hache, arquebuse ; losange = régiment mixte).
+function drawSigil(g, x, y, s, kind, color, edge) {
+  const R = 11 * s;
+  const lw = 1.8 * s;
+  const white = '#ffffff';
+  const line = (...pts) => {
+    g.moveTo(pts[0] * s + x, pts[1] * s + y);
+    for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i] * s + x, pts[i + 1] * s + y);
+    g.stroke({ width: lw, color: white, cap: 'round', join: 'round' });
+  };
+  const shape = (...pts) => g.poly(pts.map((v, i) => v * s + (i % 2 ? y : x))).fill(white);
+  g.circle(x, y, R).fill({ color: '#14110c', alpha: 0.88 }).stroke({ width: 2.6 * s, color });
+  if (edge) g.circle(x, y, R + 2 * s).stroke({ width: 1.2 * s, color: edge });
+  switch (kind) {
+    case 0: line(0, -7, 0, 5); line(-4, 1, 4, 1); break;                                 // épée
+    case 1: line(-5, 6, 4, -4); shape(2, -7, 7, -7, 6, -2); break;                      // lance
+    case 2: g.moveTo(x - 3 * s, y - 7 * s).quadraticCurveTo(x + 7 * s, y, x - 3 * s, y + 7 * s)
+      .stroke({ width: lw, color: white, cap: 'round' }); line(-3, -7, -3, 7); line(-6, 0, 5, 0); break;   // arc et flèche
+    case 3: shape(0, -8, 2, -2, 8, 0, 2, 2, 0, 8, -2, 2, -8, 0, -2, -2); break;          // mage : étoile
+    case 8: line(-5, -1, 0, -6, 5, -1); line(-5, 5, 0, 0, 5, 5); break;                  // cavalerie : chevrons
+    case 9: shape(-5, -6, 5, -6, 5, 1, 0, 7, -5, 1); break;                              // gardien : bouclier
+    case 10: line(-3, 7, 3, -7); shape(2, -7, 8, -4, 3, 0); break;                       // hache
+    case 11: line(-7, 1, 6, -3); line(-7, 1, -4, 6); break;                              // arquebuse
+    default: line(0, -7, 6, 0, 0, 7, -6, 0, 0, -7);                                      // mixte : losange
+  }
+}
+
 function drawHeroBars() {
   const z = cam.z;
   for (let o = 0; o < heroAt.length; o++) {
@@ -1389,6 +1434,8 @@ function drawHeroBars() {
     if (!label.visible) continue;
     const reg = h.reg !== null ? state.regById[h.reg] : null;
     if (reg && selected.has(reg.id)) orders.circle(p[0], p[1], 14).stroke({ width: 1.5 / z, color: '#ffffff' });
+    // Signe distinctif : anneau à la couleur du commandant sous ses pieds + losange de taille constante au-dessus
+    orders.circle(p[0], p[1], 20).stroke({ width: 3, color: OWNER_COLORS[o], alpha: 0.85 });
     const w = 30 / z;
     const bh = 4 / z;
     const top = p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 8 / z;
@@ -1396,6 +1443,10 @@ function drawHeroBars() {
     orders.rect(p[0] - w / 2 - 1 / z, top - 1 / z, w + 2 / z, bh + 2 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#111111');
     orders.rect(p[0] - w / 2, top, w * frac, bh).fill(hpColor(frac));
+    const dy = top - 12 / z;
+    const dr = 9 / z;
+    orders.poly([p[0], dy - dr, p[0] + dr * 0.8, dy, p[0], dy + dr, p[0] - dr * 0.8, dy])
+      .fill(OWNER_COLORS[o]).stroke({ width: 1.5 / z, color: o === me ? '#ffffff' : '#111111' });
     const lvl = String(h.level ?? 1);
     if (label.text !== lvl) label.text = lvl;
     label.scale.set(0.5 / z);                                // ~11 px à l'écran quel que soit le zoom

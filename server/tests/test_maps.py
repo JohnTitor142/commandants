@@ -101,13 +101,12 @@ def test_validation_catches_design_mistakes():
 def test_a_seated_player_switches_map_in_the_lobby():
     w = World(Settings(lobby=True))
     o = w.claim_commander("Alice", "nains")
-    w.set_ready(o, True)
     assert w.phase == PHASE_LOBBY and w.map.id == "classique"
     assert not w.set_map(3, "carrefour")                          # pas assis
     assert not w.set_map(o, "nulle-part")
     assert w.set_map(o, "carrefour")
     assert w.map.id == "carrefour" and w.bx == 2400 and w.phase == PHASE_LOBBY
-    assert w.humans == {o: "Alice"} and w.faction[o] == "nains" and not w.ready
+    assert w.humans == {o: "Alice"} and w.faction[o] == "nains"
     assert w.static_info()["map"]["id"] == "carrefour" and w.game_state()["map"] == "carrefour"
     assert {m["id"] for m in w.static_info()["maps"]} >= {"classique", "carrefour"}
     w.restart()

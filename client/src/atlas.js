@@ -17,7 +17,7 @@ export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', '
   'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros'];
-export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 1.7];
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4];   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */

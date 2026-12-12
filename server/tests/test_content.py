@@ -22,11 +22,18 @@ def test_kind_numbers_are_frozen():
 def test_tables_match_the_values_before_the_refactor():
     """H0 ne change aucun comportement : les tableaux reconstruits valent les anciennes constantes de sim.py.
     (Les 12 premiers types ; le héros, ajouté en H2, est vérifié à part.)"""
-    assert np.array_equal(sim.KIND_STATS[:12], np.array([
+    base = np.array([
         [70.0, 100.0, 14.0, 22.0, 0], [65.0, 110.0, 11.0, 30.0, 0], [70.0, 60.0, 7.0, 180.0, 0],
         [60.0, 50.0, 5.0, 150.0, 0], [95.0, 18.0, 4.0, 18.0, 0], [75.0, 45.0, 7.0, 20.0, 0],
         [55.0, 180.0, 16.0, 26.0, 0], [90.0, 30.0, 5.0, 18.0, 1], [115.0, 130.0, 10.0, 24.0, 0],
-        [45.0, 230.0, 7.0, 24.0, 0], [62.0, 95.0, 22.0, 22.0, 0], [55.0, 70.0, 10.0, 210.0, 0]]))
+        [45.0, 230.0, 7.0, 24.0, 0], [62.0, 95.0, 22.0, 22.0, 0], [55.0, 70.0, 10.0, 210.0, 0]])
+    # Effectifs variables (17/12) : un soldat d'une troupe d'élite (régiment de moins de 40) a plus de PV et de
+    # dégâts, dans la proportion 40 / effectif : le régiment garde la même force
+    power = 40.0 / sim.KIND_SIZE[:12]
+    base[:, 1] *= np.where(np.isin(np.arange(12), (4, 5, 6, 7)), 1.0, power)
+    base[:, 2] *= np.where(np.isin(np.arange(12), (4, 5, 6, 7)), 1.0, power)
+    assert np.allclose(sim.KIND_STATS[:12], base)
+    assert sim.KIND_SIZE[:12].tolist() == [40, 40, 40, 15, 40, 40, 40, 40, 15, 30, 40, 30]
     assert sim.REG_COST.tolist()[:12] == [200, 200, 250, 300, 0, 0, 0, 0, 350, 250, 250, 300]
     assert sim.GOLD_BY_KIND.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
     assert sim.BASE_DMG.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]

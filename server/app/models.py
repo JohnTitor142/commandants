@@ -96,10 +96,10 @@ class PromptAnswerMsg(_Msg):
     ok: bool
 
 
-class ReadyMsg(_Msg):
-    """Salon (étape H1) : le joueur est prêt (ou ne l'est plus)."""
-    t: Literal["ready"]
-    ready: bool
+class SessionMsg(_Msg):
+    """Session de jeu : lancer la partie depuis le salon, l'arrêter (retour au salon) ou la recommencer."""
+    t: Literal["session"]
+    action: Literal["start", "stop", "restart"]
 
 
 class MapMsg(_Msg):
@@ -140,5 +140,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
+          | SessionMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

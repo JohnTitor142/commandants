@@ -34,9 +34,9 @@ from .models import (
     LineMsg,
     MapMsg,
     PromptAnswerMsg,
-    ReadyMsg,
     RecruitMsg,
     ReinforceMsg,
+    SessionMsg,
     TalentMsg,
     client_msg,
 )
@@ -256,10 +256,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 if world.set_hero(owner, msg.hero):
                     await ws.send_text(dumps(world.player_state(owner)))
                     await broadcast_players()
-            elif isinstance(msg, ReadyMsg) and owner is not None:
-                if world.set_ready(owner, msg.ready):
-                    game = dumps(world.game_state())            # tout le monde voit qui est prêt, sans attendre
-                    await asyncio.gather(*[_send_text(c, game) for c in list(connections)])
+            elif isinstance(msg, SessionMsg) and owner is not None:
+                act = {"start": world.start_game, "stop": world.stop_game, "restart": world.restart_game}[msg.action]
+                if act(owner):                                  # arrêt / relance : le monde est refait, tout recharge
+                    hello, game = dumps(world.static_info()), dumps(world.game_state())
+                    need_key.update(connections)
+                    await asyncio.gather(*[_send_text(c, t) for c in list(connections) for t in (hello, game)])
+                    mine = [_send_text(c, dumps(world.player_state(o))) for c, o in list(owners.items())]
+                    await asyncio.gather(*mine)
+                    await broadcast_players()
             elif isinstance(msg, FactionMsg) and owner is not None:
                 world.set_faction(owner, msg.faction)
                 await ws.send_text(dumps(world.player_state(owner)))

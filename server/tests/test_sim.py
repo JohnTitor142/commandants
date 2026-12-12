@@ -6,6 +6,7 @@ import math
 import numpy as np
 import pytest
 
+from app.content.units import KIND_SIZE
 from app.sim import (
     BASE_X,
     BASE_Y,
@@ -496,10 +497,10 @@ def test_recruiting_a_regiment_from_the_barracks():
     assert r >= 0 and w.reg_state[r] == REG_REFORM and w.reg_kind[r] == 3
     for _ in range(2 * TICK_RATE):
         w.step(DT)
-    assert 4 <= w.reg_alive[r] < REG_SIZE                       # les recrues sortent une par une
+    assert 4 <= w.reg_alive[r] < KIND_SIZE[3]                   # les recrues sortent une par une
     for _ in range(12 * TICK_RATE):
         w.step(DT)
-    assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == REG_SIZE
+    assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == KIND_SIZE[3] == 15   # les mages sont 15
     assert (w.kind[w.alive & (w.reg == r)] == 3).all()         # régiment pur
     assert w.mustering[0, 3] == -1                              # la caserne est libre
 
@@ -943,7 +944,7 @@ def test_shield_wardens_lose_half_as_much_morale_per_death():
         w.hp[np.flatnonzero(w.alive & (w.reg == r))[:4]] = -1      # 4 morts dans chaque régiment
     w.step(DT)
     lost_sw, lost_wd = 100 - w.reg_morale[sw], 100 - w.reg_morale[wd]
-    assert lost_wd == pytest.approx(lost_sw / 2, abs=0.5)
+    assert lost_wd == pytest.approx(lost_sw / 2 * 40 / 30, abs=0.5)    # 30 gardiens : chaque mort pèse 40/30
 
 
 def test_counters_arquebusiers_hit_orcs_twice_as_hard():
@@ -960,3 +961,48 @@ def test_counters_arquebusiers_hit_orcs_twice_as_hard():
         w.alive[m] = False
     assert BONUS[GUN, ORC] == 2.0
     assert hits[ORC] == pytest.approx(2 * hits[RAT])
+
+
+def test_elite_regiments_have_fewer_soldiers_but_the_same_strength():
+    """Effectifs variables : 15 cavaliers / mages, 30 gardiens / arquebusiers, 40 pour les autres ; PV et dégâts par
+    soldat augmentent dans la même proportion (la force du régiment ne change pas)."""
+    from app.content.units import KIND_STATS as KS
+    from app.sim import GUN, KNIGHT, MAGE, SPEAR, SWORD, WARDEN
+    assert [int(KIND_SIZE[k]) for k in (SWORD, SPEAR, MAGE, KNIGHT, WARDEN, GUN)] == [40, 40, 15, 15, 30, 30]
+    assert KS[KNIGHT, 1] * KIND_SIZE[KNIGHT] == pytest.approx(130.0 * 40)
+    w = World(Settings(monsters=0, factions=("royaume", "nains", "royaume", "nains")))
+    for r in np.flatnonzero(w.reg_state == REG_LINE):
+        if w.reg_hero[r]:
+            continue
+        n = int((w.alive & (w.reg == r)).sum())
+        assert n == w.reg_cap[r] == KIND_SIZE[w.reg_kind[r]]
+    w.step(DT)
+    mages = int(np.flatnonzero((w.reg_owner == 0) & (w.reg_kind == MAGE))[0])
+    assert w.reg_alive[mages] == 15
+
+
+def test_reinforcing_and_refunding_use_the_regiment_size():
+    from app.sim import MAGE
+    w = World(Settings(monsters=0))
+    r = int(np.flatnonzero((w.reg_owner == 0) & (w.reg_kind == MAGE))[0])
+    w.hp[np.flatnonzero(w.alive & (w.reg == r))[:5]] = -1
+    w.step(DT)
+    w.gold[0] = 1000
+    assert w.reinforce(0, [r]) == 5                             # 5 manquants sur 15
+    assert w.gold[0] == pytest.approx(1000 - 5 * 300 / 15)      # 20 pièces par mage
+
+
+def test_a_depot_of_mages_forms_a_pure_regiment_of_15_and_a_mixed_one_stays_at_40():
+    from app.sim import MAGE, SPEAR
+    w = World(Settings(monsters=0))
+    w.depot[0, :] = 0
+    w.depot[0, MAGE] = 30
+    assert w.form(0)
+    r = int(w.forming[0])
+    assert len(w.reg_todo[r]) == 15 and w.reg_cap[r] == 15 and w.depot[0, MAGE] == 15
+    w = World(Settings(monsters=0))
+    w.depot[0, :] = 0
+    w.depot[0, MAGE], w.depot[0, SPEAR] = 20, 30
+    assert w.form(0)
+    r = int(w.forming[0])
+    assert len(w.reg_todo[r]) == 40 and w.reg_cap[r] == 40 and w.reg_mixed[r]

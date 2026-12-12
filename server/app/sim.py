@@ -34,6 +34,7 @@ from .content.units import (
     HERO_KIND,
     HP,
     KIND_CHARGE,
+    KIND_SIZE,
     KIND_STATS,
     MONSTER_KINDS,  # noqa: F401  (réexporté)
     MORALE_TAKEN,
@@ -142,17 +143,18 @@ WAVE_BURST = 100               # monstres lâchés toutes les 0,5 s pendant la v
 FIRST_PAUSE = 20.0             # s avant la vague 1 (le temps de s'installer)
 WAVE_PAUSE = 15.0              # s entre deux vagues
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
-END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie
+END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie (sans salon seulement : au salon, les
+                               # joueurs choisissent : « Rejouer » ou « Retour au salon »)
 BASE_HP = 300.0                # points de vie du QG
 # PV de QG perdus par monstre arrivé : BASE_DMG (content/units.py)
 PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
-# Salon (étape H1) : avant chaque partie, les joueurs choisissent leur faction puis se déclarent prêts ; rien ne bouge.
-# Départ : tous les joueurs assis prêts (+ LOBBY_GO s), ou LOBBY_MAX s au plus (un absent ne bloque personne), ou
-# LOBBY_EMPTY s si personne n'est assis (des spectateurs regardent l'IA jouer).
+# SESSION DE JEU (17/12/2026) : le salon est une salle d'attente SANS minuterie : rien ne bouge, on y choisit sa
+# faction, son héros et la carte, et un joueur assis lance la partie (`start_game`). En partie, un joueur assis peut
+# l'arrêter (`stop_game` : retour au salon) ou la relancer (`restart_game`). À la fin (victoire / défaite) on reste sur
+# l'écran de fin jusqu'à ce choix. Si plus aucun joueur n'est assis pendant EMPTY_RESET s, la partie en cours est
+# abandonnée : le suivant arrive au salon, pas au milieu d'une vague.
 PHASE_LOBBY = "lobby"
-LOBBY_MAX = 90.0
-LOBBY_GO = 3.0
-LOBBY_EMPTY = 10.0
+EMPTY_RESET = 30.0
 MINE_COST = 250.0              # prix d'une mine
 MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
 MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
@@ -581,10 +583,8 @@ class World:
         # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
         self.phase = PHASE_LOBBY if self.s.lobby else PHASE_PAUSE
         self.wave = 0
-        self.timer = LOBBY_MAX if self.s.lobby else FIRST_PAUSE
-        self.ready: set[int] = set()     # salon : commandants dont le joueur est prêt
-        self.lobby_t = 0.0               # salon : temps écoulé
-        self.go = LOBBY_GO               # salon : compte à rebours quand tout le monde est prêt
+        self.timer = 0.0 if self.s.lobby else FIRST_PAUSE
+        self.empty_t = 0.0               # temps sans aucun joueur assis, pendant une partie
         self.wave_left = 0               # monstres de la vague encore à lâcher
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
         self.wave_weights = MONSTER_WEIGHTS
@@ -661,6 +661,7 @@ class World:
         self.reg_speed = KIND_STATS[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
         self.reg_turn = np.full(n_reg, TURN_RATE)
         self.reg_max_morale = np.full(n_reg, 100.0)
+        self.reg_cap = np.full(n_reg, REG_SIZE, dtype=np.int64)   # effectif d'un régiment complet (selon son type)
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
         self.reg_files = np.full(n_reg, FILES, dtype=np.int64)   # largeur de la ligne (soldats par rang)
         # Objectif donné par le commandant : position du centre du 1er rang, orientation, largeur
@@ -732,6 +733,7 @@ class World:
             self.reg_state[r] = REG_LINE
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
+            self.reg_cap[r] = KIND_SIZE[kinds[k]]
             self.reg_speed[r] = KIND_STATS[kinds[k], SPEED]
             if KIND_STATS[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
@@ -746,7 +748,7 @@ class World:
             self.reg_face[r] = self.map.face(ang)
             self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
             self.reg_tface[r] = self.reg_face[r]
-            for s in range(REG_SIZE):
+            for s in range(int(self.reg_cap[r])):
                 sx, sy = self._slot_pos(r, s)
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
         for owner in range(OWNERS):                           # un héros par commandant, près du QG
@@ -778,6 +780,7 @@ class World:
         self.reg_state[r] = state
         self.reg_hero[r] = False
         self.reg_owner[r], self.reg_kind[r] = owner, kind
+        self.reg_cap[r] = KIND_SIZE[kind]
         self.reg_mixed[r] = False
         self.reg_speed[r] = KIND_STATS[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
@@ -1029,8 +1032,7 @@ class World:
 
     def set_hero(self, owner: int, hero_id: str) -> bool:
         """Choisir son héros (étape H6) : au salon ou avant la première vague ; il repart du niveau 1."""
-        if (hero_id not in HEROES or not 0 <= owner < OWNERS or owner not in self.humans
-                or not (self.phase == PHASE_LOBBY or (self.phase == PHASE_PAUSE and self.wave == 0))):
+        if hero_id not in HEROES or not 0 <= owner < OWNERS or owner not in self.humans or not self.picks_open():
             return False
         self.hero_pick[owner] = hero_id
         self.heroes[owner] = Hero(owner, HEROES[hero_id])
@@ -1288,19 +1290,19 @@ class World:
         free = [o for o in range(OWNERS) if o not in self.humans]
         same = [o for o in free if self.faction[o] == faction]
         for owner in (same or free)[:1]:
-            if faction in FACTIONS:
-                self.faction[owner] = faction
             if owner not in self.humans:
                 self.humans[owner] = name
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
-                if hero in HEROES:
-                    self.set_hero(owner, hero)
+                if self.picks_open():                             # en cours de partie, on prend ce que l'IA avait
+                    if faction in FACTIONS:
+                        self.faction[owner] = faction
+                    if hero in HEROES:
+                        self.set_hero(owner, hero)
                 return owner
         return None
 
     def release_commander(self, owner: int) -> None:
         self.humans.pop(owner, None)
-        self.ready.discard(owner)
         if self.phase == PHASE_LOBBY:                  # au salon, un siège libéré rend un héros ordinaire à l'IA
             self.hero_pick[owner] = DEFAULT_HERO
             self.heroes[owner] = Hero(owner, HEROES[DEFAULT_HERO])
@@ -1308,24 +1310,32 @@ class World:
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
 
-    def set_ready(self, owner: int, ready: bool) -> bool:
-        """Salon : le joueur de ce commandant se déclare prêt (ou ne l'est plus). Hors du salon : refusé."""
+    def picks_open(self) -> bool:
+        """Faction, héros et carte ne se choisissent qu'au salon (sans salon : avant la 1re vague)."""
+        return self.phase == PHASE_LOBBY or (not self.s.lobby and self.phase == PHASE_PAUSE and self.wave == 0)
+
+    def start_game(self, owner: int) -> bool:
+        """Un joueur assis lance la partie depuis le salon."""
         if self.phase != PHASE_LOBBY or owner not in self.humans:
             return False
-        (self.ready.add if ready else self.ready.discard)(owner)
+        self.phase, self.timer = PHASE_PAUSE, FIRST_PAUSE
+        self.empty_t = 0.0
         return True
 
-    def _update_lobby(self, dt: float) -> None:
-        self.timer -= dt
-        self.lobby_t += dt
-        seated = [o for o in range(OWNERS) if o in self.humans]
-        if seated and all(o in self.ready for o in seated):
-            self.go -= dt
-        else:
-            self.go = LOBBY_GO
-        if self.go <= 0 or self.timer <= 0 or (not seated and self.lobby_t >= LOBBY_EMPTY):
-            self.phase, self.timer = PHASE_PAUSE, FIRST_PAUSE
-            self.ready.clear()
+    def stop_game(self, owner: int) -> bool:
+        """Un joueur assis arrête la partie (en cours ou terminée) : retour au salon, tout est remis à zéro ; les
+        joueurs gardent leur commandant, leur faction et leur héros."""
+        if self.phase == PHASE_LOBBY or owner not in self.humans:
+            return False
+        self.restart()
+        return True
+
+    def restart_game(self, owner: int) -> bool:
+        """Un joueur assis recommence tout de suite une partie neuve (mêmes joueurs, faction, héros et carte)."""
+        if self.phase == PHASE_LOBBY or owner not in self.humans:
+            return False
+        self.restart()
+        return self.phase != PHASE_LOBBY or self.start_game(owner)
 
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
@@ -1383,7 +1393,7 @@ class World:
         ok.sort(key=lambda r: (self.reg_cx[r] - ax) * ux + (self.reg_cy[r] - ay) * uy)
         pos = 0.0
         for r, wd in zip(ok, widths, strict=True):
-            files = int(np.clip(round(wd / SPACING) + 1, 4, REG_SIZE))
+            files = int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r]))))
             mid = pos + wd / 2
             self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, self.w))
             self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, self.h))
@@ -1404,9 +1414,13 @@ class World:
     def step(self, dt: float) -> None:
         t0 = time.perf_counter()
         self.tick += 1
-        if self.phase == PHASE_LOBBY:        # salon : rien ne bouge, on attend les joueurs
-            self._update_lobby(dt)
+        if self.phase == PHASE_LOBBY:        # salon : rien ne bouge, on attend qu'un joueur lance la partie
             return
+        if self.s.lobby:                     # plus aucun joueur assis : la partie est abandonnée (retour au salon)
+            self.empty_t = 0.0 if self.humans else self.empty_t + dt
+            if self.empty_t >= EMPTY_RESET:
+                self.restart()
+                return
         self._update_spells(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
@@ -1471,7 +1485,8 @@ class World:
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
-                lost = losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
+                lost = (losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
+                        * (REG_SIZE / self.reg_cap))        # un mort pèse la même part du régiment
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
             self.kills += int((dead & (self.team == 1)).sum())
@@ -1721,9 +1736,10 @@ class World:
         """Déroulé de la partie : pause -> vague -> pause … ; QG à 0 PV = défaite, dernière vague tenue = victoire ;
         après l'écran de fin, nouvelle partie (les joueurs gardent leur commandant)."""
         if self.phase in (PHASE_WON, PHASE_LOST):
-            self.timer -= dt
-            if self.timer <= 0:
-                self.restart()
+            if not self.s.lobby:                           # sans salon : nouvelle partie automatique
+                self.timer -= dt
+                if self.timer <= 0:
+                    self.restart()
             return
         if self.base_hp <= 0:
             self.phase, self.timer = PHASE_LOST, END_PAUSE
@@ -1772,7 +1788,7 @@ class World:
 
     def set_map(self, owner: int, map_id: str) -> bool:
         """Un joueur assis change la carte pendant le salon : nouvelle partie sur cette carte (mêmes joueurs, mêmes
-        factions ; les « prêt » sont remis à zéro). Refusé hors salon ou pour une carte inconnue / déjà choisie."""
+        factions). Refusé hors salon ou pour une carte inconnue / déjà choisie."""
         if self.phase != PHASE_LOBBY or owner not in self.humans or map_id == self.map.id:
             return False
         try:
@@ -1793,7 +1809,6 @@ class World:
                 "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
-                "ready": sorted(self.ready), "go": round(self.go, 1) if self.phase == PHASE_LOBBY else None,
                 "heroes": self.heroes_state(), "map": self.map.id}
 
     def heroes_state(self) -> list[dict]:
@@ -1971,9 +1986,9 @@ class World:
             if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
                     and not self.reg_hero[r]):                # un héros ne se « complète » pas
                 continue
-            missing = REG_SIZE - int(self.reg_alive[r]) - len(self.reg_todo[r])
+            missing = int(self.reg_cap[r]) - int(self.reg_alive[r]) - len(self.reg_todo[r])
             k = int(self.reg_kind[r])
-            unit = REG_COST[k] / REG_SIZE
+            unit = REG_COST[k] / self.reg_cap[r]
             n = min(missing, int(self.gold[owner] // unit))
             if n <= 0:
                 continue
@@ -2003,7 +2018,7 @@ class World:
 
     def set_faction(self, owner: int, faction: str) -> bool:
         """Changer la faction d'un commandant : ses casernes changent tout de suite ; ses régiments restent."""
-        if not 0 <= owner < OWNERS or faction not in FACTIONS:
+        if not 0 <= owner < OWNERS or faction not in FACTIONS or not self.picks_open():
             return False
         self.faction[owner] = faction
         return True
@@ -2039,7 +2054,7 @@ class World:
                 if r < 0:
                     break
                 self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
-                self.reg_todo[r] = [kind] * REG_SIZE
+                self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
                 self.reg_interval[r] = BARRACKS_SPAWN
                 self.reg_door[r] = (bx, by)
                 self.mustering[owner, kind] = r
@@ -2052,7 +2067,9 @@ class World:
         if not 0 <= owner < OWNERS or self.forming[owner] >= 0 or self.depot[owner].sum() == 0:
             return False
         take = np.zeros(NK, dtype=np.int64)
-        room = REG_SIZE
+        present = np.flatnonzero(self.depot[owner])
+        # un seul type au dépôt : régiment pur, à l'effectif de ce type ; plusieurs : mixte, à l'effectif standard
+        room = int(KIND_SIZE[present[0]]) if len(present) == 1 else REG_SIZE
         for k in np.argsort(-self.depot[owner], kind="stable"):
             n = min(room, int(self.depot[owner, k]))
             take[k], room = n, room - n
@@ -2070,6 +2087,7 @@ class World:
         self.reg_interval[r] = POOL_SPAWN
         self.reg_door[r] = (self.bx + (BASE_R + 10) * ox, self.by + (BASE_R + 10) * oy)
         self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
+        self.reg_cap[r] = REG_SIZE if len(kinds) > 1 else KIND_SIZE[lead]
         if len(kinds) > 1:
             self.reg_mixed[r] = True
             self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
@@ -2157,7 +2175,10 @@ class World:
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
             posts = self.vacant[owner]
-            need = AI_REFORM_AT if any(not p[5] for p in posts) else REG_SIZE
+            if posts:
+                kind = self._roster_kind(owner, posts[0][4])
+                full = int(KIND_SIZE[kind])
+                need = math.ceil(AI_REFORM_AT * full / REG_SIZE) if any(not p[5] for p in posts) else full
             if posts and self.depot[owner].sum() >= need:
                 self.form(owner)
             pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
@@ -2169,7 +2190,7 @@ class World:
                 continue
             # Rien à remplacer : compléter les régiments les plus entamés...
             mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving & ~self.reg_hero
-                                  & (REG_SIZE - self.reg_alive >= AI_REINFORCE_AT))
+                                  & ((self.reg_cap - self.reg_alive) * REG_SIZE >= AI_REINFORCE_AT * self.reg_cap))
             mine = [int(r) for r in mine[np.argsort(self.reg_alive[mine], kind="stable")] if not self.reg_todo[r]]
             if mine:
                 self.reinforce(owner, mine)
@@ -2342,7 +2363,7 @@ class World:
         for r in np.flatnonzero(broke):                      # renforts pas encore sortis : remboursés
             if self.reg_todo[r]:
                 k = int(self.reg_kind[r])
-                self.gold[self.reg_owner[r]] += len(self.reg_todo[r]) * REG_COST[k] / REG_SIZE
+                self.gold[self.reg_owner[r]] += len(self.reg_todo[r]) * REG_COST[k] / self.reg_cap[r]
                 self.reg_todo[r] = []
         # Plus personne sur le terrain (déroute terminée, ou anéanti) : le régiment disparaît ; ses rescapés sont au
         # dépôt de survivants de son commandant
@@ -2400,7 +2421,7 @@ class World:
                 "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
                             "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
-                "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
+                "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(), "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
