@@ -18,6 +18,7 @@ import {
   KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
 import { buffColor, defsFor, slotView } from './troops.js';
+import * as vfx from './vfx.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
@@ -135,6 +136,8 @@ function updateGroups() {
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
 let aiming = null;        // numéro du sort en visée, ou null
+const vfxList = [];       // effets visuels en cours (voir vfx.js)
+let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 let spellSig = '';         // barre de sorts : signature des boutons affichés
 let spellBarAt = 0;
@@ -527,7 +530,10 @@ const net = connect({
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
     }
     else if (msg.t === 'prompt') showPrompt(msg);
-    else if (msg.t === 'fx') { spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1); }
+    else if (msg.t === 'fx') {
+      spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
+      vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+    }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') { game = msg; updateGame(); }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
@@ -868,10 +874,23 @@ function heroProgress(hero) {
 }
 
 let wasLobby = false;
+// Une compétence de troupe qui vient de partir (nouvelle entrée de game.buffs) : anneau et étincelles sur le régiment
+function startBuffFx(g) {
+  const buffs = g.buffs || {};
+  for (const id of Object.keys(buffs)) {
+    if (prevBuffs[id]) continue;
+    const r = state?.regById[id];
+    const color = buffColor(buffs[id]);
+    if (r && color) vfx.spawn(vfxList, 'buff', r.cx, r.cy, performance.now() / 1000, { r: Math.max(40, (r.files * (info?.spacing ?? 16)) / 2), color });
+  }
+  prevBuffs = buffs;
+}
+
 function updateGame() {
   if (!game) return;
   const g = game;
   gameSounds(g);
+  startBuffFx(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
   if (!wasLobby && g.phase === 'lobby' && me !== null) showMenu(true);   // partie arrêtée : retour au salon
   wasLobby = g.phase === 'lobby';
@@ -1635,6 +1654,18 @@ function drawSpells(now) {
       }
     }
   }
+  vfx.prune(vfxList, now / 1000);
+  for (const fx of vfxList) {
+    for (const p of vfx.primitives(fx, now / 1000)) {
+      const c = p.white ? 0xffffff : fx.color;
+      if (p.k === 'line') orders.moveTo(p.x1, p.y1).lineTo(p.x2, p.y2).stroke({ width: p.w / z, color: c, alpha: p.a });
+      else {
+        orders.circle(p.x, p.y, p.r);
+        if (p.fill !== undefined) orders.fill({ color: c, alpha: p.fill });
+        if (p.stroke !== undefined) orders.stroke({ width: p.w / z, color: c, alpha: p.stroke });
+      }
+    }
+  }
   for (let i = spellFx.length - 1; i >= 0; i--) {
     const f = spellFx[i];
     const age = (now - f.t0) / 1000 - f.delay;
@@ -1656,5 +1687,5 @@ function drawSpells(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko };
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; } };
 }

@@ -188,6 +188,10 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
   décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. L'IA les utilise
   (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px, « Serrez les rangs » sous 50 % du moral ; banc 5,6 ms/pas).
+  EFFETS VISUELS (12/12) : `client/src/vfx.js` (pur, testé : `test/vfx.test.mjs`) : effets en données (`EFFECTS` : ring,
+  burst, buff, beam ; étincelles à graine déterministe), `spawn` / `primitives` / `prune`, dessinés dans `drawSpells` (main.js) ;
+  déclenchés par le message `fx` (burst) et par une nouvelle entrée de `game.buffs` (buff). Ajouter un effet = une entrée.
+  Vérifié dans le navigateur intégré (volet visible). Packs CC0 candidats (non téléchargés) : voir la conversation du 12/12.
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
