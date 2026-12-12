@@ -3,6 +3,7 @@
 // Graphics. Les étincelles viennent d'une graine (mulberry32) : deux appels au même instant donnent la même image,
 // ce qui rend le module testable. Largeurs de trait en pixels ÉCRAN (main.js les divise par le zoom).
 //   { k: 'circle', x, y, r, fill?: alpha, stroke?: alpha, w?, white? }   { k: 'line', x1, y1, x2, y2, a, w }
+//   { k: 'sprite', id, fx, fy, x, y, scale, alpha }   (animation d'une feuille d'images, voir `anim` et le catalogue)
 // Ajouter un effet = une entrée dans EFFECTS (fonction (t 0..1, fx) -> primitives).
 
 const TAU = Math.PI * 2;
@@ -17,6 +18,36 @@ export function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// Catalogue des animations (public/vfx/index.json, fait par tools/build_vfx.py) : {id: {w, h, px, py, loop, frames:
+// [[x, y, ms]…]}}. Rempli au chargement par setCatalog ; sans lui les effets `anim` sont simplement invisibles.
+let catalog = {};
+export function setCatalog(c) { catalog = c || {}; }
+export const animDuration = (id) => (catalog[id] ? catalog[id].frames.reduce((s, f) => s + f[2], 0) / 1000 : 0);
+
+// Image de l'animation `id` au temps `age` (s) ; boucle si l'animation boucle, sinon reste sur la dernière image.
+export function animFrame(id, age) {
+  const a = catalog[id];
+  if (!a) return null;
+  const total = animDuration(id);
+  let ms = age * 1000;
+  if (a.loop && total > 0) ms %= total * 1000;
+  for (const f of a.frames) {
+    if (ms < f[2]) return f;
+    ms -= f[2];
+  }
+  return a.frames[a.frames.length - 1];
+}
+
+// Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu.
+export const SPELL_ANIMS = {
+  whirl: 'melee/spin-slash', rally: 'holy/holy-nova', leap: 'arcane/blink-dash', smite: 'holy/holy-smite',
+  taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'holy/holy-heal',
+  taiko_ultimate: 'impacts/shockwave-ring', taiko_shock: 'impacts/shockwave-ring',
+  gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
+  gambler_card: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'px/explosion-fire-64-a',
+};
+export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 
 const ease = (t) => 1 - (1 - t) * (1 - t);                      // décélération
 
@@ -58,17 +89,31 @@ export const EFFECTS = {
     }
     return out;
   } },
+  // Animation d'une feuille d'images posée sur la carte. opts : anim (id), size (largeur visée en px de carte),
+  // dur (s ; défaut = durée de l'animation), alpha. `dur` grand = aura qui dure tant qu'on ne la coupe pas (fx.dur = 0).
+  anim: { dur: 1, build: (t, fx) => {
+    const a = catalog[fx.anim], f = animFrame(fx.anim, t * fx.dur);
+    if (!a || !f) return [];
+    return [{ k: 'sprite', id: fx.anim, fx: f[0], fy: f[1], x: fx.x, y: fx.y, scale: (fx.size || a.w) / a.w,
+      alpha: fx.alpha ?? 1 }];
+  } },
   // Trait entre deux points (bond, projectile instantané)
   beam: { dur: 0.35, build: (t, fx) => [
     { k: 'line', x1: fx.from[0], y1: fx.from[1], x2: fx.x, y2: fx.y, a: 1 - t, w: 4 * (1 - t) + 1 },
   ] },
 };
 
+const durOf = (fx) => fx.dur ?? EFFECTS[fx.name].dur;
+
 // Crée un effet. `opts` : r (rayon), color (0xRRGGBB ou '#rrggbb'), from ([x, y]), delay (s).
 export function spawn(list, name, x, y, now, opts = {}) {
   if (!EFFECTS[name]) return null;
   const seed = ((Math.round(x) * 73856093) ^ (Math.round(y) * 19349663) ^ Math.floor(now * 1000)) >>> 0;
   const fx = { name, x, y, t0: now, r: 40, color: 0xffffff, delay: 0, seed, ...opts };
+  if (name === 'anim') {
+    if (!catalog[fx.anim]) return null;
+    fx.dur = opts.dur ?? animDuration(fx.anim);
+  }
   list.push(fx);
   return fx;
 }
@@ -76,15 +121,15 @@ export function spawn(list, name, x, y, now, opts = {}) {
 // Formes de l'effet à l'instant `now` (secondes) ; [] avant son départ retardé et après sa fin.
 export function primitives(fx, now) {
   const e = EFFECTS[fx.name];
+  const dur = durOf(fx);
   const age = now - fx.t0 - fx.delay;
-  if (!e || age < 0 || age > e.dur) return [];
-  return e.build(age / e.dur, fx);
+  if (!e || age < 0 || age > dur) return [];
+  return e.build(dur > 0 ? age / dur : 0, fx);
 }
 
 // Retire les effets finis (en place).
 export function prune(list, now) {
   for (let i = list.length - 1; i >= 0; i--) {
-    const e = EFFECTS[list[i].name];
-    if (!e || now - list[i].t0 - list[i].delay > e.dur) list.splice(i, 1);
+    if (!EFFECTS[list[i].name] || now - list[i].t0 - list[i].delay > durOf(list[i])) list.splice(i, 1);
   }
 }

@@ -38,3 +38,14 @@ export function buffColor(mul) {
   if (speed > 1) return '#facc15';
   return null;
 }
+
+// Animation d'aura d'un effet de compétence (voir vfx.js, public/vfx) : même lecture que buffColor.
+export function buffAnim(mul) {
+  if (!mul) return null;
+  const [atk, taken, speed] = mul;
+  if (atk > 1 && taken > 1) return 'status/berserk';
+  if (atk > 1) return 'status/power-up-aura';
+  if (taken < 1) return 'holy/shield-bubble';
+  if (speed > 1) return 'status/haste';
+  return null;
+}

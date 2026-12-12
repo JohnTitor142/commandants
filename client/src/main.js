@@ -17,7 +17,8 @@ import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
-import { buffColor, defsFor, slotView } from './troops.js';
+import { buffAnim, buffColor, defsFor, slotView } from './troops.js';
+import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
@@ -44,6 +45,7 @@ const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
 base.source.scaleMode = 'nearest';
 const decorTex = await loadDecor();
+const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
@@ -60,7 +62,7 @@ const corpses = new Sprite();             // cadavres et sang « cuits » (Rende
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
-world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, orders, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, vfxSprites.layer, orders, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -532,6 +534,7 @@ const net = connect({
     else if (msg.t === 'prompt') showPrompt(msg);
     else if (msg.t === 'fx') {
       spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
+      vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { anim: vfx.spellAnim(msg.spell), size: 2 * (msg.r || 40), delay: msg.delay || 0 });
       vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
     }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
@@ -875,14 +878,21 @@ function heroProgress(hero) {
 
 let wasLobby = false;
 // Une compétence de troupe qui vient de partir (nouvelle entrée de game.buffs) : anneau et étincelles sur le régiment
+const auraFx = {};        // régiment -> animation d'aura en cours (coupée quand son effet se termine)
 function startBuffFx(g) {
   const buffs = g.buffs || {};
+  const t = performance.now() / 1000;
   for (const id of Object.keys(buffs)) {
     if (prevBuffs[id]) continue;
     const r = state?.regById[id];
     const color = buffColor(buffs[id]);
-    if (r && color) vfx.spawn(vfxList, 'buff', r.cx, r.cy, performance.now() / 1000, { r: Math.max(40, (r.files * (info?.spacing ?? 16)) / 2), color });
+    if (!r || !color) continue;
+    const half = Math.max(40, (r.files * (info?.spacing ?? 16)) / 2);
+    vfx.spawn(vfxList, 'buff', r.cx, r.cy, t, { r: half, color });
+    const anim = buffAnim(buffs[id]);
+    if (anim) auraFx[id] = vfx.spawn(vfxList, 'anim', r.cx, r.cy, t, { anim, size: 2.4 * half, dur: 60, alpha: 0.85, follow: Number(id) });
   }
+  for (const id of Object.keys(auraFx)) if (!buffs[id]) { auraFx[id].dur = 0; delete auraFx[id]; }
   prevBuffs = buffs;
 }
 
@@ -1655,10 +1665,16 @@ function drawSpells(now) {
     }
   }
   vfx.prune(vfxList, now / 1000);
+  vfxSprites.begin();
   for (const fx of vfxList) {
+    if (fx.follow !== undefined) {                          // aura : suit son régiment
+      const r = state?.regById[fx.follow];
+      if (r) { fx.x = r.cx; fx.y = r.cy; }
+    }
     for (const p of vfx.primitives(fx, now / 1000)) {
       const c = p.white ? 0xffffff : fx.color;
-      if (p.k === 'line') orders.moveTo(p.x1, p.y1).lineTo(p.x2, p.y2).stroke({ width: p.w / z, color: c, alpha: p.a });
+      if (p.k === 'sprite') vfxSprites.sprite(p);
+      else if (p.k === 'line') orders.moveTo(p.x1, p.y1).lineTo(p.x2, p.y2).stroke({ width: p.w / z, color: c, alpha: p.a });
       else {
         orders.circle(p.x, p.y, p.r);
         if (p.fill !== undefined) orders.fill({ color: c, alpha: p.fill });
@@ -1666,6 +1682,7 @@ function drawSpells(now) {
       }
     }
   }
+  vfxSprites.end();
   for (let i = spellFx.length - 1; i >= 0; i--) {
     const f = spellFx[i];
     const age = (now - f.t0) / 1000 - f.delay;

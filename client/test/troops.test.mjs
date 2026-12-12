@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buffColor, defsFor, slotView } from '../src/troops.js';
+import { buffAnim, buffColor, defsFor, slotView } from '../src/troops.js';
 
 const rempart = { id: 'bulwark', name: 'Rempart', duration: 8, cooldown: 40 };
 const rangs = { id: 'close_ranks', name: 'Serrez les rangs', duration: 0, cooldown: 45 };
@@ -37,4 +37,12 @@ test('couleur du halo : attaque rouge, défense bleue, vitesse jaune, rien sans 
   assert.equal(buffColor([1, 0.5, 1]), '#60a5fa');
   assert.equal(buffColor([1, 0.35, 0.5]), '#60a5fa', 'Mur de boucliers : bleu malgré la lenteur');
   assert.equal(buffColor([1, 1, 1.6]), '#facc15');
+});
+
+test('animation d\'aura : Fureur, attaque, défense, vitesse', () => {
+  assert.equal(buffAnim(undefined), null);
+  assert.equal(buffAnim([1.6, 1.3, 1]), 'status/berserk');
+  assert.equal(buffAnim([1.6, 1, 1]), 'status/power-up-aura');
+  assert.equal(buffAnim([1, 0.35, 0.5]), 'holy/shield-bubble');
+  assert.equal(buffAnim([1, 1, 1.6]), 'status/haste');
 });

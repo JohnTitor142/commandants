@@ -191,7 +191,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   EFFETS VISUELS (12/12) : `client/src/vfx.js` (pur, testé : `test/vfx.test.mjs`) : effets en données (`EFFECTS` : ring,
   burst, buff, beam ; étincelles à graine déterministe), `spawn` / `primitives` / `prune`, dessinés dans `drawSpells` (main.js) ;
   déclenchés par le message `fx` (burst) et par une nouvelle entrée de `game.buffs` (buff). Ajouter un effet = une entrée.
-  Vérifié dans le navigateur intégré (volet visible). Packs CC0 candidats (non téléchargés) : voir la conversation du 12/12.
+  Vérifié dans le navigateur intégré (volet visible).
+  ANIMATIONS CC0 (12/12) : packs PVFX Foundry 1.3.0 (nerijs) et Free Pixel Effects (cs5475), tous deux CC0, 27 animations
+  choisies dans `tools/build_vfx.py` (relancer avec le dossier des packs extraits) -> `client/public/vfx/` (feuilles +
+  `index.json`, 220 Ko, CREDITS.md). Effet `anim` de vfx.js (catalogue `setCatalog`, `animFrame`, `SPELL_ANIMS` : sort -> animation) ;
+  `src/vfxlayer.js` = couche Pixi (stock de Sprites, mode additif). Un sort du héros joue son animation ; une compétence de
+  troupe pose une aura qui suit le régiment tant que son effet dure (`buffAnim` dans troops.js : Fureur, attaque, défense,
+  vitesse). Les ~10 000 autres fichiers du pack Foundry (variantes, ambiance, eau, glace, foudre...) restent à puiser.
+  Vérifié : animations créées et dessinées sans erreur ; leur taille à l'écran (zoom de départ 0,17) reste à régler en jouant.
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
