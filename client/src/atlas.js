@@ -14,14 +14,25 @@ export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
 // Types d'unités (numéros du serveur, sim.py) : 0-3 Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains,
 // 12 héros (étape H2 : un régiment d'un seul homme par commandant)
 export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
-  'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros'];
+  'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros', 'Chaman gobelin', 'Troll briseur', 'Cracheur',
+  'Mère-Gelée', 'Gelée mère', 'Seigneur de guerre'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
-  'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros'];
-export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4];   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
+  'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre'];
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4,
+  1.15, 2.4, 1.1, 6, 1.6, 3.4];   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+// Bestiaire (4c) : pas de sprite propre, on réutilise ceux des monstres existants (même images) avec une teinte et une
+// taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
+const ALIAS = { 13: 5, 14: 6, 15: 5, 16: 4, 17: 4, 18: 6 };
+export const KIND_TINT = { 13: 0x9fe8ff, 14: 0xc4d6a0, 15: 0xd2a8ff, 16: 0x8cffb4, 17: 0xffe48a, 18: 0xff8c8c };
+/** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
+export const BOSS_KINDS = new Set([16, 18]);
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
-export const RANGED = new Set([2, 3, 11]);
+export const RANGED = new Set([2, 3, 11, 15]);
+/** Cracheur : tire une boule de bave verte. */
+export const SPITTER = 15;
 export const MAGE = 3;
 export const GUN = 11;
 export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteresse' };
@@ -257,6 +268,7 @@ export async function buildAtlas() {
  * @param phase compteur qui avance avec le temps (sa partie entière choisit l'image de l'animation)
  */
 export function frameIndex(kind, owner, d8, anim, phase) {
+  kind = ALIAS[kind] ?? kind;
   const k = KINDS[kind];
   const b = base[kind];
   const first = b[owner] ?? b[0];
@@ -275,10 +287,10 @@ export function frameIndex(kind, owner, d8, anim, phase) {
 
 /** Nombre d'images de l'animation de mort (pour savoir quand elle est finie). */
 export function deathLength(kind) {
-  return KINDS[kind].death?.length ?? 3;
+  return KINDS[ALIAS[kind] ?? kind].death?.length ?? 3;
 }
 
 /** Ce type n'a pas d'animation de mort : il bascule sur le côté (le client fait tourner l'image). */
 export function falls(kind) {
-  return !!KINDS[kind].fall;
+  return !!KINDS[ALIAS[kind] ?? kind].fall;
 }

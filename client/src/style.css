@@ -26,6 +26,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 #wave { flex: 1; max-width: 460px; font-size: 13px; }
 #wave .bar { height: 6px; margin-top: 3px; background: #0b0a08; border-radius: 3px; overflow: hidden; }
 #wave .bar > i { display: block; height: 100%; }
+#wave .boss { margin-top: 5px; color: #fca5a5; font-size: 12px; }
+#wave .boss .bar { height: 8px; }
 #players { flex: 1; font-size: 13px; color: var(--dim); text-align: right; }
 #players + button { margin-left: auto; }
 

@@ -40,6 +40,13 @@ class UnitDef:
     charge: float = CHARGE_MULT    # dégâts multipliés pendant une charge
     morale_taken: float = 1.0      # moral perdu (morts, coups de flanc) : x 0,5 = deux fois plus solide
     bonus: dict[str, float] = field(default_factory=dict)   # contres : id du type visé -> multiplicateur de dégâts
+    splash: float = 0.0        # monstres : rayon (px) du coup de zone autour de sa cible (frappe aussi les voisins)
+    splash_mult: float = 0.5   # ... avec cette part de ses dégâts
+    morale_hit: float = 0.0    # monstres : moral perdu PAR SECONDE par le régiment qu'il frappe (cris, écrasement)
+    heal: float = 0.0          # monstres : soigne les proches (fraction des PV max par s, pas un boss)
+    boss: bool = False         # boss : barre de vie publique, jamais soigné
+    splits_into: str = ""      # monstres : à sa mort, se divise en `split_count` monstres de ce type
+    split_count: int = 0
     size: int = STD_SIZE       # soldats dans un régiment complet : une troupe d'élite en compte moins. PV et dégâts
                                # de chaque soldat sont multipliés par STD_SIZE / size (le régiment garde sa force)
 
@@ -70,6 +77,18 @@ UNITS: tuple[UnitDef, ...] = (
     # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
     # régén. : content/heroes.py (étape H3), appliquées par sim.py en multiplicateurs par unité.
     UnitDef("hero", "Héros", "hero", 95.0, 900.0, 30.0, 26.0, charge=1.0, morale_taken=0.0),
+    # 13-18 : bestiaire (étape 4c). Monstres seulement : numéros à la suite du héros, protocole inchangé.
+    UnitDef("shaman", "Chaman gobelin", "monster", 65.0, 70.0, 3.0, 20.0, gold=4.0, base_dmg=3.0,
+            heal=0.06),                                # soigne la horde autour de lui : à tuer en premier
+    UnitDef("troll", "Troll briseur", "monster", 42.0, 700.0, 28.0, 30.0, gold=15.0, base_dmg=12.0,
+            splash=45.0, morale_hit=2.5),              # écrase les rangs : coup de zone, le régiment perd du moral
+    UnitDef("spitter", "Cracheur", "monster", 62.0, 40.0, 6.0, 160.0, gold=3.0, base_dmg=2.0,
+            shot_period=1.6),                          # tire de loin (porte plus loin que les lanciers)
+    UnitDef("mother", "Mère-Gelée", "monster", 32.0, 12000.0, 45.0, 42.0, gold=80.0, base_dmg=40.0, splash=70.0,
+            morale_hit=3.0, boss=True, splits_into="jelly", split_count=8),   # boss : meurt en une nuée de gelées
+    UnitDef("jelly", "Gelée mère", "monster", 70.0, 140.0, 9.0, 22.0, gold=3.0, base_dmg=3.0),
+    UnitDef("warlord", "Seigneur de guerre", "monster", 40.0, 9000.0, 70.0, 34.0, gold=100.0, base_dmg=50.0,
+            splash=60.0, morale_hit=4.0, boss=True),   # boss : gros dégâts, terrorise les régiments
 )
 
 NK = len(UNITS)
@@ -93,6 +112,14 @@ KIND_SIZE = np.array([u.size for u in UNITS], dtype=np.int64)     # soldats d'un
 REG_COST = np.array([u.cost for u in UNITS])
 GOLD_BY_KIND = np.array([u.gold for u in UNITS])
 XP_BY_KIND = np.array([u.gold if u.xp is None else u.xp for u in UNITS])     # partagée comme l'or (étape H3)
+SPLASH_R = np.array([u.splash for u in UNITS])
+SPLASH_MULT = np.array([u.splash_mult for u in UNITS])
+MORALE_HIT = np.array([u.morale_hit for u in UNITS])
+HEAL_RATE = np.array([u.heal for u in UNITS])
+IS_BOSS = np.array([u.boss for u in UNITS])
+BOSS_KINDS = tuple(i for i, u in enumerate(UNITS) if u.boss)
+SPLIT_KIND = np.array([KIND_INDEX.get(u.splits_into, -1) for u in UNITS], dtype=np.int64)
+SPLIT_COUNT = np.array([u.split_count for u in UNITS], dtype=np.int64)
 BASE_DMG = np.array([u.base_dmg for u in UNITS])
 SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
 KIND_CHARGE = np.array([u.charge for u in UNITS])
@@ -120,7 +147,11 @@ def validate() -> list[str]:
             errors.append(f"{u.id} : seul un monstre rapporte de l'XP")
         if u.role == "hero" and (u.gold or u.base_dmg or u.fly):
             errors.append(f"{u.id} : un héros ne rapporte pas d'or, ne frappe pas le QG et ne vole pas")
-        if (u.role == "ranged") != (u.reach >= RANGED_REACH):
+        if u.role != "monster" and (u.splash or u.morale_hit or u.heal or u.boss or u.splits_into):
+            errors.append(f"{u.id} : coup de zone, soin, boss et division sont réservés aux monstres")
+        if bool(u.splits_into) != (u.split_count > 0) or (u.splits_into and u.splits_into not in KIND_INDEX):
+            errors.append(f"{u.id} : division incohérente")
+        if u.role != "monster" and (u.role == "ranged") != (u.reach >= RANGED_REACH):
             errors.append(f"{u.id} : rôle et portée incohérents (tireur = portée >= {RANGED_REACH:.0f})")
         if not 1 <= u.size <= STD_SIZE:
             errors.append(f"{u.id} : effectif de régiment invalide ({u.size})")

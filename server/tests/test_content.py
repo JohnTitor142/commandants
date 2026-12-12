@@ -16,7 +16,9 @@ def test_kind_numbers_are_frozen():
                         "knight", "warden", "axe", "gun"]
     picked = [ids[k] for k in (sim.SWORD, sim.RAT, sim.BAT, sim.KNIGHT, sim.GUN)]
     assert picked == ["sword", "rat", "bat", "knight", "gun"]
-    assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT)
+    assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT, sim.SHAMAN, sim.TROLL, sim.SPITTER,
+                                   sim.MOTHER, sim.JELLY, sim.WARLORD)
+    assert ids[12:] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
 
 
 def test_tables_match_the_values_before_the_refactor():
@@ -47,7 +49,8 @@ def test_tables_match_the_values_before_the_refactor():
 
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
-    assert units.HERO_KIND == sim.HERO == 12 == sim.NK - 1
+    assert units.HERO_KIND == sim.HERO == 12
+    assert sim.NK == 19                     # puis le bestiaire (4c)
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0
@@ -58,4 +61,5 @@ def test_the_hero_kind_is_number_12_with_neutral_counters():
 def test_ranged_role_matches_reach():
     """La simulation reconnaît un tireur à sa portée (>= 60 px) : le rôle déclaré doit dire la même chose."""
     for k, u in enumerate(units.UNITS):
-        assert (u.role == "ranged") == (sim.KIND_STATS[k, sim.REACH] >= 60), u.id
+        if u.role != "monster":                # un monstre peut tirer (cracheur) sans être « tireur » côté troupes
+            assert (u.role == "ranged") == (sim.KIND_STATS[k, sim.REACH] >= 60), u.id

@@ -31,19 +31,26 @@ from .content.units import (
     DPS,
     FLY,
     GOLD_BY_KIND,
+    HEAL_RATE,
     HERO_KIND,
     HP,
+    IS_BOSS,
     KIND_ABILITIES,
     KIND_CHARGE,
     KIND_SIZE,
     KIND_STATS,
     MONSTER_KINDS,  # noqa: F401  (réexporté)
+    MORALE_HIT,
     MORALE_TAKEN,
     NK,
     REACH,
     REG_COST,
     SHOT_PERIOD,
     SPEED,
+    SPLASH_MULT,
+    SPLASH_R,
+    SPLIT_COUNT,
+    SPLIT_KIND,
     XP_BY_KIND,
 )
 from .hero import Hero
@@ -69,6 +76,7 @@ DEPOSITS = list(CLASSIC.deposits)
 # (statistiques, prix, or, contres…) sont dans content/units.py ; les numéros des monstres ne bougent pas (protocole) :
 # les nouvelles troupes s'ajoutent à la fin.
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
+SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
 
@@ -143,6 +151,10 @@ WAVE_GROWTH = 150              # monstres en plus à chaque vague
 WAVE_BURST = 100               # monstres lâchés toutes les 0,5 s pendant la vague
 FIRST_PAUSE = 20.0             # s avant la vague 1 (le temps de s'installer)
 WAVE_PAUSE = 15.0              # s entre deux vagues
+HEAL_R = 140.0                  # rayon de soin d'un chaman (px)
+HEAL_EVERY = 5                  # le soin est appliqué tous les 5 pas (0,25 s)
+SPECIAL_FIRST = {SHAMAN: 3, SPITTER: 2, TROLL: 6}      # première vague où ces monstres apparaissent
+BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie (sans salon seulement : au salon, les
                                # joueurs choisissent : « Rejouer » ou « Retour au salon »)
@@ -485,6 +497,20 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     return name, int(round(count * difficulty)), w / w.sum()
 
 
+def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
+    """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (BOSS_WAVES),
+    puis chamans (soignent), cracheurs (tirent de loin) et trolls (coup de zone), dont le nombre croît avec la vague.
+    Les types apparaissent à partir de SPECIAL_FIRST ; les vagues de volants (n % 5 == 4) n'en ont pas."""
+    out = list(BOSS_WAVES.get(n, ()))
+    if n % 5 == 4:
+        return out
+    counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2}
+    for kind, first in SPECIAL_FIRST.items():
+        if n >= first:
+            out += [kind] * max(0, int(round(counts[kind] * difficulty)))
+    return out
+
+
 def _reserve_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
     déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
@@ -592,6 +618,7 @@ class World:
         self.wave_left = 0               # monstres de la vague encore à lâcher
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
         self.wave_weights = MONSTER_WEIGHTS
+        self.wave_queue: list[int] = []   # monstres spéciaux de la vague (boss en tête) pas encore lâchés
         self.base_hp = BASE_HP
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
@@ -1319,12 +1346,16 @@ class World:
         self.anim[i] = ANIM_IDLE
         return i
 
-    def _spawn_monsters(self, n: int) -> None:
-        free = np.flatnonzero(~self.alive)[:n]
+    def _spawn_monsters(self, n: int, special: list[int] | None = None) -> None:
+        """Lâche n monstres de la horde (proportions de la vague) ou, si `special` est donné, exactement ces types."""
+        free = np.flatnonzero(~self.alive)[:len(special) if special else n]
         if len(free) == 0:
             return
         k = len(free)
-        kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
+        if special:
+            kinds = np.array(special[:k])
+        else:
+            kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
         # Par paquets : une « bouffée » de la horde sort d'un des points d'arrivée de la carte (classique : les trois
         # couloirs du bord droit)
         si = int(self.rng.integers(0, len(self.map.spawns)))
@@ -1518,6 +1549,9 @@ class World:
         dmg = np.zeros(CAP)
         hit = mons[m_target >= 0]
         np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
+        self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
+        if self.tick % HEAL_EVERY == 0:
+            self._shaman_heal(mons, dt * HEAL_EVERY)
         atk = sold[s_target[sold] >= 0]
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, KIND_CHARGE[kind[atk]], 1.0)
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk]      # u_atk : attaque d'un héros
@@ -1556,6 +1590,7 @@ class World:
                 self.reg_loss[:, 0] += lost
             self.kills += int((dead & (self.team == 1)).sum())
             self.alive[dead] = False
+            self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
             sold = sold[~dead[sold]]
             mons = mons[~dead[mons]]
 
@@ -1752,6 +1787,62 @@ class World:
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
 
+    def _monster_specials(self, hit: np.ndarray, target: np.ndarray, dmg: np.ndarray, dt: float) -> None:
+        """Particularités des monstres qui frappent un soldat ce pas (`hit` : les monstres, `target` : leurs cibles) :
+        coup de ZONE (les soldats proches de la cible encaissent SPLASH_MULT des dégâts), moral perdu par le régiment
+        frappé (MORALE_HIT par seconde), tirs VISIBLES des cracheurs. Ne coûte rien sans monstre spécial au contact."""
+        if not len(hit):
+            return
+        k = self.kind[hit]
+        wide = np.flatnonzero(SPLASH_R[k] > 0)
+        if len(wide):
+            sold = np.flatnonzero(self.alive & (self.team == 0))
+            sx, sy = self.x[sold], self.y[sold]
+            for i in wide:                                    # quelques trolls et boss au plus : boucle acceptable
+                t = target[i]
+                near = (np.hypot(sx - self.x[t], sy - self.y[t]) < SPLASH_R[k[i]]) & (sold != t)
+                dmg[sold[near]] += KIND_STATS[k[i], DPS] * SPLASH_MULT[k[i]] * dt
+        scary = MORALE_HIT[k] > 0
+        if scary.any():
+            r = self.reg[target[scary]]
+            drain = np.bincount(r, weights=MORALE_HIT[k[scary]] * dt, minlength=len(self.reg_state))
+            drain *= MORALE_TAKEN[self.reg_kind]
+            self.reg_morale -= drain
+            self.reg_loss[:, 0] += drain
+        if (SHOT_PERIOD[k] > 0).any():
+            tgt = np.full(CAP, -1, dtype=np.int64)
+            tgt[hit] = target
+            self._visible_shots(hit, tgt, dt)
+
+    def _shaman_heal(self, mons: np.ndarray, dt: float) -> None:
+        """Chez les monstres : chaque chaman rend HEAL_RATE x PV max par seconde aux monstres à moins de HEAL_R (lui
+        compris, jamais un boss). Les soins de plusieurs chamans s'additionnent."""
+        shamans = mons[HEAL_RATE[self.kind[mons]] > 0]
+        if not len(shamans):
+            return
+        heal = np.zeros(len(mons))
+        mx, my = self.x[mons], self.y[mons]
+        for sh in shamans:                                    # quelques chamans par vague : boucle acceptable
+            near = np.hypot(mx - self.x[sh], my - self.y[sh]) < HEAL_R
+            heal[near] += HEAL_RATE[self.kind[sh]] * dt
+        heal[IS_BOSS[self.kind[mons]]] = 0.0
+        top = KIND_STATS[self.kind[mons], HP]
+        self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
+
+    def _split_dead(self, dead: np.ndarray) -> None:
+        """Monstres qui viennent de mourir et se divisent (Mère-Gelée) : leurs petits naissent sur place, sur le même
+        chemin que leur parent."""
+        for u in dead:
+            kind, n = int(SPLIT_KIND[self.kind[u]]), int(SPLIT_COUNT[self.kind[u]])
+            # (la place du mort peut être reprise par un petit : on lit tout avant)
+            px, py, seg, lane = float(self.x[u]), float(self.y[u]), self.m_seg[u], self.m_lane[u]
+            for j in range(n):
+                ang = 2 * math.pi * j / n
+                i = self._spawn(1, kind, px + 30 * math.cos(ang), py + 30 * math.sin(ang))
+                if i >= 0:
+                    self.m_seg[i], self.m_lane[i] = seg, lane
+                    self.anim[i] = ANIM_WALK
+
     def _flank_pressure(self, mons: np.ndarray, m_target: np.ndarray, dt: float) -> None:
         """Moral perdu par les régiments attaqués de flanc ou de dos : angle entre la face du régiment et la
         direction d'où vient le coup (0 = de face)."""
@@ -1816,16 +1907,22 @@ class World:
             if self.timer <= 0:
                 self.wave += 1
                 _, self.wave_left, self.wave_weights = wave_plan(self.wave, self.s.difficulty)
+                self.wave_queue = wave_special(self.wave, self.s.difficulty) if self.s.waves else []
                 self.phase, self.wave_tail = PHASE_WAVE, 0.0
             return
         if self.wave_left == 0:
             self.wave_tail += dt
-        if self.wave_left > 0 and self.tick % 10 == 0:
+        if (self.wave_left > 0 or self.wave_queue) and self.tick % 10 == 0:
             n = min(self.wave_left, WAVE_BURST, self.s.monsters - n_mons)
             if n > 0:
                 self._spawn_monsters(n)
                 self.wave_left -= n
-        elif self.wave_left == 0 and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
+            if self.wave_queue:                   # les spéciaux sortent par paquets répartis sur la vague, boss d'abord
+                take = len(self.wave_queue) if self.wave_left == 0 else math.ceil(
+                    len(self.wave_queue) * WAVE_BURST / max(self.wave_left, WAVE_BURST))
+                self._spawn_monsters(0, self.wave_queue[:take])
+                del self.wave_queue[:take]
+        elif self.wave_left == 0 and not self.wave_queue and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
             if self.wave >= self.s.waves:
                 self.phase, self.timer = PHASE_WON, END_PAUSE
                 self._finish(won=True)
@@ -1871,11 +1968,18 @@ class World:
         alive = int((self.alive & (self.team == 1)).sum())
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
-                "left": self.wave_left + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
+                "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
-                "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state()}
+                "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
+                "bosses": self.bosses_state()}
 
+    def bosses_state(self) -> list:
+        """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""
+        idx = np.flatnonzero(self.alive & (self.team == 1) & IS_BOSS[self.kind])
+        out = [[int(self.kind[i]), max(1, math.ceil(100 * float(self.hp[i]) / KIND_STATS[self.kind[i], HP]))]
+               for i in idx]
+        return sorted(out, key=lambda b: b[1])
     def buffs_state(self) -> dict:
         """Effets de compétence en cours, visibles de tous (halo) : {id de régiment: [x attaque, x dégâts reçus,
         x vitesse]} ; un régiment sans effet temporaire n'y figure pas."""

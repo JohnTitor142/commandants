@@ -15,8 +15,9 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
-  KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
+  KIND_SCALE, KIND_TINT, MAGE, OWNER_COLORS, RANGED, SPITTER,
 } from './atlas.js';
+import { bossBars } from './bosses.js';
 import { buffAnim, buffColor, defsFor, slotView } from './troops.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
@@ -914,7 +915,7 @@ function updateGame() {
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   renderFeed();
   waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
-    <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>`;
+    <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>${bossBars(g.bosses, KIND_NAMES)}`;
   let html = null;                               // le bandeau n'est réécrit que s'il change (un clic sur un bouton aboutit)
   if (g.phase === 'lobby') {
     html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Menu (Échap) : « Rejoindre la partie »</small>'
@@ -1289,6 +1290,7 @@ function updateDeaths(t) {
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
     s.scale.set(KIND_SCALE[g.kind]);
+    s.tint = KIND_TINT[g.kind] ?? 0xffffff;
     s.rotation = 0;
     // sans animation de mort (soldats MiniWorld), le soldat bascule d'un côté ou de l'autre
     const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t, side: Math.random() < 0.5 ? -1 : 1 };
@@ -1345,11 +1347,12 @@ function updateShots(t, alpha) {
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
     const mage = kind[id] === MAGE;
     const gun = kind[id] === GUN;
+    const spit = kind[id] === SPITTER;
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
     // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
     const j = mage ? 0 : 6;
     flying.push({ sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
-      dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : gun ? BULLET_SPEED : ARROW_SPEED)), mage, gun });
+      dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)), mage, gun, spit });
   }
   state.shots.length = 0;
   if (heard[0]) sound.arrows(heard[0], panOf(heardX[0] / heard[0], v), nearness());
@@ -1374,6 +1377,11 @@ function updateShots(t, alpha) {
         fx.circle(f.tx, f.ty, 8 + b * 20).stroke({ width: 3 * (1 - b) + 0.5, color: '#7dd3fc', alpha: 1 - b })
           .circle(f.tx, f.ty, 10 * (1 - b)).fill({ color: '#bae6fd', alpha: 0.5 * (1 - b) });
       }
+      continue;
+    }
+    if (f.spit) {                                         // boule de bave : cloche courte, verte
+      const [ax, ay] = [f.sx + (f.tx - f.sx) * u, f.sy + (f.ty - f.sy) * u - Math.sin(Math.PI * u) * 14];
+      fx.circle(ax, ay, 3.2).fill({ color: '#84cc16', alpha: 0.9 }).circle(ax, ay, 1.4).fill('#ecfccb');
       continue;
     }
     if (f.gun) {
@@ -1458,6 +1466,7 @@ app.ticker.add((ticker) => {
     s.texture = textures[frameIndex(k, owner, fl & 7, a, t * fps + id * 0.37)];
     if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
     s.scale.set(KIND_SCALE[k]);
+    s.tint = KIND_TINT[k] ?? 0xffffff;
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);

@@ -21,7 +21,8 @@ const SFX = { bow: 4, whiz: 4, swing: 3, clash: 8, spell: 2, human: 8, slime: 6,
 // Voix de mort de chaque type d'unité (0-3 soldats, 4 gelée, 5 gobelin, 6 orc, 7 dragonnet, 8-11 soldats) : famille, hauteur
 const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['slime', 1], ['beast', 1.25],
   ['ogre', 0.92], ['beast', 1.7], ['human', 1], ['human', 0.85], ['human', 0.85], ['human', 0.85],
-  ['human', 0.8]];   // 8-11 : cavalier, nains ; 12 : héros
+  ['human', 0.8], ['beast', 1.1], ['ogre', 0.75], ['beast', 1.3], ['slime', 0.6], ['slime', 1.2],
+  ['ogre', 0.65]];   // 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 const MAX_VOICES = 10;     // effets simultanés au maximum
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus

@@ -274,6 +274,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   16 000 avec chemins 9,7 ms, p95 13 (avant : flux 116 ms). `hello.paths` : terre battue au sol, chemins sur la
   mini-carte (qui garde les proportions de la carte). Éditeur : taille (Largeur/Hauteur), outil Chemin (C).
   Tests : `tests/test_paths.py`, `test_maps.py` (taille, flux à l'échelle), `client/test/mapedit.test.mjs`.
+- BESTIAIRE ET BOSS (étape 4c, 12/12/2026) : types 13-18 à la suite du héros (`content/units.py`, champs `splash`, `morale_hit`,
+  `heal`, `boss`, `splits_into`) : Chaman gobelin (soigne 6 %/s les monstres à < 140 px, jamais un boss), Troll briseur (700 PV,
+  coup de zone 45 px, -2,5 moral/s au régiment frappé), Cracheur (portée 160, tirs visibles : `_visible_shots` sert aussi aux
+  monstres), Mère-Gelée (boss 12 000 PV, zone 70 px, meurt en 8 gelées sur le même chemin), Gelée mère, Seigneur de guerre (boss
+  9 000 PV). `wave_special(n)` (sim.py) s'ajoute à `wave_plan` sans le changer : chamans dès la vague 3, cracheurs dès 2,
+  trolls dès 6, boss aux vagues 5 / 10 / 15 / 20 (`BOSS_WAVES`) ; file `wave_queue` lâchée par paquets (boss en premier), la
+  vague ne finit qu'une fois la file vide ; pas de spéciaux aux vagues de volants. `game.bosses` = [[type, % PV]] -> barres
+  rouges sous celle du QG (`bosses.js`). Client : pas de nouveaux sprites, les monstres existants sont réutilisés avec
+  teinte et taille propres (`ALIAS`, `KIND_TINT`, `KIND_SCALE` dans atlas.js) : à remplacer par de vrais sprites plus tard.
+  Tests : `tests/test_bestiary.py`, `client/test/bosses.test.mjs`. Banc IA 600 s : vague 6 atteinte, QG intact, boss de la
+  vague 5 battu, 10,8 ms/pas (PC non calme, 1 479 unités en moyenne). PAS vérifié : l'aspect à l'écran, les vagues 10+ (boss
+  plus gros), l'équilibre à 20 vagues (partie IA complète à relancer), valeurs de PV / zone / soin à régler en jouant.
 - ÉTAPE H5 TALENTS (11/12/2026) : `content/talents.py` (`TalentNode` : branche, niveau requis, rangs, prérequis
   déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Héros socle :
   3 branches (Guerrier, Chef, Arcanes), 36 rangs pour 20 points. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
