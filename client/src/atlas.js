@@ -20,12 +20,12 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelé
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
   'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4,
-  1.15, 2.4, 1.1, 6, 1.6, 3.4];   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  1.5, 3.2, 1.5, 8, 1.6, 4.2];   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Bestiaire (4c) : pas de sprite propre, on réutilise ceux des monstres existants (même images) avec une teinte et une
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
-// 19 et 20 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers les DERNIÈRES entrées de KINDS (13, 14).
-const ALIAS = { 13: 5, 14: 6, 15: 5, 16: 4, 17: 4, 18: 6, 19: 13, 20: 14 };
-export const KIND_TINT = { 13: 0x9fe8ff, 14: 0xc4d6a0, 15: 0xd2a8ff, 16: 0x8cffb4, 17: 0xffe48a, 18: 0xff8c8c };
+// 19 et 20 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
+const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 4, 18: 19, 19: 13, 20: 14 };
+export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18]);
 /** Type du héros (un par commandant). */
@@ -117,6 +117,15 @@ const KINDS = [
       if (anim === 0 || anim === DEATH) return [[r, 0]];
       return range(0, 4).map((c) => [r, c]);
     } },                                                                              // KINDS[14], appelé 20 : Gambler
+  // Bestiaire (4c) : MiniWorld, Monsters (Shade, CC0), même agencement que les soldats MiniWorld (cases de 16 px :
+  // lignes 0-3 marche, 4-7 attaque). KINDS[15..19], pointés par ALIAS.
+  mw('OrcShaman', null, 5, 8, 5, 5),                                                 // KINDS[15] : chaman gobelin
+  mw('Yeti', null, 6, 8, 5, 4),                                                      // KINDS[16] : troll briseur
+  mw('ArcherGoblin', null, 5, 8, 5, 3),                                              // KINDS[17] : cracheur
+  // Gelée bleue (6 x 4 cases, une seule direction) : ligne 0 = saut, ligne 1 = attaque
+  { src: 'SlimeBlue', cols: 6, rows: 4, cell: 16, dirs: 1, death: [0, 0, 0],       // KINDS[18] : Mère-Gelée
+    frames(dir, anim) { return range(0, 5).map((c) => [anim === 2 ? 1 : 0, c]); } },
+  mw('ArmouredRedDemon', null, 6, 8, 5, 4),                                          // KINDS[19] : Seigneur de guerre
 ];
 const HERO_SPRITES = { taiko: 19, gambler: 20 };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */

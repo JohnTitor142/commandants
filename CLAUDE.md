@@ -294,8 +294,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   9 000 PV). `wave_special(n)` (sim.py) s'ajoute à `wave_plan` sans le changer : chamans dès la vague 3, cracheurs dès 2,
   trolls dès 6, boss aux vagues 5 / 10 / 15 / 20 (`BOSS_WAVES`) ; file `wave_queue` lâchée par paquets (boss en premier), la
   vague ne finit qu'une fois la file vide ; pas de spéciaux aux vagues de volants. `game.bosses` = [[type, % PV]] -> barres
-  rouges sous celle du QG (`bosses.js`). Client : pas de nouveaux sprites, les monstres existants sont réutilisés avec
-  teinte et taille propres (`ALIAS`, `KIND_TINT`, `KIND_SCALE` dans atlas.js) : à remplacer par de vrais sprites plus tard.
+  rouges sous celle du QG (`bosses.js`). SPRITES (12/12) : MiniWorld Monsters (CC0) : chaman = OrcShaman, troll = Yeti, cracheur = ArcherGoblin, Mère-Gelée = SlimeBlue,
+  Seigneur de guerre = ArmouredRedDemon (`KINDS[15..19]` dans atlas.js, pointés par `ALIAS`) ; seule la gelée mère emprunte encore la gelée verte
+  (teinte). Vérifié : rendu des planches dans les 4 directions (navigateur) ; PAS vérifié en partie : échelles (`KIND_SCALE` 13-18), mort du troll / boss (bascule).
   Tests : `tests/test_bestiary.py`, `client/test/bosses.test.mjs`. Banc IA 600 s : vague 6 atteinte, QG intact, boss de la
   vague 5 battu, 10,8 ms/pas (PC non calme, 1 479 unités en moyenne). PAS vérifié : l'aspect à l'écran, les vagues 10+ (boss
   plus gros), l'équilibre à 20 vagues (partie IA complète à relancer), valeurs de PV / zone / soin à régler en jouant.
