@@ -159,8 +159,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   défaut ; 0 dans les tests sauf `tests/test_lobby.py`) : rien ne bouge ; message `{"t":"ready","ready"}` ;
   `game` envoie `ready` (commandants prêts) et `go` (compte à rebours). Départ : tous les joueurs assis prêts +
   3 s, ou 90 s au plus, ou 10 s sans joueur assis. Retour au salon après l'écran de fin. On rejoint toujours une
-  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : plus tard (un
-  seul héros « socle » en H2).
+  partie en cours. Client : le menu sert de salon (4 commandants, prêt, faction). Choix du HÉROS : cartes sous les
+  factions (étape H6).
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,
@@ -240,6 +240,27 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   sorts EFFECTIFS (à utiliser à la place de `defn.spells`). `World.learn_talent` (message `talent`), héros IA : achat
   automatique (`HeroDef.ai_talents`, un identifiant par rang). Arbre dans `hello.talents[<héros>]`, rangs dans
   `me.hero.talents`. Client : `src/talents.js` (pur), panneau ouvert par T ou le bouton « Talents » de la barre de sorts.
+- ÉTAPE H6 MÉCANIQUE ENFICHABLE + HÉROS TAIKO (12/12/2026) : `content/heroes/` est un PAQUET (un fichier par héros :
+  `socle.py`, `taiko.py` ; `base.py` = `HeroDef`, courbe d'XP ; `__init__.py` = registre `HEROES`, `DEFAULT_HERO`).
+  `content/mechanics.py` = classe `HeroMechanic` (crochets `on_cast(world, owner, sp, play, level)`, `on_input`,
+  `on_tick`, `on_death`, `state_for_client` -> `me.hero.mech`), branchée par `HeroDef.mechanic` ; brique de sort
+  `Play(mode, power)` (spells.py) qui l'appelle ; `SpellBonus.damage` = + puissance du mode. Services du monde pour
+  les mécaniques (sim.py) : `hero_position`, `nearest_monster`, `zone_damage`, `grant_gold`, `rally_zone`, `emit_fx`
+  (liste `fx_out` vidée par main.py à chaque pas). CHOIX DU HÉROS : messages `{"t":"hero","hero"}` et `join.hero`
+  (`World.set_hero` : salon ou pause avant la vague 1 ; `hero_pick` gardé par `restart()` ; siège libéré au salon =
+  retour au socle ; les IA gardent le socle), `players.heroes`, `hello.heroes` (nom, rôle, description, sorts) et
+  `hello.talents` pour tout le registre. Message générique `{"t":"hero_input","data":{…entiers…}}` (`World.hero_input`).
+  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (18 s, touches J =
+  don / K = ka réglables, actions `taiko1`/`taiko2`) : « Roulement de guerre » (1 projectile par 2 points de jeu sur le
+  monstre le plus proche < 520 px), « Tambour des marchands » (or), « Chant de cadence » (moral des régiments à
+  < 320 px), « Grand Taiko » (niveau 6, 14 s, partition 2x plus dense : les 3 effets x1,5 + onde de choc de 450 px si
+  >= 90 % de parfaits). Un parfait vaut 1,5 ; la série multiplie jusqu'à x2 (40 notes). Partition = `taiko_chart(graine,
+  durée, case, densité)`, refaite à l'identique par `client/src/heroes/taiko.js` (vecteurs de test communs). Le CLIENT
+  juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p, c}` toutes les ~450 ms ; le SERVEUR plafonne (jamais plus
+  de notes que la partition n'en a déjà à jouer, parfaites <= notes, série <= notes) et applique. Valeurs de BASE
+  (premiers jets à régler en jouant) : tir 40 +3/niveau, or 1,0 +0,02/niveau par point, moral 0,5 +0,01/niveau.
+  Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
+  XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

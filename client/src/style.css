@@ -149,6 +149,16 @@ button:disabled { opacity: 0.4; cursor: default; }
 .faction .units { display: flex; gap: 2px; }
 .faction .units canvas { width: 28px; height: 28px; image-rendering: pixelated; }
 .faction small { color: var(--dim); font-size: 11px; text-align: center; }
+.heroes { display: flex; justify-content: center; gap: 10px; margin-top: 8px; }
+.hero { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 190px; padding: 7px 10px;
+  text-align: center; }
+.hero.on { border-color: var(--accent, #e0b04a); background: rgba(224, 176, 74, 0.12); }
+.hero b { font-size: 14px; }
+.hero .role { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
+.hero small { color: var(--dim); font-size: 11px; }
+#taiko { position: fixed; left: 50%; transform: translateX(-50%); top: calc(var(--top-h) + 8px); z-index: 6; width: 640px;
+  height: 126px; max-width: 96vw; pointer-events: none; border-radius: 6px; }
+#taiko[hidden] { display: none; }
 .lobby { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 0; font-size: 12px; }
 .lobby > div { padding: 5px 6px; border: 1px solid #2e281f; border-radius: 4px; text-align: center; }
 .lobby > div.me { border-color: var(--edge-hi); }

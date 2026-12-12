@@ -6,6 +6,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
+import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
@@ -79,6 +80,10 @@ let players = [];
 let factions = [];        // faction de chaque commandant (message « players »)
 // Faction voulue (menu principal) : on rejoint un commandant de cette faction, et on peut en changer en jeu
 let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
+// Héros voulu (étape H6) : choisi au salon (ou avant la 1re vague), gardé d'une partie à l'autre
+let myHeroPick = localStorage.getItem('commandants.hero') || 'socle';
+let heroPicks = [];       // héros de chaque commandant (message « players »)
+const taiko = new TaikoGame();            // mini-jeu de rythme du héros Taiko (heroes/taiko.js)
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
 let activeSub = null;     // type du sous-groupe actif de la sélection (étape C4)
@@ -191,7 +196,7 @@ function joinGame() {
   wantPlay = true;
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
   const seat = sessionStorage.getItem('commandants.seat');
-  const join = { t: 'join', name, faction: myFaction };
+  const join = { t: 'join', name, faction: myFaction, hero: myHeroPick };
   if (seat) join.seat = seat;
   if (authToken()) join.auth = authToken();      // compte connecté : la partie compte pour son profil
   net.send(join);
@@ -466,6 +471,8 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
     renderSelection();
+  } else if (act === 'taiko1' || act === 'taiko2') {
+    if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
   } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) flashSlot(Number(act.slice(7)) - 1);
   else if (act === 'selectAll' && state && me !== null) {
@@ -509,6 +516,7 @@ const net = connect({
     }
     else if (msg.t === 'me') {
       mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
+      taiko.sync(msg.hero?.mech, mineAt);
     }
     else if (msg.t === 'fx') { spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1); }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
@@ -519,6 +527,7 @@ const net = connect({
       players = msg.names;
       away = new Set(msg.away || []);
       factions = msg.factions || [];
+      heroPicks = msg.heroes || [];
       if (me !== null && factions[me] !== before) buildEco();     // nouvelles casernes
       updateMenu();
     }
@@ -558,11 +567,12 @@ function updateMenu() {
   const what = !g ? 'Connexion à la partie…'
     : g.phase === 'lobby' ? (g.go !== null && g.go < 3
       ? `Salon : tout le monde est prêt, départ dans ${Math.ceil(g.go)} s`
-      : `Salon : choisissez votre faction puis « Prêt ». Départ quand tous les joueurs sont prêts (au plus ${Math.ceil(g.timer)} s)`)
+      : `Salon : choisissez votre faction et votre héros puis « Prêt ». Départ quand tous les joueurs sont prêts (au plus ${Math.ceil(g.timer)} s)`)
       : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
       : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
         : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
   buildFactions();
+  buildHeroes();
   const mineF = me !== null ? factions[me] : myFaction;
   for (const b of document.querySelectorAll('.faction')) {
     b.classList.toggle('on', b.dataset.faction === mineF);
@@ -594,6 +604,37 @@ function buildFactions() {
       updateMenu();
     });
     el.append(b);
+  }
+}
+// Choix du héros (étape H6) : une carte par héros du catalogue ; possible au salon ou avant la 1re vague seulement
+function heroChoiceOpen() {
+  return game?.phase === 'lobby' || (game?.phase === 'pause' && game?.wave === 0);
+}
+function buildHeroes() {
+  const el = document.getElementById('heroes');
+  el.hidden = !info?.heroes?.length || (me !== null && !heroChoiceOpen());
+  if (el.hidden) return;
+  if (!el.childElementCount) {
+    for (const h of info.heroes) {
+      const b = document.createElement('button');
+      b.className = 'hero';
+      b.dataset.hero = h.id;
+      b.setAttribute('role', 'radio');
+      b.title = h.spells.map(([n, d]) => `${n} : ${d}`).join('\n');
+      b.innerHTML = `<b>${escape(h.name)}</b><span class="role">${escape(h.role)}</span><small>${escape(h.desc)}</small>`;
+      b.addEventListener('click', () => {
+        myHeroPick = h.id;
+        localStorage.setItem('commandants.hero', h.id);
+        if (me !== null) net.send({ t: 'hero', hero: h.id });          // le serveur confirme (message « players »)
+        updateMenu();
+      });
+      el.append(b);
+    }
+  }
+  const mineH = me !== null && heroPicks[me] ? heroPicks[me] : myHeroPick;
+  for (const b of el.children) {
+    b.classList.toggle('on', b.dataset.hero === mineH);
+    b.setAttribute('aria-checked', String(b.dataset.hero === mineH));
   }
 }
 document.getElementById('play').addEventListener('click', () => joinGame());
@@ -1284,6 +1325,7 @@ app.ticker.add((ticker) => {
   world.scale.set(cam.z);
   updateHud(now);
   updateSpellbar(now);
+  updateTaiko(now);
   drawBox();
   if (!playback) return;
 
@@ -1416,6 +1458,17 @@ talentsEl.addEventListener('click', (e) => {
   if (msg) net.send(msg);
 });
 
+// Tambour du Taiko (étape H6) : le canvas s'affiche pendant une partie de rythme ; les résumés partent vers le serveur
+const taikoCv = document.getElementById('taiko');
+const taikoCtx = taikoCv.getContext('2d');
+function updateTaiko(now) {
+  const msg = taiko.frame(now);
+  if (msg) net.send(msg);
+  const show = taiko.active && menuEl.hidden && me !== null;
+  taikoCv.hidden = !show;
+  if (show) drawTaiko(taikoCtx, taikoCv.width, taikoCv.height, taiko, now,
+    [binds.taiko1?.[0], binds.taiko2?.[0]].map((c) => (c ? keyLabel(c, layout) : '—')));
+}
 function updateSpellbar(now) {
   const bar = document.getElementById('spellbar');
   const hero = me !== null ? mine?.hero : null;
@@ -1475,7 +1528,7 @@ function drawSpells(now) {
       continue;
     }
     const k = age / 0.6;
-    if (f.spell === 'leap') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
+    if (f.spell === 'leap' || f.spell === 'taiko_shot') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
     if (f.spell === 'smite') orders.rect(f.x - 6, f.y - 400 * (1 - k), 12, 400 * (1 - k)).fill({ color, alpha: 1 - k });
     orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
       .stroke({ width: 3 / z, color, alpha: 1 - k });
@@ -1485,5 +1538,5 @@ function drawSpells(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; } };
+    selected: () => selected, get mine() { return mine; }, taiko };
 }

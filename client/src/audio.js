@@ -236,6 +236,24 @@ class Sound {
     if (n > 4) this.noiseBurst(dest, t + 0.02, 0.2, 'highpass', 2000, 0.25);   // volée : plus large
   }
 
+  /** Coup de tambour du Taiko (étape H6) : `kind` 0 = don (grave), 1 = ka (bord, sec) ; `grade` 'perfect' | 'good' |
+   * 'miss' | null (touche sans effet : silence). Joué tout de suite, pas de panoramique ni de distance. */
+  drum(kind, grade) {
+    if (!grade || !this.ready) return;
+    const t = this.ctx.currentTime;
+    const dest = this.out(grade === 'miss' ? 0.18 : 0.5, 0);
+    if (!dest) return;
+    if (grade === 'miss') { this.noiseBurst(dest, t, 0.08, 'lowpass', 500, 0.5); return; }
+    if (kind === 0) {
+      this.tone(dest, t, 170, 55, 0.22, 0.9, 'sine', 0.002);
+      this.noiseBurst(dest, t, 0.05, 'lowpass', 900, 0.4);
+    } else {
+      this.tone(dest, t, 900, 520, 0.07, 0.35, 'triangle', 0.001);
+      this.noiseBurst(dest, t, 0.09, 'highpass', 2500, 0.6);
+    }
+    if (grade === 'perfect') this.tone(dest, t, 1500, 1500, 0.14, 0.12, 'sine', 0.002);   // petit « ting » du parfait
+  }
+
   /** `n` sorts lancés à l'écran. */
   spells(n, pan, near) {
     if (!n || !this.ready) return;

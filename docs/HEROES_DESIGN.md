@@ -148,7 +148,7 @@ sont en données (`orders`) et partagés par héros et régiments.
 - **H3 — statistiques, XP, niveaux** : résolveur, courbe de niveaux, barre de vie / d'XP.
 - **H4 — sorts** : cadre + premier héros simple avec ses 4 sorts.
 - **H5 — arbre de talents** : données, validation, interface. FAIT le 11/12/2026 (arbre générique du héros socle, 3 branches ; les arbres propres à chaque héros viendront avec eux).
-- **H6 — mécanique enfichable** : `HeroMechanic`, `hero_input`, puis le Taiko.
+- **H6 — mécanique enfichable** : `HeroMechanic`, `hero_input`, puis le Taiko. FAIT le 12/12/2026 (`HeroMechanic`, `hero_input`, choix du héros au salon, Taiko ; compétences de troupes pas faites : voir CLAUDE.md).
 - **En parallèle, indépendant** : groupes de contrôle (Ctrl + chiffre) pour tous les régiments.
 
 ## 7. Questions ouvertes

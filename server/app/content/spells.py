@@ -7,7 +7,9 @@ Briques :
 - `Damage`  : dégâts aux monstres dans le rayon du sort, autour du point visé (ou du héros pour un sort sans cible) ;
               montant = `amount + per_level x (niveau - 1)` ; l'or et l'XP des monstres tués vont au lanceur ;
 - `Rally`   : régiments alliés (tous les commandants) dans le rayon : + moral (jusqu'au max) et soin des soldats
-              (part de leurs PV max de type).
+              (part de leurs PV max de type) ;
+- `Play`    : lance la MÉCANIQUE du héros (content/mechanics.py) dans un mode (ex. le mini-jeu de rythme du Taiko) ;
+              `power` multiplie l'effet de ce mode (les talents l'augmentent).
 """
 from __future__ import annotations
 
@@ -37,7 +39,13 @@ class Rally:
     heal: float            # part des PV max du type rendue à chaque soldat (0..1)
 
 
-Effect = Dash | Damage | Rally
+@dataclass(frozen=True)
+class Play:
+    mode: str              # nom du mode, compris par la mécanique du héros
+    power: float = 1.0     # multiplicateur de l'effet du mode (SpellBonus.damage s'y ajoute)
+
+
+Effect = Dash | Damage | Rally | Play
 
 
 @dataclass(frozen=True)

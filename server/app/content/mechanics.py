@@ -1,0 +1,49 @@
+"""Mécanique spéciale d'un héros (étape H6, docs/HEROES_DESIGN.md § 3) : ce qui n'existe chez aucun autre héros.
+
+Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors du chemin vectorisé de sim.py) branché par
+`HeroDef.mechanic`. Elle reçoit des CROCHETS et ne touche au monde que par ses SERVICES (jamais de code spécial dans
+`sim.py`) :
+- `on_cast(world, owner, sp, play, level)` : un sort à brique `Play` vient d'être lancé (mana et recharge déjà
+  payés ; `sp` = le sort effectif, avec ses talents) ;
+- `on_input(world, owner, data)`      : message client `{"t": "hero_input", "data": {...}}` (entiers seulement) ;
+- `on_tick(world, owner, dt, alive)`  : chaque pas de simulation (`alive` : le héros est en vie et en ligne) ;
+- `on_death(world, owner)`            : le héros vient de mourir ;
+- `state_for_client()`                : dictionnaire JSON placé dans `me.hero.mech` (message privé, toutes les 0,5 s).
+
+Principe général : le client JOUE, le serveur PLAFONNE. Un mini-jeu d'adresse est jugé par le client (horloge
+locale) qui envoie un résumé ; la mécanique vérifie qu'il est possible (score au plus égal à la partition, cadence
+bornée) avant d'appliquer l'effet. Services du monde utilisés ici : `World.hero_position`, `zone_damage`,
+`nearest_monster`, `grant_gold`, `rally_zone`, `emit_fx`.
+
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..hero import Hero
+    from ..sim import World
+    from .spells import Play, SpellDef
+
+
+class HeroMechanic:
+    """Base : ne fait rien. Une mécanique concrète redéfinit les crochets dont elle a besoin."""
+
+    def __init__(self, hero: Hero) -> None:
+        self.hero = hero
+
+    def on_cast(self, world: World, owner: int, sp: SpellDef, play: Play, level: int) -> None:
+        pass
+
+    def on_input(self, world: World, owner: int, data: dict[str, int]) -> bool:
+        """Renvoie True si le message a été pris en compte (sert aux tests ; le client n'a pas de réponse)."""
+        return False
+
+    def on_tick(self, world: World, owner: int, dt: float, alive: bool) -> None:
+        pass
+
+    def on_death(self, world: World, owner: int) -> None:
+        pass
+
+    def state_for_client(self) -> dict | None:
+        return None

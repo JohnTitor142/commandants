@@ -19,9 +19,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.heroes import DEFAULT_HERO, HEROES
 from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
 from .content.maps import load as load_map
-from .content.spells import Damage, Dash, Rally, SpellDef
+from .content.spells import Damage, Dash, Play, Rally, SpellDef
 from .content.stats import Stat
 from .content.units import (
     BASE_DMG,
@@ -687,7 +688,10 @@ class World:
         self.hero_respawn = np.zeros(OWNERS)                 # s avant la réapparition (héros mort)
         self.hero_flee = np.zeros(OWNERS, dtype=bool)        # héros IA rentré se soigner au QG
         # Étape H3 : niveau, XP, points de talent, statistiques (objets Python, neufs à chaque partie)
-        self.heroes = [Hero(o) for o in range(OWNERS)]
+        # Héros choisi de chaque commandant (étape H6) : gardé d'une partie à l'autre, comme la faction
+        self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
+        self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
+        self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
         # Grille de marche des régiments : obstacles élargis (le centre d'un bloc passe loin des rochers)
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
@@ -881,6 +885,10 @@ class World:
                 hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= sp.radius]
                 self.spell_dmg[hit] += e.at(level)
                 self.spell_by[hit] = owner
+            elif isinstance(e, Play):
+                mech = self.heroes[owner].mechanic
+                if mech is not None:
+                    mech.on_cast(self, owner, sp, e, level)
             elif isinstance(e, Rally):
                 regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
                                       & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= sp.radius))
@@ -889,6 +897,64 @@ class World:
                 sold = sold[np.isin(self.reg[sold], regs)]
                 top = KIND_STATS[self.kind[sold], HP]
                 self.hp[sold] = np.minimum(top, self.hp[sold] + e.heal * top)
+
+    # ---- services pour les mécaniques des héros (content/mechanics.py) : seul moyen qu'elles ont de toucher au monde
+    def hero_position(self, owner: int) -> tuple[float, float] | None:
+        """Position du héros vivant de ce commandant, None s'il est mort."""
+        u = int(self._hero_units()[owner])
+        return (float(self.x[u]), float(self.y[u])) if u >= 0 else None
+
+    def nearest_monster(self, x: float, y: float, radius: float) -> tuple[float, float] | None:
+        """Position du monstre le plus proche de (x, y) dans le rayon, None s'il n'y en a pas."""
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        if not len(mons):
+            return None
+        d = np.hypot(self.x[mons] - x, self.y[mons] - y)
+        i = int(np.argmin(d))
+        return (float(self.x[mons[i]]), float(self.y[mons[i]])) if d[i] <= radius else None
+
+    def zone_damage(self, owner: int, x: float, y: float, radius: float, amount: float) -> None:
+        """Dégâts aux monstres du rayon, comptés au prochain pas avec les autres (or et XP des tués à `owner`)."""
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
+        self.spell_dmg[hit] += amount
+        self.spell_by[hit] = owner
+
+    def grant_gold(self, owner: int, amount: float) -> None:
+        """De l'or au commandant (compté dans l'or gagné de la partie)."""
+        if amount > 0:
+            self.gold[owner] += amount
+            self.gold_earned[owner] += amount
+
+    def rally_zone(self, owner: int, x: float, y: float, radius: float, morale: float) -> None:
+        """+ moral (jusqu'au max) aux régiments alliés en ligne dans le rayon (tous les commandants, héros exclus)."""
+        regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
+                              & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= radius))
+        self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + morale)
+
+    def emit_fx(self, fx: dict) -> None:
+        """Effet visuel à montrer à tous (message `fx`) ; main.py vide cette liste à chaque pas."""
+        self.fx_out.append(fx)
+
+    def hero_input(self, owner: int, data: dict[str, int]) -> bool:
+        """Message `hero_input` du client, relayé à la mécanique du héros (refusé : hors partie, héros sans mécanique,
+        ou mécanique qui ne le comprend pas)."""
+        if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS:
+            return False
+        mech = self.heroes[owner].mechanic
+        return mech is not None and mech.on_input(self, owner, data)
+
+    def set_hero(self, owner: int, hero_id: str) -> bool:
+        """Choisir son héros (étape H6) : au salon ou avant la première vague ; il repart du niveau 1."""
+        if (hero_id not in HEROES or not 0 <= owner < OWNERS or owner not in self.humans
+                or not (self.phase == PHASE_LOBBY or (self.phase == PHASE_PAUSE and self.wave == 0))):
+            return False
+        self.hero_pick[owner] = hero_id
+        self.heroes[owner] = Hero(owner, HEROES[hero_id])
+        if self.reg_state[self.hero_reg[owner]] == REG_LINE:
+            self._apply_hero_stats(owner)
+            self.hp[self.reg_unit(int(self.hero_reg[owner]))] = self.heroes[owner].hp_max
+        return True
 
     def _update_spells(self, dt: float) -> None:
         """Recharges, mana (plus vite près du QG, comme les PV) et effets retardés arrivés à échéance."""
@@ -963,6 +1029,8 @@ class World:
         self.reg_path[r] = []
         self.hero_respawn[owner] = hero_respawn_delay(self.wave)
         self.hero_flee[owner] = False
+        if (mech := self.heroes[owner].mechanic) is not None:
+            mech.on_death(self, owner)
 
     def _revive_heroes(self) -> None:
         """Fin de vague (ou de partie) : les héros morts réapparaissent tout de suite au QG."""
@@ -978,6 +1046,8 @@ class World:
                 if self.hero_respawn[owner] <= 0:
                     self._place_hero(owner)
         for owner, u in enumerate(self._hero_units()):
+            if (mech := self.heroes[owner].mechanic) is not None:
+                mech.on_tick(self, owner, dt, u >= 0)
             if u < 0:
                 continue
             h = self.heroes[owner]
@@ -1128,7 +1198,7 @@ class World:
         self.anim[free] = ANIM_WALK
 
     # ------------------------------------------------------------------ joueurs et ordres
-    def claim_commander(self, name: str, faction: str | None = None) -> int | None:
+    def claim_commander(self, name: str, faction: str | None = None, hero: str | None = None) -> int | None:
         """Un joueur prend un commandant libre : de préférence un de la faction voulue, sinon le premier libre, qui
         passe à cette faction (ses régiments restent, ses casernes changent)."""
         free = [o for o in range(OWNERS) if o not in self.humans]
@@ -1139,12 +1209,18 @@ class World:
             if owner not in self.humans:
                 self.humans[owner] = name
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
+                if hero in HEROES:
+                    self.set_hero(owner, hero)
                 return owner
         return None
 
     def release_commander(self, owner: int) -> None:
         self.humans.pop(owner, None)
         self.ready.discard(owner)
+        if self.phase == PHASE_LOBBY:                  # au salon, un siège libéré rend un héros ordinaire à l'IA
+            self.hero_pick[owner] = DEFAULT_HERO
+            self.heroes[owner] = Hero(owner, HEROES[DEFAULT_HERO])
+            self._apply_hero_stats(owner)
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
 
@@ -2236,7 +2312,9 @@ class World:
     def static_info(self) -> dict:
         return {"t": "hello", "w": self.w, "h": self.h, "base": [self.bx, self.by, BASE_R],
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
-                "talents": {h.defn.id: [n.info() for n in h.defn.talents] for h in self.heroes},
+                "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
+                "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
+                            "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],

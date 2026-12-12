@@ -29,4 +29,5 @@ export function castMessage(slot, spell, x, y) {
 }
 
 /** Couleur de l'effet visuel d'un sort (par identifiant). */
-export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, smite: 0xe0f2ff };
+export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, smite: 0xe0f2ff,
+  taiko_shot: 0xf87171, taiko_gold: 0xfacc15, taiko_morale: 0x4ade80, taiko_ultimate: 0xe879f9, taiko_shock: 0xe879f9 };

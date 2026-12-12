@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .content.heroes import MAX_LEVEL, SOCLE, XP_LEVELS, HeroDef, level_for
-from .content.spells import Damage, Rally, SpellDef
+from .content.spells import Damage, Play, Rally, SpellDef
 from .content.stats import Modifiers, Stat, resolve
 from .content.talents import SpellBonus, StatBonus, TalentNode
 
@@ -27,7 +27,10 @@ def improved(sp: SpellDef, bonuses: list[tuple[SpellBonus, int]]) -> SpellDef:
         return sp
     effects = tuple(replace(e, amount=e.amount + b["damage"]) if isinstance(e, Damage)
                     else replace(e, morale=e.morale + b["morale"], heal=min(1.0, e.heal + b["heal"]))
-                    if isinstance(e, Rally) else e for e in sp.effects)
+                    if isinstance(e, Rally)
+                    else replace(e, power=e.power + b["damage"])      # pour un mode : « damage » = puissance
+                    if isinstance(e, Play)
+                    else e for e in sp.effects)
     return replace(sp, radius=sp.radius + b["radius"], cooldown=max(1.0, sp.cooldown + b["cooldown"]),
                    mana=max(0.0, sp.mana + b["mana"]), range=sp.range + b["range"] if sp.range else 0.0,
                    effects=effects)
@@ -48,6 +51,7 @@ class Hero:
         self.refresh()
         self.mana = self.mana_max                          # étape H4 : mana actuel et recharges des sorts (s)
         self.cooldowns = [0.0] * len(defn.spells)
+        self.mechanic = defn.mechanic(self) if defn.mechanic else None   # étape H6 : mécanique spéciale du héros
 
     @property
     def mana_max(self) -> float:
@@ -145,6 +149,7 @@ class Hero:
                 "xp_level": XP_LEVELS[self.level - 1],
                 "xp_next": XP_LEVELS[self.level] if self.level < MAX_LEVEL else None,
                 "points": self.points, "hero": self.defn.id, "talents": dict(self.ranks),
+                "mech": self.mechanic.state_for_client() if self.mechanic else None,
                 "mana": round(self.mana, 1), "mana_max": round(self.mana_max),
                 "spells": [{"id": sp.id, "name": sp.name, "desc": sp.desc, "target": sp.target, "mana": sp.mana,
                             "cd": sp.cooldown, "cd_left": round(c, 1), "range": sp.range, "radius": sp.radius,

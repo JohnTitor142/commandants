@@ -26,6 +26,8 @@ from .models import (
     Credentials,
     FactionMsg,
     FormMsg,
+    HeroInputMsg,
+    HeroMsg,
     JoinMsg,
     Keybinds,
     LeaveMsg,
@@ -108,6 +110,10 @@ async def game_loop() -> None:
         next_t += dt
         t0 = time.perf_counter()
         world.step(dt)
+        if world.fx_out:                                    # effets créés par les mécaniques des héros (projectiles…)
+            texts = [dumps(fx) for fx in world.fx_out]
+            world.fx_out.clear()
+            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in texts])
         if (result := world.pop_result()) is not None:
             asyncio.create_task(record_result(result))      # en tâche de fond : la base ne retarde pas le pas
         if world.tick % SNAPSHOT_EVERY == 0:
@@ -195,7 +201,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         await old.close(code=4000)
                     world.humans[owner] = name
                 else:
-                    owner = world.claim_commander(name, msg.faction)
+                    owner = world.claim_commander(name, msg.faction, msg.hero)
                     token = seats.create(owner) if owner is not None else None
                     if owner is not None:
                         account_of.pop(owner, None)
@@ -236,6 +242,12 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, TalentMsg) and owner is not None:
                 if world.learn_talent(owner, msg.node):
                     await ws.send_text(dumps(world.player_state(owner)))   # rangs, points et stats à jour
+            elif isinstance(msg, HeroInputMsg) and owner is not None:
+                world.hero_input(owner, msg.data)               # pas de réponse : l'état revient dans le message « me »
+            elif isinstance(msg, HeroMsg) and owner is not None:
+                if world.set_hero(owner, msg.hero):
+                    await ws.send_text(dumps(world.player_state(owner)))
+                    await broadcast_players()
             elif isinstance(msg, ReadyMsg) and owner is not None:
                 if world.set_ready(owner, msg.ready):
                     game = dumps(world.game_state())            # tout le monde voit qui est prêt, sans attendre
@@ -366,7 +378,8 @@ def logout(authorization: str | None = Header(default=None)) -> dict:
 def players_msg() -> dict:
     """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé ;
     `factions` = faction de chaque commandant (ses casernes)."""
-    return {"t": "players", "names": world.players(), "away": sorted(seats.absent()), "factions": world.faction}
+    return {"t": "players", "names": world.players(), "away": sorted(seats.absent()), "factions": world.faction,
+            "heroes": world.hero_pick}
 
 
 async def broadcast_players() -> None:

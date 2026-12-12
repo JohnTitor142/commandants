@@ -38,9 +38,9 @@ test('caméra maintenue : touche enfoncée, modificateurs ignorés', () => {
 
 test('seules les différences avec les défauts sont enregistrées', () => {
   assert.deepEqual(overridesOf(resolve()), {});
-  const b = rebind(resolve(), 'sound', 0, 'KeyK');
-  assert.deepEqual(overridesOf(b), { sound: ['KeyK'] });
-  assert.equal(actionFor(resolve(overridesOf(b)), key('KeyK')), 'sound');
+  const b = rebind(resolve(), 'sound', 0, 'KeyN');
+  assert.deepEqual(overridesOf(b), { sound: ['KeyN'] });
+  assert.equal(actionFor(resolve(overridesOf(b)), key('KeyN')), 'sound');
   const cleared = rebind(resolve(), 'sound', 0, null);              // effacer = liste vide, gardée telle quelle
   assert.deepEqual(overridesOf(cleared), { sound: [] });
   assert.deepEqual(resolve(overridesOf(cleared)).sound, []);

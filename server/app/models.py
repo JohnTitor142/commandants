@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 Coord = Annotated[float, Field(ge=-1000, le=10000, allow_inf_nan=False)]
 Token = Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")]
 Faction = Literal["royaume", "nains"]   # voir sim.FACTIONS
+HeroId = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]   # voir content/heroes
 
 
 class _Msg(BaseModel):
@@ -21,6 +22,7 @@ class JoinMsg(_Msg):
     seat: Token | None = None
     auth: Token | None = None        # jeton de connexion d'un compte (étape 3b) : la partie compte pour son profil
     faction: Faction | None = None   # faction voulue (étape 4a) : un commandant libre de cette faction de préférence
+    hero: HeroId | None = None       # héros voulu (étape H6) ; inconnu = ignoré par sim.World.claim_commander
 
 
 class LineMsg(_Msg):
@@ -73,6 +75,20 @@ class FactionMsg(_Msg):
     faction: Faction
 
 
+class HeroMsg(_Msg):
+    """Choisir son héros (étape H6), au salon ou avant la première vague. Vérifié par sim.World.set_hero."""
+    t: Literal["hero"]
+    hero: HeroId
+
+
+class HeroInputMsg(_Msg):
+    """Entrée propre à la mécanique du héros (étape H6) : un petit dictionnaire d'entiers, relayé tel quel à la
+    mécanique, qui le valide et le plafonne (content/mechanics.py). Ex. Taiko : {"sid": 1, "n": 4, "p": 3, "c": 9}."""
+    t: Literal["hero_input"]
+    data: Annotated[dict[Annotated[str, Field(min_length=1, max_length=8, pattern=r"^[a-z]+$")],
+                         Annotated[int, Field(ge=0, le=100000, strict=True)]], Field(max_length=8)]
+
+
 class ReadyMsg(_Msg):
     """Salon (étape H1) : le joueur est prêt (ou ne l'est plus)."""
     t: Literal["ready"]
@@ -117,5 +133,5 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | ReadyMsg | CastMsg | MapMsg | TalentMsg)
+          | ReadyMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
