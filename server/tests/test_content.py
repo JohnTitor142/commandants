@@ -34,6 +34,10 @@ def test_tables_match_the_values_before_the_refactor():
     power = 40.0 / sim.KIND_SIZE[:12]
     base[:, 1] *= np.where(np.isin(np.arange(12), (4, 5, 6, 7)), 1.0, power)
     base[:, 2] *= np.where(np.isin(np.arange(12), (4, 5, 6, 7)), 1.0, power)
+    # Réglage de difficulté (12/12) : les monstres ont des PV et des dégâts multipliés (MONSTER_HP_MULT / _DPS_MULT)
+    mon = np.isin(np.arange(12), (4, 5, 6, 7))
+    base[:, 1] *= np.where(mon, units.MONSTER_HP_MULT, 1.0)
+    base[:, 2] *= np.where(mon, units.MONSTER_DPS_MULT, 1.0)
     assert np.allclose(sim.KIND_STATS[:12], base)
     assert sim.KIND_SIZE[:12].tolist() == [40, 40, 40, 15, 40, 40, 40, 40, 15, 30, 40, 30]
     assert sim.REG_COST.tolist()[:12] == [200, 200, 250, 300, 0, 0, 0, 0, 350, 250, 250, 300]

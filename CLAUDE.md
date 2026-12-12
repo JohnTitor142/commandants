@@ -94,6 +94,12 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   CHARGE : mêlée qui a marché >= 1,5 s (ou arrêtée depuis < 1 s) au contact : dégâts x 3 pendant 2 s, +10 moral.
   MAGES : dégâts de ZONE (x 0,6 sur tous les monstres de la case de 48 px de la cible). Partie IA complète :
   défaite à la vague 14 (16 avant : le moral est plus exigeant et l'IA ne charge pas). ~4,9 ms par pas.
+- DIFFICULTÉ (12/12/2026) : l'IA seule ne doit PAS finir la partie, seule l'ingéniosité des joueurs le doit. Monstres : PV x 3,5,
+  dégâts x 2,75 (`MONSTER_HP_MULT`, `MONSTER_DPS_MULT` dans content/units.py), vagues de 800 monstres + 400 par vague
+  (`WAVE_BASE`, `WAVE_GROWTH` dans sim.py) ; tous réglables par variable d'environnement. Banc `--waves 20` IA seule, graines
+  1 et 2 : DÉFAITE à la vague 4 (avant : vague 9+ ; x2 / 500+250 tenait encore la 7, x4 / 900+450 perdait à la 3). Les tests
+  neutralisent ce réglage (`tests/conftest.py`). Pas encore vérifié : si des joueurs humains peuvent aller loin avec ces
+  vagues (à jouer), le coût par pas avec ~3 000 monstres, la capacité de 2 000 monstres simultanés (`MONSTERS`).
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

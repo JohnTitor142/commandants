@@ -6,3 +6,9 @@ import tempfile
 
 os.environ.setdefault("LOBBY", "0")   # le serveur des tests démarre sans salon (tests dédiés : test_lobby)
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="commandants-tests-"))
+# Les tests de mécanique supposent les stats « neutres » des monstres et des vagues : le réglage de difficulté du jeu
+# (units.MONSTER_*_MULT, sim.WAVE_BASE / WAVE_GROWTH, 12/12) est neutralisé ici.
+os.environ.setdefault("MONSTER_HP_MULT", "1.0")
+os.environ.setdefault("MONSTER_DPS_MULT", "1.0")
+os.environ.setdefault("WAVE_BASE", "250")
+os.environ.setdefault("WAVE_GROWTH", "150")

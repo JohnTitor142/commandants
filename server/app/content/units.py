@@ -103,8 +103,8 @@ SPEED, HP, DPS, REACH, FLY = range(5)
 
 # Force des monstres (réglage de difficulté, 12/12/2026) : PV et dégâts des monstres, boss compris. Les variables
 # d'environnement servent au banc (tools.bench) pour chercher la bonne valeur sans toucher au code.
-MONSTER_HP_MULT = float(os.environ.get("MONSTER_HP_MULT", 1.0))
-MONSTER_DPS_MULT = float(os.environ.get("MONSTER_DPS_MULT", 1.0))
+MONSTER_HP_MULT = float(os.environ.get("MONSTER_HP_MULT", 3.5))
+MONSTER_DPS_MULT = float(os.environ.get("MONSTER_DPS_MULT", 2.75))
 
 
 def _hp(u: UnitDef) -> float:
