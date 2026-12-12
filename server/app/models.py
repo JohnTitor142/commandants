@@ -41,6 +41,13 @@ class RecruitMsg(_Msg):
     kind: Annotated[int, Field(ge=0, le=11)]
 
 
+class AbilityMsg(_Msg):
+    """Compétence de troupe (touches Z X C V du sous-groupe actif) lancée par les régiments choisis."""
+    t: Literal["ability"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    slot: Annotated[int, Field(ge=0, le=3)]
+
+
 class FormMsg(_Msg):
     """Reformer un régiment avec les survivants du dépôt."""
     t: Literal["form"]
@@ -139,6 +146,6 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg | FactionMsg
-          | SessionMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
+AnyMsg = (JoinMsg | LineMsg | AbilityMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg
+          | FactionMsg | SessionMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

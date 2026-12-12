@@ -33,6 +33,7 @@ from .content.units import (
     GOLD_BY_KIND,
     HERO_KIND,
     HP,
+    KIND_ABILITIES,
     KIND_CHARGE,
     KIND_SIZE,
     KIND_STATS,
@@ -661,6 +662,10 @@ class World:
         self.reg_speed = KIND_STATS[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
         self.reg_turn = np.full(n_reg, TURN_RATE)
         self.reg_max_morale = np.full(n_reg, 100.0)
+        self.reg_cd = np.zeros((n_reg, 4))               # recharge restante des 4 compétences de troupe (s)
+        self.reg_buff = np.zeros(n_reg)                  # s restantes de l'effet temporaire en cours
+        self.reg_mul = np.ones((n_reg, 3))               # (attaque, dégâts reçus, vitesse) de l'effet en cours
+        self._mul_dirty = False
         self.reg_cap = np.full(n_reg, REG_SIZE, dtype=np.int64)   # effectif d'un régiment complet (selon son type)
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
         self.reg_files = np.full(n_reg, FILES, dtype=np.int64)   # largeur de la ligne (soldats par rang)
@@ -781,6 +786,7 @@ class World:
         self.reg_hero[r] = False
         self.reg_owner[r], self.reg_kind[r] = owner, kind
         self.reg_cap[r] = KIND_SIZE[kind]
+        self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_mixed[r] = False
         self.reg_speed[r] = KIND_STATS[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
@@ -1086,6 +1092,61 @@ class World:
                 h.auto_learn()
             self._apply_hero_stats(owner, hp_gain=h.hp_max - before)
         return gained
+
+    def use_ability(self, owner: int, regs: list[int], slot: int) -> int:
+        """Compétence de troupe `slot` (0-3) lancée par chacun des régiments donnés qui la possèdent, en ligne, prêts
+        (recharge finie, pas d'autre effet temporaire en cours). Un mixte n'a que « Serrez les rangs » (case 2).
+        Renvoie le nombre de régiments qui l'ont lancée."""
+        if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS or not 0 <= slot < 4:
+            return 0
+        n = 0
+        for r in dict.fromkeys(regs):
+            if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
+                    and not self.reg_hero[r]):
+                continue
+            abilities = KIND_ABILITIES[int(self.reg_kind[r])]
+            if slot >= len(abilities) or (self.reg_mixed[r] and slot != 1) or self.reg_cd[r, slot] > 0:
+                continue
+            a = abilities[slot]
+            if a.duration > 0 and self.reg_buff[r] > 0:
+                continue
+            self.reg_cd[r, slot] = a.cooldown
+            if a.duration > 0:
+                self.reg_buff[r] = a.duration
+                self.reg_mul[r] = (a.atk, a.taken, a.speed)
+                self._mul_dirty = True
+            if a.morale:
+                self.reg_morale[r] = min(self.reg_max_morale[r], self.reg_morale[r] + a.morale)
+            n += 1
+        return n
+
+    def _update_abilities(self, dt: float) -> None:
+        """Recharges, fin des effets, et report des multiplicateurs de chaque régiment sur ses soldats (les héros ont
+        les leurs, voir _apply_hero_stats). Ne coûte rien tant qu'aucun effet n'est en cours."""
+        np.maximum(self.reg_cd - dt, 0.0, out=self.reg_cd)
+        active = self.reg_buff > 0
+        if not (active.any() or self._mul_dirty):
+            return
+        self.reg_buff[active] -= dt
+        ended = active & (self.reg_buff <= 0)
+        self.reg_buff[ended] = 0.0
+        self.reg_mul[ended] = 1.0
+        sold = np.flatnonzero(self.alive & (self.team == 0))
+        regs = self.reg[sold]
+        keep = ~self.reg_hero[regs]
+        sold, regs = sold[keep], regs[keep]
+        self.u_atk[sold], self.u_taken[sold], self.u_speed[sold] = (self.reg_mul[regs, 0], self.reg_mul[regs, 1],
+                                                                    self.reg_mul[regs, 2])
+        self._mul_dirty = bool((self.reg_buff > 0).any())
+
+    def _abilities_state(self, owner: int) -> dict:
+        """Recharges et effet en cours de MES régiments (JSON) : {id de régiment: [recharges x4, effet restant]}."""
+        out = {}
+        for r in np.flatnonzero((self.reg_owner == owner) & (self.reg_state != REG_EMPTY) & ~self.reg_hero):
+            cd, buff = self.reg_cd[r], float(self.reg_buff[r])
+            if cd.any() or buff > 0:
+                out[int(r)] = [round(float(c), 1) for c in cd] + [round(buff, 1)]
+        return out
 
     def learn_talent(self, owner: int, node_id: str) -> bool:
         """Le joueur dépense un point de talent de son héros (étape H5). Refusé hors partie (salon, fin) ou si le
@@ -1422,6 +1483,7 @@ class World:
                 self.restart()
                 return
         self._update_spells(dt)
+        self._update_abilities(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
         mons = np.flatnonzero(a & (self.team == 1))
@@ -2118,7 +2180,7 @@ class World:
                 "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0],
-                "hero": self.heroes[owner].private_state()}
+                "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner)}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
         self.reg_tx[r], self.reg_ty[r] = tx, ty
@@ -2256,7 +2318,7 @@ class World:
     def _march(self, r: int, dt: float, boxes: dict) -> None:
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
-        step = float(self.reg_speed[r]) * MARCH_SPEED * dt
+        step = float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * MARCH_SPEED * dt
         path = self.reg_path[r]
         while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
             path.pop(0)
@@ -2421,7 +2483,10 @@ class World:
                 "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
                             "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
-                "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(), "spacing": SPACING,
+                "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
+                "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
+                                "duration": a.duration} for a in abs_] for abs_ in KIND_ABILITIES],
+                "spacing": SPACING,
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},

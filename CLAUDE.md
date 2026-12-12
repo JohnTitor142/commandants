@@ -177,6 +177,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   du drapeau de chaque régiment (`drawSigil` dans main.js : épée, lance, arc, étoile, chevrons, bouclier, hache, arquebuse,
   losange = mixte) ; héros : sprite ~3 fois plus grand (`KIND_SCALE[12]` = 3.4), anneau à la couleur du commandant sous les
   pieds et losange de taille constante au-dessus de la barre de vie. Clic sur le sigle = sélectionne le régiment (`pickSigil` / `sigilAt` dans controls.js, testé ; vérifié dans le navigateur) ; cliquer sur n'importe quel soldat marchait déjà (emprise). La jauge de moral reste sous le drapeau, pas sous l'icône.
+- COMPÉTENCES DE TROUPE (étape H6, 2e moitié, 17/12/2026) : `content/abilities.py` (`TroopAbility` : recharge, durée, x attaque,
+  x dégâts reçus, x vitesse, moral instantané ; `TROOP_ABILITIES` par identifiant de type ; `KIND_ABILITIES` dans units.py).
+  Case 1 (touche physique Z) : propre au type (épéistes Rempart, lanciers Piques en avant, archers Salve rapide, mages
+  Surcharge arcanique, cavaliers Galop, gardiens Mur de boucliers, brise-fer Fureur, arquebusiers Tir groupé) ; case 2 (X) :
+  « Serrez les rangs » (+30 moral) pour tous ; un mixte n'a que la case 2. Un seul effet temporaire à la fois par régiment.
+  `World.use_ability(owner, regs, slot)` (message `{"t":"ability","regs","slot"}`), `_update_abilities` reporte les
+  multiplicateurs du régiment sur `u_atk` / `u_taken` / `u_speed` de ses soldats (les héros gardent les leurs) et sur la
+  vitesse de marche du bloc ; ne coûte rien sans effet en cours. Recharges dans `me.abil` ({régiment: [4 recharges, effet]}),
+  catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
+  décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. Pas fait : l'IA n'utilise
+  aucune compétence, pas d'effet visuel sur le terrain (halo), sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,

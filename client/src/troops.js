@@ -1,0 +1,29 @@
+// Compétences de troupe (étape H6, docs/HEROES_DESIGN.md § 4b) : logique pure de la carte de commandes, testée sous
+// Node (test/troops.test.mjs). Le serveur décide de tout ; le client affiche les recharges reçues dans `me.abil`
+// ({ id de régiment: [recharge x4, effet restant] }, en secondes au moment de la réception) et envoie `ability`.
+
+export const MIXED = 255;
+
+/** Compétences à afficher pour un sous-groupe : celles du type ; un régiment mixte n'a que « Serrez les rangs » (case 2). */
+export function defsFor(abilities, kind) {
+  if (kind === MIXED) return abilities?.[0]?.[1] ? [null, abilities[0][1]] : [];
+  return abilities?.[kind] ?? [];
+}
+
+/** Etat d'une case pour les régiments `ids` : { ready: nombre prêts, total, cd: plus petite recharge restante (s),
+ * active: un effet temporaire est en cours }. `elapsed` = secondes depuis la réception de `abil`. */
+export function slotView(def, abil, ids, slot, elapsed) {
+  let ready = 0;
+  let cd = Infinity;
+  let active = false;
+  for (const id of ids) {
+    const e = abil?.[id];
+    const left = Math.max(0, (e?.[slot] ?? 0) - elapsed);
+    const buff = Math.max(0, (e?.[4] ?? 0) - elapsed);
+    if (buff > 0 && def.duration > 0) active = true;
+    // prêt : recharge finie, et pas d'autre effet temporaire en cours pour une compétence à durée
+    if (left <= 0 && !(def.duration > 0 && buff > 0)) ready++;
+    cd = Math.min(cd, left);
+  }
+  return { ready, total: ids.length, cd: cd === Infinity ? 0 : cd, active };
+}

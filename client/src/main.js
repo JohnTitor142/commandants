@@ -17,6 +17,7 @@ import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
+import { defsFor, slotView } from './troops.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
@@ -477,7 +478,7 @@ window.addEventListener('keydown', (e) => {
   } else if (act === 'taiko1' || act === 'taiko2') {
     if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
   } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
-  else if (act.startsWith('ability')) flashSlot(Number(act.slice(7)) - 1);
+  else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
@@ -1005,18 +1006,56 @@ function renderSelection() {
   }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
   renderAbilities(subs);
 }
-// Carte de commandes : les compétences du sous-groupe actif, sur la grille de touches Z X C V (places physiques).
-// Aucun type n'en a encore (étape H6) : les cases montrent la touche et restent grises.
+// Carte de commandes : les compétences du sous-groupe actif (étape H6), sur la grille de touches Z X C V (places
+// physiques). Le serveur décide (recharge, droits) ; les cases affichent la recharge reçue dans `me.abil`.
+let abilSubs = [];
+function activeDefs() {
+  const s = abilSubs.find((x) => x.kind === activeSub);
+  return { s, defs: s && !s.hero ? defsFor(info?.abilities, s.kind) : [] };
+}
 function renderAbilities(subs) {
+  abilSubs = subs;
   const el = document.getElementById('abil');
   if (!el) return;
-  const s = subs.find((x) => x.kind === activeSub);
+  const { s, defs } = activeDefs();
   const name = !s ? 'Rien de choisi' : s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
   const keys = [1, 2, 3, 4].map((n) => binds[`ability${n}`]?.[0]);
-  const sig = name + keys.join();
-  if (el.dataset.sig === sig) return;                  // rien n'a changé : on ne recrée pas les boutons
-  el.dataset.sig = sig;
-  el.innerHTML = keys.map((k) => `<button class="slot" disabled title="${name} (sous-groupe actif, Tab pour changer) : compétence à venir">${k ? keyLabel(k, layout) : '—'}</button>`).join('');
+  const sig = name + keys.join() + defs.map((d) => d?.id).join();
+  if (el.dataset.sig !== sig) {                        // rien n'a changé : on ne recrée pas les boutons
+    el.dataset.sig = sig;
+    el.innerHTML = keys.map((k, i) => {
+      const d = defs[i];
+      const key = k ? keyLabel(k, layout) : '—';
+      if (!d) return `<button class="slot" disabled title="${name} : pas de compétence sur cette case">${key}</button>`;
+      return `<button class="slot has" data-slot="${i}" title="${escape(d.name)} : ${escape(d.desc)} (recharge ${d.cooldown} s)">
+        ${key} ${escape(d.name.split(' ')[0])}</button>`;
+    }).join('');
+    el.querySelectorAll('.slot.has').forEach((b) => b.addEventListener('click', () => castAbility(Number(b.dataset.slot))));
+  }
+  updateAbilities();
+}
+// Recharges : relues 5 fois par seconde (le serveur n'envoie `me` que toutes les 0,5 s ; le décompte est local)
+function updateAbilities() {
+  const el = document.getElementById('abil');
+  const { s, defs } = activeDefs();
+  if (!el || !s) return;
+  const elapsed = (performance.now() - mineAt) / 1000;
+  el.querySelectorAll('.slot.has').forEach((b) => {
+    const d = defs[Number(b.dataset.slot)];
+    const v = slotView(d, mine?.abil, s.ids, Number(b.dataset.slot), elapsed);
+    b.classList.toggle('cooling', v.ready === 0);
+    b.classList.toggle('active', v.active);
+    const label = b.textContent.replace(/\s*\d+ s$/, '').trim();
+    b.dataset.label ||= label;
+    b.textContent = v.ready === 0 && v.cd > 0 ? `${b.dataset.label} ${Math.ceil(v.cd)} s` : b.dataset.label;
+  });
+}
+setInterval(updateAbilities, 200);
+function castAbility(slot) {
+  const { s, defs } = activeDefs();
+  if (me === null || !s || !defs[slot]) { flashSlot(slot); return; }
+  net.send({ t: 'ability', regs: s.ids, slot });
+  flashSlot(slot);
 }
 function flashSlot(i) {
   const b = document.querySelectorAll('#abil .slot')[i];

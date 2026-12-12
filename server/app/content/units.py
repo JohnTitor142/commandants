@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .abilities import TROOP_ABILITIES
+
 CHARGE_MULT = 3.0              # dégâts multipliés pendant une charge (valeur par défaut d'un type)
 RANGED_REACH = 60.0            # px : à partir de cette portée, une unité est un tireur (ligne de tir, cible lointaine)
 STD_SIZE = 40                  # effectif d'un régiment « standard » (épéistes, lanciers, archers…)
@@ -86,6 +88,7 @@ def _power(u: UnitDef) -> float:
 
 KIND_STATS = np.array([[u.speed, u.hp * _power(u), u.dps * _power(u), u.reach, float(u.fly)] for u in UNITS],
                       dtype=np.float64)
+KIND_ABILITIES = [TROOP_ABILITIES.get(u.id, ()) for u in UNITS]     # compétences par type (content/abilities.py)
 KIND_SIZE = np.array([u.size for u in UNITS], dtype=np.int64)     # soldats d'un régiment complet, par type
 REG_COST = np.array([u.cost for u in UNITS])
 GOLD_BY_KIND = np.array([u.gold for u in UNITS])

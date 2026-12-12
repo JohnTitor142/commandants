@@ -228,3 +228,6 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #banner:has(button) { pointer-events: auto; }
 .banner-actions { margin-top: 6px; }
 button.danger { border-color: #7f1d1d; color: #fca5a5; }
+#abil .slot.has { width: auto; min-width: 26px; padding: 0 5px; white-space: nowrap; }
+#abil .slot.cooling { opacity: 0.55; }
+#abil .slot.active { border-color: var(--gold); color: var(--gold); }

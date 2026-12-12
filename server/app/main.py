@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from .accounts import AccountError, Accounts, Limiter
 from .content.maps import DEFAULT_MAP, catalog, parse, path_for
 from .models import (
+    AbilityMsg,
     AuthMsg,
     BuildMsg,
     CastMsg,
@@ -233,6 +234,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+            elif isinstance(msg, AbilityMsg) and owner is not None:
+                if world.use_ability(owner, msg.regs, msg.slot):
+                    await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite
             elif isinstance(msg, MapMsg) and owner is not None:
                 if world.set_map(owner, msg.map):              # nouvelle carte : tout le monde recharge le décor
                     hello, game = dumps(world.static_info()), dumps(world.game_state())

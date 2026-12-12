@@ -1,0 +1,64 @@
+"""Compétences de TROUPE (étape H6, 2e moitié) : données. Chaque type d'unité en déclare jusqu'à 4, sur les touches
+physiques Z X C V du sous-groupe actif. Toutes sont des EFFETS TEMPORAIRES sur le régiment (multiplicateurs d'attaque,
+de dégâts reçus et de vitesse, pendant `duration` secondes) ou instantanés (`morale`), avec un temps de recharge.
+
+Case 1 (Z) : la compétence propre au type ; case 2 (X) : « Serrez les rangs », commune à toutes les troupes.
+Un régiment ne porte qu'un effet temporaire à la fois. Un régiment MIXTE n'a que « Serrez les rangs ».
+Ajouter une compétence = une ligne dans TROOP_ABILITIES (clé = identifiant du type, voir units.py).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class TroopAbility:
+    id: str
+    name: str
+    desc: str
+    cooldown: float            # s avant de pouvoir la relancer (compté dès le lancement)
+    duration: float = 0.0      # s d'effet (0 = instantané)
+    atk: float = 1.0           # x dégâts infligés pendant l'effet
+    taken: float = 1.0         # x dégâts reçus (0,5 = deux fois plus solide)
+    speed: float = 1.0         # x vitesse de marche
+    morale: float = 0.0        # moral rendu tout de suite (jusqu'au maximum du régiment)
+
+
+CLOSE_RANKS = TroopAbility("close_ranks", "Serrez les rangs", "Rend 30 de moral au régiment tout de suite.",
+                           cooldown=45, morale=30)
+
+TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
+    "sword": (TroopAbility("bulwark", "Rempart", "8 s : le régiment reçoit moitié moins de dégâts.",
+                           cooldown=40, duration=8, taken=0.5), CLOSE_RANKS),
+    "spear": (TroopAbility("pikes", "Piques en avant", "6 s : dégâts x 1,6.",
+                           cooldown=35, duration=6, atk=1.6), CLOSE_RANKS),
+    "archer": (TroopAbility("volley", "Salve rapide", "5 s : cadence de tir doublée.",
+                            cooldown=30, duration=5, atk=2.0), CLOSE_RANKS),
+    "mage": (TroopAbility("overload", "Surcharge arcanique", "5 s : dégâts x 2,5.",
+                          cooldown=45, duration=5, atk=2.5), CLOSE_RANKS),
+    "knight": (TroopAbility("gallop", "Galop", "5 s : vitesse x 1,6.",
+                            cooldown=30, duration=5, speed=1.6), CLOSE_RANKS),
+    "warden": (TroopAbility("shield_wall", "Mur de boucliers", "10 s : dégâts reçus x 0,35, mais vitesse x 0,5.",
+                            cooldown=40, duration=10, taken=0.35, speed=0.5), CLOSE_RANKS),
+    "axe": (TroopAbility("fury", "Fureur", "8 s : dégâts x 1,6, mais dégâts reçus x 1,3.",
+                         cooldown=40, duration=8, atk=1.6, taken=1.3), CLOSE_RANKS),
+    "gun": (TroopAbility("massed_fire", "Tir groupé", "4 s : dégâts x 2.",
+                         cooldown=35, duration=4, atk=2.0), CLOSE_RANKS),
+}
+
+
+def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> list[str]:
+    errors = []
+    for kind, abilities in table.items():
+        if not 1 <= len(abilities) <= 4:
+            errors.append(f"{kind} : 1 à 4 compétences")
+        if len({a.id for a in abilities}) != len(abilities):
+            errors.append(f"{kind} : identifiants en double")
+        for a in abilities:
+            if a.cooldown <= 0 or a.duration < 0 or min(a.atk, a.taken, a.speed) <= 0 or a.morale < 0:
+                errors.append(f"{a.id} : valeurs invalides")
+            if a.duration == 0 and a.morale == 0:
+                errors.append(f"{a.id} : aucun effet")
+            if a.duration > a.cooldown:
+                errors.append(f"{a.id} : l'effet dure plus que la recharge")
+    return errors
