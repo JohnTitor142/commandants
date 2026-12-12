@@ -13,8 +13,10 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
   on télécharge le fichier JSON (voir l'étape 5).
 
 ## 2. Ce que montre l'écran
-- **Le terrain** fait toujours 4 800 x 3 200 px. Le quadrillage est tous les 400 px, et les coordonnées de la souris
-  sont affichées en bas à droite.
+- **Le terrain** fait 4 800 x 3 200 px par défaut ; sa taille se règle dans la rubrique « Carte » (Largeur, Hauteur :
+  multiples de 160, de 2 400 x 1 600 à 16 000 x 16 000). Le quadrillage est tous les 400 px, et les coordonnées de la
+  souris sont affichées en bas à droite. Sur une grande carte, tracez des **chemins de la horde** (voir plus bas) :
+  c'est ce qui la rend fluide côté serveur.
 - **Le QG** est le rond marron. Autour de lui, deux cercles pointillés :
   - le **blanc** (400 px) : aucun obstacle à l'intérieur ;
   - le **rouge** (1 000 px) : aucune arrivée de la horde à l'intérieur.
@@ -23,7 +25,9 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 - **Les obstacles** : rectangles vert foncé (forêts, rochers), infranchissables. Ils canalisent la horde.
 - **Les gisements d'or** : ronds jaunes avec l'or par seconde qu'y rapporte une mine.
 - **Les arrivées de la horde** : ronds rouges ☠. La zone rouge pâle autour est l'endroit où les monstres
-  apparaissent, et le trait pointillé montre leur direction vers le QG.
+  apparaissent, et le trait pointillé montre leur direction vers le QG (quand aucun chemin ne part de cette arrivée).
+- **Les chemins de la horde** (facultatifs) : bandes beiges de la largeur du couloir, pointillés et flèche vers le
+  bout. En rouge : un chemin dont le 1er point est à plus de 800 px de toute arrivée (personne ne le prend).
 
 ## 3. Les outils
 | Outil | Touche | Geste |
@@ -33,6 +37,7 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 | Obstacle | O | Glisser pour tracer un rectangle |
 | Gisement | G | Cliquer. Une fois sélectionné, on règle l'or par seconde |
 | Arrivée horde | A | Cliquer. Près d'un bord, la bouffée s'étale le long de ce bord |
+| Chemin horde | C | Cliquer point par point, de l'arrivée vers le QG (le 1er point se colle à l'arrivée la plus proche). Double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Sélectionné : largeur du couloir. Avec Déplacer : glisser un point, ou le couloir pour tout déplacer ; clic droit sur un point : le retirer |
 
 D'autres gestes servent partout :
 - **clic droit** : supprimer ;
@@ -58,11 +63,21 @@ Tout se cale sur une grille de 20 px.
    faire. Elles doivent être hors d'un obstacle et à plus de 1 000 px du QG.
 5. **Tracer les obstacles** pour créer des couloirs et des goulets. Ne pas fermer complètement un côté :
    l'avertissement « aucun chemin à pied jusqu'au QG » le signale. Les monstres volants, eux, passent au-dessus.
-6. **Poser les gisements**. Habitude :
+6. **Tracer les chemins de la horde** (facultatif, conseillé sur une grande carte). Comment la horde s'en sert :
+   - chaque monstre sorti d'une arrivée prend un des chemins qui partent d'elle (au hasard s'il y en a plusieurs :
+     la horde se partage) et marche dans le couloir à un écart qui lui est propre (la largeur règle l'étalement) ;
+   - il ne quitte le couloir que pour attaquer un soldat ou une mine **à moins de 240 px** (et en vue), puis le
+     reprend ; une mine loin du couloir n'est donc jamais attaquée ;
+   - au bout du chemin, il va au QG par le plus court ; arrêtez donc le chemin un peu avant les lignes de défense ;
+   - la horde ne contourne plus ce qui la gêne : un chemin qui traverse un obstacle bloque ses monstres
+     (avertissement « traverse un obstacle »).
+   Sans aucun chemin, la carte garde l'ancienne horde « adaptative », qui vise les soldats où qu'ils soient : bien sur
+   une carte de taille normale, trop coûteuse au-delà de ~2 fois la surface habituelle.
+7. **Poser les gisements**. Habitude :
    - 1,5 or/s près du QG ;
    - 3 au milieu ;
    - 5 loin et exposé (risque contre gain).
-7. **Lire la rubrique « Vérification »** :
+8. **Lire la rubrique « Vérification »** :
    - **✔ vert** : carte jouable ;
    - **✖ rouge** : erreur bloquante (QG trop près d'un bord, obstacle trop près du QG, arrivée dans un obstacle…) ;
    - **⚠ orange** : jouable, mais à corriger (régiment de départ dans un obstacle ou hors du terrain, horde sans
@@ -97,10 +112,10 @@ JSON téléchargé plus tôt.
   11, 11 ; Classique 5, 14, 16, 2.
 
 ## 7. Le format, pour écrire à la main
-Le détail de chaque champ est dans `server/app/maps/README.md` : `base`, `obstacles`, `deposits`, `spawns`,
-`sectors`.
+Le détail de chaque champ est dans `server/app/maps/README.md` : `size`, `base`, `obstacles`, `deposits`, `spawns`,
+`paths`, `sectors`.
 
 ## Limites actuelles
-- La taille du terrain est fixe : 4 800 x 3 200 px.
+- Taille du terrain : 16 000 x 16 000 px au plus.
 - Les obstacles sont des rectangles, sans rotation ni formes rondes.
 - Les secteurs sont 4 parts égales d'un arc autour du QG : on ne peut pas placer un commandant à la main.

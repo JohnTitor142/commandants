@@ -16,7 +16,8 @@ tient chaque commandant (ligne de départ, casernes, héros).
 - **En ligne** : « Télécharger le JSON », puis mettre le fichier dans ce dossier et le pousser (git) pour le déployer.
 
 ## Le terrain
-- Taille fixe pour l'instant : **4 800 x 3 200 px**. Origine en haut à gauche, **x vers la droite, y vers le bas**.
+- Taille : champ `size` (défaut **4 800 x 3 200 px**), multiples de 160, de 2 400 x 1 600 à 16 000 x 16 000.
+  Origine en haut à gauche, **x vers la droite, y vers le bas**.
 - Repères : un régiment fait ~160 px de large ; la ligne de départ est à 620 px (tireurs) et 880 px (mêlée) du QG.
 
 ## Format
@@ -24,10 +25,12 @@ tient chaque commandant (ligne de départ, casernes, héros).
 {
   "name": "Carrefour",
   "desc": "Phrase affichée dans le salon.",
+  "size": [4800, 3200],
   "base": [2400, 1600],
   "obstacles": [[x, y, largeur, hauteur], ...],
   "deposits": [[x, y, or_par_seconde], ...],
   "spawns": [[x, y, écart_x, écart_y], ...],
+  "paths": [{"points": [[x, y], ...], "width": largeur_du_couloir}, ...],
   "sectors": {"facing": 45, "arc": 360, "ellipse": false, "fan": 1.0}
 }
 ```
@@ -38,6 +41,11 @@ tient chaque commandant (ligne de départ, casernes, héros).
 - **spawns** : d'où sortent les « bouffées » de la horde (une au hasard à chaque fois) ; les monstres apparaissent
   autour de `(x, y)`, à ± `écart_x` en x et selon une dispersion `écart_y` en y. À 1 000 px au moins du QG, pas dans
   un obstacle. Les volants foncent ensuite droit sur le QG, les autres suivent le chemin le plus court.
+- **paths** (facultatif) : chemins de la horde tracés à la main, de l'arrivée vers le QG (2 à 64 points, largeur du
+  couloir 40 à 1 600 px, 240 par défaut ; 32 chemins au plus). Un monstre prend un des chemins dont le 1er point est
+  à moins de 800 px de son arrivée, s'y tient à un écart latéral propre, ne le quitte que pour un soldat ou une mine
+  à moins de 240 px, puis, au bout, va au QG par le plus court. Une carte AVEC chemins ne recalcule plus jamais sa
+  carte de flux en partie (coût indépendant de la taille) ; sans chemins, la horde vise les soldats où qu'ils soient.
 - **sectors** : où se tient chaque commandant. L'arc autour du QG est coupé en 4 parts égales, une par commandant
   (Bleu, Rouge, Vert, Jaune dans le sens des aiguilles d'une montre) ; ligne de départ, casernes, place d'armes, héros
   et réserves de l'IA s'y placent.

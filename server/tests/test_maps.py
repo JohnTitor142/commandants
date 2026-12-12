@@ -161,3 +161,31 @@ def test_editor_api_checks_lists_and_saves_only_when_allowed(tmp_path, monkeypat
         assert client.put("/api/maps/essai", json={**good, "base": [1, 1]}).status_code == 400
         assert client.put("/api/maps/essai", json=good).json()["ok"]
         assert json.loads((tmp_path / "essai.json").read_text(encoding="utf-8"))["base"] == [2400, 1600]
+
+
+def test_map_size_is_validated_and_sizes_the_world():
+    good = json.loads(path_for("carrefour").read_text(encoding="utf-8"))
+    for size in ([4000, 3205], [2000, 3200], [16160, 3200], [4800], "grand"):
+        with pytest.raises(ValueError, match="size"):
+            parse("t", {**good, "size": size})
+    assert parse("t", good).size == (4800, 3200)                  # champ absent : taille habituelle
+    w = World(Settings(map="grand-carrefour", waves=0))
+    assert (w.w, w.h, w.cols, w.rows) == (9600, 6400, 300, 200)
+    assert w.pos_scale == 6 and w.static_info()["pos_scale"] == 6     # 9 600 x 6 < 65 536
+    assert w.static_info()["w"] == 9600 and len(w.static_info()["paths"]) == 4
+    assert World(Settings(waves=0)).pos_scale == 8
+
+
+def test_a_big_map_streams_positions_at_its_own_scale():
+    from tests.test_sim import Client
+    w = World(Settings(map="grand-carrefour", waves=0, monsters=300))
+    c = Client()
+    c.apply(w.snapshot(want_key=True)[1])
+    for _ in range(int(20 * TICK_RATE)):
+        w.step(1 / TICK_RATE)
+        c.apply(w.snapshot()[0])
+    live = np.flatnonzero(w.alive)
+    assert len(live) > 300 and (w.x[live] > 4800).any()           # des unités au-delà de l'ancienne limite
+    assert np.array_equal(c.x[live], w.known_x[live]) and np.array_equal(c.y[live], w.known_y[live])
+    assert np.abs(c.x[live] / w.pos_scale - w.x[live]).max() < 1.0  # en 1/6 de px : à moins d'un pixel
+    assert np.abs(c.y[live] / w.pos_scale - w.y[live]).max() < 1.0

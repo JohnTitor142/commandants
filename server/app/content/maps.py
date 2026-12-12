@@ -9,6 +9,12 @@ de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, h�
 - `arc` (degrés) : ouverture totale, partagée en 4 secteurs égaux (360 = tout autour du QG) ;
 - `ellipse` : arc aplati (positions plus étalées en y), comme sur la carte classique ;
 - `fan` : orientation des régiments, de 0 (tous face à `facing`) à 1 (chacun face à l'extérieur, dans l'axe du QG).
+
+CHEMINS DE LA HORDE (facultatifs, `paths`) : des lignes brisées tracées à la main, de l'arrivée vers le QG, chacune
+avec la largeur de son couloir. Un monstre sorti d'une arrivée prend un des chemins qui partent à moins de
+PATH_SNAP px d'elle et s'y tient à un écart latéral qui lui est propre ; il ne le quitte que pour attaquer un soldat ou
+une mine tout proche (aggro), puis le reprend. Au bout du chemin, ou sans chemin, il suit la carte fixe vers le QG.
+Une carte AVEC chemins ne recalcule plus jamais sa carte de flux en partie : le coût ne dépend plus de sa taille.
 """
 from __future__ import annotations
 
@@ -23,6 +29,9 @@ MIN_W, MIN_H, MAX_SIZE = 2400, 1600, 16000
 OWNERS = 4
 MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
 DEFAULT_MAP = "classique"
+PATH_SNAP = 800.0                 # px : un chemin « part » d'une arrivée si son 1er point est à moins de cela
+PATH_W_MIN, PATH_W_MAX, PATH_W_DEF = 40, 1600, 240     # px : largeur du couloir d'un chemin
+MAX_PATHS, MAX_PATH_POINTS = 32, 64
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,8 @@ class MapDef:
     ellipse: bool
     fan: float
     size: tuple[int, int] = (W, H)  # px : largeur, hauteur du terrain
+    # Chemins de la horde : (points ((x, y), …) de l'arrivée vers le QG, largeur du couloir en px)
+    paths: tuple[tuple[tuple[tuple[float, float], ...], float], ...] = ()
 
     @property
     def w(self) -> int:
@@ -72,6 +83,11 @@ class MapDef:
         """Orientation d'un régiment posté à l'angle `ang`."""
         return self.facing + (ang - self.facing) * self.fan
 
+    def path_starts(self, spawn: int) -> list[int]:
+        """Chemins qui partent de l'arrivée `spawn` (1er point à moins de PATH_SNAP px)."""
+        sx, sy = self.spawns[spawn][:2]
+        return [i for i, (pts, _) in enumerate(self.paths) if math.hypot(pts[0][0] - sx, pts[0][1] - sy) < PATH_SNAP]
+
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "desc": self.desc, "size": list(self.size)}
 
@@ -92,6 +108,17 @@ def parse(map_id: str, data: dict) -> MapDef:
             out.append(tuple(_num(v, f"{key}[{i}]") for v in row))
         return out
 
+    paths = []
+    raw = data.get("paths", [])
+    if not isinstance(raw, list):
+        raise ValueError("paths : liste attendue")
+    for i, p in enumerate(raw):
+        pts = p.get("points") if isinstance(p, dict) else None
+        if not isinstance(pts, list) or not all(isinstance(q, list) and len(q) == 2 for q in pts):
+            raise ValueError(f"paths[{i}] : {{\"points\": [[x, y], …], \"width\": …}} attendu")
+        paths.append((tuple((_num(q[0], f"paths[{i}]"), _num(q[1], f"paths[{i}]")) for q in pts),
+                      _num(p.get("width", PATH_W_DEF), f"paths[{i}].width")))
+
     sec = data.get("sectors", {})
     b = data.get("base")
     if not isinstance(b, list) or len(b) != 2:
@@ -106,7 +133,7 @@ def parse(map_id: str, data: dict) -> MapDef:
         deposits=tuple(rows("deposits", 3)), spawns=tuple(rows("spawns", 4)),
         facing=math.radians(_num(sec.get("facing", 0), "sectors.facing")),
         arc=math.radians(_num(sec.get("arc", 131.78029288008), "sectors.arc")),
-        ellipse=bool(sec.get("ellipse", False)), fan=_num(sec.get("fan", 1.0), "sectors.fan"))
+        ellipse=bool(sec.get("ellipse", False)), fan=_num(sec.get("fan", 1.0), "sectors.fan"), paths=tuple(paths))
     errors = validate(m)
     if errors:
         raise ValueError(" ; ".join(errors))
@@ -148,6 +175,17 @@ def validate(m: MapDef) -> list[str]:
             e.append(f"gisement {i} : hors du terrain, dans un obstacle ou sans or")
     if len(m.obstacles) > 200 or len(m.spawns) > 32:
         e.append("200 obstacles et 32 arrivées au plus")
+    if len(m.paths) > MAX_PATHS:
+        e.append(f"{MAX_PATHS} chemins au plus")
+    for i, (pts, width) in enumerate(m.paths):
+        if not 2 <= len(pts) <= MAX_PATH_POINTS:
+            e.append(f"chemin {i} : de 2 à {MAX_PATH_POINTS} points")
+        elif not all(0 <= x <= W and 0 <= y <= H for x, y in pts):
+            e.append(f"chemin {i} : un point est hors du terrain")
+        elif any(math.hypot(b[0] - a[0], b[1] - a[1]) < 1 for a, b in zip(pts, pts[1:], strict=False)):
+            e.append(f"chemin {i} : deux points consécutifs confondus")
+        if not PATH_W_MIN <= width <= PATH_W_MAX:
+            e.append(f"chemin {i} : largeur de {PATH_W_MIN} à {PATH_W_MAX} px")
     if len(m.deposits) > 64:
         e.append("64 gisements au plus")
     if not 0 < m.arc <= 2 * math.pi + 1e-6:
@@ -177,6 +215,29 @@ def reachable(m: MapDef, cell: int = 40) -> list[bool]:
                 seen[ny][nx] = True
                 todo.append((ny, nx))
     return [seen[min(int(y // cell), gh - 1)][min(int(x // cell), gw - 1)] for x, y, _, _ in m.spawns]
+
+
+def path_warnings(m: MapDef) -> list[str]:
+    """Avertissements (carte jouable quand même) sur les chemins de la horde : chemin qui ne part d'aucune arrivée,
+    qui traverse un obstacle, arrivée sans chemin alors que la carte en a."""
+    out = []
+    for i, (pts, _) in enumerate(m.paths):
+        if not any(i in m.path_starts(s) for s in range(len(m.spawns))):
+            out.append(f"chemin {i} : son 1er point est à plus de {PATH_SNAP:.0f} px de toute arrivée : personne ne le "
+                       "prend")
+        crosses = False
+        for (ax, ay), (bx, by) in zip(pts, pts[1:], strict=False):
+            n = max(2, int(math.hypot(bx - ax, by - ay) // 20) + 2)
+            for k in range(n):
+                t = k / (n - 1)
+                if any(_inside(ax + (bx - ax) * t, ay + (by - ay) * t, r) for r in m.obstacles):
+                    crosses = True
+        if crosses:
+            out.append(f"chemin {i} : traverse un obstacle (les monstres y resteront bloqués)")
+    if m.paths:
+        out += [f"arrivée {s} : aucun chemin ne part d'ici (ses monstres vont au QG par le plus court)"
+                for s in range(len(m.spawns)) if not m.path_starts(s)]
+    return out
 
 
 def load(map_id: str) -> MapDef:

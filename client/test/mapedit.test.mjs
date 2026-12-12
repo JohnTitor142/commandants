@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, placeItem, removeItem, sectorEdges, snap, toJSON,
+  clampSize, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, pathPoint, pathStarts, placeItem, removeItem,
+  resizeMap, sectorEdges, snap, toJSON,
 } from '../src/mapedit.js';
 
 test('accroche à la grille et rectangle dans le bon sens, gardé dans le terrain', () => {
@@ -54,4 +55,41 @@ test('identifiant de fichier tiré du nom', () => {
   assert.equal(mapId('Le Col du Nord !'), 'le-col-du-nord');
   assert.equal(mapId('Clairière Élevée'), 'clairiere-elevee');
   assert.equal(mapId('???'), 'carte');
+});
+
+test('taille de carte : multiples de 160 dans les limites du serveur, gardée dans le JSON', () => {
+  assert.deepEqual(clampSize(9650, 100), [9600, 1600]);
+  assert.deepEqual(clampSize(99999, 6400), [16000, 6400]);
+  const big = resizeMap(emptyMap(), 9600, 6400);
+  assert.deepEqual(dims(big), [9600, 6400]);
+  assert.deepEqual(dims(emptyMap()), [4800, 3200]);
+  assert.deepEqual(emptyMap(9600, 6400).base, [4800, 3200]);
+  assert.deepEqual(fromJSON(toJSON(big)).size, [9600, 6400]);
+  assert.deepEqual(fromJSON('{"base": [1000, 1000]}').size, [4800, 3200]);
+  // un élément se place jusqu'au bord de la grande carte
+  assert.deepEqual(itemPos(placeItem(big, { kind: 'base', i: 0 }, 9000, 6000), { kind: 'base', i: 0 }), [9000, 6000]);
+});
+
+test('chemins de la horde : tracé collé à l’arrivée, sélection, déplacement, suppression, JSON', () => {
+  const m = emptyMap();
+  assert.deepEqual(pathPoint(m, 2500, 200, true), [2400, 60]);         // 1er point : collé à l'arrivée proche
+  assert.deepEqual(pathPoint(m, 2509, 200, false), [2500, 200]);       // les suivants : grille
+  m.paths = [{ points: [[2400, 60], [2400, 1000], [2000, 1200]], width: 240 }];
+  assert.deepEqual(pathStarts(m, 0), [0]);
+  assert.deepEqual(pathStarts(m, 1), []);
+  assert.deepEqual(hitTest(m, 2410, 990), { kind: 'pathpt', i: 0, j: 1 });
+  assert.deepEqual(hitTest(m, 2480, 500), { kind: 'path', i: 0 });    // dans le couloir (± 120 px)
+  assert.equal(hitTest(m, 2700, 500), null);
+  const moved = placeItem(m, { kind: 'pathpt', i: 0, j: 1 }, 2513, 1107);
+  assert.deepEqual(moved.paths[0].points[1], [2520, 1100]);
+  const slid = placeItem(m, { kind: 'path', i: 0 }, 2500, 160);
+  assert.deepEqual(slid.paths[0].points, [[2500, 160], [2500, 1100], [2100, 1300]]);
+  assert.equal(removeItem(m, { kind: 'pathpt', i: 0, j: 2 }).paths[0].points.length, 2);
+  const short = { ...m, paths: [{ points: [[2400, 60], [2400, 1000]], width: 240 }] };
+  assert.equal(removeItem(short, { kind: 'pathpt', i: 0, j: 0 }).paths.length, 0);
+  assert.equal(removeItem(m, { kind: 'path', i: 0 }).paths.length, 0);
+  assert.equal(m.paths[0].points.length, 3);                          // copies : annuler reste possible
+  assert.match(toJSON(m), /"paths": \[\n {4}\{"points":\[\[2400,60\],\[2400,1000\],\[2000,1200\]\],"width":240\}\n {2}\]/);
+  assert.deepEqual(fromJSON(toJSON(m)).paths, m.paths);
+  assert.doesNotMatch(toJSON(emptyMap()), /paths/);                   // pas de chemins : champ omis
 });

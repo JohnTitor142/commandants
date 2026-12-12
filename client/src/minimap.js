@@ -4,7 +4,8 @@
 // commandants (les miens cerclés de blanc), mines, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
 const MONSTERS = new Set([4, 5, 6, 7]);
-const POS_SCALE = 8;                    // positions reçues en 1/8 de pixel (protocol.js)
+const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
+const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
 
 export class Minimap {
   constructor(canvas, ownerColors) {
@@ -19,6 +20,11 @@ export class Minimap {
   /** Nouvelle carte (message hello) : fond dessiné une fois. */
   setup(info) {
     this.info = info;
+    const k0 = Math.min(BOX_W / info.w, BOX_H / info.h);
+    this.canvas.width = Math.round(info.w * k0);
+    this.canvas.height = Math.round(info.h * k0);
+    this.canvas.style.width = `${this.canvas.width}px`;
+    this.canvas.style.height = `${this.canvas.height}px`;
     const { width: w, height: h } = this.canvas;
     const k = w / info.w;
     const bg = document.createElement('canvas');
@@ -28,6 +34,15 @@ export class Minimap {
     g.fillStyle = '#26301d';
     g.fillRect(0, 0, w, h);
     g.fillStyle = '#14110b';
+    g.strokeStyle = 'rgba(120, 96, 60, 0.55)';          // chemins de la horde
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const p of info.paths || []) {
+      g.lineWidth = Math.max(2, p.width * k);
+      g.beginPath();
+      p.points.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+      g.stroke();
+    }
     for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
     const [bx, by, br] = info.base;
     g.fillStyle = '#6b6257';
@@ -52,7 +67,7 @@ export class Minimap {
       // Unités : un pixel chacune, dans une image (rapide) ; les monstres s'accumulent (densité visible)
       const img = ctx.getImageData(0, 0, w, h);
       const d = img.data;
-      const f = k / POS_SCALE;
+      const f = k / (info.pos_scale || 8);       // positions reçues en 1/pos_scale de pixel (protocol.js)
       for (let i = 0; i < state.cap; i++) {
         if (!state.alive[i]) continue;
         const px = (state.x[i] * f) | 0;

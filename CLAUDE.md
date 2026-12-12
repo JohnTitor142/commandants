@@ -213,7 +213,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   chargé et validé par `content/maps.py` (`MapDef` : QG, obstacles, gisements, arrivées de la horde `spawns`, secteurs
   `facing/arc/ellipse/fan`). Toute la géométrie de sim.py (ligne de départ, casernes, place d'armes, réserves, garde,
   héros, arrivées) passe par `self.map` / `self.bx, self.by` ; les constantes `BASE_X`, `OBSTACLES`, `DEPOSITS` = carte
-  classique (tests). Taille fixe 4 800 x 3 200. Cartes : `classique` (défaut, env `MAP`), `carrefour` (QG au centre, horde
+  classique (tests). Taille par carte (voir GRANDES CARTES). Cartes : `classique` (défaut, env `MAP`), `carrefour` (QG au centre, horde
   des 4 côtés : XP des héros équilibrée, niveaux [11, 14, 11, 11] à la vague 10 contre [5, 14, 16, 2] en classique).
   Salon : message `map {map}` -> `World.set_map` (joueur assis, salon seulement) relance la partie sur cette carte et
   renvoie `hello` à tous ; `hello.maps` = catalogue. Banc : `tools.bench --map <nom>`.
@@ -222,6 +222,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `GET /api/maps/{id}`, `POST /api/maps/check` (erreurs + avertissements + places des commandants via
   `sim.map_preview` ; chemin horde -> QG : `maps.reachable`), `PUT /api/maps/{id}` seulement si `MAP_EDITOR_SAVE=1`
   (serveur local ; en ligne : télécharger le JSON et le pousser).
+- GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
+  16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
+  (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
+  (`{"points": [[x, y]…], "width"}`, `MapDef.paths`, `path_starts`, `path_warnings`) : un monstre prend un chemin qui
+  part de son arrivée (< `PATH_SNAP` 800 px), suit le couloir à son écart (`m_seg`, `m_lane`, `PATH_LOOK`), AGGRO à
+  `AGGRO_R` 240 px (soldats en ligne, mines, en vue), puis carte FIXE vers le QG au bout. `paths_mode` : plus AUCUN
+  recalcul de la carte de flux (sans chemins : horde adaptative d'avant, inchangée). Densité de foule lue seulement aux
+  cases occupées (même résultat que `np.gradient`, coût indépendant de la surface). Mesures (240 s, horde 2 000) :
+  Grand carrefour 9 600 x 6 400 avec chemins 11,4 ms par pas, p95 16, max 32 (avant : 12,9 / 26 / 48) ; 16 000 x
+  16 000 avec chemins 9,7 ms, p95 13 (avant : flux 116 ms). `hello.paths` : terre battue au sol, chemins sur la
+  mini-carte (qui garde les proportions de la carte). Éditeur : taille (Largeur/Hauteur), outil Chemin (C).
+  Tests : `tests/test_paths.py`, `test_maps.py` (taille, flux à l'échelle), `client/test/mapedit.test.mjs`.
 - ÉTAPE H5 TALENTS (11/12/2026) : `content/talents.py` (`TalentNode` : branche, niveau requis, rangs, prérequis
   déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Héros socle :
   3 branches (Guerrier, Chef, Arcanes), 36 rangs pour 20 points. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =

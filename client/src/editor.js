@@ -3,8 +3,8 @@
 // (à mettre dans server/app/maps/) ou, sur un serveur local lancé avec MAP_EDITOR_SAVE=1, on l'enregistre directement.
 import { OWNER_COLORS } from './atlas.js';
 import {
-  BASE_R, emptyMap, fromJSON, H, hitTest, itemPos, mapId, normRect, placeItem, removeItem, sectorEdges, snap,
-  toJSON, W,
+  BASE_R, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts, placeItem,
+  removeItem, resizeMap, sectorEdges, snap, toJSON,
 } from './mapedit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +18,7 @@ const TOOLS = [
   { id: 'obstacle', key: 'KeyO', label: 'Obstacle (O)', hint: 'Glisser pour tracer une forêt ou un rocher (rectangle infranchissable).' },
   { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or (valeur réglable une fois sélectionné)." },
   { id: 'spawn', key: 'KeyA', label: 'Arrivée horde (A)', hint: 'Cliquer pour poser un point d’arrivée de la horde (au bord, loin du QG).' },
+  { id: 'path', key: 'KeyC', label: 'Chemin horde (C)', hint: 'Facultatif. Cliquer point par point, de l’arrivée vers le QG (le 1er point se colle à l’arrivée) ; double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Les monstres suivent le couloir (largeur réglable une fois sélectionné) et ne le quittent que pour attaquer un soldat ou une mine tout proche.' },
 ];
 
 let map = emptyMap();
@@ -31,6 +32,10 @@ let check = { ok: true, errors: [], warnings: [], places: [] };
 let checkSeq = 0;
 let canSave = false;
 let lastGold = 3;
+let lastWidth = PATH_W;                // largeur du dernier chemin réglé (reprise pour le suivant)
+let trace = null;                      // chemin en cours de tracé : liste de points
+let mouse = [0, 0];                    // position de la souris (terrain), pour l'aperçu du tracé
+let fitted = '';                       // taille de carte pour laquelle le canevas est dimensionné
 let view = { s: 0.25 };                // échelle terrain -> pixels CSS du canevas
 
 // ------------------------------------------------------------------ modifications
@@ -105,6 +110,7 @@ function renderTools() {
 function setTool(id) {
   tool = id;
   drag = null;
+  trace = null;
   renderTools();
   draw();
 }
@@ -122,6 +128,17 @@ function renderProps() {
     const [x, y, w, h] = map.obstacles[sel.i];
     el.innerHTML = `<b>Obstacle ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
       + `${num('w', 'largeur', w)}${num('h', 'hauteur', h)}</div>`;
+  } else if (sel.kind === 'path') {
+    const p = map.paths[sel.i];
+    const from = map.spawns.findIndex((_, k) => pathStarts(map, k).includes(sel.i));
+    el.innerHTML = `<b>Chemin ${sel.i}</b> · ${p.points.length} points · `
+      + `${from >= 0 ? `part de l’arrivée ${from}` : '<span class="warn">ne part d’aucune arrivée</span>'}`
+      + `${num('pw', 'largeur du couloir (px)', p.width)}`
+      + '<p class="small">Glisser un point pour le déplacer, le couloir pour tout déplacer ; clic droit sur un point : '
+      + 'le retirer.</p>';
+  } else if (sel.kind === 'pathpt') {
+    const [x, y] = map.paths[sel.i].points[sel.j];
+    el.innerHTML = `<b>Chemin ${sel.i} · point ${sel.j}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}</div>`;
   } else if (sel.kind === 'deposit') {
     const [x, y, g] = map.deposits[sel.i];
     el.innerHTML = `<b>Gisement ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}</div>`
@@ -140,8 +157,15 @@ $('props').addEventListener('change', (e) => {
   const v = Number(e.target.value);
   if (!f || !sel || !Number.isFinite(v)) return;
   const m = structuredClone(map);
+  if (f === 'pw') {
+    m.paths[sel.i].width = Math.min(1600, Math.max(40, Math.round(v)));
+    lastWidth = m.paths[sel.i].width;
+    commit(m);
+    return;
+  }
   const idx = { x: 0, y: 1, w: 2, h: 3, g: 2, dx: 2, dy: 3 }[f];
-  const row = sel.kind === 'base' ? m.base : m[{ obstacle: 'obstacles', deposit: 'deposits', spawn: 'spawns' }[sel.kind]][sel.i];
+  const row = sel.kind === 'base' ? m.base : sel.kind === 'pathpt' ? m.paths[sel.i].points[sel.j]
+    : m[{ obstacle: 'obstacles', deposit: 'deposits', spawn: 'spawns' }[sel.kind]][sel.i];
   row[idx] = f === 'g' ? Math.max(0.5, v) : Math.max(0, Math.round(v));
   if (f === 'g') lastGold = row[idx];
   commit(m);
@@ -154,6 +178,7 @@ function syncForm() {
   $('name').value = map.name;
   $('desc').value = map.desc;
   $('mapid').value = fileId;
+  [$('mapw').value, $('maph').value] = dims(map);
   $('facing').value = map.sectors.facing;
   $('arc').value = map.sectors.arc;
   $('ellipse').checked = !!map.sectors.ellipse;
@@ -177,6 +202,14 @@ function formChanged(e) {
 for (const id of ['name', 'desc', 'mapid', 'facing', 'arc', 'ellipse', 'fan']) {
   $(id).addEventListener('input', formChanged);
 }
+// Taille : appliquée quand on quitte le champ (corrigée en multiple de 160, dans les limites du serveur)
+for (const id of ['mapw', 'maph']) {
+  $(id).addEventListener('change', () => {
+    const next = resizeMap(map, Number($('mapw').value) || 0, Number($('maph').value) || 0);
+    [$('mapw').value, $('maph').value] = next.size;
+    commit(next);
+  });
+}
 
 // ------------------------------------------------------------------ souris
 function toMap(e) {
@@ -185,6 +218,7 @@ function toMap(e) {
 }
 
 function defaultSpread(x, y) {
+  const [W, H] = dims(map);
   const edgeX = Math.min(x, W - x), edgeY = Math.min(y, H - y);
   if (edgeY < 300 && edgeY <= edgeX) return [360, 40];       // bord haut ou bas : bouffée étalée en largeur
   if (edgeX < 300) return [40, 360];                          // bord gauche ou droit : étalée en hauteur
@@ -192,8 +226,25 @@ function defaultSpread(x, y) {
 }
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+function finishTrace() {
+  const pts = (trace ?? []).filter((p, k, a) => !k || p[0] !== a[k - 1][0] || p[1] !== a[k - 1][1]);
+  trace = null;
+  if (pts.length < 2) { draw(); return; }
+  const m = structuredClone(map);
+  m.paths = [...(m.paths ?? []), { points: pts, width: lastWidth }];
+  sel = { kind: 'path', i: m.paths.length - 1 };
+  commit(m);
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   const [x, y] = toMap(e);
+  mouse = [x, y];
+  if (tool === 'path' && (e.button === 0 || e.button === 2)) {
+    if (e.button === 2) { finishTrace(); return; }                 // clic droit : terminé
+    trace = [...(trace ?? []), pathPoint(map, x, y, !trace)];
+    draw();
+    return;
+  }
   if (e.button === 2) {                                       // clic droit : supprimer ce qui est sous la souris
     const hit = hitTest(map, x, y);
     if (hit && hit.kind !== 'base') commit(removeItem(map, hit), false);
@@ -228,9 +279,14 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
+// Double-clic : terminé (ses deux clics ont posé deux fois le même point : finishTrace n'en garde qu'un)
+canvas.addEventListener('dblclick', () => { if (tool === 'path' && trace) finishTrace(); });
+
 canvas.addEventListener('pointermove', (e) => {
   const [x, y] = toMap(e);
   $('coords').textContent = `x ${Math.round(x)} · y ${Math.round(y)}`;
+  mouse = [x, y];
+  if (trace) { draw(); return; }
   if (!drag) return;
   if (drag.kind === 'move') {
     map = placeItem(map, sel, x + drag.ox, y + drag.oy);
@@ -251,7 +307,7 @@ canvas.addEventListener('pointerup', () => {
     undo.push(d.start);
     changed();
   } else if (d.kind === 'rect') {
-    const r = normRect(d.x0, d.y0, d.x1, d.y1);
+    const r = normRect(d.x0, d.y0, d.x1, d.y1, ...dims(map));
     if (r[2] >= 20 && r[3] >= 20) {
       const m = structuredClone(map);
       m.obstacles.push(r);
@@ -274,7 +330,8 @@ window.addEventListener('keydown', (e) => {
     commit(removeItem(map, sel), false);
     return;
   }
-  if (e.code === 'Escape') { sel = null; drag = null; changed(); return; }
+  if (e.code === 'Enter' && trace) { finishTrace(); return; }
+  if (e.code === 'Escape') { sel = null; drag = null; trace = null; changed(); return; }
   const t = TOOLS.find((x) => x.key === e.code);
   if (t && !e.ctrlKey && !e.metaKey) setTool(t.id);
 });
@@ -285,6 +342,8 @@ $('tools').addEventListener('click', (e) => {
 
 // ------------------------------------------------------------------ dessin
 function fit() {
+  const [W, H] = dims(map);
+  fitted = `${W}x${H}`;
   const st = $('stage');
   const s = Math.min((st.clientWidth - 20) / W, (st.clientHeight - 30) / H);
   view.s = s;
@@ -302,6 +361,8 @@ function alpha(hex, a) {
 }
 
 function draw() {
+  const [W, H] = dims(map);
+  if (fitted !== `${W}x${H}`) { fit(); return; }      // la taille de la carte a changé : fit() redessine
   const dpr = window.devicePixelRatio || 1;
   const s = view.s * dpr;
   const px = 1 / view.s;                                      // 1 pixel à l'écran, en unités du terrain
@@ -347,14 +408,23 @@ function draw() {
     ctx.strokeRect(x, y, w, h);
   });
 
-  // Arrivées de la horde : zone de dispersion, ligne vers le QG
+  // Chemins de la horde : couloir (largeur réelle), axe, flèche au bout ; en rouge s'il ne part d'aucune arrivée
+  const used = new Set(map.spawns.flatMap((_, k) => pathStarts(map, k)));
+  (map.paths ?? []).forEach((p, i) => {
+    const on = sel && (sel.kind === 'path' || sel.kind === 'pathpt') && sel.i === i;
+    drawPath(p.points, p.width, used.has(i) ? 'rgba(214,170,110,' : 'rgba(248,113,113,', on, px);
+    label(`chemin ${i}`, p.points[0][0], p.points[0][1] + 26 * px + 20, '#f5deb3', px);
+  });
+  if (trace) drawPath([...trace, pathPoint(map, mouse[0], mouse[1], false)], lastWidth, 'rgba(253,224,71,', true, px);
+
+  // Arrivées de la horde : zone de dispersion, ligne vers le QG (si aucun chemin ne part d'elle)
   map.spawns.forEach(([x, y, dx, dy], i) => {
     ctx.fillStyle = 'rgba(220,38,38,0.18)';
     ctx.fillRect(x - dx, y - 2 * dy, 2 * dx, 4 * dy);
     ctx.setLineDash([20 * px, 14 * px]);
     ctx.strokeStyle = 'rgba(248,113,113,0.5)';
     ctx.lineWidth = 1.5 * px;
-    line(x, y, bx, by);
+    if (!pathStarts(map, i).length) line(x, y, bx, by);
     ctx.setLineDash([]);
     ctx.fillStyle = '#b91c1c';
     circle(x, y, 9 * px + 20, true);
@@ -409,13 +479,46 @@ function draw() {
   }
 
   if (drag?.kind === 'rect') {
-    const [x, y, w, h] = normRect(drag.x0, drag.y0, drag.x1, drag.y1);
+    const [x, y, w, h] = normRect(drag.x0, drag.y0, drag.x1, drag.y1, W, H);
     ctx.fillStyle = 'rgba(29,48,25,0.7)';
     ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 2 * px;
     ctx.strokeRect(x, y, w, h);
   }
+}
+
+/** Chemin : couloir translucide, axe, points, flèche au bout. `rgba` = début de couleur « rgba(r,g,b, ». */
+function drawPath(pts, width, rgba, on, px) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = `${rgba}${on ? 0.32 : 0.2})`;
+  ctx.lineWidth = width;
+  polyline(pts);
+  ctx.strokeStyle = `${rgba}0.9)`;
+  ctx.lineWidth = (on ? 3 : 2) * px;
+  ctx.setLineDash([16 * px, 10 * px]);
+  polyline(pts);
+  ctx.setLineDash([]);
+  ctx.fillStyle = `${rgba}1)`;
+  for (const [x, y] of pts) circle(x, y, (on ? 7 : 5) * px + 8, true);
+  const n = pts.length;
+  if (n >= 2) {
+    const [ax, ay] = pts[n - 2], [bx, by] = pts[n - 1];
+    const a = Math.atan2(by - ay, bx - ax), r = 18 * px + 30;
+    ctx.beginPath();
+    ctx.moveTo(bx + Math.cos(a) * r, by + Math.sin(a) * r);
+    ctx.lineTo(bx + Math.cos(a + 2.5) * r, by + Math.sin(a + 2.5) * r);
+    ctx.lineTo(bx + Math.cos(a - 2.5) * r, by + Math.sin(a - 2.5) * r);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function polyline(pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.stroke();
 }
 
 function isSel(kind, i) {

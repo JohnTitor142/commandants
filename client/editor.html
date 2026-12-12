@@ -29,6 +29,11 @@
     <label>Nom <input id="name" maxlength="40" /></label>
     <label>Description <textarea id="desc" maxlength="200" rows="2"></textarea></label>
     <label>Fichier <input id="mapid" maxlength="32" /></label>
+    <div class="grid">
+      <label>Largeur (px) <input id="mapw" type="number" min="2400" max="16000" step="160" /></label>
+      <label>Hauteur (px) <input id="maph" type="number" min="1600" max="16000" step="160" /></label>
+    </div>
+    <p class="small">Multiples de 160 ; 4 800 x 3 200 = taille habituelle, jusqu'à 16 000 x 16 000.</p>
 
     <h2>Secteurs des commandants</h2>
     <label>Direction du milieu (°) <input id="facing" type="number" step="5" /></label>

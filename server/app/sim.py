@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
-from .content.maps import CLASSIC, MapDef, catalog, reachable
+from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
 from .content.maps import load as load_map
 from .content.spells import Damage, Dash, Rally, SpellDef
 from .content.stats import Stat
@@ -189,6 +189,13 @@ CROWD_PUSH_MONSTER = 200.0     # écartement par densité (monstres : plus fort,
 CROWD_PUSH_MAX = 120.0         # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
 MAX_UNIT_SPEED = 150.0         # px/s : vitesse totale max (marche + poussée), sous la limite du protocole
 SWAY = 0.45                    # rad : chaque monstre oscille autour du flux (décalage latéral propre)
+# Chemins tracés à la main (cartes avec `paths`, voir content/maps.py) : plus de carte de flux recalculée en partie
+PATH_LOOK = 120.0              # px : un monstre vise le point du chemin situé à cette distance devant lui
+PATH_TURN = 40.0               # px : il passe au segment suivant à cette distance du bout du segment
+PATH_END = 40.0                # px : au bout du dernier segment il quitte le chemin (carte fixe vers le QG)
+PATH_LANE = 0.45               # écart latéral de chacun : ± cette part de la largeur du couloir (tirage uniforme)
+AGGRO_R = 240.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
+AGGRO_CELL = 256               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
 OCELL = 4                      # grille d'occupation des soldats (mur que les monstres au sol ne traversent pas)
 OCOLS, OROWS = W // OCELL, H // OCELL
 BLOCK_R = 16.0                 # px : un monstre au sol s'arrête à ~16 px d'un soldat (portée mini des monstres : 18)
@@ -538,6 +545,7 @@ def map_preview(m: MapDef) -> dict:
         if bad and msg not in warn:
             warn.append(msg)
     warn += [f"arrivée {i} : aucun chemin à pied jusqu'au QG" for i, ok in enumerate(reachable(m)) if not ok]
+    warn += path_warnings(m)
     return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
                        for k, o, x, y, f in pts], "warnings": warn}
 
@@ -560,6 +568,7 @@ class World:
         self.dcols, self.drows = self.w // DCELL, self.h // DCELL
         self.ocols, self.orows = self.w // OCELL, self.h // OCELL
         self.disc_flat = _disc_flat(self.orows)
+        self._dens = np.zeros((self.dcols + 2) * (self.drows + 2))   # densité de foule (voir step, 5.)
         self.pos_scale = min(POS_SCALE, 65535 // max(self.w, self.h))
         self.rng = np.random.default_rng(self.s.seed)
         self.tick = 0
@@ -591,6 +600,18 @@ class World:
         _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
+        # Chemins de la horde tracés à la main : tous les segments à la suite, une ligne par segment
+        # (départ x, y, direction ux, uy, longueur, normale nx, ny, dernier du chemin ?, largeur du couloir)
+        self.paths_mode = bool(self.map.paths)
+        segs, self.path_first = [], []
+        for pts, width in self.map.paths:
+            self.path_first.append(len(segs))
+            for k, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:], strict=False)):
+                ln = math.hypot(bx - ax, by - ay)
+                ux, uy = (bx - ax) / ln, (by - ay) / ln
+                segs.append((ax, ay, ux, uy, ln, -uy, ux, float(k == len(pts) - 2), width))
+        self.segs = np.array(segs, dtype=np.float64).reshape(-1, 9)
+        self.spawn_paths = [self.map.path_starts(i) for i in range(len(self.map.spawns))]
 
         self.x = np.zeros(CAP)
         self.y = np.zeros(CAP)
@@ -614,6 +635,8 @@ class World:
         self.spell_by = np.full(CAP, -1, dtype=np.int64)
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
+        self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
+        self.m_lane = np.zeros(CAP)                    # monstre : écart latéral dans le couloir (part de la largeur)
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
         self.prev_alive = np.zeros(CAP, dtype=bool)
@@ -1084,7 +1107,14 @@ class World:
         kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
         # Par paquets : une « bouffée » de la horde sort d'un des points d'arrivée de la carte (classique : les trois
         # couloirs du bord droit)
-        sx, sy, sdx, sdy = self.map.spawns[int(self.rng.integers(0, len(self.map.spawns)))]
+        si = int(self.rng.integers(0, len(self.map.spawns)))
+        sx, sy, sdx, sdy = self.map.spawns[si]
+        starts = self.spawn_paths[si]
+        if starts:   # chacun prend un des chemins qui partent de cette arrivée, à son propre écart latéral
+            self.m_seg[free] = np.array(self.path_first)[self.rng.choice(starts, size=k)]
+            self.m_lane[free] = self.rng.uniform(-PATH_LANE, PATH_LANE, k)
+        else:
+            self.m_seg[free] = -1
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
@@ -1292,11 +1322,13 @@ class World:
         if len(spelled):
             self.spell_by[spelled] = -1
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
-        if self.tick % FLOW_EVERY == 1:
+        if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
             self._update_flow(sold)
         mx, my = x[mons], y[mons]
         fly = KIND_STATS[kind[mons], FLY] > 0
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
+        if self.paths_mode:
+            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, sold)
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
@@ -1313,14 +1345,16 @@ class World:
         mm_full = np.full(CAP, -1, dtype=np.int64)
         mm_full[mons0] = m_mine
         at_mine = mm_full[mons]
-        at_mine = np.where(self.mine_owner[np.maximum(at_mine, 0)] >= 0, at_mine, -1)   # mine encore debout
+        if len(self.dep):                                  # (une carte peut n'avoir aucun gisement)
+            at_mine = np.where(self.mine_owner[np.maximum(at_mine, 0)] >= 0, at_mine, -1)   # mine debout
         fighting |= at_mine >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
         self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
-        tx = np.where(at_mine >= 0, self.dep[np.maximum(at_mine, 0), 0],
+        dep = self.dep if len(self.dep) else np.zeros((1, 3))
+        tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
                       np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx))
-        ty = np.where(at_mine >= 0, self.dep[np.maximum(at_mine, 0), 1],
+        ty = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 1],
                       np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
 
@@ -1380,11 +1414,22 @@ class World:
         dcols, drows = self.dcols, self.drows
         dcx = np.clip((x[act] // DCELL).astype(np.int64), 0, dcols - 1)
         dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, drows - 1)
-        dens = np.bincount(dcx * drows + dcy, minlength=dcols * drows).reshape(dcols, drows).astype(np.float64)
-        gx, gy = np.gradient(dens)
+        # Densité (unités par case) puis sa pente, lue SEULEMENT aux cases occupées : mêmes valeurs que np.gradient
+        # sur toute la grille (différences centrées, d'un seul côté au bord), mais le coût ne dépend plus de la
+        # taille de la carte (grille gardée d'un pas à l'autre et remise à zéro case par case)
+        rows = drows + 2
+        flat = (dcx + 1) * rows + dcy + 1
+        dens = self._dens
+        np.add.at(dens, flat, 1.0)
+        gx = np.where(dcx == 0, dens[flat + rows] - dens[flat],
+                      np.where(dcx == dcols - 1, dens[flat] - dens[flat - rows],
+                               (dens[flat + rows] - dens[flat - rows]) / 2))
+        gy = np.where(dcy == 0, dens[flat + 1] - dens[flat],
+                      np.where(dcy == drows - 1, dens[flat] - dens[flat - 1], (dens[flat + 1] - dens[flat - 1]) / 2))
+        dens[flat] = 0.0
         coef = np.where(self.team[act] == 1, CROWD_PUSH_MONSTER, CROWD_PUSH)
-        push_x = -gx[dcx, dcy] * coef
-        push_y = -gy[dcx, dcy] * coef
+        push_x = -gx * coef
+        push_y = -gy * coef
         # Poussée plafonnée : sinon, dans une mêlée tassée, elle fait sauter les monstres par-dessus la ligne
         pn = np.hypot(push_x, push_y)
         cap = np.minimum(1.0, CROWD_PUSH_MAX / (pn + 1e-9))
@@ -1620,6 +1665,60 @@ class World:
             for off in self.disc_flat:
                 occ[base + off] = True
         return occ
+
+    def _path_steer(self, mons, mx, my, fx, fy, fly, sold):
+        """Cartes à chemins : direction de chaque monstre. Sur un chemin, il vise le point situé PATH_LOOK px devant
+        lui sur le segment courant, décalé de son écart latéral ; au bout d'un segment il passe au suivant, au bout du
+        dernier il quitte le chemin (puis carte fixe vers le QG, comme les monstres sans chemin). AGGRO : un soldat qui
+        tient la ligne ou une mine à moins de AGGRO_R px (en vue : pas d'obstacle entre eux) l'attire tout droit ; une
+        fois la cible morte ou hors de portée il reprend son chemin là où il l'a laissé."""
+        fx, fy = fx.copy(), fy.copy()
+        seg = self.m_seg[mons]
+        on = (seg >= 0) & ~fly
+        if on.any():
+            i = mons[on]
+            px, py = mx[on], my[on]
+            s = seg[on]
+            S = self.segs
+            t = (px - S[s, 0]) * S[s, 2] + (py - S[s, 1]) * S[s, 3]
+            nxt = (t >= S[s, 4] - PATH_TURN) & (S[s, 7] == 0)
+            s = np.where(nxt, s + 1, s)                       # un segment au plus par pas : c'est bien assez
+            t = (px - S[s, 0]) * S[s, 2] + (py - S[s, 1]) * S[s, 3]
+            done = (S[s, 7] > 0) & (t >= S[s, 4] - PATH_END)
+            self.m_seg[i] = np.where(done, -1, s)
+            tt = np.clip(t + PATH_LOOK, 0.0, S[s, 4])
+            lane = self.m_lane[i] * S[s, 8]
+            gx = S[s, 0] + S[s, 2] * tt + S[s, 5] * lane
+            gy = S[s, 1] + S[s, 3] * tt + S[s, 6] * lane
+            dx, dy = gx - px, gy - py
+            n = np.hypot(dx, dy) + 1e-9
+            fx[on] = np.where(done, fx[on], dx / n)
+            fy[on] = np.where(done, fy[on], dy / n)
+        # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis mines
+        ground = np.flatnonzero(~fly)
+        if len(ground):
+            g = mons[ground]
+            hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+            tgt = _nearest_in_reach(self.x, self.y, g, AGGRO_R, hold, AGGRO_CELL, self.w, self.h)
+            ax = np.where(tgt >= 0, self.x[np.maximum(tgt, 0)], np.nan)
+            ay = np.where(tgt >= 0, self.y[np.maximum(tgt, 0)], np.nan)
+            for d in np.flatnonzero(self.mine_owner >= 0):
+                mx0, my0 = self.dep[d, 0], self.dep[d, 1]
+                near = np.isnan(ax) & (np.hypot(mx[ground] - mx0, my[ground] - my0) < AGGRO_R + MINE_R)
+                ax[near], ay[near] = mx0, my0
+            has = ~np.isnan(ax)
+            if has.any():
+                k = ground[has]
+                px, py, qx, qy = mx[k], my[k], ax[has], ay[has]
+                seen = np.ones(len(k), dtype=bool)            # en vue : 3 points du segment hors des obstacles
+                for f in (0.25, 0.5, 0.75):
+                    cx = np.clip(((px + (qx - px) * f) // CELL).astype(np.int64), 0, self.cols - 1)
+                    cy = np.clip(((py + (qy - py) * f) // CELL).astype(np.int64), 0, self.rows - 1)
+                    seen &= ~self.blocked[cx, cy]
+                k, dx, dy = k[seen], (qx - px)[seen], (qy - py)[seen]
+                n = np.hypot(dx, dy) + 1e-9
+                fx[k], fy[k] = dx / n, dy / n
+        return fx, fy
 
     def _update_flow(self, sold: np.ndarray) -> None:
         """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
@@ -2145,7 +2244,9 @@ class World:
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits], "mine_cost": MINE_COST,
-                "mine_r": MINE_R}
+                "mine_r": MINE_R,
+                "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
+                          for pts, wd in self.map.paths]}
 
     def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float) -> None:
         """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD)."""
