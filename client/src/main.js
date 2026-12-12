@@ -14,7 +14,7 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
+  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGE, OWNER_COLORS, RANGED, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
@@ -1463,7 +1463,7 @@ app.ticker.add((ticker) => {
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
-    s.texture = textures[frameIndex(k, owner, fl & 7, a, t * fps + id * 0.37)];
+    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, t * fps + id * 0.37)];
     if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
     s.scale.set(KIND_SCALE[k]);
     s.tint = KIND_TINT[k] ?? 0xffffff;

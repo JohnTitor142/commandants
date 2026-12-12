@@ -222,6 +222,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `selectHero` (`Backquote` = ², place physique), deux appuis < 350 ms = caméra dessus. Tests :
   `tests/test_hero.py`, `client/test/hero.test.mjs`. Banc `--waves 20 --seconds 600`, avant / après alternés : 7,09 / 6,93 puis
   6,21 / 5,92 ms par pas (pas de surcoût mesurable) ; vague 6 atteinte dans les deux cas, QG intact.
+- SPRITES DES HÉROS (12/12/2026) : le serveur envoie toujours le type 12 ; le client choisit l'image selon le héros du commandant
+  (`heroSprite(heroPicks[owner])` dans atlas.js) : Socle = Arthax (bleu repeint), Taiko = Okomo (orange repeint, lignes gauche /
+  droite inversées par rapport à Arthax : `rowMap`), Gambler = Zhinja (6 x 9 cases, écharpe rouge repeinte). Types client 19 / 20
+  = `ALIAS` vers `KINDS[13]` / `KINDS[14]`. Vérifié : planche composée et orientations (test de pixels + rendu de l'atlas) ;
+  PAS vérifié en partie (le volet du navigateur bridait l'affichage : 1 image/s).
 - HÉROS : STATS, XP, NIVEAUX (étape H3, 12/12/2026) : `app/content/stats.py` (pur, testé : `tests/test_stats.py`) :
   `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
   critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,

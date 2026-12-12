@@ -23,7 +23,8 @@ export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.5
   1.15, 2.4, 1.1, 6, 1.6, 3.4];   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Bestiaire (4c) : pas de sprite propre, on réutilise ceux des monstres existants (même images) avec une teinte et une
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
-const ALIAS = { 13: 5, 14: 6, 15: 5, 16: 4, 17: 4, 18: 6 };
+// 19 et 20 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers les DERNIÈRES entrées de KINDS (13, 14).
+const ALIAS = { 13: 5, 14: 6, 15: 5, 16: 4, 17: 4, 18: 6, 19: 13, 20: 14 };
 export const KIND_TINT = { 13: 0x9fe8ff, 14: 0xc4d6a0, 15: 0xd2a8ff, 16: 0x8cffb4, 17: 0xffe48a, 18: 0xff8c8c };
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18]);
@@ -60,7 +61,7 @@ const MW_ROW = [2, 0, 3, 1];       // direction sur 4 (droite, bas, gauche, haut
 const mw = (src, alt, cols, rows, walkN, atkN, extra = {}) => ({
   src, alt, cols, rows, cell: 16, dirs: 4, fall: true,
   frames(dir, anim) {
-    const r = MW_ROW[dir];
+    const r = (extra.rowMap || MW_ROW)[dir];
     if (anim === 2) return range(0, atkN - 1).map((c) => [r + 4, c]);
     if (anim === 0 || anim === DEATH) return [[r, 0]];
     return range(0, walkN - 1).map((c) => [r, c]);
@@ -104,7 +105,22 @@ const KINDS = [
   // Héros « Arthax » (MiniWorld, Champions) : même agencement que les soldats MiniWorld (5 x 8 cases de 16 px :
   // marche puis attaque à l'épée, 5 images). Une seule couleur dans le pack : sa tunique BLEUE est repeinte.
   mw('Arthax', null, 5, 8, 5, 5, { tint: 'blue' }),                                  // héros
+  // Autres héros (Champions MiniWorld) : types PROPRES AU CLIENT (le serveur envoie toujours 12) ; voir heroSprite().
+  // Okomo (Taiko) : même agencement qu'Arthax mais 12 lignes (4 dernières = bâton) ; tunique orange repeinte.
+  mw('Okomo', null, 5, 12, 5, 4, { tint: 'orange', rowMap: [3, 0, 2, 1] }),                                // KINDS[13], appelé 19 : Taiko
+  // Zhinja (Gambler) : 6 colonnes x 9 lignes ; ligne 0 = portrait, 1-4 marche (bas, haut, droite, gauche), 5-8 attaque
+  // (6 images, même ordre) ; écharpe rouge repeinte.
+  { src: 'Zhinja', alt: null, tint: 'red', cols: 6, rows: 9, cell: 16, dirs: 4, fall: true,
+    frames(dir, anim) {
+      const r = [3, 1, 4, 2][dir];
+      if (anim === 2) return range(0, 5).map((c) => [r + 4, c]);
+      if (anim === 0 || anim === DEATH) return [[r, 0]];
+      return range(0, 4).map((c) => [r, c]);
+    } },                                                                              // KINDS[14], appelé 20 : Gambler
 ];
+const HERO_SPRITES = { taiko: 19, gambler: 20 };
+/** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
+export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
 function dirRow(k, d8) {
   if (k.dirs === 8) return (2 - d8) & 7;
@@ -181,11 +197,17 @@ export function recolor(a, b, hex) {
 
 /** Planche qui ne vient qu'en une couleur (héros) : copie où les pixels BLEUS (la teinte d'équipe) sont effacés ;
  * recolor(a, tintMask(a), couleur) repeint donc exactement ces pixels, comme avec une planche de l'autre couleur. */
-export function tintMask(a) {
+const TINT_TEST = {
+  blue: (r, g, b) => b > r + 60 && b > g,
+  orange: (r, g, b) => b < 40 && r > 150 && r > g + 60,
+  red: (r, g, b) => r > 150 && g < 100 && b < 100 && Math.abs(g - b) < 20,
+};
+export function tintMask(a, which = 'blue') {
   const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
   const d = out.data;
+  const hit = TINT_TEST[which];
   for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] && d[i + 2] > d[i] + 60 && d[i + 2] > d[i + 1]) d[i] = d[i + 1] = d[i + 2] = 0;
+    if (d[i + 3] && hit(d[i], d[i + 1], d[i + 2])) d[i] = d[i + 1] = d[i + 2] = 0;
   }
   return out;
 }
@@ -220,7 +242,7 @@ export async function buildAtlas() {
     const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
     if (k.alt || k.tint) {
       const a = pixels(imgs[k.src]);
-      const b = k.alt ? pixels(imgs[k.alt]) : tintMask(a);
+      const b = k.alt ? pixels(imgs[k.alt]) : tintMask(a, k.tint);
       for (let owner = 0; owner < 4; owner++) {
         sheets.push({ kind, owner, k, data: fit(recolor(a, b, OWNER_COLORS[owner])) });
       }
