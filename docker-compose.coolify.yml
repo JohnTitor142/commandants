@@ -8,7 +8,7 @@ services:
     build: ./server
     restart: unless-stopped
     environment:
-      MONSTERS: ${MONSTERS:-2000}     # taille de la horde (prototype de mesure)
+      MONSTERS: ${MONSTERS:-4000}     # taille de la horde (prototype de mesure)
     expose:
       - "8100"
     volumes:

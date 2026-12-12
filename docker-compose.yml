@@ -4,7 +4,7 @@ services:
     build: ./server
     restart: unless-stopped
     environment:
-      MONSTERS: ${MONSTERS:-2000}
+      MONSTERS: ${MONSTERS:-4000}
     expose:
       - "8100"
     volumes:

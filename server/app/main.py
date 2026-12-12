@@ -57,7 +57,7 @@ def settings_from_env() -> Settings:
     if len(factions) != OWNERS or any(f not in FACTIONS for f in factions):
         log.warning("FACTIONS invalide (%s) : 4 noms parmi %s attendus", factions, ", ".join(FACTIONS))
         factions = ("royaume", "nains", "royaume", "nains")
-    return Settings(monsters=int(os.environ.get("MONSTERS", 2000)), waves=int(os.environ.get("WAVES", 20)),
+    return Settings(monsters=int(os.environ.get("MONSTERS", 4000)), waves=int(os.environ.get("WAVES", 20)),
                     difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
                     lobby=os.environ.get("LOBBY", "1") != "0",   # LOBBY=0 : pas de salon avant les parties
                     map=os.environ.get("MAP", "classique"))       # carte de départ (app/maps/<MAP>.json)

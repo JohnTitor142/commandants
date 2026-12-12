@@ -99,7 +99,10 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   (`WAVE_BASE`, `WAVE_GROWTH` dans sim.py) ; tous réglables par variable d'environnement. Banc `--waves 20` IA seule, graines
   1 et 2 : DÉFAITE à la vague 4 (avant : vague 9+ ; x2 / 500+250 tenait encore la 7, x4 / 900+450 perdait à la 3). Les tests
   neutralisent ce réglage (`tests/conftest.py`). Pas encore vérifié : si des joueurs humains peuvent aller loin avec ces
-  vagues (à jouer), le coût par pas avec ~3 000 monstres, la capacité de 2 000 monstres simultanés (`MONSTERS`).
+  vagues (à jouer), le coût par pas avec ~3 000 monstres, la jouabilité humaine à 4 000 monstres.
+  CHARGE (13/12, `CAP` 4 096 -> 8 192, `MONSTERS` 2 000 -> 4 000 en ligne ; `Settings` reste à 2 000 pour les tests) : banc horde sans fin, PC
+  calme : 4 000 monstres = 4 557 unités, 11 ms/pas (p95 18), 100 Ko/s compressé par client ; 6 000 = 6 155 unités, 13 ms (p95 20), 135 Ko/s.
+  Affichage navigateur au-delà de 2 900 unités non mesuré.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).
@@ -393,7 +396,7 @@ npm run dev        :: http://localhost:5174 (bench : /bench.html?engine=pixi&n=5
 npm test
 npm run build
 ```
-Ports 8100 / 5174 (Barricade : 8000 / 5173). Réglage serveur : `MONSTERS` (taille de la horde, 2000).
+Ports 8100 / 5174 (Barricade : 8000 / 5173). Réglage serveur : `MONSTERS` (taille de la horde, 4000).
 Dans le navigateur (dev) : `window.__commandants` = `{ app, state, net }`.
 
 ## Règles de travail

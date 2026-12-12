@@ -58,7 +58,7 @@ from .hero import Hero
 
 TICK_RATE = 20                 # pas de simulation par seconde
 SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
-CAP = 4096                     # nombre max d'unités (les identifiants tiennent sur 16 bits)
+CAP = 8192                     # nombre max d'unités (ids sur 16 bits) ; 8 192 depuis le 13/12 (avant 4 096)
 W, H = 4800, 3200              # taille de la carte CLASSIQUE (px) ; chaque monde a la sienne : self.w, self.h
 CELL = 32                      # case de la grille de navigation
 COLS, ROWS = W // CELL, H // CELL
@@ -89,7 +89,7 @@ FILES = 10                     # soldats par rang
 SPACING = 16.0
 REG_LINE, REG_ROUT, REG_REFORM, REG_EMPTY = 0, 1, 2, 3   # REG_EMPTY : place libre (régiment disparu / pas créé)
 MAX_REGS = 64                  # places de régiments (les ids tiennent sur un octet)
-MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats + 2 000 monstres < CAP
+MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats max, le reste de CAP est pour les monstres
 MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
 MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
