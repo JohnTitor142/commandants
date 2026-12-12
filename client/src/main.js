@@ -1457,8 +1457,9 @@ app.ticker.add((ticker) => {
     }
     const k = kind[id];
     const fl = flags[id];
-    const anim = (fl >> 3) & 3;
     const owner = (fl >> 5) & 3;
+    // Pose de lancer : le héros qui joue du tambour (mon Taiko) ou lance dés / cartes (Gambler) fait son geste d'attaque
+    const anim = k === HERO && ((owner === me && taiko.active) || gamblerFx.some((g) => g.owner === owner && now - g.t0 < g.dur * 1000)) ? ANIM.ATTACK : (fl >> 3) & 3;
     s.visible = true;
     s.x = (px[id] + (x[id] - px[id]) * alpha) * scale;
     s.y = (py[id] + (y[id] - py[id]) * alpha) * scale;
