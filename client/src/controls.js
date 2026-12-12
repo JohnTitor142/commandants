@@ -47,6 +47,24 @@ export function pickRegiment(regs, x, y, owner, spacing, radius = 40) {
   return best;
 }
 
+/** Position (monde) du sigle d'un régiment : au-dessus de son drapeau ; `z` = zoom (le sigle a une taille constante à l'écran). */
+export function sigilAt(r, z) {
+  return [r.cx + Math.cos(r.face) * 14, r.cy + Math.sin(r.face) * 14 - 36 / z];
+}
+
+/** Mon régiment dont le SIGLE est sous le point (rayon 12 px à l'écran), ou -1. Pas pour un héros ni un régiment qui se rassemble. */
+export function pickSigil(regs, x, y, owner, z, reforming = 2) {
+  let best = -1;
+  let bestD = (12 / z) ** 2;
+  for (const r of regs) {
+    if (r.owner !== owner || r.alive === 0 || r.hero || r.state === reforming) continue;
+    const [sx, sy] = sigilAt(r, z);
+    const d = (sx - x) ** 2 + (sy - y) ** 2;
+    if (d < bestD) { bestD = d; best = r.id; }
+  }
+  return best;
+}
+
 /** Mes régiments dont le centre est dans le rectangle (coins dans n'importe quel ordre). */
 export function boxSelect(regs, x0, y0, x1, y1, owner, spacing) {
   const [ax, bx] = x0 < x1 ? [x0, x1] : [x1, x0];

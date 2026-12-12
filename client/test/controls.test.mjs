@@ -1,7 +1,7 @@
 // Tests de la géométrie des régiments et de la sélection (src/controls.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boxSelect, center, footprint, lineFace, pickRegiment } from '../src/controls.js';
+import { boxSelect, center, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from '../src/controls.js';
 
 const SP = 16;
 // Régiment face au nord (vers le haut de l'écran), 10 de large, 40 soldats = 4 rangs, premier rang centré en (500, 500)
@@ -33,4 +33,15 @@ test('rectangle de sélection (dans n\'importe quel sens)', () => {
 test('orientation du tracé : même convention que le serveur', () => {
   assert.ok(Math.abs(lineFace(0, 0, 100, 0) - -Math.PI / 2) < 1e-9, 'gauche -> droite : face vers le haut');
   assert.ok(Math.abs(lineFace(0, 0, 0, 100) - 0) < 1e-9, 'haut -> bas : face vers la droite');
+});
+
+test('clic sur le sigle : au-dessus du drapeau, à taille constante à l\'écran', () => {
+  const r = { ...north, state: 0 };
+  const [sx, sy] = sigilAt(r, 0.25);                     // zoom lointain : 36 px d'écran = 144 px du monde
+  assert.equal(Math.round(sy), 500 - 14 - 144);
+  assert.equal(pickSigil([r, { ...other, state: 0 }], sx + 20, sy, 1, 0.25), 0, 'dans le rayon de 12 px d\'écran = 48 du monde');
+  assert.equal(pickSigil([r], sx + 60, sy, 1, 0.25), -1);
+  assert.equal(pickSigil([r], sx, sy, 2, 0.25), -1, 'pas celui d\'un autre commandant');
+  assert.equal(pickSigil([{ ...r, hero: true }], sx, sy, 1, 0.25), -1, 'pas un héros');
+  assert.equal(pickSigil([{ ...r, state: 2 }], sx, sy, 1, 0.25), -1, 'pas un régiment qui se rassemble (pas de sigle)');
 });

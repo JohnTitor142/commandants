@@ -176,7 +176,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - SIGLES (17/12/2026, début de HEROES_DESIGN § 10) : pastille de taille constante à l'écran à la couleur du commandant au-dessus
   du drapeau de chaque régiment (`drawSigil` dans main.js : épée, lance, arc, étoile, chevrons, bouclier, hache, arquebuse,
   losange = mixte) ; héros : sprite ~3 fois plus grand (`KIND_SCALE[12]` = 3.4), anneau à la couleur du commandant sous les
-  pieds et losange de taille constante au-dessus de la barre de vie. Pas encore : jauge de moral sous l'icône, clic sur l'icône.
+  pieds et losange de taille constante au-dessus de la barre de vie. Clic sur le sigle = sélectionne le régiment (`pickSigil` / `sigilAt` dans controls.js, testé ; vérifié dans le navigateur) ; cliquer sur n'importe quel soldat marchait déjà (emprise). La jauge de moral reste sous le drapeau, pas sous l'icône.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
   12 (`hero` dans `content/units.py`, rôle "hero", pas de prix : 95 px/s, 900 PV, 30 dps, portée 26, charge et
   contres neutres, `morale_taken` 0), dans une place réservée après l'armée de départ (`HERO_REGS + commandant`,

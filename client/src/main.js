@@ -17,7 +17,7 @@ import {
   ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, MAGE, OWNER_COLORS, RANGED,
 } from './atlas.js';
-import { boxSelect, footprint, lineFace, pickRegiment } from './controls.js';
+import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
@@ -333,7 +333,8 @@ function finishSelection(b) {
   const [x0, y0] = toWorld(b.x0, b.y0);
   const [x1, y1] = toWorld(b.x1, b.y1);
   const small = Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6;
-  let ids = small ? [pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))].filter((i) => i >= 0)
+  let ids = small ? [pickSigil(state.regs, x1, y1, me, cam.z), pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))]
+    .filter((i) => i >= 0).slice(0, 1)   // le sigle d'abord, puis l'emprise
     : boxSelect(state.regs, x0, y0, x1, y1, me, sp);
   // Ctrl + clic sur un régiment : tous mes régiments du même type
   if (small && b.same && ids.length) {
@@ -1090,7 +1091,7 @@ function drawMarks(t) {
       marks.rect(fx - w / 2, fy + 3 * s, w, 4 * s).fill('#111111');
       const m = r.morale / 100;
       marks.rect(fx - w / 2, fy + 3 * s, w * m, 4 * s).fill(m > 0.5 ? '#4ade80' : m > 0.25 ? '#facc15' : '#ef4444');
-      drawSigil(marks, fx, fy - 36 * s, s, r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
+      drawSigil(marks, ...sigilAt(r, z), s, r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
     // Objectif des régiments choisis : trait + silhouette de la ligne visée
     if (sel && r.moving) {
