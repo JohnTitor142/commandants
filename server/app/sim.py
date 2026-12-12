@@ -210,7 +210,10 @@ SEP_PUSH = 90.0                # px/s : force de l'écartement entre soldats de 
 FOOT_MARGIN = 6.0              # px : marge autour de l'empreinte (rectangle) d'un régiment
 STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés, jusqu'à reculer un peu) pour contourner
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
-AI_EVERY = 10                  # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
+AI_ABILITY_RANGE = 160.0        # l'IA lance une compétence de troupe quand des monstres sont à moins de 160 px...
+AI_ABILITY_MIN = 8              # ... au moins 8 d'entre eux
+AI_CLOSE_RANKS_AT = 0.5         # « Serrez les rangs » sous 50 % du moral maximum
+AI_EVERY = 10                 # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
 AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
 AI_RESERVE_N = 2               # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes (types :
 #                                FACTIONS[…]["reserve"])
@@ -2188,6 +2191,27 @@ class World:
         self.reg_moving[r] = True
         self._plan_path(r)
 
+    def _ai_abilities(self, mask: np.ndarray) -> None:
+        """Compétences de troupe des régiments IA en ligne (`mask`) : la compétence propre (case 1) dès que des monstres
+        sont à moins de AI_ABILITY_RANGE du centre du régiment, « Serrez les rangs » (case 2) sous AI_CLOSE_RANKS_AT du
+        moral maximum au contact. Les recharges et l'effet unique par régiment sont vérifiés par use_ability."""
+        regs = np.flatnonzero(mask & ((self.reg_cd[:, 0] <= 0) | (self.reg_cd[:, 1] <= 0)))
+        if not len(regs) or self.phase != PHASE_WAVE:
+            return
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        if not len(mons):
+            return
+        mx, my = self.x[mons], self.y[mons]
+        for r in regs:
+            r = int(r)
+            near = int(np.count_nonzero(np.hypot(mx - self.reg_cx[r], my - self.reg_cy[r]) < AI_ABILITY_RANGE))
+            if near < AI_ABILITY_MIN:
+                continue
+            owner = int(self.reg_owner[r])
+            if self.reg_morale[r] < AI_CLOSE_RANKS_AT * self.reg_max_morale[r]:
+                self.use_ability(owner, [r], 1)
+            self.use_ability(owner, [r], 0)
+
     def _update_ai(self) -> None:
         """IA minimale des commandants sans joueur : tenir son poste et boucher les brèches.
 
@@ -2230,6 +2254,7 @@ class World:
             self.reg_cover[r] = c
             idle[r] = False
             self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
+        self._ai_abilities(ai & line)
         # Reformation puis achats : un commandant IA remplace ses régiments perdus (postes vacants)
         for owner in range(OWNERS):
             if owner in self.humans:

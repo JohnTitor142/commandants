@@ -157,3 +157,18 @@ def test_ability_message_is_validated():
                 {"t": "ability", "regs": [300], "slot": 0}, {"t": "ability", "regs": [0]}):
         with pytest.raises(ValueError):
             client_msg.validate_python(bad)
+
+
+def test_ai_uses_abilities_only_when_monsters_are_close():
+    from app.sim import GOBLIN, PHASE_WAVE
+    w = world()
+    w.phase = PHASE_WAVE
+    r = reg_of(w, SWORD)
+    w._ai_abilities(np.ones(len(w.reg_state), dtype=bool) & (w.reg_state == REG_LINE))
+    assert w.reg_cd[r, 0] == 0                                  # aucun monstre : rien
+    for k in range(12):
+        w._spawn(1, GOBLIN, float(w.reg_cx[r]) + 10 * k, float(w.reg_cy[r]))
+    w.reg_morale[r] = 0.3 * w.reg_max_morale[r]
+    w._ai_abilities(w.reg_state == REG_LINE)
+    assert w.reg_cd[r, 0] > 0 and w.reg_buff[r] > 0             # Rempart lancé
+    assert w.reg_cd[r, 1] > 0                                   # Serrez les rangs aussi (moral bas)
