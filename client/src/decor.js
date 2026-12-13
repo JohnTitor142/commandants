@@ -33,19 +33,25 @@ export async function loadDecor() {
   // Toits aux couleurs des commandants (même méthode que les soldats : pixels qui diffèrent entre bois et rouge)
   const owned = (a, b, x, y) => OWNER_COLORS.map((c) => sub(texOf(recolor(pixels(img[a]), pixels(img[b]), c)), x, y));
 
-  // Sol : une tuile de 256 px composée au hasard de cases d'herbe (une seule teinte de fond, des touffes ici et
-  // là) pour casser la répétition, puis répétée sur toute la carte
+  // Sol : une tuile de 256 px répétée sur toute la carte. Fond = la case d'herbe unie du pack ; le relief vient de
+  // petits pixels (touffes de 1 à 3 px, plus sombres ou plus clairs) semés au hasard, du même grain que les unités.
+  // (Les cases « touffes » du pack, agrandies, faisaient de grands ronds : on ne les utilise plus.)
   const tile = document.createElement('canvas');
   tile.width = tile.height = 256;
   const ctx = tile.getContext('2d');
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let y = 0; y < 256; y += T) {
-    for (let x = 0; x < 256; x += T) {
-      // ligne du bas de la planche = herbe foncée ; colonne 0 unie, colonnes 1-2 avec touffes (1 case sur 6)
-      const col = rnd() < 0.83 ? 0 : 1 + Math.floor(rnd() * 2);
-      ctx.drawImage(img.TexturedGrass, col * T, T, T, T, x, y, T, T);
-    }
+  for (let y = 0; y < 256; y += T) for (let x = 0; x < 256; x += T) ctx.drawImage(img.TexturedGrass, 0, T, T, T, x, y, T, T);
+  const base = ctx.getImageData(0, 0, 1, 1).data;                       // couleur de l'herbe unie
+  const shade = (k) => `rgb(${Math.round(base[0] * k)},${Math.round(base[1] * k)},${Math.round(base[2] * k)})`;
+  for (let i = 0; i < 700; i++) {
+    const x = Math.floor(rnd() * 254);
+    const y = Math.floor(rnd() * 254);
+    const dark = rnd() < 0.7;
+    ctx.fillStyle = shade(dark ? 0.74 : 1.16);
+    ctx.fillRect(x, y, 1, 1);                                           // brin
+    if (rnd() < 0.55) ctx.fillRect(x + (rnd() < 0.5 ? 1 : -1), y - 1, 1, 1);   // touffe : un 2e pixel en biais
+    if (rnd() < 0.25) ctx.fillRect(x, y - 2, 1, 1);
   }
   const grass = Texture.from(tile);
   grass.source.scaleMode = 'nearest';

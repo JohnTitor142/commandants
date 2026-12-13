@@ -159,15 +159,7 @@ let game = null;          // état de la partie (message « game ») : phase, va
 
 function drawMap(h) {
   ground.clear();
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // taches de terre et d'herbe sombre sur le sol, pour casser la répétition (autant par unité de surface quelle que
-  // soit la taille de la carte : 160 sur 4 800 x 3 200)
-  const spots = Math.round((160 * h.w * h.h) / (4800 * 3200));
-  for (let i = 0; i < spots; i++) {
-    ground.circle(rnd() * h.w, rnd() * h.h, 40 + rnd() * 110)
-      .fill({ color: rnd() < 0.5 ? '#1e2616' : '#3a3122', alpha: 0.16 });
-  }
+  // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
   // Chemins de la horde (cartes à chemins) : terre battue de la largeur du couloir, bords plus clairs
   for (const p of h.paths || []) {
     const pts = p.points.flat();

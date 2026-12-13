@@ -303,6 +303,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   animations d'aura (feuilles CC0) et l'anneau `buff` ne sont plus lancés (`buffAnim` / `EFFECTS.buff` restent, inutilisés).
   Vérifié dans le navigateur (Rempart, Piques, Surcharge) ; coût à 4 000 unités non mesuré (une passe sur les unités seulement
   quand un effet est en cours).
+- SOL PIXEL ART (13/12/2026) : les « ronds » de l'herbe étaient 160 grandes taches VECTORIELLES (`drawMap` dans main.js), supprimées ;
+  la tuile d'herbe (`decor.js`) = case unie du pack MiniWorld + ~700 petits pixels (brins et touffes de 1 à 3 px, plus sombres /
+  plus clairs) semés à la graine. Restent non pixelisés : chemins de la horde (traits arrondis), rectangle arrondi sous les
+  obstacles, disque du QG et des gisements. Vérifié dans le navigateur. Packs CC0 candidats pour un vrai décor (rien téléchargé) :
+  Puny World Tileset (même auteur que les soldats), Overworld - Grass Biome, Grassy Top-down Tileset (RingoSnop, itch.io).
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
