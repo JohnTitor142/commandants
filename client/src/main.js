@@ -542,7 +542,12 @@ const net = connect({
       vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
     }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
-    else if (msg.t === 'game') { game = msg; updateGame(); }
+    else if (msg.t === 'game') {
+      if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
+      const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
+      game = msg; updateGame();
+      if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
+    }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
     else if (msg.t === 'players') {
       const before = me !== null ? factions[me] : null;
@@ -577,7 +582,6 @@ function updateMenu() {
   document.getElementById('resume').hidden = !inGame;
   const running = inGame && !!game && !lobby;                    // partie lancée (en cours ou terminée)
   document.getElementById('start').hidden = !(inGame && lobby);
-  document.getElementById('restart').hidden = !running;
   document.getElementById('stop').hidden = !running;
   document.getElementById('resume').textContent = lobby ? 'Voir la carte' : 'Reprendre';
   renderLobby();
@@ -670,7 +674,7 @@ function sessionAction(action) {
   net.send({ t: 'session', action });
   if (action === 'restart') showMenu(false);              // la partie neuve démarre : place au jeu
 }
-for (const a of ['start', 'stop', 'restart']) document.getElementById(a).addEventListener('click', () => sessionAction(a));
+for (const a of ['start', 'stop']) document.getElementById(a).addEventListener('click', () => sessionAction(a));
 // Salon (étape H1) : les 4 commandants, joueur ou IA, et qui est prêt
 function renderLobby() {
   const el = document.getElementById('lobby');
@@ -931,8 +935,8 @@ function updateGame() {
     html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
       ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
       <small>${g.kills} monstres tués · ${g.lost} régiments perdus · ${g.leaks} monstres au QG</small>
-      ${me === null ? '' : `<div class="banner-actions"><button data-session="restart" class="primary">Rejouer</button>
-      <button data-session="stop">Retour au salon</button></div>`}`;
+      ${me === null ? '' : `<div class="banner-actions"><button data-session="stop" class="primary">Retour au salon</button></div>
+      <small>Au salon : changer de faction, de héros ou de carte, puis relancer</small>`}`;
   }
   banner.hidden = html === null;
   if (html !== null && banner.dataset.html !== html) { banner.innerHTML = html; banner.dataset.html = html; }
@@ -1242,6 +1246,19 @@ function setupCorpses(h) {
   clearCorpses();
 }
 
+/** Nouvelle partie (le serveur garde son compteur de pas, `state.tick` ne recule donc pas) : on efface tout ce que le
+ * client avait gardé de la précédente : cadavres, tirs en vol, sorts, effets, sélection. */
+function resetBattlefield() {
+  clearCorpses();
+  flying.length = 0;
+  spellFx.length = 0;
+  gamblerFx.length = 0;
+  vfxList.length = 0;
+  selected.clear();
+  order = null;
+  moralePast.clear();
+}
+
 function clearCorpses() {
   for (const d of dying) release(d.s);
   dying.length = 0;
@@ -1408,7 +1425,15 @@ function updateShots(t, alpha) {
 
 // --- Boucle d'affichage
 const heroAt = [null, null, null, null];  // position affichée du héros de chaque commandant (voir drawHeroBars)
-app.ticker.add((ticker) => {
+// Une exception dans la boucle d'affichage arrête le ticker de Pixi pour toujours (l'image se fige alors que le serveur
+// continue) : on l'attrape, on la signale une fois par seconde au plus, et la boucle repart à l'image suivante.
+let lastFrameError = 0;
+function frameFailed(e) {
+  const t = performance.now();
+  if (t - lastFrameError > 1000) console.error('image ignorée :', e);
+  lastFrameError = t;
+}
+function frame(ticker) {
   const now = performance.now();
   const step = (700 * ticker.deltaMS) / 1000;
   // Régiments disparus (déroute finie…) : hors de la sélection et des groupes À CHAQUE IMAGE, avant que leur numéro
@@ -1480,7 +1505,8 @@ app.ticker.add((ticker) => {
   drawSpells(now);
   drawGambler(now);
   sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
-});
+}
+app.ticker.add((ticker) => { try { frame(ticker); } catch (e) { frameFailed(e); } });
 
 // Héros : position affichée (interpolée) de chacun, relevée dans la boucle des sprites ; barre de vie au-dessus de
 // la tête (taille constante à l'écran, comme les drapeaux), lue dans game.heroes ; cercle blanc si je l'ai choisi.

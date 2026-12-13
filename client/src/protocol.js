@@ -23,6 +23,12 @@ export const REC_SIZE = 8;
 export const SHOT_SIZE = 6;
 export const ANIM = { IDLE: 0, WALK: 1, ATTACK: 2, ROUT: 3 };
 
+/** Plafonds des listes « à vider par l'affichage » : si l'affichage ne tourne plus (onglet en arrière-plan : le navigateur
+ * suspend requestAnimationFrame mais les snapshots continuent d'arriver), elles grossiraient sans limite et, au retour,
+ * l'affichage devrait créer des dizaines de milliers de sprites d'un coup. Au-delà, on garde les plus récentes. */
+export const MAX_GONE = 3000;
+export const MAX_SHOTS = 2000;
+
 export class WorldState {
   constructor(cap = 4096) {
     this.cap = cap;
@@ -113,6 +119,8 @@ export class WorldState {
     for (let i = 0, o = off + 2; i < nShots; i++, o += SHOT_SIZE) {
       this.shots.push({ id: v.getUint16(o, true), x: v.getUint16(o + 2, true), y: v.getUint16(o + 4, true) });
     }
+    if (this.gone.length > MAX_GONE) this.gone.splice(0, this.gone.length - MAX_GONE);
+    if (this.shots.length > MAX_SHOTS) this.shots.splice(0, this.shots.length - MAX_SHOTS);
     let n = 0;
     for (let id = 0; id < cap; id++) n += this.alive[id];
     this.count = n;

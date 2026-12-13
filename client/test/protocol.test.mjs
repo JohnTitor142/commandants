@@ -1,7 +1,7 @@
 // Tests du décodage des snapshots (format décrit dans src/protocol.js et server/app/sim.py).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Playback, WorldState } from '../src/protocol.js';
+import { MAX_GONE, MAX_SHOTS, Playback, WorldState } from '../src/protocol.js';
 
 const CAP = 64;
 
@@ -97,4 +97,21 @@ test('tirs visibles : lus à la fin du delta, accumulés jusqu\'à lecture', () 
   s.apply(delta(6, [3], [], [[1, 1, 0]], [[3, 905, 212], [3, 1000, 300]]));
   assert.equal(s.x[3], 802, 'les tirs ne décalent pas la lecture des déplacements');
   assert.deepEqual(s.shots.map((t) => [t.id, t.x, t.y]), [[3, 900, 210], [3, 905, 212], [3, 1000, 300]]);
+});
+
+test('affichage à l\'arrêt (onglet en arrière-plan) : les listes à vider restent plafonnées', () => {
+  const s = new WorldState(CAP);
+  const ids = Array.from({ length: 60 }, (_, i) => i);
+  const born = ids.map((id) => ({ id, x: 100 + id, y: 100, kind: 5, flags: 0 }));
+  s.apply(keyframe(2, born));
+  let tick = 3;
+  // 200 aller-retours : les 60 unités meurent puis renaissent, avec 50 tirs à chaque fois, sans que personne ne vide
+  for (let i = 0; i < 200; i++) {
+    s.apply(delta(tick++, [], [], [], Array.from({ length: 50 }, (_, k) => [k, 900 + i, 210])));
+    s.apply(delta(tick++, ids, born, ids.map(() => [0, 0, 0])));
+  }
+  assert.equal(s.gone.length, MAX_GONE, 'disparitions plafonnées');
+  assert.equal(s.shots.length, MAX_SHOTS, 'tirs plafonnés');
+  assert.equal(s.shots.at(-1).x, 900 + 199, 'on garde les plus récents');
+  assert.equal(s.count, 60, 'le décodage de l\'état, lui, reste exact');
 });
