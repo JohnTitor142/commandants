@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -240,25 +241,96 @@ def path_warnings(m: MapDef) -> list[str]:
     return out
 
 
+MAX_USER_MAPS = 40                # cartes envoyées en ligne (dossier de données), toutes mains confondues
+MAX_MAP_BYTES = 400_000
+
+
+def user_dir() -> Path:
+    """Cartes ENVOYÉES au serveur en marche (sans redéploiement) : dans le dossier de données, donc sur le volume
+    Docker en ligne. Les cartes du dépôt (`MAPS_DIR`) priment : une carte envoyée ne peut pas les remplacer."""
+    return Path(os.environ.get("DATA_DIR", "data")) / "maps"
+
+
+def valid_id(map_id: str) -> str:
+    if not map_id or len(map_id) > 32 or not all(c.islower() or c.isdigit() or c in "-_" for c in map_id) \
+            or not map_id.isascii():
+        raise ValueError("identifiant de carte : minuscules, chiffres, - ou _ (32 caractères au plus)")
+    return map_id
+
+
+def find(map_id: str) -> Path | None:
+    """Fichier d'une carte du dépôt, sinon d'une carte envoyée ; None si elle n'existe pas (ou si l'identifiant est
+    douteux)."""
+    try:
+        valid_id(map_id)
+    except ValueError:
+        return None
+    for d in (MAPS_DIR, user_dir()):
+        if (d / f"{map_id}.json").is_file():
+            return d / f"{map_id}.json"
+    return None
+
+
 def load(map_id: str) -> MapDef:
-    path = MAPS_DIR / f"{map_id}.json"
-    if not map_id.replace("-", "").replace("_", "").isalnum() or not path.is_file():
+    path = find(map_id)
+    if path is None:
         raise ValueError(f"carte inconnue : {map_id!r}")
     return parse(map_id, json.loads(path.read_text(encoding="utf-8")))
 
 
 def path_for(map_id: str) -> Path:
-    """Fichier d'une carte ; ValueError si l'identifiant n'est pas sûr (minuscules, chiffres, - ou _)."""
-    if not map_id or len(map_id) > 32 or not all(c.islower() or c.isdigit() or c in "-_" for c in map_id) \
-            or not map_id.isascii():
-        raise ValueError("identifiant de carte : minuscules, chiffres, - ou _ (32 caractères au plus)")
-    return MAPS_DIR / f"{map_id}.json"
+    """Fichier d'une carte DU DÉPÔT (écriture locale) ; ValueError si l'identifiant n'est pas sûr."""
+    return MAPS_DIR / f"{valid_id(map_id)}.json"
+
+
+def hidden() -> set[str]:
+    """Cartes cachées du salon (variable HIDDEN_MAPS, séparées par des virgules) : elles restent chargeables."""
+    return {i.strip() for i in os.environ.get("HIDDEN_MAPS", "").split(",") if i.strip()}
 
 
 def available() -> list[str]:
-    """Identifiants des cartes présentes (classique d'abord)."""
-    ids = sorted(p.stem for p in MAPS_DIR.glob("*.json"))
-    return sorted(ids, key=lambda i: i != DEFAULT_MAP)
+    """Identifiants des cartes jouables : dépôt puis envoyées (classique d'abord, sauf si cachée)."""
+    ids = {p.stem for p in MAPS_DIR.glob("*.json")} | {p.stem for p in user_dir().glob("*.json")}
+    return sorted(ids - hidden(), key=lambda i: (i != DEFAULT_MAP, i))
+
+
+def author_file(map_id: str) -> Path:
+    return user_dir() / f"{valid_id(map_id)}.author"
+
+
+def save_user_map(map_id: str, data: dict, account: int) -> None:
+    """Enregistre une carte envoyée par le compte `account` (ValueError si elle est refusée : nom pris, carte du
+    dépôt, carte d'un autre joueur, trop de cartes, carte invalide ou trop lourde)."""
+    valid_id(map_id)
+    if (MAPS_DIR / f"{map_id}.json").is_file():
+        raise ValueError("ce nom est celui d'une carte du jeu : choisissez-en un autre")
+    parse(map_id, data)
+    text = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+    if len(text.encode("utf-8")) > MAX_MAP_BYTES:
+        raise ValueError("carte trop lourde")
+    d = user_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    af = author_file(map_id)
+    if (d / f"{map_id}.json").is_file():
+        if not af.is_file() or af.read_text().strip() != str(account):
+            raise ValueError("cette carte appartient à un autre joueur : choisissez un autre nom")
+    elif len(list(d.glob("*.json"))) >= MAX_USER_MAPS:
+        raise ValueError("trop de cartes sur le serveur : supprimez-en une")
+    (d / f"{map_id}.json").write_text(text, encoding="utf-8")
+    af.write_text(str(account))
+
+
+def delete_user_map(map_id: str, account: int) -> None:
+    """Supprime une carte envoyée (seulement par son auteur) ; ValueError sinon."""
+    valid_id(map_id)
+    f = user_dir() / f"{map_id}.json"
+    af = author_file(map_id)
+    if not f.is_file():
+        raise ValueError("carte inconnue (seules les cartes envoyées se suppriment)")
+    if not af.is_file() or af.read_text().strip() != str(account):
+        raise ValueError("cette carte n'est pas la vôtre")
+    f.unlink()
+    af.unlink(missing_ok=True)
 
 
 def catalog() -> list[dict]:

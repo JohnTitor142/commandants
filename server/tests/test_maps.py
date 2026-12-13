@@ -153,7 +153,7 @@ def test_editor_api_checks_lists_and_saves_only_when_allowed(tmp_path, monkeypat
         assert not r["ok"] and any("QG" in e for e in r["errors"])
         assert not client.post("/api/maps/check", json={**good, "sectors": 3}).json()["ok"]
         monkeypatch.delenv("MAP_EDITOR_SAVE", raising=False)
-        assert client.put("/api/maps/essai", json=good).status_code == 403
+        assert client.put("/api/maps/essai", json=good).status_code == 401      # il faut un compte
         monkeypatch.setenv("MAP_EDITOR_SAVE", "1")
         monkeypatch.setattr(maps, "MAPS_DIR", tmp_path)
         assert client.put("/api/maps/classique", json=good).status_code == 400
@@ -188,3 +188,37 @@ def test_a_big_map_streams_positions_at_its_own_scale():
     assert np.array_equal(c.x[live], w.known_x[live]) and np.array_equal(c.y[live], w.known_y[live])
     assert np.abs(c.x[live] / w.pos_scale - w.x[live]).max() < 1.0  # en 1/6 de px : à moins d'un pixel
     assert np.abs(c.y[live] / w.pos_scale - w.y[live]).max() < 1.0
+
+
+def test_a_logged_in_player_uploads_a_map_without_redeploy(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    monkeypatch.delenv("MAP_EDITOR_SAVE", raising=False)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    good = json.loads(path_for("carrefour").read_text(encoding="utf-8"))
+    with TestClient(main.app) as client:
+        def account(name):
+            r = client.post("/api/register", json={"name": name, "password": "motdepasse-solide"}).json()
+            return {"Authorization": f"Bearer {r['token']}"}
+        alice, bob = account("alice-maps"), account("bob-maps")
+        assert client.put("/api/maps/ma-carte", json=good).status_code == 401
+        assert client.put("/api/maps/ma-carte", json={**good, "base": [1, 1]}, headers=alice).status_code == 400
+        assert client.put("/api/maps/carrefour", json=good, headers=alice).status_code == 400   # carte du jeu
+        assert client.put("/api/maps/ma-carte", json=good, headers=alice).json()["ok"]
+        assert (tmp_path / "maps" / "ma-carte.json").is_file()
+        assert "ma-carte" in {m["id"] for m in client.get("/api/maps").json()["maps"]}
+        assert client.get("/api/maps/ma-carte").json()["base"] == good["base"]
+        assert load("ma-carte").id == "ma-carte"                                # jouable par le salon
+        assert client.put("/api/maps/ma-carte", json=good, headers=bob).status_code == 400      # pas la sienne
+        assert client.put("/api/maps/ma-carte", json=good, headers=alice).json()["ok"]         # mise à jour
+        assert client.delete("/api/maps/ma-carte", headers=bob).status_code == 400
+        assert client.delete("/api/maps/ma-carte", headers=alice).json()["ok"]
+        assert client.get("/api/maps/ma-carte").status_code == 404
+
+
+def test_hidden_maps_leave_the_lobby_but_stay_loadable(monkeypatch):
+    from app.content.maps import catalog
+    monkeypatch.setenv("HIDDEN_MAPS", "classique")
+    assert "classique" not in {m["id"] for m in catalog()}
+    assert load("classique").id == "classique"

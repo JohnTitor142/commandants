@@ -31,6 +31,7 @@ let undo = [];
 let check = { ok: true, errors: [], warnings: [], places: [] };
 let checkSeq = 0;
 let canSave = false;
+let localSave = false;
 let lastGold = 3;
 let lastWidth = PATH_W;                // largeur du dernier chemin réglé (reprise pour le suivant)
 let trace = null;                      // chemin en cours de tracé : liste de points
@@ -587,20 +588,24 @@ $('download').addEventListener('click', () => {
 
 $('save').addEventListener('click', async () => {
   const id = mapId(fileId);
-  const r = await fetch(`/api/maps/${id}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: toJSON(map),
-  });
+  const token = localStorage.getItem('commandants.auth');      // jeton du compte (même origine que le jeu)
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(`/api/maps/${id}`, { method: 'PUT', headers, body: toJSON(map) });
   const data = await r.json().catch(() => ({}));
+  const where = localSave ? `server/app/maps/${id}.json` : `le serveur (carte « ${id} »)`;
   $('saved').textContent = r.ok
-    ? `Enregistrée sous server/app/maps/${id}.json : elle est au choix dans le salon.`
-    : `Échec : ${data.detail ?? r.status}`;
+    ? `Enregistrée sous ${where} : elle est au choix dans le salon, sans redéploiement.`
+    : r.status === 401 ? 'Connectez-vous à votre compte dans le jeu (menu) pour envoyer une carte.'
+      : `Échec : ${data.detail ?? r.status}`;
   if (r.ok) loadCatalog();
 });
 
 async function loadCatalog() {
   try {
     const data = await (await fetch('/api/maps')).json();
-    canSave = data.can_save;
+    canSave = data.can_save || data.can_upload;
+    localSave = data.can_save;
     $('save').hidden = !canSave;
     $('open').innerHTML = '<option value="">Ouvrir une carte…</option>'
       + data.maps.map((m) => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('');

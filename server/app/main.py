@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
-from .content.maps import DEFAULT_MAP, catalog, parse, path_for
+from .content.maps import DEFAULT_MAP, catalog, delete_user_map, find, parse, path_for, save_user_map
 from .models import (
     AbilityMsg,
     AuthMsg,
@@ -417,16 +417,17 @@ def _can_save() -> bool:
 
 @app.get("/api/maps")
 def list_maps() -> dict:
-    return {"maps": catalog(), "can_save": _can_save()}
+    return {"maps": catalog(), "can_save": _can_save(), "can_upload": True}
 
 
 @app.get("/api/maps/{map_id}")
 def get_map(map_id: str) -> dict:
     try:
-        path = path_for(map_id)
+        path_for(map_id)                      # identifiant sûr ?
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
-    if not path.is_file():
+    path = find(map_id)
+    if path is None:
         raise HTTPException(404, "carte inconnue")
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -442,15 +443,31 @@ def check_map(data: dict) -> dict:
 
 
 @app.put("/api/maps/{map_id}")
-def save_map(map_id: str, data: dict) -> dict:
-    if not _can_save():
-        raise HTTPException(403, "Enregistrement désactivé sur ce serveur : téléchargez le fichier JSON")
+def save_map(map_id: str, data: dict, authorization: str | None = Header(default=None)) -> dict:
+    """Serveur local (MAP_EDITOR_SAVE=1) : écrit dans app/maps/. Ailleurs : un joueur CONNECTÉ envoie sa carte, gardée
+    dans le dossier de données (volume Docker) : jouable tout de suite, sans redéploiement."""
     if map_id == DEFAULT_MAP:
         raise HTTPException(400, "la carte classique ne se remplace pas : choisissez un autre nom")
     try:
-        path = path_for(map_id)
-        parse(map_id, data)
+        if _can_save():
+            path = path_for(map_id)
+            parse(map_id, data)
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        else:
+            save_user_map(map_id, data, _account(authorization))
     except (ValueError, TypeError, AttributeError) as e:
         raise HTTPException(400, str(e)) from None
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return {"ok": True, "id": map_id}
+
+
+@app.delete("/api/maps/{map_id}")
+def delete_map(map_id: str, authorization: str | None = Header(default=None)) -> dict:
+    """Supprime une carte envoyée par le joueur connecté (pas celles du jeu ; pas celle de la partie en cours)."""
+    account = _account(authorization)
+    if world.map.id == map_id:
+        raise HTTPException(409, "cette carte est celle de la partie en cours")
+    try:
+        delete_user_map(map_id, account)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"ok": True}

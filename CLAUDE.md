@@ -284,6 +284,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `GET /api/maps/{id}`, `POST /api/maps/check` (erreurs + avertissements + places des commandants via
   `sim.map_preview` ; chemin horde -> QG : `maps.reachable`), `PUT /api/maps/{id}` seulement si `MAP_EDITOR_SAVE=1`
   (serveur local ; en ligne : télécharger le JSON et le pousser).
+- CARTES ENVOYÉES EN LIGNE (13/12/2026) : un joueur CONNECTÉ à un compte envoie sa carte depuis l'éditeur (`PUT /api/maps/{id}`,
+  jeton `Bearer`) ; elle est gardée dans `DATA_DIR/maps/` (volume Docker, `maps.user_dir`) avec un fichier `.author`, et
+  jouable tout de suite au salon, sans redéploiement. Les cartes du dépôt priment (pas d'écrasement), seul l'auteur remplace /
+  supprime (`DELETE /api/maps/{id}`, refusé pour la carte de la partie en cours), 40 cartes et 400 Ko au plus. Variable
+  `HIDDEN_MAPS=classique` : cache des cartes du salon (elles restent chargeables) ; `MAP=<id>` : carte par défaut.
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
