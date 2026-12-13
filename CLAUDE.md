@@ -303,11 +303,15 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   animations d'aura (feuilles CC0) et l'anneau `buff` ne sont plus lancés (`buffAnim` / `EFFECTS.buff` restent, inutilisés).
   Vérifié dans le navigateur (Rempart, Piques, Surcharge) ; coût à 4 000 unités non mesuré (une passe sur les unités seulement
   quand un effet est en cours).
-- SOL PIXEL ART (13/12/2026) : les « ronds » de l'herbe étaient 160 grandes taches VECTORIELLES (`drawMap` dans main.js), supprimées ;
-  la tuile d'herbe (`decor.js`) = case unie du pack MiniWorld + ~700 petits pixels (brins et touffes de 1 à 3 px, plus sombres /
-  plus clairs) semés à la graine. Restent non pixelisés : chemins de la horde (traits arrondis), rectangle arrondi sous les
-  obstacles, disque du QG et des gisements. Vérifié dans le navigateur. Packs CC0 candidats pour un vrai décor (rien téléchargé) :
-  Puny World Tileset (même auteur que les soldats), Overworld - Grass Biome, Grassy Top-down Tileset (RingoSnop, itch.io).
+- DÉCOR PIXEL ART (13/12/2026) : les « ronds » de l'herbe étaient 160 grandes taches VECTORIELLES (`drawMap`), supprimées. Pack
+  CC0 « 16x16 Puny World Tileset » (Shade, `public/sprites/PunyWorld.png`, 100 Ko, cases de 16 px lues en (colonne, ligne) dans
+  `decor.js`) : herbe = tuile de 256 px tirée au hasard parmi les cases d'herbe (unie (0,0), touffes (1..2,0) (0..2,1..2)),
+  agrandie 2 fois, teinte légère ; TERRE BATTUE posée case par case (`terrain.js`, pur, testé : `pathCells`, `discCells`) pour les
+  chemins de la horde, la place du QG et les gisements ; FORÊT de pins sur chaque obstacle (`forestCells` : bloc 3 x 3 coins /
+  bords / centre, cases de 48 px, rangée (7..9) du pack). Les rochers / arbres MiniWorld ne sont plus posés sur les obstacles ;
+  château, casernes, mines, filons restent MiniWorld. Vérifié dans le navigateur (carte classique : herbe, forêts, place du QG
+  et gisements) ; PAS vérifié : chemins de terre d'une carte à chemins (Grand carrefour), bordures de la terre (cases carrées,
+  sans raccord), nombre de sprites sur les très grandes cartes.
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`

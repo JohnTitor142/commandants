@@ -160,19 +160,7 @@ let game = null;          // état de la partie (message « game ») : phase, va
 function drawMap(h) {
   ground.clear();
   // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
-  // Chemins de la horde (cartes à chemins) : terre battue de la largeur du couloir, bords plus clairs
-  for (const p of h.paths || []) {
-    const pts = p.points.flat();
-    ground.poly(pts, false).stroke({ width: p.width, color: '#3a3122', alpha: 0.32, cap: 'round', join: 'round' });
-    ground.poly(pts, false).stroke({ width: p.width * 0.55, color: '#4a3d28', alpha: 0.22, cap: 'round', join: 'round' });
-  }
-  for (const [x, y, w, hh] of h.obstacles) {
-    ground.roundRect(x, y, w, hh, 18).fill({ color: '#211d14', alpha: 0.85 });
-  }
-  const [bx, by, br] = h.base;
-  ground.circle(bx, by, br).fill({ color: '#4a4237', alpha: 0.75 }).stroke({ width: 4, color: '#2a251f' });
-  ground.rect(bx - 80, by - 80, 160, 160).fill({ color: '#6b6257', alpha: 0.8 });
-  for (const [x, y] of h.deposits || []) ground.circle(x, y, 40).fill({ color: '#2a2210', alpha: 0.6 });
+  // chemins, obstacles, place du QG et gisements : posés en cases pixel art par buildDecor (decor.js, terrain.js)
   mineSprites = buildDecor(decorTex, h, grassLayer, decor);
 }
 

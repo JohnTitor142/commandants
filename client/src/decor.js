@@ -1,11 +1,12 @@
-// Décor de la carte à partir de MiniWorld Sprites (Shade, CC0 ; voir public/sprites/CREDITS.md) : sol en herbe,
-// rochers et sapins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
+// Décor de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
+// public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
 // Tout est statique (créé une fois par carte), sauf les mines, qui apparaissent quand on les construit.
 import { Container, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { discCells, forestCells, pathCells } from './terrain.js';
 import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
 const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Resources', 'RedResources', 'Tower', 'Rocks', 'Trees', 'PineTrees',
-  'TexturedGrass'];
+  'TexturedGrass', 'PunyWorld'];
 const T = 16;                             // la plupart des cases MiniWorld font 16 x 16
 
 function canvasOf(src) {
@@ -33,31 +34,28 @@ export async function loadDecor() {
   // Toits aux couleurs des commandants (même méthode que les soldats : pixels qui diffèrent entre bois et rouge)
   const owned = (a, b, x, y) => OWNER_COLORS.map((c) => sub(texOf(recolor(pixels(img[a]), pixels(img[b]), c)), x, y));
 
-  // Sol : une tuile de 256 px répétée sur toute la carte. Fond = la case d'herbe unie du pack ; le relief vient de
-  // petits pixels (touffes de 1 à 3 px, plus sombres ou plus clairs) semés au hasard, du même grain que les unités.
-  // (Les cases « touffes » du pack, agrandies, faisaient de grands ronds : on ne les utilise plus.)
+  // Sol : une tuile de 256 px répétée sur toute la carte, tirée au hasard parmi les cases d'herbe du pack Puny World
+  // (une unie pour 55 %, le reste avec des touffes) ; en (col, ligne) de 16 px : unie (0,0), touffes (1,0) (2,0) (0..2, 1..2)
   const tile = document.createElement('canvas');
   tile.width = tile.height = 256;
   const ctx = tile.getContext('2d');
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let y = 0; y < 256; y += T) for (let x = 0; x < 256; x += T) ctx.drawImage(img.TexturedGrass, 0, T, T, T, x, y, T, T);
-  const base = ctx.getImageData(0, 0, 1, 1).data;                       // couleur de l'herbe unie
-  const shade = (k) => `rgb(${Math.round(base[0] * k)},${Math.round(base[1] * k)},${Math.round(base[2] * k)})`;
-  for (let i = 0; i < 700; i++) {
-    const x = Math.floor(rnd() * 254);
-    const y = Math.floor(rnd() * 254);
-    const dark = rnd() < 0.7;
-    ctx.fillStyle = shade(dark ? 0.74 : 1.16);
-    ctx.fillRect(x, y, 1, 1);                                           // brin
-    if (rnd() < 0.55) ctx.fillRect(x + (rnd() < 0.5 ? 1 : -1), y - 1, 1, 1);   // touffe : un 2e pixel en biais
-    if (rnd() < 0.25) ctx.fillRect(x, y - 2, 1, 1);
+  const TUFTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];
+  for (let y = 0; y < 256; y += T) {
+    for (let x = 0; x < 256; x += T) {
+      const [c, r] = rnd() < 0.55 ? [0, 0] : TUFTS[Math.floor(rnd() * TUFTS.length)];
+      ctx.drawImage(img.PunyWorld, c * T, r * T, T, T, x, y, T, T);
+    }
   }
   const grass = Texture.from(tile);
   grass.source.scaleMode = 'nearest';
 
   return {
     grass,
+    dirt: [[7, 1], [8, 1], [9, 1]].map(([c, r]) => sub(tex.PunyWorld, c * T, r * T)),
+    // forêt : bloc 3 x 3 de pins (coins, bords, centre) ; forest[ligne][colonne]
+    forest: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, c * T, (7 + r) * T))),
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
     barracks: owned('Barracks', 'RedBarracks', T, T),
@@ -90,20 +88,36 @@ export function buildDecor(D, h, groundLayer, layer) {
   layer.sortableChildren = true;
   const grass = new TilingSprite({ texture: D.grass, width: h.w / 2, height: h.h / 2 });
   grass.scale.set(2);
-  grass.tint = 0x6a7a5a;                  // herbe éteinte (olive sombre) : les unités ressortent
+  grass.tint = 0xb4bca4;                  // herbe un peu éteinte : les unités ressortent
   groundLayer.addChild(grass);
+  const CELL = 2 * T;                     // une case de terrain = une tuile de 16 px agrandie 2 fois
+  const FOREST = 3 * T;                   // les pins, eux, agrandis 3 fois (arbres de la taille d'un soldat et demi)
+  const rnd0 = (() => { let k = 5; return () => ((k = (k * 16807) % 2147483647) / 2147483647); })();
+  // Terre battue, posée case par case : chemins de la horde, place du QG, abords des gisements
+  const dirtCells = new Map();
+  const addDirt = (cells) => { for (const [cx, cy] of cells) dirtCells.set(`${cx},${cy}`, [cx, cy]); };
+  for (const p of h.paths || []) addDirt(pathCells(p.points, p.width, CELL));
+  addDirt(discCells(h.base[0], h.base[1], h.base[2], CELL));
+  for (const [x, y] of h.deposits || []) addDirt(discCells(x, y, 44, CELL));
+  const dirtLayer = new Container();
+  groundLayer.addChild(dirtLayer);
+  for (const [cx, cy] of dirtCells.values()) {
+    const d = new Sprite(D.dirt[Math.floor(rnd0() * D.dirt.length)]);
+    d.position.set(cx * CELL, cy * CELL);
+    d.scale.set(2);
+    dirtLayer.addChild(d);
+  }
 
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // Obstacles : amas de rochers et de sapins (l'emprise exacte est dessinée en dessous, en terre sombre)
-  for (const [x, y, w, hh] of h.obstacles) {
-    const n = Math.round((w * hh) / 1500);
-    for (let i = 0; i < n; i++) {
-      const px = x + 10 + rnd() * (w - 20);
-      const py = y + 14 + rnd() * (hh - 20);
-      const s = rnd() < 0.55 ? put(layer, D.rocks[Math.floor(rnd() * D.rocks.length)], px, py, 2.4 + rnd() * 1.2, 0.7)
-        : put(layer, D.trees[Math.floor(rnd() * D.trees.length)], px, py, 2.6 + rnd() * 1.2, 0.85);
-      s.tint = 0x9aa58c;                  // nature assombrie comme le sol
+  // Obstacles : forêt de pins sur toute l'emprise (le serveur bloque exactement ce rectangle)
+  for (const rect of h.obstacles) {
+    for (const c of forestCells(rect, FOREST)) {
+      const f = new Sprite(D.forest[c.row][c.col]);
+      f.position.set(c.x, c.y);
+      f.scale.set(FOREST / T);
+      f.zIndex = c.y + FOREST;
+      layer.addChild(f);
     }
   }
   // QG : donjon entouré de 4 tours

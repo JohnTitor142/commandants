@@ -10,6 +10,7 @@ obligatoire. On crédite quand même l'auteur.
 | Arthax (Characters/Champions, héros de l'étape H2, copié le 12/12/2026 ; tunique bleue repeinte à la couleur du commandant au chargement) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | Okomo (héros Taiko), Zhinja (héros Gambler) (Characters/Champions, copiés le 12/12/2026 ; tunique orange / écharpe rouge repeintes à la couleur du commandant) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | OrcShaman, Yeti, ArcherGoblin, SlimeBlue, ArmouredRedDemon (Characters/Monsters, copiés le 12/12/2026 : chaman gobelin, troll briseur, cracheur, Mère-Gelée, Seigneur de guerre) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
+| PunyWorld (herbe, terre battue, forêt de pins ; copié le 13/12/2026, utilisé par `decor.js`) | 16x16 Puny World Tileset (100 Ko, un seul PNG) | Shade | https://opengameart.org/content/16x16-puny-world-tileset | CC0 |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et
