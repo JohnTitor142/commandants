@@ -33,7 +33,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 /* ---- Barre de commandes du bas */
 #bottombar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--bottom-h); display: grid;
-  grid-template-columns: 204px minmax(220px, 1fr) minmax(330px, 1.3fr) minmax(250px, 1fr); gap: 0; z-index: 5;
+  grid-template-columns: 204px minmax(200px, 1fr) minmax(330px, 1.2fr) minmax(360px, 380px); gap: 0; z-index: 5;
   background: linear-gradient(#1a1712, #100e0b); border-top: 2px solid var(--edge);
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.55); }
 #bottombar section { padding: 8px 12px; overflow: hidden; border-left: 1px solid #2e281f; }
@@ -61,16 +61,16 @@ button:disabled { opacity: 0.4; cursor: default; }
 #spellbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom-h) + 8px); z-index: 5;
   display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
 #spellbar .row { display: flex; gap: 5px; }
-#spellbar .sp { position: relative; width: 46px; height: 46px; padding: 0; overflow: hidden; pointer-events: auto;
-  border: 1px solid #5a4d38; background: rgba(26, 23, 18, 0.88); color: #f0e6d2; font-size: 10px; line-height: 1.1; }
-#spellbar .sp b { display: block; font-size: 13px; color: var(--gold); }
+#spellbar .sp { width: 78px; height: 84px; pointer-events: auto; font-size: 11px; line-height: 1.1; }
+#spellbar .sp b { position: absolute; top: 2px; left: 3px; min-width: 16px; padding: 0 3px; font-size: 12px; line-height: 16px;
+  color: #111; background: var(--gold); border-radius: 3px; }
 #spellbar .sp .cd { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.65); }
 #spellbar .sp .n { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: 16px; font-weight: bold; color: #fff; }
 #spellbar .sp.aim { border-color: #fcd34d; box-shadow: 0 0 6px #fcd34d; }
 #spellbar .sp.locked { opacity: 0.35; }
 #spellbar .sp.nomana { color: #7dd3fc; }
-#spellbar .mana { width: 214px; height: 6px; background: rgba(17, 17, 17, 0.85); border: 1px solid #2e281f; }
+#spellbar .mana { width: 340px; height: 6px; background: rgba(17, 17, 17, 0.85); border: 1px solid #2e281f; }
 #spellbar .mana i { display: block; height: 100%; background: #3b82f6; }
 .meter.mana i { background: #3b82f6; }
 #spellbar .sp.tal { margin-left: 8px; }
@@ -100,9 +100,23 @@ button:disabled { opacity: 0.4; cursor: default; }
 .mapchoice button.on { border-color: var(--gold); color: var(--gold); }
 .mapchoice .small { display: inline; margin-right: 6px; }
 .mapchoice div.small { display: block; margin-top: 4px; color: var(--dim); }
-#abil { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; vertical-align: middle;
-  text-transform: none; letter-spacing: 0; font-weight: normal; }
-#abil .slot { width: 26px; height: 18px; padding: 0; font-size: 10px; line-height: 16px; }
+/* Ordres : de grandes cases carrées, une icône en fond qui dit ce que fait la compétence (icons.js) */
+#abil { display: flex; gap: 6px; }
+#abil[hidden], #actions[hidden], #actions .ctx[hidden] { display: none; }
+.slot, #spellbar .sp { --tint: #3a3428; background-color: var(--tint); background-repeat: no-repeat; background-position: center 28%;
+  background-size: 46%; image-rendering: pixelated; position: relative; overflow: hidden; padding: 0; color: #f0e6d2;
+  border: 2px solid #5a4d38; border-radius: 5px; box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.55); }
+#abil .slot { width: 78px; height: 96px; }
+#abil .slot.empty { opacity: 0.3; background-image: none; }
+.slot kbd { position: absolute; top: 2px; left: 3px; min-width: 16px; padding: 0 3px; font: bold 12px/16px inherit; text-align: center;
+  color: #111; background: var(--gold); border-radius: 3px; }
+.slot .nm, #spellbar .sp .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 2px 3px; font-size: 11px; line-height: 1.1;
+  text-align: center; color: #fff; background: rgba(8, 7, 5, 0.78); }
+.slot .cdn { position: absolute; inset: 0 0 18px; display: flex; align-items: center; justify-content: center; font-size: 30px;
+  font-weight: bold; color: #fff; text-shadow: 0 0 4px #000, 0 0 8px #000; }
+.slot:not(.empty):hover { border-color: var(--gold); }
+#actions .ctx { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; }
+#actions .ctx button { font-size: 15px; padding: 8px 14px; }
 #abil .who { max-width: 90px; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 68px); }
 .reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }
@@ -119,7 +133,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .card .cost { color: #facc15; }
 .card .q { position: absolute; top: 2px; right: 4px; color: var(--gold); font-weight: 600; }
 #actions { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-#actions .line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .spectator { color: var(--dim); font-size: 13px; }
 
 /* ---- Messages au-dessus de la carte */
@@ -232,6 +245,5 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #banner:has(button) { pointer-events: auto; }
 .banner-actions { margin-top: 6px; }
 button.danger { border-color: #7f1d1d; color: #fca5a5; }
-#abil .slot.has { width: auto; min-width: 26px; padding: 0 5px; white-space: nowrap; }
-#abil .slot.cooling { opacity: 0.55; }
-#abil .slot.active { border-color: var(--gold); color: var(--gold); }
+#abil .slot.cooling { filter: grayscale(0.7) brightness(0.7); }
+#abil .slot.active { border-color: var(--gold); box-shadow: 0 0 10px var(--gold), inset 0 0 14px rgba(0, 0, 0, 0.55); }

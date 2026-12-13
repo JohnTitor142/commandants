@@ -9,6 +9,7 @@ import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
+import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
@@ -149,6 +150,7 @@ let spellBarAt = 0;
 let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées de niveau)
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
+let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let game = null;          // état de la partie (message « game ») : phase, vague, PV du QG, bilan
 
@@ -353,11 +355,13 @@ function finishSelection(b) {
   }
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
+  pickedHq = false;
   if (small && !ids.length) {
     const d = (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
     if (d >= 0) pickedDep = d;
-    updateEco();
+    else if (info.base && Math.hypot(info.base[0] - x1, info.base[1] - y1) < info.base[2] + 30) pickedHq = true;
   }
+  updateEco();
   if (!b.add) selected = new Set(ids);
   else for (const i of ids) (small && selected.has(i) && !b.same ? selected.delete(i) : selected.add(i));
   renderSelection();
@@ -770,21 +774,25 @@ function buildEco() {
     recruitEl.append(b);
   }
   actionsEl.innerHTML = `
-    <div class="line"><button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
+    <div id="hq-box" class="ctx" hidden>
+      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
       <span class="small" id="depot"></span></div>
-    <div class="line"><button id="reinforce" title="Faire venir des recrues de la caserne pour compléter les régiments choisis (prix d’un régiment au prorata)">Compléter</button></div>
-    <div class="line"><button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
+    <div id="dep-box" class="ctx" hidden>
+      <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
       <span class="small" id="dep"></span></div>`;
   document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
-  document.getElementById('reinforce').addEventListener('click', () => {
-    const regs = reinforceTargets().map((r) => r.id);
-    if (regs.length) net.send({ t: 'reinforce', regs });
-  });
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   updateEco();
 }
 function updateEco() {
   if (me === null || !mine || !info) return;
+  // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
+  const ctx = pickedHq ? 'hq' : pickedDep !== null ? 'dep' : null;
+  document.getElementById('abil').hidden = ctx !== null;
+  actionsEl.hidden = ctx === null;
+  document.getElementById('hq-box').hidden = ctx !== 'hq';
+  document.getElementById('dep-box').hidden = ctx !== 'dep';
+  document.getElementById('ctx-title').textContent = ctx === 'hq' ? 'Château' : ctx === 'dep' ? 'Mine' : 'Ordres';
   document.getElementById('gold').textContent = mine.gold;
   for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
     const k = Number(b.dataset.kind);
@@ -809,7 +817,7 @@ function updateEco() {
   const dep = document.getElementById('dep');
   if (pickedDep === null) {
     build.hidden = true;
-    dep.textContent = 'Mines : cliquez sur un gisement d’or';
+    dep.textContent = '';
   } else {
     const [o, hp] = mines[pickedDep] || [-1, 0];
     const g = info.deposits[pickedDep][2];
@@ -821,24 +829,9 @@ function updateEco() {
 }
 const fmt = (v) => String(v).replace('.', ',');
 
-// Régiments choisis qu'on peut compléter (en ligne, à qui il manque des soldats) et prix total
 // Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;
 // un régiment MIXTE (type 255) compte toujours 40
 const regCap = (r) => (r.kind === 255 ? info.reg_size : info.reg_sizes?.[r.kind] ?? info.reg_size);
-function reinforceTargets() {
-  if (!state) return [];
-  return [...selected].map((i) => state.regById[i]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE
-    && !r.hero && regCap(r) - r.alive - r.pool > 0);
-}
-function updateReinforce() {
-  const b = document.getElementById('reinforce');
-  if (!b || !info) return;
-  const regs = reinforceTargets();
-  const cost = regs.reduce((a, r) => a + ((regCap(r) - r.alive - r.pool) * info.costs[r.kind === 255 ? 0 : r.kind]) / regCap(r), 0);
-  const n = regs.reduce((a, r) => a + regCap(r) - r.alive - r.pool, 0);
-  b.textContent = n ? `Compléter : ${n} soldats · ${Math.ceil(cost)}` : 'Compléter (choisir des régiments entamés)';
-  b.disabled = !n || !mine || mine.gold < 1;
-}
 
 // --- Partie : vague en cours, PV du QG (barre du haut) ; compte à rebours et écran de fin (bandeau au centre)
 const waveEl = document.getElementById('wave');
@@ -972,7 +965,6 @@ function updateHud(now) {
     .filter(Boolean);
   document.getElementById('players').innerHTML = `${who}${others.length ? ` · avec ${others.join(', ')}` : ''}`;
   // Panneau de sélection : un régiment par ligne, effectif et moral en barres
-  updateReinforce();
   updateGroups();
   renderSelection();
   if (!statsEl.hidden) {
@@ -1063,9 +1055,10 @@ function renderAbilities(subs) {
     el.innerHTML = keys.map((k, i) => {
       const d = defs[i];
       const key = k ? keyLabel(k, layout) : '—';
-      if (!d) return `<button class="slot" disabled title="${name} : pas de compétence sur cette case">${key}</button>`;
-      return `<button class="slot has" data-slot="${i}" title="${escape(d.name)} : ${escape(d.desc)} (recharge ${d.cooldown} s)">
-        ${key} ${escape(d.name.split(' ')[0])}</button>`;
+      if (!d) return `<button class="slot empty" disabled title="${name} : pas de compétence sur cette case"><kbd>${key}</kbd></button>`;
+      return `<button class="slot has" data-slot="${i}" style="--tint:${tintOf(d.id)};background-image:${iconUrl(d.id)}"
+        title="${escape(d.name)} : ${escape(d.desc)} (recharge ${d.cooldown} s)"><kbd>${key}</kbd>
+        <span class="nm">${escape(d.name)}</span><span class="cdn"></span></button>`;
     }).join('');
     el.querySelectorAll('.slot.has').forEach((b) => b.addEventListener('click', () => castAbility(Number(b.dataset.slot))));
   }
@@ -1082,9 +1075,7 @@ function updateAbilities() {
     const v = slotView(d, mine?.abil, s.ids, Number(b.dataset.slot), elapsed);
     b.classList.toggle('cooling', v.ready === 0);
     b.classList.toggle('active', v.active);
-    const label = b.textContent.replace(/\s*\d+ s$/, '').trim();
-    b.dataset.label ||= label;
-    b.textContent = v.ready === 0 && v.cd > 0 ? `${b.dataset.label} ${Math.ceil(v.cd)} s` : b.dataset.label;
+    b.querySelector('.cdn').textContent = v.ready === 0 && v.cd > 0 ? Math.ceil(v.cd) : '';
   });
 }
 setInterval(updateAbilities, 200);
@@ -1134,6 +1125,7 @@ function drawMarks(t) {
     }
     if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
   });
+  if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
   for (const r of state.regs) {
     if (r.alive === 0) continue;
     const mine = r.owner === me;
@@ -1668,10 +1660,10 @@ function updateSpellbar(now) {
   const sig = hero.spells.map((s) => s.id).join() + keys.join() + (binds.talents?.[0] ?? '');
   if (sig !== spellSig) {                                   // (re)création des boutons : seulement si ça change
     spellSig = sig;
-    bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" title="${escape(
+    bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" style="--tint:${tintOf(s.id)};background-image:${iconUrl(s.id)}" title="${escape(
       `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
-      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b>${escape(s.name.split(' ')[0])}<span class="cd"></span><span class="n"></span><i class="held"></i></button>`).join('')}
-      <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b>Talents<span class="pts"></span></button></div>
+      <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b><span class="nm">${escape(s.name)}</span><span class="cd"></span><span class="n"></span><i class="held"></i></button>`).join('')}
+      <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b><span class="nm">Talents</span><span class="pts"></span></button></div>
       <div class="mana"><i></i></div>`;
     bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
     bar.querySelector('.tal').addEventListener('click', () => showTalents(talentsEl.hidden));

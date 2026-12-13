@@ -1,0 +1,124 @@
+// Icônes des compétences de troupe et des sorts de héros : de petites images pixel art 12 x 12 dessinées ici en texte
+// (une lettre = une couleur de PALETTE, « . » = transparent), agrandies sans lissage. Module PUR (testé :
+// test/icons.test.mjs) : `iconUrl(id)` renvoie une image SVG en « data: » prête pour un `background-image`.
+
+export const SIZE = 12;
+
+export const PALETTE = {
+  k: '#14110c', w: '#f5efe0', s: '#b9c0c9', y: '#facc15', o: '#fb923c', r: '#ef4444', b: '#3b82f6', c: '#67e8f9',
+  g: '#4ade80', p: '#a78bfa', n: '#8a5a2b',
+};
+
+const SHIELD = [
+  '.kkkkkkkkkk.', 'kssssssssssk', 'ksbbbbbbbbsk', 'ksbbbyybbbsk', 'ksbbyyyybbsk', 'ksbbbyybbbsk',
+  'ksbbbbbbbbsk', '.ksbbbbbbsk.', '.ksbbbbbbsk.', '..ksbbbbsk..', '...ksbbsk...', '....kssk....',
+];
+const DRUM = [
+  '............', '..kkkkkkkk..', '.kwwwwwwwwk.', '.kwwwwwwwwk.', '..kkkkkkkk..', '.krrrrrrrrk.',
+  '.krrrrrrrrk.', '.krrrrrrrrk.', '.krrrrrrrrk.', '..kkkkkkkk..', '.nn......nn.', '............',
+];
+const SWAP = (rows, from, to) => rows.map((row) => row.replaceAll(from, to));
+
+export const ICONS = {
+  // --- compétences de troupe (content/abilities.py)
+  bulwark: SHIELD,
+  shield_wall: SWAP(SHIELD, 'b', 'c'),
+  pikes: [
+    '............', '..w...w...w.', '.wsw.wsw.wsw', '..n...n...n.', '..n...n...n.', '..n...n...n.',
+    '..y...y...y.', '..n...n...n.', '..n...n...n.', '..n...n...n.', '..n...n...n.', '..n...n...n.',
+  ],
+  volley: [
+    '............', '............', 'rrnnnnnnnws.', '............', '............', '..rrnnnnnnws',
+    '............', '............', 'rrnnnnnnnws.', '............', '............', '............',
+  ],
+  overload: [
+    '............', '.....pp.....', '.....pp.....', '..p.pwwp.p..', '...pwwwwp...', '.pppwwwwppp.',
+    '.pppwwwwppp.', '...pwwwwp...', '..p.pwwp.p..', '.....pp.....', '.....pp.....', '............',
+  ],
+  gallop: [
+    '.yy......yy.', '.yy......yy.', '.ys......sy.', '.ys......sy.', '.yy......yy.', '.yy......yy.',
+    '.yyy....yyy.', '..yyy..yyy..', '..yyyyyyyy..', '...yyyyyy...', '............', '............',
+  ],
+  fury: [
+    '.....r......', '.....rr.....', '....rrr.r...', '...rrrrrr...', '..rrroorrr..', '..rroooorr..',
+    '.rrooyyoorr.', '.rrooyyoorr.', '.rrooyyoorr.', '..rroyyorr..', '..rroooorr..', '...rrrrrr...',
+  ],
+  massed_fire: [
+    '....rrrr....', '..rr....rr..', '.r...rr...r.', '.r...rr...r.', 'r..........r', 'r.rrrwwrrr.r',
+    'r.rrrwwrrr.r', 'r..........r', '.r...rr...r.', '.r...rr...r.', '..rr....rr..', '....rrrr....',
+  ],
+  close_ranks: [
+    '..nrrrrrrr..', '..nrrrwwrrr.', '..nrrwwwwrr.', '..nrrrwwrrr.', '..nrrrrrrr..', '..nrrrrr....',
+    '..n.........', '..n.........', '..n.........', '..n.........', '..n.........', '.nnnnnn.....',
+  ],
+  // --- sorts de héros (content/spells.py et content/heroes/)
+  whirl: [
+    '...yyyyyy...', '..yy....yy..', '.yy......yy.', '.y........y.', '.y........y.', '.y...ww...y.',
+    '.y...ww...y.', '.y........y.', '.yy......yy.', '..yy....yy..', '...yyyyyy...', '............',
+  ],
+  rally: [
+    '....gggg....', '....gwwg....', '....gwwg....', 'ggggwwwwgggg', 'gwwwwwwwwwwg', 'gwwwwwwwwwwg',
+    'ggggwwwwgggg', '....gwwg....', '....gwwg....', '....gggg....', '............', '............',
+  ],
+  leap: [
+    '.....cc.....', '....cccc....', '...cccccc...', '..cccwwccc..', '.cccwwwwccc.', '.....cc.....',
+    '.....cc.....', '.....cc.....', '....cccc....', '..cccccccc..', '.cc......cc.', '............',
+  ],
+  smite: [
+    '.....yyyy...', '....yyyy....', '...yyyy.....', '..yyyyyyyy..', '......yyyy..', '.....yyyy...',
+    '....yyyy....', '...yyy......', '..yy........', '.y..........', '............', '............',
+  ],
+  taiko_shot: SWAP(DRUM, 'r', 'r'),
+  taiko_gold: SWAP(DRUM, 'r', 'y'),
+  taiko_morale: SWAP(DRUM, 'r', 'g'),
+  taiko_ultimate: SWAP(DRUM, 'r', 'p'),
+  gambler_dice: [
+    '..kkkkkkkk..', '.kwwwwwwwwk.', '.kwkkwwkkwk.', '.kwkkwwkkwk.', '.kwwwwwwwwk.', '.kwwwkkwwwk.',
+    '.kwwwkkwwwk.', '.kwwwwwwwwk.', '.kwkkwwkkwk.', '.kwkkwwkkwk.', '.kwwwwwwwwk.', '..kkkkkkkk..',
+  ],
+  gambler_tarot: [
+    '...kkkkkk...', '..kwwwwwwk..', '..kwppppwk..', '..kwpyypwk..', '..kwpyypwk..', '..kwppppwk..',
+    '..kwpyypwk..', '..kwpyypwk..', '..kwppppwk..', '..kwwwwwwk..', '...kkkkkk...', '............',
+  ],
+  gambler_duel: [
+    'w..........w', '.w........w.', '..w......w..', '...w....w...', '....w..w....', '.....ss.....',
+    '....n..n....', '...y....y...', '..yn....ny..', '..n......n..', '............', '............',
+  ],
+  gambler_ultimate: [
+    '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '.kwrrwwrrwk.', '.kwrrwwrrwk.', '.kwwwrrwwwk.',
+    '..kwwwwwwk..', '..kwkwwkwk..', '...kkkkkk...', '............', '............', '............',
+  ],
+};
+
+/** Couleur de fond (dégradé) de chaque icône : l'effet d'un coup d'œil (rouge = attaque, bleu = défense, jaune = vitesse,
+ * vert = moral / soin, violet = magie). */
+export const TINTS = {
+  bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
+  gallop: '#854d0e', fury: '#7f1d1d', massed_fire: '#7f1d1d', close_ranks: '#14532d',
+  whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
+  taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
+  gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',
+};
+export const DEFAULT_TINT = '#3a3428';
+
+const cache = new Map();
+
+/** Image SVG (data:) de l'icône `id` ; une icône inconnue donne l'étoile arcanique. */
+export function iconUrl(id) {
+  if (cache.has(id)) return cache.get(id);
+  const rows = ICONS[id] ?? ICONS.overload;
+  let rects = '';
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const c = PALETTE[row[x]];
+      if (c) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${c}"/>`;
+    }
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}" shape-rendering="crispEdges">${rects}</svg>`;
+  // guillemets simples : l'URL est collée dans un attribut style="…" (encodeURIComponent laisse passer l'apostrophe)
+  const url = `url('data:image/svg+xml,${encodeURIComponent(svg).replaceAll("'", '%27')}')`;
+  cache.set(id, url);
+  return url;
+}
+
+export const tintOf = (id) => TINTS[id] ?? DEFAULT_TINT;

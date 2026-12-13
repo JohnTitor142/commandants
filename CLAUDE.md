@@ -289,6 +289,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   jouable tout de suite au salon, sans redéploiement. Les cartes du dépôt priment (pas d'écrasement), seul l'auteur remplace /
   supprime (`DELETE /api/maps/{id}`, refusé pour la carte de la partie en cours), 40 cartes et 400 Ko au plus. Variable
   `HIDDEN_MAPS=classique` : cache des cartes du salon (elles restent chargeables) ; `MAP=<id>` : carte par défaut.
+- INTERFACE DES ORDRES (13/12/2026) : `client/src/icons.js` (pur, testé : `test/icons.test.mjs`) = icônes pixel art 12 x 12 écrites en
+  texte pour chaque compétence de troupe et sort de héros (`ICONS`, `TINTS` = couleur de fond), en `background-image` des
+  cases « Ordres » (78 x 96 px) et de la barre de sorts (78 x 84 px) ; une icône inconnue prend l'étoile arcanique (ajouter un
+  sort = une entrée). « Reformer » n'apparaît plus qu'en CLIQUANT LE CHÂTEAU (`pickedHq`, anneau blanc), « Construire une
+  mine » qu'en cliquant un gisement ; le bouton « Compléter » est retiré (le message `reinforce` reste côté serveur). Vérifié
+  dans le navigateur (1280 x 720) ; à 800 px de large la barre du bas est trop étroite.
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
