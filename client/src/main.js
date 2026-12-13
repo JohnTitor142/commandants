@@ -20,7 +20,8 @@ import {
   KIND_SCALE, KIND_TINT, MAGE, OWNER_COLORS, RANGED, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
-import { buffAnim, buffColor, defsFor, slotView } from './troops.js';
+import { defsFor, slotView } from './troops.js';
+import { buffStyle, haloPrims, inFormation } from './halos.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
@@ -61,11 +62,13 @@ const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
 const orders = new Graphics();
+const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
+halos.blendMode = 'add';
 const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
-world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, fx, vfxSprites.layer, orders, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -878,22 +881,14 @@ function heroProgress(hero) {
 }
 
 let wasLobby = false;
-// Une compétence de troupe qui vient de partir (nouvelle entrée de game.buffs) : anneau et étincelles sur le régiment
-const auraFx = {};        // régiment -> animation d'aura en cours (coupée quand son effet se termine)
+// Une compétence de troupe qui vient de partir (nouvelle entrée de game.buffs) : on note l'instant pour que la lueur de
+// chaque soldat « éclate » un court moment (drawHalos) ; ensuite elle brille tant que dure l'effet.
+const buffStart = {};     // régiment -> instant (s) du début de son effet
 function startBuffFx(g) {
   const buffs = g.buffs || {};
   const t = performance.now() / 1000;
-  for (const id of Object.keys(buffs)) {
-    if (prevBuffs[id]) continue;
-    const r = state?.regById[id];
-    const color = buffColor(buffs[id]);
-    if (!r || !color) continue;
-    const half = Math.max(40, (r.files * (info?.spacing ?? 16)) / 2);
-    vfx.spawn(vfxList, 'buff', r.cx, r.cy, t, { r: half, color });
-    const anim = buffAnim(buffs[id]);
-    if (anim) auraFx[id] = vfx.spawn(vfxList, 'anim', r.cx, r.cy, t, { anim, size: 2.4 * half, dur: 60, alpha: 0.85, follow: Number(id) });
-  }
-  for (const id of Object.keys(auraFx)) if (!buffs[id]) { auraFx[id].dur = 0; delete auraFx[id]; }
+  for (const id of Object.keys(buffs)) if (!prevBuffs[id]) buffStart[id] = t;
+  for (const id of Object.keys(buffStart)) if (!buffs[id]) delete buffStart[id];
   prevBuffs = buffs;
 }
 
@@ -1144,12 +1139,6 @@ function drawMarks(t) {
       if (sel) marks.fill({ color: '#ffffff', alpha: 0.12 }).stroke({ width: lw * 1.5, color: '#ffffff' });
       else if (mine) marks.stroke({ width: lw, color, alpha: 0.9 });
       else marks.stroke({ width: lw * 0.6, color, alpha: 0.35 });
-      // Halo d'une compétence en cours (visible de tous) : contour épais qui pulse, voile léger
-      const halo = buffColor(game?.buffs?.[r.id]);
-      if (halo) {
-        poly(marks, footprint(r, sp, 6));
-        marks.fill({ color: halo, alpha: 0.1 }).stroke({ width: lw * 2.5, color: halo, alpha: 0.55 + 0.3 * Math.sin(t * 6) });
-      }
     }
     // Drapeau planté devant le régiment + barre de moral (taille constante à l'écran)
     const fx = r.cx + Math.cos(r.face) * 14;
@@ -1493,6 +1482,7 @@ function frame(ticker) {
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     if (k === HERO) heroAt[owner] = [s.x, s.y];
   }
+  drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
   drawGambler(now);
@@ -1528,6 +1518,45 @@ function drawSigil(g, x, y, s, kind, color, edge) {
     case 10: line(-3, 7, 3, -7); shape(2, -7, 8, -4, 3, 0); break;                       // hache
     case 11: line(-7, 1, 6, -3); line(-7, 1, -4, 6); break;                              // arquebuse
     default: line(0, -7, 6, 0, 0, 7, -6, 0, 0, -7);                                      // mixte : losange
+  }
+}
+
+// Halos par soldat : les régiments dont une compétence est en cours (game.buffs, public) ; chaque soldat (même
+// commandant et même type, dans l'emprise du régiment) porte sa petite lueur. Une seule passe sur les unités, seulement
+// quand un effet est en cours.
+function drawHalos(t, alpha) {
+  halos.clear();
+  const buffs = game?.buffs;
+  if (!buffs || !state || !info) return;
+  const list = [];
+  for (const id of Object.keys(buffs)) {
+    const reg = state.regById[id];
+    const style = reg && reg.state === REG_STATE.LINE ? buffStyle(buffs[id]) : null;
+    if (style) list.push({ reg, style, boost: Math.max(0, 1 - (t - (buffStart[id] ?? 0)) / 0.8) });
+  }
+  if (!list.length) return;
+  const sp = info.spacing;
+  const z = cam.z;
+  const scale = 1 / (info.pos_scale || 8);
+  const { alive, x, y, px, py, kind, flags } = state;
+  const rr = 1.6 / z;
+  for (let id = 0; id < sprites.length; id++) {
+    if (!alive[id]) continue;
+    const owner = (flags[id] >> 5) & 3;
+    for (const h of list) {
+      if (h.reg.owner !== owner || (h.reg.kind !== 255 && h.reg.kind !== kind[id])) continue;
+      const ux = (px[id] + (x[id] - px[id]) * alpha) * scale;
+      const uy = (py[id] + (y[id] - py[id]) * alpha) * scale - 3;
+      if (!inFormation(h.reg, sp, ux, uy)) continue;
+      for (const p of haloPrims(h.style, ux, uy, t, id, z, h.boost)) {
+        if (p.k === 'disc') halos.circle(p.x, p.y, p.r).fill({ color: h.style.color, alpha: p.a });
+        else if (p.k === 'ring') halos.circle(p.x, p.y, p.r).stroke({ width: rr, color: h.style.color, alpha: p.a });
+        else if (p.k === 'dot') halos.circle(p.x, p.y, p.r).fill({ color: '#ffffff', alpha: p.a });
+        else halos.moveTo(p.x, p.y).lineTo(p.x - p.dx * Math.cos(h.reg.face), p.y - p.dx * Math.sin(h.reg.face))
+          .stroke({ width: rr, color: h.style.color, alpha: p.a });
+      }
+      break;
+    }
   }
 }
 

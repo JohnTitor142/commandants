@@ -295,6 +295,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   sort = une entrée). « Reformer » n'apparaît plus qu'en CLIQUANT LE CHÂTEAU (`pickedHq`, anneau blanc), « Construire une
   mine » qu'en cliquant un gisement ; le bouton « Compléter » est retiré (le message `reinforce` reste côté serveur). Vérifié
   dans le navigateur (1280 x 720) ; à 800 px de large la barre du bas est trop étroite.
+- HALOS PAR SOLDAT (13/12/2026) : `client/src/halos.js` (pur, testé : `test/halos.test.mjs`) remplace le cercle / l'anneau autour du
+  régiment : chaque soldat d'un régiment dont une compétence est en cours (`game.buffs`) porte sa petite lueur (`drawHalos` dans
+  main.js, Graphics additif `halos`) : rouge + étincelle qui monte (rage), bleu + bulle (défense), jaune + trait (vitesse), éclat
+  pendant 0,8 s au départ. Le soldat est reconnu par commandant + type + position dans l'emprise (`inFormation`, le flux binaire
+  n'a pas de numéro de régiment par soldat) ; la lueur ne descend pas sous ~3,5 px d'écran (voile continu de loin). Les anciennes
+  animations d'aura (feuilles CC0) et l'anneau `buff` ne sont plus lancés (`buffAnim` / `EFFECTS.buff` restent, inutilisés).
+  Vérifié dans le navigateur (Rempart, Piques, Surcharge) ; coût à 4 000 unités non mesuré (une passe sur les unités seulement
+  quand un effet est en cours).
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
