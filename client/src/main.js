@@ -657,7 +657,8 @@ function buildHeroes() {
       b.dataset.hero = h.id;
       b.setAttribute('role', 'radio');
       b.title = h.spells.map(([n, d]) => `${n} : ${d}`).join('\n');
-      b.innerHTML = `<b>${escape(h.name)}</b><span class="role">${escape(h.role)}</span><small>${escape(h.desc)}</small>`;
+      b.innerHTML = `<span class="portrait"></span><b>${escape(h.name)}</b><span class="role">${escape(h.role)}</span><small>${escape(h.desc)}</small>`;
+      b.querySelector('.portrait').append(unitIcon(heroSprite(h.id)));   // tête du héros (même image qu'en jeu)
       b.addEventListener('click', () => {
         myHeroPick = h.id;
         localStorage.setItem('commandants.hero', h.id);
