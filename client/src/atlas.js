@@ -16,20 +16,37 @@ export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
 export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
   'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros', 'Chaman gobelin', 'Troll briseur', 'Cracheur',
   'Mère-Gelée', 'Gelée mère', 'Seigneur de guerre', 'Sentinelle', 'Garde-lame', 'Veilleur', 'Arcaniste',
-  'Chevaucheur de cerf', 'Pistolier', 'Mitrailleur léger', 'Mitrailleur lourd', 'Grenadier', 'Char'];
+  'Chevaucheur de cerf', 'Pistolier', 'Mitrailleur léger', 'Mitrailleur lourd', 'Grenadier', 'Char',
+  'Brute', 'Chevaucheur de loup', 'Lanceur de javelots', 'Ogre', 'Chaman de guerre',
+  'Squelette', 'Lancier squelette', 'Goule', 'Revenant', 'Nécromancien', 'Légionnaire', 'Archer auxiliaire', 'Baliste',
+  'Cataphractaire', 'Prétorien', 'Chasseur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
   'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre', 'Sentinelles', 'Gardes-lames', 'Veilleurs', 'Arcanistes',
-  'Chevaucheurs de cerf', 'Pistoliers', 'Mitrailleurs légers', 'Mitrailleurs lourds', 'Grenadiers', 'Chars'];
+  'Chevaucheurs de cerf', 'Pistoliers', 'Mitrailleurs légers', 'Mitrailleurs lourds', 'Grenadiers', 'Chars',
+  'Brutes', 'Chevaucheurs de loups', 'Lanceurs de javelots', 'Ogres', 'Chamans de guerre',
+  'Squelettes', 'Lanciers squelettes', 'Goules', 'Revenants', 'Nécromanciens', 'Légionnaires', 'Archers auxiliaires', 'Balistes',
+  'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
-  1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6];   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
+  1.25, 1.15, 1.25, 2.2, 1.25,
+  1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25];   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+// Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
+function mountedFrames(dir, anim) {
+  const b = KNIGHT_BLOCK[dir] * 3;
+  if (anim === DEATH) return [[b, 0]];
+  return range(0, 3).map((c) => [b + (anim === 2 ? 2 : anim === 0 ? 0 : 1), c]);
+}
 // Bestiaire (4c) : pas de sprite propre, on réutilise ceux des monstres existants (même images) avec une teinte et une
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
 // 100 et 101 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
 // 19-28 = elfes et armée moderne : SPRITES PROVISOIRES (images existantes teintées) en attendant des visuels dédiés.
 const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 4, 18: 19, 100: 13, 101: 14,
-  19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25 };
+  19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25,
+  29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
+  34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
+  44: 45, 45: 46, 46: 47, 47: 48, 48: 49 };   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
@@ -37,16 +54,17 @@ export const BOSS_KINDS = new Set([16, 18]);
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
-export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28]);
+export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
 export const GUNS = new Set([11, 24, 25, 26, 27, 28]);
-export const MAGES = new Set([3, 22]);
+export const MAGES = new Set([3, 22, 33, 38, 48]);
 /** Cracheur : tire une boule de bave verte. */
 export const SPITTER = 15;
 export const MAGE = 3;
 export const GUN = 11;
 export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteresse', elfes: 'Elfes sylvains',
-  moderne: 'Armée moderne' };
+  moderne: 'Armée moderne', orcs: 'Horde orque', undead: 'Légions des morts', empire: 'Empire du Soleil',
+  steppes: 'Clans des steppes' };
 /** Point d'accroche vertical dans l'image (le personnage n'occupe pas le centre exact de sa case de 32 px). */
 export const ANCHOR_Y = 0.42;
 /** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). */
@@ -154,6 +172,33 @@ const KINDS = [
   mw('ModernHmg', 'ModernHmgAlt', 5, 8, 5, 4),                                               // KINDS[27] : mitrailleur lourd
   mw('ModernGren', 'ModernGrenAlt', 5, 8, 5, 4),                                             // KINDS[28] : grenadier
   mw('ElfWatcher', 'ElfWatcherAlt', 5, 8, 5, 4),                                             // KINDS[29] : Veilleurs
+  // Horde orque (tools/build_orcs.py) : KINDS[30..34]
+  mw('HordeGrunt', 'HordeGruntAlt', 5, 8, 5, 4),                                             // KINDS[30] : Brutes
+  mw('HordeJavelin', 'HordeJavelinAlt', 5, 8, 5, 4),                                         // KINDS[31] : Lanceurs
+  mw('HordeShaman', 'HordeShamanAlt', 5, 8, 5, 4),                                           // KINDS[32] : Chamans de guerre
+  mw('HordeOgre', 'HordeOgreAlt', 5, 8, 5, 4),                                               // KINDS[33] : Ogres
+  { src: 'HordeWolfRider', alt: 'HordeWolfRiderAlt', cols: 4, rows: 12, dirs: 4, fall: true,   // KINDS[34] : loups
+    frames(dir, anim) {
+      const b = KNIGHT_BLOCK[dir] * 3;
+      if (anim === DEATH) return [[b, 0]];
+      return range(0, 3).map((c) => [b + (anim === 2 ? 2 : anim === 0 ? 0 : 1), c]);
+    } },
+  // Morts-vivants, Empire, Steppes (tools/build_factions.py)
+  mw('Skeleton', 'SkeletonAlt', 5, 8, 5, 4),   // KINDS[35] : Squelettes
+  mw('BoneSpear', 'BoneSpearAlt', 5, 8, 5, 4),   // KINDS[36] : Lanciers squelettes
+  mw('Ghoul', 'GhoulAlt', 5, 8, 5, 4),   // KINDS[37] : Goules
+  mw('Revenant', 'RevenantAlt', 5, 8, 5, 4),   // KINDS[38] : Revenants
+  mw('Necromancer', 'NecromancerAlt', 5, 8, 5, 4),   // KINDS[39] : Nécromanciens
+  mw('Legionary', 'LegionaryAlt', 5, 8, 5, 4),   // KINDS[40] : Légionnaires
+  mw('Auxiliary', 'AuxiliaryAlt', 5, 8, 5, 4),   // KINDS[41] : Archers auxiliaires
+  mw('Ballista', 'BallistaAlt', 5, 8, 5, 4),   // KINDS[42] : Balistes
+  mw('Praetorian', 'PraetorianAlt', 5, 8, 5, 4),   // KINDS[43] : Prétoriens
+  { src: 'Cataphract', alt: 'CataphractAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[44] : Cataphractaires
+  mw('Hunter', 'HunterAlt', 5, 8, 5, 4),   // KINDS[45] : Chasseurs
+  { src: 'HorseArcher', alt: 'HorseArcherAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[46] : Archers à cheval
+  mw('LightLancer', 'LightLancerAlt', 5, 8, 5, 4),   // KINDS[47] : Lanciers légers
+  { src: 'Kheshig', alt: 'KheshigAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[48] : Gardes du khan
+  mw('WindShaman', 'WindShamanAlt', 5, 8, 5, 4),   // KINDS[49] : Chamans du vent
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -329,12 +374,13 @@ export async function buildAtlas() {
   let sx = 0;
   let sy = bigRows * 256;
   let shelf = 0;
+  small.sort((a, b) => b.k.rows - a.k.rows);   // par hauteur décroissante : peu de place perdue dans chaque étagère
   for (const s of small) {
     const w = s.k.cols * CELL;
     if (sx + w > ATLAS_W) { sx = 0; sy += shelf; shelf = 0; }
     s.x = sx;
     s.y = sy;
-    sx += w + CELL;
+    sx += w + 4;
     shelf = Math.max(shelf, s.k.rows * CELL);
   }
 

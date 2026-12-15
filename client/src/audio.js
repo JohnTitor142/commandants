@@ -24,7 +24,11 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['s
   ['human', 0.8], ['beast', 1.1], ['ogre', 0.75], ['beast', 1.3], ['slime', 0.6], ['slime', 1.2],
   ['ogre', 0.65],
   ['human', 1.15], ['human', 1.1], ['human', 1.15], ['human', 1.2], ['human', 1], ['human', 0.95], ['human', 0.95],
-  ['human', 0.9], ['human', 1], ['ogre', 0.8]];   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
+  ['human', 0.9], ['human', 1], ['ogre', 0.8],
+  ['ogre', 0.9], ['beast', 1.1], ['ogre', 1.0], ['ogre', 0.65], ['ogre', 1.1],
+  ['beast', 1.6], ['beast', 1.5], ['beast', 0.9], ['ogre', 0.8], ['human', 0.7],     // 34-38 : morts-vivants
+  ['human', 1], ['human', 1.05], ['human', 0.9], ['beast', 0.8], ['human', 0.9],     // 39-43 : empire
+  ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15]];   // 44-48 : steppes   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 const MAX_VOICES = 10;     // effets simultanés au maximum
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus

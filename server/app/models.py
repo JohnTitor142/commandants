@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 Coord = Annotated[float, Field(ge=-1000, le=10000, allow_inf_nan=False)]
 Token = Annotated[str, Field(max_length=64, pattern=r"^[A-Za-z0-9_-]*$")]
-Faction = Literal["royaume", "nains", "elfes", "moderne"]   # voir sim.FACTIONS
+Faction = Literal["royaume", "nains", "elfes", "moderne", "orcs", "undead", "empire", "steppes"]   # voir sim.FACTIONS
 HeroId = Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")]   # voir content/heroes
 
 

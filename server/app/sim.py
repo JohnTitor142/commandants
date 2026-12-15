@@ -85,6 +85,10 @@ DEPOSITS = list(CLASSIC.deposits)
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
 # Elfes (19-23) et armée moderne (24-28), à la suite du bestiaire (content/units.py)
 SENTINEL, BLADE, WATCHER, ARCANIST, STAG, PISTOL, SMG, HMG, GRENADIER, TANK = range(19, 29)
+GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN = range(29, 34)      # horde orque (29-33)
+SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # morts-vivants
+LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
+HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
@@ -132,6 +136,18 @@ FACTIONS = {
     "moderne": {"roster": (PISTOL, SMG, HMG, GRENADIER, TANK),
                 "start": (TANK, SMG, PISTOL, PISTOL, HMG, GRENADIER),
                 "reserve": (TANK, HMG), "guard": HMG},
+    "orcs": {"roster": (GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN),
+             "start": (OGRE, GRUNT, GRUNT, WOLF, JAVELIN, WARSHAMAN),
+             "reserve": (GRUNT, JAVELIN), "guard": JAVELIN},
+    "undead": {"roster": (SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER),
+               "start": (REVENANT, SKELETON, BONESPEAR, GHOUL, NECROMANCER, NECROMANCER),
+               "reserve": (SKELETON, NECROMANCER), "guard": NECROMANCER},
+    "empire": {"roster": (LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN),
+               "start": (PRAETORIAN, LEGIONARY, LEGIONARY, CATAPHRACT, AUXILIARY, BALLISTA),
+               "reserve": (LEGIONARY, AUXILIARY), "guard": AUXILIARY},
+    "steppes": {"roster": (HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN),
+                "start": (KHESHIG, LIGHTLANCER, LIGHTLANCER, KHESHIG, HORSEARCHER, WINDSHAMAN),
+                "reserve": (LIGHTLANCER, HORSEARCHER), "guard": HUNTER},
 }
 ROSTER_MAX = 5
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)

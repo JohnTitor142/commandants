@@ -109,6 +109,37 @@ UNITS: tuple[UnitDef, ...] = (
             zone=True),
     UnitDef("tank", "Chars", "ranged", 50.0, 150.0, 7.0, 240.0, cost=700.0, shot_period=1.5, morale_taken=0.4,
             bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
+    # 29-33 : HORDE ORQUE (15/12/2026) : moral solide, charge énorme, tireurs médiocres. Stats « par soldat telles que
+    # le jeu les applique », stockées divisées par 40 / size comme les elfes.
+    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7),
+    UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15),
+    UnitDef("javelin", "Lanceurs de javelots", "ranged", 65.0, 60.0, 10.5, 140.0, cost=260.0, shot_period=1.0,
+            size=30),
+    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8),
+    UnitDef("warshaman", "Chamans de guerre", "ranged", 60.0, 37.5, 5.0, 170.0, cost=420.0, shot_period=1.8, size=10,
+            zone=True),
+    # 34-38 : MORTS-VIVANTS : peu chers, presque jamais de panique ; les nécromanciens soutiennent de loin
+    UnitDef("skeleton", "Squelettes", "melee", 68.0, 60.0, 10.0, 22.0, cost=150.0, morale_taken=0.25),
+    UnitDef("bonespear", "Lanciers squelettes", "melee", 64.0, 55.0, 9.0, 32.0, cost=170.0, morale_taken=0.25,
+            bonus={"orc": 1.4}),
+    UnitDef("ghoul", "Goules", "melee", 105.0, 70.0, 8.0, 22.0, cost=300.0, charge=4.0, size=20),
+    UnitDef("revenant", "Revenants", "tank", 52.0, 123.75, 5.25, 26.0, cost=380.0, morale_taken=0.0, size=15),
+    UnitDef("necromancer", "Nécromanciens", "ranged", 62.0, 35.0, 4.5, 190.0, cost=420.0, shot_period=1.8, size=10,
+            zone=True),
+    # 39-43 : EMPIRE DU SOLEIL : lignes disciplinées, artillerie, cavalerie lourde
+    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6),
+    UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30),
+    UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8),
+    UnitDef("cataphract", "Cataphractaires", "melee", 100.0, 114.0, 8.4, 24.0, cost=420.0, charge=5.0,
+            morale_taken=0.8, size=12),
+    UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20),
+    # 44-48 : CLANS DES STEPPES : mobilité, tir à cheval, flancs
+    UnitDef("hunter", "Chasseurs", "ranged", 85.0, 55.0, 5.0, 160.0, cost=220.0, shot_period=1.2),
+    UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20),
+    UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30),
+    UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12),
+    UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
+            zone=True),
 )
 
 NK = len(UNITS)

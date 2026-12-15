@@ -601,6 +601,10 @@ const FACTION_HINT = {
   nains: 'Lents et très solides ; arquebuses qui percent les orcs',
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
+  orcs: 'Moral de fer et charges brutales : brutes, loups, ogres ; tireurs médiocres',
+  undead: 'Peu chers et presque sans panique : squelettes, goules, revenants et nécromanciens',
+  empire: 'Lignes disciplinées : légionnaires en tortue, balistes, cataphractaires',
+  steppes: 'Mobilité et tir à cheval : archers montés, lanciers légers, gardes du khan',
 };
 function buildFactions() {
   const el = document.getElementById('factions');

@@ -81,6 +81,44 @@ Sprites à trouver (CC0) : à montrer avant tout téléchargement, comme d'habit
 Notes techniques : un char reste **un soldat de 16 px dans la grille de combat** (même emprise que les autres) ;
 pour qu'il paraisse massif, on grossit le sprite (comme le héros, x3,4). Régiment de 4 chars = 4 unités à l'écran.
 
+## 4 bis. Quatre nouvelles factions (15/12/2026) — premiers jets, à régler en jouant
+
+Stats « par soldat telles que le jeu les applique » ; `Effectif` x stats = force du régiment. Tous les actifs sont des
+effets temporaires (comme les premiers jets des elfes) ; les mécaniques d'identité (en dernière colonne) ne sont PAS
+encore codées : elles demandent du développement dans `sim.py`.
+
+| Faction | Unité | Eff. | PV | Dég./s | Portée | Vit. | Prix | Moral | Actif (Z) |
+|---|---|---|---|---|---|---|---|---|---|
+| **Horde orque** (`orcs`) | Brutes | 40 | 120 | 16 | 24 | 65 | 220 | x0,7 | Cri de guerre : dégâts x1,4 + 20 moral |
+| | Chevaucheurs de loups | 15 | 300 | 28 | 24 | 125 | 350 | x1 | Hurlement : vitesse x1,5, dégâts x1,4 |
+| | Lanceurs de javelots | 30 | 80 | 14 | 140 | 65 | 260 | x1 | Volée : dégâts x2 |
+| | Ogres | 8 | 700 | 30 | 28 | 50 | 450 | x0,5 | Fracas : dégâts x1,8, reçus x0,7 |
+| | Chamans de guerre | 10 | 150 | 20 | 170 | 60 | 420 | x1 | Fureur des esprits : dégâts x2 + moral (zone) |
+| **Légions des morts** (`undead`) | Squelettes | 40 | 60 | 10 | 22 | 68 | 150 | x0,25 | Marée d'os : vitesse x1,3, dégâts x1,5 |
+| | Lanciers squelettes | 40 | 55 | 9 | 32 | 64 | 170 | x0,25 | Hérissement : dégâts x1,7 (contre orc x1,4) |
+| | Goules | 20 | 140 | 16 | 22 | 105 | 300 | x1 | Frénésie : dégâts x1,8, vitesse x1,3, reçus x1,2 |
+| | Revenants | 15 | 330 | 14 | 26 | 52 | 380 | x0 | Volonté de fer : reçus x0,4, vitesse x0,7 |
+| | Nécromanciens | 10 | 140 | 18 | 190 | 62 | 420 | x1 | Épidémie : dégâts x2,3 (zone) |
+| **Empire du Soleil** (`empire`) | Légionnaires | 40 | 130 | 12 | 24 | 60 | 260 | x0,6 | Tortue : reçus x0,3, vitesse x0,5 |
+| | Archers auxiliaires | 30 | 60 | 6 | 190 | 68 | 250 | x1 | Volée : dégâts x2 |
+| | Balistes | 8 | 400 | 60 | 380 | 40 | 450 | x1 | Traits lourds : dégâts x2,2 |
+| | Cataphractaires | 12 | 380 | 28 | 24 | 100 | 420 | x0,8 | Charge d'acier : vitesse x1,5, dégâts x1,5 |
+| | Prétoriens | 20 | 200 | 20 | 24 | 58 | 380 | x0,5 | Garde rapprochée : reçus x0,5, dégâts x1,3 |
+| **Clans des steppes** (`steppes`) | Chasseurs | 40 | 55 | 5 | 160 | 85 | 220 | x1 | Chasse : dégâts x1,8 |
+| | Archers à cheval | 20 | 90 | 12 | 170 | 120 | 350 | x1 | Tir et fuite : vitesse x1,5, dégâts x1,4 |
+| | Lanciers légers | 30 | 80 | 11 | 34 | 95 | 230 | x1 | Razzia : vitesse x1,5, dégâts x1,4 |
+| | Gardes du khan | 12 | 300 | 26 | 24 | 115 | 400 | x1 | Charge du khan : vitesse x1,5, dégâts x1,5 |
+| | Chamans du vent | 10 | 150 | 16 | 170 | 75 | 420 | x1 | Bourrasque : dégâts x2,3 (zone) |
+
+À coder pour que chaque faction ait vraiment son identité (rien de cela n'existe encore) :
+- **Orcs** : le moral monte à chaque mort infligée (rage) ; un régiment orc tient jusqu'au bout puis s'effondre d'un coup.
+- **Morts-vivants** : les cadavres de leurs soldats peuvent être relevés par les nécromanciens (recyclage).
+- **Empire** : formation « tortue » (immunité aux tirs de face), bonus de moral des régiments alignés, prêtres soigneurs
+  (il faut d'abord le soin de troupe).
+- **Steppes** : tir en mouvement réel (les archers à cheval tirent en reculant), bonus de flanc.
+
+Sprites : dessinés par code (`tools/build_orcs.py`, `tools/build_factions.py`), pixel art original CC0.
+
 ## 5. Héros
 
 Un héros par commandant, défini à part dans `server/app/content/heroes/` (stats par niveau, sorts, talents).

@@ -83,6 +83,28 @@ export const ICONS = {
   emplace: SWAP(SHIELD, 'b', 's'),
   barrage: SWAP(ICONS_FIRE, 'r', 'o'),
   armor: SWAP(SHIELD, 'b', 'g'),
+  // --- horde orque (15/12)
+  war_cry: SWAP(ICONS_FURY, 'r', 'o'),
+  howl: SWAP(ICONS_GALLOP, 'y', 'o'),
+  javelin_volley: SWAP(ICONS_VOLLEY, 'r', 'o'),
+  smash: SWAP(ICONS_FURY, 'r', 'y'),
+  spirit_fury: SWAP(ICONS_OVERLOAD, 'p', 'g'),
+  // --- morts-vivants, empire, steppes (15/12)
+  bone_tide: SWAP(ICONS_GALLOP, 'y', 'w'),
+  bristle: SWAP(ICONS_VOLLEY, 'r', 'w'),
+  frenzy: SWAP(ICONS_FURY, 'r', 'g'),
+  iron_will: SWAP(SHIELD, 'b', 'p'),
+  plague: SWAP(ICONS_OVERLOAD, 'p', 'g'),
+  testudo: SWAP(SHIELD, 'b', 'r'),
+  auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
+  heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
+  iron_charge: SWAP(ICONS_GALLOP, 'y', 's'),
+  guard_stance: SWAP(SHIELD, 'b', 'y'),
+  hunt: SWAP(ICONS_VOLLEY, 'r', 'o'),
+  shoot_and_scoot: SWAP(ICONS_GALLOP, 'y', 'c'),
+  raid: SWAP(ICONS_GALLOP, 'y', 'r'),
+  khan_charge: SWAP(ICONS_FURY, 'r', 'c'),
+  gale: SWAP(ICONS_OVERLOAD, 'p', 'c'),
   // --- sorts de héros (content/spells.py et content/heroes/)
   whirl: [
     '...yyyyyy...', '..yy....yy..', '.yy......yy.', '.y........y.', '.y........y.', '.y...ww...y.',
