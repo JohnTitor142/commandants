@@ -25,7 +25,7 @@ test('le code physique décide, pas la lettre : la même touche marche en AZERTY
   // Ctrl + la touche « A » d'un AZERTY = code KeyQ : ce n'est PAS Ctrl+KeyA
   assert.equal(actionFor(b, key('KeyQ', { ctrlKey: true })), null);
   assert.equal(actionFor(b, key('KeyA', { ctrlKey: true })), 'selectAll');
-  assert.equal(actionFor(b, key('KeyA')), null);                   // sans Ctrl : rien
+  assert.equal(actionFor(b, key('KeyA')), 'formation1');           // sans Ctrl : la formation « Ligne » (une place)
   assert.equal(actionFor(b, key('ArrowUp')), null);                // la caméra est maintenue, pas « appuyée »
 });
 

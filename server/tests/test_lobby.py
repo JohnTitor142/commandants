@@ -21,6 +21,15 @@ def lobby_world() -> World:
     return World(Settings(monsters=0, lobby=True))
 
 
+def test_regiments_are_counted_in_the_lobby():
+    """Au salon aucun pas n'est simulé : les effectifs sont comptés dès la création (sinon le client ne dessine ni
+    emprise ni drapeau avant le départ)."""
+    w = lobby_world()
+    start = np.arange(4 * 6)
+    assert (w.reg_alive[start] == w.reg_cap[start]).all()
+    assert (w.reg_alive[w.hero_reg] == 1).all()
+
+
 def test_nothing_moves_in_the_lobby_and_it_never_starts_by_itself():
     w = lobby_world()
     w.claim_commander("Anne")

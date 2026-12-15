@@ -126,6 +126,15 @@ button:disabled { opacity: 0.4; cursor: default; }
 .slot:not(.empty):hover { border-color: var(--gold); }
 #actions .ctx { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13px; }
 #actions .ctx button { font-size: 15px; padding: 8px 14px; }
+/* Formations des régiments choisis : petites pastilles dans l'en-tête « Ordres » (touches A S D F) */
+#forms { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+#forms[hidden] { display: none; }
+#forms button { padding: 0 6px 0 2px; font-size: 11px; line-height: 16px; text-transform: none; letter-spacing: 0;
+  border: 1px solid #5a4d38; border-radius: 3px; background: #2a251c; color: #f0e6d2; }
+#forms button kbd { margin-right: 4px; padding: 0 3px; font: bold 10px/14px inherit; color: #111; background: var(--gold);
+  border-radius: 2px; }
+#forms button.on { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 6px rgba(212, 175, 55, 0.5); }
+#forms button:disabled { opacity: 0.3; }
 #abil .who { max-width: 90px; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 68px); }
 .reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }

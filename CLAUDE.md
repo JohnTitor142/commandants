@@ -209,6 +209,21 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   de renfort = prix du régiment / effectif. `World.reg_cap` = effectif du régiment (40 pour un MIXTE, qui se forme avec
   plusieurs types au dépôt ; un seul type au dépôt = régiment pur à l'effectif de ce type) ; `hello.reg_sizes` ;
   client `regCap(r)` dans main.js. Tests : `test_sim.py` (effectifs, renforts, formation).
+- FORMATIONS (16/12/2026) : `content/formations.py` (pur, testé : `tests/test_formations.py`), jumeau client `src/formations.js`
+  (`test/formations.test.mjs`, vecteurs d'encombrement communs). Ligne (rangs pleins), COIN (triangle pointé vers l'avant puis
+  rangs de `files`, rangs à 0,87 x SPACING), COLONNE (4 de large), CARRÉ (deux anneaux carrés, soldats répartis régulièrement).
+  `slot_offsets` (vectorisé) place chaque soldat ; `extent` = largeur / profondeur / pointe, utilisé par `_obb` (gêne en marche),
+  la part de ligne d'un clic (`order_line`) et le client (`outline` = contour, `inBox`, `middle`). `World.reg_form` ;
+  `UnitDef.formations` (la 1re = défaut ; vide = selon le rôle : mêlée / tank ligne-colonne-carré, tir ligne-colonne) ;
+  cavalerie (`CAVALRY`) en coin par défaut ; mixte ligne / colonne ; héros ligne seule. `KIND_FORMS`, `KIND_FORM` (units.py),
+  `hello.formations` (noms, libellés, descriptions, permises par type). Message `{"t":"formation","regs","form"}` ->
+  `World.set_formation` (régiments à lui, en ligne ou en rassemblement, formation permise). Protocole : bits 3-4 de l'octet
+  d'état du régiment (`protocol.js` : `reg.form`). Effets (premiers jets, `FORM_*` dans formations.py) : attaque (colonne x 0,8,
+  carré x 0,9), part du bonus de charge (coin x 1,4, colonne x 0,7, carré 0 = ne charge pas), moral de flanc / dos (coin et
+  colonne x 1,5, carré 0), vitesse de marche du bloc (colonne x 1,25, carré x 0,5). Client : pastilles dans l'en-tête « Ordres »
+  (seulement les formations permises à la sélection), touches `formation1..4` = rangée physique A S D F (Q S D F en AZERTY) ;
+  emprise et silhouette d'objectif à la forme de la formation. Un rang incomplet est maintenant CENTRÉ (avant : calé à gauche).
+  L'IA garde la formation par défaut. Les effectifs (`reg_alive`) sont comptés dès la création du monde (au salon, aucun pas).
 - SIGLES (17/12/2026, début de HEROES_DESIGN § 10) : pastille de taille constante à l'écran à la couleur du commandant au-dessus
   du drapeau de chaque régiment (`drawSigil` dans main.js : épée, lance, arc, étoile, chevrons, bouclier, hache, arquebuse,
   losange = mixte) ; héros : sprite ~3 fois plus grand (`KIND_SCALE[12]` = 3.4), anneau à la couleur du commandant sous les
@@ -410,7 +425,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
 ## Protocole (binaire, petit-boutiste) — décrit en détail dans `sim.py` (World.snapshot) et `protocol.js`
-En-tête 16 o, régiments 18 o chacun (état, moral, effectifs, commandant, type, orientation, largeur, centre et
+En-tête 16 o, régiments 18 o chacun (état — bits 0-1 état, bit 2 en marche, bits 3-4 formation —, moral, effectifs, commandant, type, orientation, largeur, centre et
 objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
 VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). Toute modification se fait ENSEMBLE dans

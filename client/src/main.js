@@ -23,6 +23,7 @@ import {
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
 import { buffStyle, haloPrims, inFormation } from './halos.js';
+import { formChoices } from './formations.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
@@ -475,6 +476,7 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
   } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
+  else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
@@ -813,6 +815,7 @@ function updateEco() {
   // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
   const ctx = pickedHq ? 'hq' : pickedDep !== null ? 'dep' : null;
   document.getElementById('abil').hidden = ctx !== null;
+  renderFormations();
   actionsEl.hidden = ctx === null;
   document.getElementById('hq-box').hidden = ctx !== 'hq';
   document.getElementById('dep-box').hidden = ctx !== 'dep';
@@ -1079,6 +1082,32 @@ function renderAbilities(subs) {
     el.querySelectorAll('.slot.has').forEach((b) => b.addEventListener('click', () => castAbility(Number(b.dataset.slot))));
   }
   updateAbilities();
+  renderFormations();
+}
+// Formations (ligne, coin, colonne, carré) : pour TOUTE la sélection ; le serveur n'applique une formation qu'aux
+// régiments qui y ont droit. Pastilles dans l'en-tête « Ordres », touches formation1..4 (A S D F, places physiques).
+function selectedRegs() {
+  return [...selected].map((i) => state?.regById[i]).filter((r) => r && r.owner === me);
+}
+function renderFormations() {
+  const el = document.getElementById('forms');
+  if (!el) return;
+  const castleOrMine = pickedHq || pickedDep !== null;         // le panneau montre alors le château ou la mine
+  const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
+  const keys = [1, 2, 3, 4].map((n) => binds[`formation${n}`]?.[0]);
+  const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.hidden = !choices.length;
+  // seulement celles qu'un régiment choisi peut prendre (la place manque à 1 280 px de large)
+  el.innerHTML = choices.map((c, i) => (c.allowed ? `<button data-form="${c.form}" class="${c.current ? 'on' : ''}"
+    title="${c.label} : ${escape(info?.formations?.descs?.[c.form] ?? '')}"><kbd>${keys[i] ? keyLabel(keys[i], layout) : '—'}</kbd>${c.label}</button>` : '')).join('');
+  el.querySelectorAll('button[data-form]').forEach((b) => b.addEventListener('click', () => setFormation(Number(b.dataset.form))));
+}
+function setFormation(form) {
+  const regs = selectedRegs().filter((r) => !r.hero).map((r) => r.id);
+  if (me === null || !regs.length) return;
+  net.send({ t: 'formation', regs, form });
 }
 // Recharges : relues 5 fois par seconde (le serveur n'envoie `me` que toutes les 0,5 s ; le décompte est local)
 function updateAbilities() {
@@ -1180,7 +1209,7 @@ function drawMarks(t) {
     // Objectif des régiments choisis : trait + silhouette de la ligne visée
     if (sel && r.moving) {
       orders.moveTo(r.cx, r.cy).lineTo(r.tx, r.ty).stroke({ width: lw, color: '#ffffff', alpha: 0.5 });
-      poly(orders, footprint({ cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive }, sp, 4));
+      poly(orders, footprint({ cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form }, sp, 4));
       orders.stroke({ width: lw, color: '#ffffff', alpha: 0.6 });
     }
   }

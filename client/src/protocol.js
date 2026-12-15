@@ -71,7 +71,7 @@ export class WorldState {
       const id = v.getUint8(off);
       const st = v.getUint8(off + 1);
       const reg = {
-        id, state: st & 3, moving: (st & 4) !== 0, morale: v.getUint8(off + 2), alive: v.getUint8(off + 3),
+        id, state: st & 3, moving: (st & 4) !== 0, form: (st >> 3) & 3, morale: v.getUint8(off + 2), alive: v.getUint8(off + 3),
         pool: v.getUint8(off + 4), owner: v.getUint8(off + 5), kind: v.getUint8(off + 6),
         face: v.getUint8(off + 7) * TURN, tface: v.getUint8(off + 8) * TURN,
         files: v.getUint8(off + 9), tfiles: v.getUint8(off + 10),

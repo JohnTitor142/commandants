@@ -14,9 +14,9 @@ function keyframe(tick, units) {
   const buf = new ArrayBuffer(16 + 19 + units.length * 8 + 2);   // + bloc des tirs vide (0)
   const v = new DataView(buf);
   header(v, 1, 1, units.length, tick);
-  // régiment id 5 : en déroute (1) + en marche (bit 2), moral 42, 30 vivants, 5 au QG, commandant 2, type 1,
+  // régiment id 5 : en déroute (1) + en marche (bit 2) + en coin (formation 1, bits 3-4), moral 42, 30 vivants, 5 au QG, commandant 2, type 1,
   // orientation 64/256 (= quart de tour), visée 128, largeur 10, visée 20, centre (1000, 1600), objectif (1200, 1500)
-  [5, 1 | 4, 42, 30, 5, 2, 1, 64, 128, 10, 20].forEach((b, i) => v.setUint8(16 + i, b));
+  [5, 1 | 4 | (1 << 3), 42, 30, 5, 2, 1, 64, 128, 10, 20].forEach((b, i) => v.setUint8(16 + i, b));
   [1000, 1600, 1200, 1500].forEach((w, i) => v.setUint16(27 + i * 2, w, true));
   units.forEach((u, i) => {
     const o = 35 + i * 8;
@@ -50,7 +50,7 @@ test('état complet puis différences', () => {
   s.apply(keyframe(2, [{ id: 3, x: 800, y: 1600, kind: 5, flags: 9 }, { id: 10, x: 80, y: 80, kind: 0, flags: 0 }]));
   assert.equal(s.count, 2);
   assert.deepEqual({ ...s.regs[0], face: +s.regs[0].face.toFixed(4), tface: +s.regs[0].tface.toFixed(4) }, {
-    id: 5, state: 1, moving: true, morale: 42, alive: 30, pool: 5, owner: 2, kind: 1, face: 1.5708, tface: 3.1416,
+    id: 5, state: 1, moving: true, form: 1, morale: 42, alive: 30, pool: 5, owner: 2, kind: 1, face: 1.5708, tface: 3.1416,
     files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500, hero: false });
   assert.equal(s.regById[5], s.regs[0], 'régiment retrouvé par son id');
   assert.equal(s.simMs, 4.5);

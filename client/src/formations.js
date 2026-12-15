@@ -1,0 +1,99 @@
+// Formations des régiments : géométrie PURE (testée : test/formations.test.mjs), jumelle de
+// server/app/content/formations.py. Le serveur place les soldats ; le client n'a besoin que de l'ENCOMBREMENT d'un
+// régiment pour dessiner son emprise, sa silhouette d'objectif, et savoir si un point est dedans.
+//
+// Repère d'un régiment : centre de son premier rang (cx, cy), orientation `face` ; les rangs suivants sont derrière.
+
+export const LINE = 0;
+export const WEDGE = 1;
+export const COLUMN = 2;
+export const SQUARE = 3;
+export const NAMES = ['line', 'wedge', 'column', 'square'];
+export const LABELS = ['Ligne', 'Coin', 'Colonne', 'Carré'];
+export const COLUMN_FILES = 4;
+export const WEDGE_ROW = 0.87;
+const SQUARE_MIN = 4;
+
+export function squareSide(n) {
+  return Math.max(SQUARE_MIN, Math.ceil((n + 16) / 8));
+}
+
+const MIXED = 255;
+
+/** Boutons de formation pour une sélection de régiments : les 4 formations dans l'ordre (touches A S D F), chacune
+ * `allowed` si au moins un régiment choisi y a droit (`kindForms` = hello.formations.kinds : permises par type, défaut
+ * en tête ; un mixte : ligne ou colonne ; un héros n'en a pas) et `current` si au moins un l'a déjà. */
+export function formChoices(regs, kindForms) {
+  const allowed = new Set();
+  const current = new Set();
+  for (const r of regs) {
+    if (!r || r.hero) continue;
+    const forms = r.kind === MIXED ? [LINE, COLUMN] : kindForms?.[r.kind] ?? [LINE];
+    forms.forEach((f) => allowed.add(f));
+    current.add(r.form ?? LINE);
+  }
+  if (allowed.size < 2) return [];                       // rien à choisir (ligne seule, ou héros seul)
+  return NAMES.map((_, form) => ({ form, label: LABELS[form], allowed: allowed.has(form), current: current.has(form) }));
+}
+
+/** Encombrement d'un régiment de n soldats : { width, depth, point } en px d'axe en axe (point = profondeur sur
+ * laquelle un coin s'élargit jusqu'à sa largeur ; 0 pour les autres formations). */
+export function extent(form, files, n, spacing) {
+  n = Math.max(1, n | 0);
+  files = Math.max(1, files | 0);
+  if (form === SQUARE) {
+    const side = (squareSide(n) - 1) * spacing;
+    return { width: side, depth: side, point: 0 };
+  }
+  if (form === WEDGE) {
+    const c = Math.max(2, files);
+    const tri = (c * (c + 1)) / 2;
+    let rows;
+    let wide;
+    if (n <= tri) {
+      rows = Math.floor((Math.sqrt(8 * (n - 1) + 1) - 1) / 2 + 1e-9) + 1;
+      wide = rows;
+    } else {
+      rows = c + Math.ceil((n - tri) / c);
+      wide = c;
+    }
+    return { width: (wide - 1) * spacing, depth: (rows - 1) * spacing * WEDGE_ROW,
+      point: (Math.min(rows, c) - 1) * spacing * WEDGE_ROW };
+  }
+  const f = Math.max(1, Math.min(form === COLUMN ? Math.min(COLUMN_FILES, files) : files, n));
+  return { width: (f - 1) * spacing, depth: (Math.ceil(n / f) - 1) * spacing, point: 0 };
+}
+
+/** Contour de l'emprise au sol (points [x, y], dans l'ordre), avec une marge en px. Coin : pointe à l'avant. */
+export function outline({ cx, cy, face, files, alive, form = LINE }, spacing, margin = 8) {
+  const { width, depth, point } = extent(form, files, alive, spacing);
+  const fx = Math.cos(face);
+  const fy = Math.sin(face);
+  const rx = -fy;                       // axe de la ligne (droite du régiment)
+  const ry = fx;
+  const half = width / 2 + margin;
+  const back = depth + margin;
+  const p = (a, b) => [cx + rx * a + fx * b, cy + ry * a + fy * b];
+  if (form === WEDGE && point > 0) {
+    return [p(0, margin * 1.5), p(half, -point), p(half, -back), p(-half, -back), p(-half, -point)];
+  }
+  return [p(-half, margin), p(half, margin), p(half, -back), p(-half, -back)];
+}
+
+/** Centre de l'emprise (milieu de sa profondeur). */
+export function middle({ cx, cy, face, files, alive, form = LINE }, spacing) {
+  const { depth } = extent(form, files, alive, spacing);
+  return [cx - Math.cos(face) * depth / 2, cy - Math.sin(face) * depth / 2];
+}
+
+/** Le point (x, y) est-il dans le rectangle qui contient la formation, avec une marge en px ? */
+export function inBox({ cx, cy, face, files, alive, form = LINE }, spacing, x, y, margin = 14) {
+  const { width, depth } = extent(form, files, alive, spacing);
+  const fx = Math.cos(face);
+  const fy = Math.sin(face);
+  const dx = x - cx;
+  const dy = y - cy;
+  const lateral = dx * -fy + dy * fx;
+  const along = dx * fx + dy * fy;
+  return Math.abs(lateral) <= width / 2 + margin && along <= margin && along >= -(depth + margin);
+}

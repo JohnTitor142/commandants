@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .abilities import TROOP_ABILITIES
+from .formations import NAMES as FORM_NAMES
 
 CHARGE_MULT = 3.0              # dégâts multipliés pendant une charge (valeur par défaut d'un type)
 RANGED_REACH = 60.0            # px : à partir de cette portée, une unité est un tireur (ligne de tir, cible lointaine)
@@ -51,6 +52,22 @@ class UnitDef:
     zone: bool = False         # troupe : ses tirs frappent aussi les monstres de la case de la cible (x SPLASH)
     size: int = STD_SIZE       # soldats dans un régiment complet : une troupe d'élite en compte moins. PV et dégâts
                                # de chaque soldat sont multipliés par STD_SIZE / size (le régiment garde sa force)
+    formations: tuple[str, ...] = ()   # formations permises (content/formations.py), la 1re = par défaut ; vide =
+                                       # selon le rôle (mêlée : ligne, colonne, carré ; tir : ligne, colonne)
+
+
+CAVALRY = ("wedge", "line", "column")   # cavalerie de choc : en coin par défaut
+
+
+def unit_formations(u: UnitDef) -> tuple[str, ...]:
+    """Formations permises à ce type, la première étant celle par défaut."""
+    if u.formations:
+        return u.formations
+    if u.role in ("melee", "tank"):
+        return ("line", "column", "square")
+    if u.role == "ranged":
+        return ("line", "column")
+    return ("line",)                                     # héros, monstres
 
 
 UNITS: tuple[UnitDef, ...] = (
@@ -69,7 +86,7 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("bat", "Chauve-souris", "monster", 90.0, 30.0, 5.0, 18.0, fly=True, gold=2.0, base_dmg=2.0),
     # 8 : Royaume (étape 4a) ; 9-11 : Nains
     UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 58.0, cost=350.0,
-            charge=5.0, size=15),                      # rapide, charge dévastatrice, moyen ensuite
+            charge=5.0, size=15, formations=CAVALRY),  # rapide, charge dévastatrice, moyen ensuite
     UnitDef("warden", "Gardiens au pavois", "tank", 45.0, 230.0, 7.0, 24.0, cost=250.0,
             morale_taken=0.5, size=30),                # très lent, moral solide
     UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 55.0, cost=250.0,
@@ -100,7 +117,8 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("watcher", "Veilleurs", "ranged", 80.0, 56.25, 6.75, 200.0, cost=380.0, shot_period=1.2, size=15),
     UnitDef("arcanist", "Arcanistes", "ranged", 62.0, 47.5, 5.25, 180.0, cost=450.0, shot_period=1.8, size=10,
             zone=True),                                # mages de zone
-    UnitDef("stag", "Chevaucheurs de cerf", "melee", 125.0, 87.0, 9.0, 24.0, cost=400.0, charge=6.0, size=12),
+    UnitDef("stag", "Chevaucheurs de cerf", "melee", 125.0, 87.0, 9.0, 24.0, cost=400.0, charge=6.0, size=12,
+            formations=CAVALRY),
     # 24-28 : ARMÉE MODERNE : armes à feu, mitraille, blindé
     UnitDef("pistol", "Pistoliers", "ranged", 75.0, 63.75, 9.0, 120.0, cost=250.0, shot_period=0.8, size=30),
     UnitDef("smg", "Mitrailleurs légers", "ranged", 72.0, 67.5, 15.0, 110.0, cost=320.0, shot_period=0.3, size=30),
@@ -112,7 +130,8 @@ UNITS: tuple[UnitDef, ...] = (
     # 29-33 : HORDE ORQUE (15/12/2026) : moral solide, charge énorme, tireurs médiocres. Stats « par soldat telles que
     # le jeu les applique », stockées divisées par 40 / size comme les elfes.
     UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7),
-    UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15),
+    UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15,
+            formations=CAVALRY),
     UnitDef("javelin", "Lanceurs de javelots", "ranged", 65.0, 60.0, 10.5, 140.0, cost=260.0, shot_period=1.0,
             size=30),
     UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8),
@@ -131,13 +150,15 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30),
     UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8),
     UnitDef("cataphract", "Cataphractaires", "melee", 100.0, 114.0, 8.4, 24.0, cost=420.0, charge=5.0,
-            morale_taken=0.8, size=12),
+            morale_taken=0.8, size=12, formations=CAVALRY),
     UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20),
     # 44-48 : CLANS DES STEPPES : mobilité, tir à cheval, flancs
     UnitDef("hunter", "Chasseurs", "ranged", 85.0, 55.0, 5.0, 160.0, cost=220.0, shot_period=1.2),
     UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20),
-    UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30),
-    UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12),
+    UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30,
+            formations=CAVALRY),
+    UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12,
+            formations=CAVALRY),
     UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
             zone=True),
 )
@@ -197,6 +218,8 @@ def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, tro
 
 KIND_ABILITIES = [TROOP_ABILITIES.get(u.id, ()) for u in UNITS]     # compétences par type (content/abilities.py)
 KIND_SIZE = np.array([u.size for u in UNITS], dtype=np.int64)     # soldats d'un régiment complet, par type
+KIND_FORMS = [tuple(FORM_NAMES.index(f) for f in unit_formations(u)) for u in UNITS]   # permises, défaut en tête
+KIND_FORM = np.array([f[0] for f in KIND_FORMS], dtype=np.int64)  # formation par défaut de chaque type
 REG_COST = np.array([u.cost for u in UNITS])
 GOLD_BY_KIND = np.array([u.gold for u in UNITS])
 XP_BY_KIND = np.array([u.gold if u.xp is None else u.xp for u in UNITS])     # partagée comme l'or (étape H3)
@@ -244,4 +267,9 @@ def validate() -> list[str]:
         if not 1 <= u.size <= STD_SIZE:
             errors.append(f"{u.id} : effectif de régiment invalide ({u.size})")
         errors += [f"{u.id} : contre vers un type inconnu {t!r}" for t in u.bonus if t not in KIND_INDEX]
+        forms = unit_formations(u)
+        if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
+            errors.append(f"{u.id} : formations invalides {forms!r}")
+        if u.role in ("monster", "hero") and forms != ("line",):
+            errors.append(f"{u.id} : un monstre ou un héros n'a pas de formation")
     return errors

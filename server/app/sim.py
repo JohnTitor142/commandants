@@ -20,6 +20,11 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content.formations import COLUMN, FORM_ATTACK, FORM_CHARGE, FORM_FLANK, FORM_SPEED, LINE, slot_offsets
+from .content.formations import DESCS as FORM_DESCS
+from .content.formations import LABELS as FORM_LABELS
+from .content.formations import NAMES as FORM_NAMES
+from .content.formations import extent as form_extent
 from .content.heroes import DEFAULT_HERO, HEROES
 from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
 from .content.maps import load as load_map
@@ -38,6 +43,8 @@ from .content.units import (
     IS_BOSS,
     KIND_ABILITIES,
     KIND_CHARGE,
+    KIND_FORM,
+    KIND_FORMS,
     KIND_SIZE,
     KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
     MONSTER_DPS_MULT,
@@ -453,15 +460,14 @@ def _apart(x, y, grp, idx, radius, cell, w: float = W, h: float = H) -> tuple[np
     return px, py
 
 
-def _obb(cx: float, cy: float, face: float, files: int, alive: int) -> tuple:
-    """Empreinte d'un régiment : rectangle orienté (centre, axes, demi-côtés). Le 1er rang est à l'avant (cx, cy),
-    les rangs suivants derrière."""
-    files = max(1, min(files, alive))
-    ranks = max(1, math.ceil(alive / files))
-    half_w = (files - 1) * SPACING / 2 + FOOT_MARGIN
-    half_d = (ranks - 1) * SPACING / 2 + FOOT_MARGIN
+def _obb(cx: float, cy: float, face: float, files: int, alive: int, form: int = LINE) -> tuple:
+    """Empreinte d'un régiment : rectangle orienté (centre, axes, demi-côtés) qui contient sa formation. Le 1er rang
+    est à l'avant (cx, cy), les rangs suivants derrière."""
+    width, depth, _ = form_extent(form, files, alive, SPACING)
+    half_w = width / 2 + FOOT_MARGIN
+    half_d = depth / 2 + FOOT_MARGIN
     c, s = math.cos(face), math.sin(face)
-    back = (ranks - 1) * SPACING / 2
+    back = depth / 2
     return (cx - back * c, cy - back * s, c, s, half_d, half_w)
 
 
@@ -758,6 +764,7 @@ class World:
         self.reg_ty = np.zeros(n_reg)
         self.reg_tface = np.zeros(n_reg)
         self.reg_tfiles = np.full(n_reg, FILES, dtype=np.int64)
+        self.reg_form = np.full(n_reg, LINE, dtype=np.int64)   # formation (content/formations.py)
         self.reg_moving = np.zeros(n_reg, dtype=bool)
         self.reg_path: list[list[tuple[float, float]]] = [[] for _ in range(n_reg)]   # points de passage
         self.reg_wait = np.zeros(n_reg)                      # temps passé sans se rapprocher de son but
@@ -823,6 +830,7 @@ class World:
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
             self.reg_cap[r] = KIND_SIZE[kinds[k]]
+            self.reg_form[r] = KIND_FORM[kinds[k]]
             self.reg_speed[r] = self.ks[kinds[k], SPEED]
             if self.ks[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
@@ -844,6 +852,10 @@ class World:
             self._place_hero(owner)
 
         self._set_home(np.arange(n_reg))
+        # Effectifs comptés tout de suite : au salon la simulation ne fait aucun pas, et le client n'affiche pas un
+        # régiment à 0 vivant (ni emprise ni drapeau)
+        sold = np.flatnonzero(self.alive & (self.team == 0))
+        self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg).astype(np.int64)
 
     # ------------------------------------------------------------------ outils
     def _set_home(self, regs) -> None:
@@ -870,6 +882,7 @@ class World:
         self.reg_hero[r] = False
         self.reg_owner[r], self.reg_kind[r] = owner, kind
         self.reg_cap[r] = KIND_SIZE[kind]
+        self.reg_form[r] = KIND_FORM[kind]
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_mixed[r] = False
         self.reg_speed[r] = self.ks[kind, SPEED]
@@ -901,6 +914,7 @@ class World:
         x, y, face = hero_spawn(owner, self.map)
         self.reg_hero[r] = True
         self.reg_owner[r], self.reg_kind[r], self.reg_mixed[r] = owner, HERO, False
+        self.reg_form[r] = LINE
         if self._spawn(0, HERO, x, y, reg=r, slot=0) < 0:
             self.reg_state[r] = REG_REFORM
             self.reg_alive[r] = 0
@@ -1184,6 +1198,28 @@ class World:
             self._apply_hero_stats(owner, hp_gain=h.hp_max - before)
         return gained
 
+    def allowed_forms(self, r: int) -> tuple[int, ...]:
+        """Formations permises à un régiment (la 1re = par défaut) : celles de son type ; un mixte, ligne ou colonne ;
+        un héros, aucune autre que la sienne."""
+        if self.reg_hero[r]:
+            return (LINE,)
+        if self.reg_mixed[r]:
+            return (LINE, COLUMN)
+        return KIND_FORMS[int(self.reg_kind[r])]
+
+    def set_formation(self, owner: int, regs: list[int], form: int) -> list[int]:
+        """Les régiments donnés (à ce commandant, en ligne ou en train de se rassembler) qui ont droit à cette
+        formation la prennent tout de suite : leurs soldats rejoignent leurs nouvelles places. Renvoie ceux-là."""
+        done = []
+        for r in dict.fromkeys(regs):
+            if not 0 <= r < len(self.reg_state) or self.reg_owner[r] != owner:
+                continue
+            if self.reg_state[r] not in (REG_LINE, REG_REFORM) or form not in self.allowed_forms(r):
+                continue
+            self.reg_form[r] = form
+            done.append(r)
+        return done
+
     def use_ability(self, owner: int, regs: list[int], slot: int) -> int:
         """Compétence de troupe `slot` (0-3) lancée par chacun des régiments donnés qui la possèdent, en ligne, prêts
         (recharge finie, pas d'autre effet temporaire en cours). Un mixte n'a que « Serrez les rangs » (case 2).
@@ -1380,12 +1416,9 @@ class World:
         self.reg_cover[self.reg_cover == r] = -1
 
     def _slot_pos(self, r: int, s):
+        """Place s d'un régiment au complet (soldats posés d'un coup : armée de départ)."""
         f = self.reg_face[r]
-        files = int(self.reg_files[r])
-        file = s % files
-        rank = s // files
-        lx = -rank * SPACING
-        ly = (file - (files - 1) / 2) * SPACING
+        lx, ly = (float(v) for v in slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_cap[r], s, SPACING))
         c, si = math.cos(f), math.sin(f)
         return self.reg_cx[r] + lx * c - ly * si, self.reg_cy[r] + lx * si + ly * c
 
@@ -1537,19 +1570,23 @@ class World:
             my = float(np.mean(self.reg_cy[ok]))
             face = math.atan2(ay - my, ax - mx) if math.hypot(ax - mx, ay - my) > 1 else float(self.reg_face[ok[0]])
             ux, uy = -math.sin(face), math.cos(face)        # axe de la ligne = perpendiculaire à la face
-            widths = [float(self.reg_files[r] - 1) * SPACING for r in ok]
-            total = sum(widths) + gap * (len(ok) - 1)
+            # chacun garde sa largeur ; sa part de la ligne = l'encombrement de sa formation
+            widths = {r: form_extent(int(self.reg_form[r]), int(self.reg_files[r]),
+                                     int(self.reg_alive[r]) or int(self.reg_cap[r]), SPACING)[0] for r in ok}
+            total = sum(widths.values()) + gap * (len(ok) - 1)
             ax, ay = ax - ux * total / 2, ay - uy * total / 2
         else:
             ux, uy = ux / length, uy / length
             face = math.atan2(-ux, uy)       # avant = (uy, -ux) : tracé gauche -> droite = face vers le haut
             each = max(0.0, (length - gap * (len(ok) - 1)) / len(ok))
-            widths = [each] * len(ok)
+            widths = dict.fromkeys(ok, each)
         # Ordre le long de la ligne : celui qui est déjà le plus « à gauche » prend la place de gauche
         ok.sort(key=lambda r: (self.reg_cx[r] - ax) * ux + (self.reg_cy[r] - ay) * uy)
         pos = 0.0
-        for r, wd in zip(ok, widths, strict=True):
-            files = int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r]))))
+        for r in ok:
+            wd = widths[r]
+            files = (int(self.reg_files[r]) if length < 30      # clic : on garde sa largeur
+                     else int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r])))))
             mid = pos + wd / 2
             self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, self.w))
             self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, self.h))
@@ -1619,8 +1656,10 @@ class World:
         if self.tick % HEAL_EVERY == 0:
             self._shaman_heal(mons, dt * HEAL_EVERY)
         atk = sold[s_target[sold] >= 0]
-        boost = np.where(self.reg_charge[self.reg[atk]] > 0, KIND_CHARGE[kind[atk]], 1.0)
-        boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk]      # u_atk : attaque d'un héros
+        a_form = self.reg_form[self.reg[atk]]                 # formation : charge et frappe (content/formations.py)
+        boost = np.where(self.reg_charge[self.reg[atk]] > 0, 1.0 + (KIND_CHARGE[kind[atk]] - 1.0) * FORM_CHARGE[a_form],
+                         1.0)
+        boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         np.add.at(dmg, s_target[atk], self.ks[kind[atk], DPS] * boost * dt)
         self._visible_shots(atk, s_target, dt)
         mag = atk[ZONE[kind[atk]]]
@@ -1712,12 +1751,8 @@ class World:
             r = self.reg[sold]
             rout = self.reg_state[r] == REG_ROUT
             f = self.reg_face[r]
-            files = self.reg_files[r]
-            file = self.slot[sold] % files
-            rank = self.slot[sold] // files
-            lx = -rank * SPACING
-            ly = (file - (files - 1) / 2) * SPACING
-            gx = self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
+            lx, ly = slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_alive[r], self.slot[sold], SPACING)
+            gx =self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
             ddx, ddy = gx - sx, gy - sy
@@ -1925,6 +1960,7 @@ class World:
         a = np.abs((np.arctan2(self.y[m] - self.y[t], self.x[m] - self.x[t]) - self.reg_face[r] + np.pi)
                    % (2 * np.pi) - np.pi)
         w = np.where(a > 2 * np.pi / 3, MORALE_REAR, np.where(a > np.pi / 3, MORALE_FLANK, 0.0)) * dt
+        w *= FORM_FLANK[self.reg_form[r]]                 # carré : face partout ; coin, colonne : flancs fragiles
         drain = np.bincount(r, weights=w, minlength=len(self.reg_state)) * MORALE_TAKEN[self.reg_kind]
         self.reg_morale -= drain
         self.reg_loss[:, 1] += drain
@@ -1954,7 +1990,8 @@ class World:
         self.reg_run[(self.reg_idle > CHARGE_GRACE) | ~line] = 0.0
         self.reg_charge = np.maximum(0.0, self.reg_charge - dt)
         fighting = getattr(self, "_contact", np.zeros(len(self.reg_state), dtype=bool))
-        go = line & fighting & (self.reg_run >= CHARGE_RUN) & (self.ks[self.reg_kind, REACH] < 60)
+        go = (line & fighting & (self.reg_run >= CHARGE_RUN) & (self.ks[self.reg_kind, REACH] < 60)
+              & (FORM_CHARGE[self.reg_form] > 0))         # un carré ne charge pas
         self.reg_charge[go] = CHARGE_TIME
         self.reg_morale[go] = np.minimum(self.reg_max_morale[go], self.reg_morale[go] + CHARGE_MORALE)
         self.reg_run[go] = 0.0
@@ -2355,6 +2392,7 @@ class World:
         self.reg_cap[r] = REG_SIZE if len(kinds) > 1 else KIND_SIZE[lead]
         if len(kinds) > 1:
             self.reg_mixed[r] = True
+            self.reg_form[r] = LINE
             self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
             self.reg_turn[r] = TURN_RATE * MIXED_TURN
             self.reg_speed[r] = self.ks[kinds, SPEED].min()
@@ -2543,7 +2581,8 @@ class World:
     def _march(self, r: int, dt: float, boxes: dict) -> None:
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
-        step = float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * MARCH_SPEED * dt
+        step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
+                * MARCH_SPEED * dt)
         path = self.reg_path[r]
         while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
             path.pop(0)
@@ -2570,8 +2609,8 @@ class World:
                 self.reg_ghost[r] = True
         heading = math.atan2(gy - cy, gx - cx)
         face = float(self.reg_face[r])
-        files, alive = int(self.reg_files[r]), int(self.reg_alive[r])
-        here = _obb(cx, cy, face, files, alive)
+        files, alive, form = int(self.reg_files[r]), int(self.reg_alive[r]), int(self.reg_form[r])
+        here = _obb(cx, cy, face, files, alive, form)
         # Régiments qui gênent : tous les autres régiments solides, sauf ceux en marche de numéro plus grand (c'est
         # à eux de s'écarter : sinon deux régiments face à face s'attendraient l'un l'autre)
         # Un héros (un homme seul) passe entre les régiments : rien ne le gêne
@@ -2591,7 +2630,7 @@ class World:
         if side == 0.0:
             side = 1.0
             sx0, sy0 = cx + math.cos(heading) * step, cy + math.sin(heading) * step
-            ahead = _obb(sx0, sy0, face, files, alive)
+            ahead = _obb(sx0, sy0, face, files, alive, form)
             for b in others:
                 if hits(ahead, b):
                     cross = math.cos(heading) * (b[1] - cy) - math.sin(heading) * (b[0] - cx)
@@ -2602,7 +2641,7 @@ class World:
         if self.reg_ghost[r]:
             # En force : tout droit, jusqu'à ce que la voie soit de nouveau libre
             nx, ny = cx + math.cos(heading) * step, cy + math.sin(heading) * step
-            if not any(hits(_obb(nx, ny, face, files, alive), b) for b in others):
+            if not any(hits(_obb(nx, ny, face, files, alive, form), b) for b in others):
                 self.reg_ghost[r] = False
                 self.reg_wait[r] = 0.0
             offsets = []
@@ -2612,7 +2651,7 @@ class World:
             nx, ny = cx + math.cos(h) * step, cy + math.sin(h) * step
             if off and self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]:
                 continue
-            nb = _obb(nx, ny, face, files, alive)
+            nb = _obb(nx, ny, face, files, alive, form)
             if not any(hits(nb, b) for b in others):
                 moved = True
                 # tout droit : plus gêné, on oubliera le côté ; sinon on garde le côté qui a marché
@@ -2627,8 +2666,8 @@ class World:
         diff = (want - face + math.pi) % (2 * math.pi) - math.pi
         turn = float(self.reg_turn[r]) * dt
         nf = face + max(-turn, min(turn, diff))
-        here = _obb(nx, ny, face, files, alive)
-        if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive), b) for b in others):
+        here = _obb(nx, ny, face, files, alive, form)
+        if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive, form), b) for b in others):
             self.reg_face[r] = nf
 
     def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
@@ -2686,7 +2725,7 @@ class World:
         if len(mv):
             solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0) & ~self.reg_hero)
             boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),
-                                  int(self.reg_alive[o])) for o in solid}
+                                  int(self.reg_alive[o]), int(self.reg_form[o])) for o in solid}
             for r in mv:
                 self._march(int(r), dt, boxes)
         # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
@@ -2712,6 +2751,8 @@ class World:
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
                                 "duration": a.duration} for a in abs_] for abs_ in KIND_ABILITIES],
                 "spacing": SPACING,
+                "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
+                               "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête
                 "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
@@ -2764,7 +2805,8 @@ class World:
         n_reg = len(used)
         regs = np.empty(n_reg, dtype=REG_DTYPE)
         regs["id"] = used
-        regs["state"] = self.reg_state[used] | (self.reg_moving[used].astype(np.int64) << 2)
+        regs["state"] = (self.reg_state[used] | (self.reg_moving[used].astype(np.int64) << 2)
+                         | (self.reg_form[used] << 3))           # bits 3-4 : formation (content/formations.py)
         regs["morale"] = np.clip(self.reg_morale[used], 0, 100).astype(np.uint8)
         regs["alive"] = np.minimum(self.reg_alive[used], 255)
         regs["pool"] = np.minimum(self.reg_pool[used], 255)

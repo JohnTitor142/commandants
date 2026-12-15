@@ -1,6 +1,7 @@
 // Halos de compétence PAR SOLDAT : au lieu d'un grand cercle autour du régiment (qui est un rectangle), chaque soldat
 // concerné porte sa petite lueur (rage rouge, défense bleue, vitesse jaune) : le régiment brille d'un bloc, même
 // quand il est étiré ou en marche. Module PUR (testé : test/halos.test.mjs) : le dessin est dans main.js.
+import { inBox } from './formations.js';
 import { buffColor } from './troops.js';
 
 /** Style d'un effet reçu dans `game.buffs` ([x attaque, x dégâts reçus, x vitesse]) ; null si rien à montrer. */
@@ -11,17 +12,9 @@ export function buffStyle(mul) {
   return { color, shape: atk > 1 ? 'atk' : taken < 1 ? 'def' : 'spd' };
 }
 
-/** Le point (x, y) est-il dans l'emprise (rectangle orienté) du régiment, avec une marge en px ? */
-export function inFormation({ cx, cy, face, files, alive }, spacing, x, y, margin = 14) {
-  const fx = Math.cos(face);
-  const fy = Math.sin(face);
-  const dx = x - cx;
-  const dy = y - cy;
-  const lateral = dx * -fy + dy * fx;
-  const along = dx * fx + dy * fy;
-  const ranks = Math.max(1, Math.ceil(alive / Math.max(1, files)));
-  const half = ((files - 1) / 2) * spacing + margin;
-  return Math.abs(lateral) <= half && along <= margin && along >= -((ranks - 1) * spacing + margin);
+/** Le point (x, y) est-il dans l'emprise du régiment (rectangle qui contient sa formation), avec une marge en px ? */
+export function inFormation(reg, spacing, x, y, margin = 14) {
+  return inBox(reg, spacing, x, y, margin);
 }
 
 const phase = (id) => (id * 0.6180339887) % 1;

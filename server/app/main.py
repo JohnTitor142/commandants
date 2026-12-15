@@ -26,6 +26,7 @@ from .models import (
     CastMsg,
     Credentials,
     FactionMsg,
+    FormationMsg,
     FormMsg,
     HeroInputMsg,
     HeroMsg,
@@ -238,6 +239,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, AbilityMsg) and owner is not None:
                 if world.use_ability(owner, msg.regs, msg.slot):
                     await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite
+            elif isinstance(msg, FormationMsg) and owner is not None:
+                world.set_formation(owner, msg.regs, msg.form)     # visible au snapshot suivant (bits de l'état)
             elif isinstance(msg, (MapMsg, ParamsMsg)) and owner is not None:
                 changed = (world.set_map(owner, msg.map) if isinstance(msg, MapMsg)
                            else world.set_params(owner, msg.values))

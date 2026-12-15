@@ -1,26 +1,19 @@
 // Géométrie des régiments et sélection : logique pure (testée dans test/controls.test.mjs).
 //
 // Un régiment est décrit par le centre de son PREMIER rang (cx, cy), son orientation `face` (radians, 0 = est,
-// y vers le bas comme à l'écran), sa largeur `files` (soldats par rang) ; les rangs suivants sont derrière.
+// y vers le bas comme à l'écran), sa largeur `files` (soldats par rang) et sa formation `form` (formations.js :
+// ligne, coin, colonne, carré) ; les rangs suivants sont derrière.
+import { middle, outline } from './formations.js';
 
-/** Les 4 coins de l'emprise au sol d'un régiment : [avant-gauche, avant-droit, arrière-droit, arrière-gauche]. */
-export function footprint({ cx, cy, face, files, alive }, spacing, margin = 8) {
-  const ranks = Math.max(1, Math.ceil(alive / Math.max(1, files)));
-  const fx = Math.cos(face);
-  const fy = Math.sin(face);
-  const rx = -fy;                       // axe de la ligne (droite du régiment)
-  const ry = fx;
-  const half = ((files - 1) / 2) * spacing + margin;
-  const front = margin;
-  const back = (ranks - 1) * spacing + margin;
-  const p = (a, b) => [cx + rx * a + fx * b, cy + ry * a + fy * b];
-  return [p(-half, front), p(half, front), p(half, -back), p(-half, -back)];
+/** Contour de l'emprise au sol d'un régiment. Ligne, colonne, carré : [avant-gauche, avant-droit, arrière-droit,
+ * arrière-gauche] ; coin : la pointe d'abord. */
+export function footprint(reg, spacing, margin = 8) {
+  return outline(reg, spacing, margin);
 }
 
 /** Centre de l'emprise (milieu entre le premier et le dernier rang). */
 export function center(reg, spacing) {
-  const c = footprint(reg, spacing, 0);
-  return [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2];
+  return middle(reg, spacing);
 }
 
 function inside(poly, x, y) {
