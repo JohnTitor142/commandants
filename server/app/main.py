@@ -54,10 +54,10 @@ SEND_TIMEOUT = 0.5
 
 def settings_from_env() -> Settings:
     # FACTIONS : faction de départ des 4 commandants (ceux de l'IA), séparées par des virgules
-    factions = tuple(f.strip() for f in os.environ.get("FACTIONS", "royaume,nains,royaume,nains").split(","))
+    factions = tuple(f.strip() for f in os.environ.get("FACTIONS", "royaume,nains,elfes,moderne").split(","))
     if len(factions) != OWNERS or any(f not in FACTIONS for f in factions):
         log.warning("FACTIONS invalide (%s) : 4 noms parmi %s attendus", factions, ", ".join(FACTIONS))
-        factions = ("royaume", "nains", "royaume", "nains")
+        factions = ("royaume", "nains", "elfes", "moderne")
     return Settings(monsters=int(os.environ.get("MONSTERS", 4000)), waves=int(os.environ.get("WAVES", 20)),
                     difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
                     lobby=os.environ.get("LOBBY", "1") != "0",   # LOBBY=0 : pas de salon avant les parties

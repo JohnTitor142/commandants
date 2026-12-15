@@ -12,6 +12,10 @@ obligatoire. On crédite quand même l'auteur.
 | OrcShaman, Yeti, ArcherGoblin, SlimeBlue, ArmouredRedDemon (Characters/Monsters, copiés le 12/12/2026 : chaman gobelin, troll briseur, cracheur, Mère-Gelée, Seigneur de guerre) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | PunyWorld (herbe, terre battue, forêt de pins ; copié le 13/12/2026, utilisé par `decor.js`) | 16x16 Puny World Tileset (100 Ko, un seul PNG) | Shade | https://opengameart.org/content/16x16-puny-world-tileset | CC0 |
 
+| Tank, TankAlt (char de l'armée moderne, 15/12/2026) | Création originale du projet (`tools/build_tank.py`) | — | — | CC0 (donnée au domaine public) |
+| ModernPistol, ModernSmg, ModernHmg, ModernGren (+ Alt) (infanterie moderne, 15/12/2026) | Création originale du projet (`tools/build_moderns.py`) | — | — | CC0 (donnée au domaine public) |
+| ElfSentinel, ElfBlade, ElfWatcher, ElfArcanist, ElfStagRider (+ Alt) (elfes, 15/12/2026) | Création originale du projet (`tools/build_elves.py`) | — | — | CC0 (donnée au domaine public) |
+
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et
 `src/decor.js`).

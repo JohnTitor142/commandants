@@ -15,35 +15,45 @@ export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
 // 12 héros (étape H2 : un régiment d'un seul homme par commandant)
 export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
   'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros', 'Chaman gobelin', 'Troll briseur', 'Cracheur',
-  'Mère-Gelée', 'Gelée mère', 'Seigneur de guerre'];
+  'Mère-Gelée', 'Gelée mère', 'Seigneur de guerre', 'Sentinelle', 'Garde-lame', 'Veilleur', 'Arcaniste',
+  'Chevaucheur de cerf', 'Pistolier', 'Mitrailleur léger', 'Mitrailleur lourd', 'Grenadier', 'Char'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
-  'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre'];
+  'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre', 'Sentinelles', 'Gardes-lames', 'Veilleurs', 'Arcanistes',
+  'Chevaucheurs de cerf', 'Pistoliers', 'Mitrailleurs légers', 'Mitrailleurs lourds', 'Grenadiers', 'Chars'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4,
-  1.5, 3.2, 1.5, 8, 1.6, 4.2];   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  1.5, 3.2, 1.5, 8, 1.6, 4.2,
+  1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6];   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Bestiaire (4c) : pas de sprite propre, on réutilise ceux des monstres existants (même images) avec une teinte et une
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
-// 19 et 20 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
-const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 4, 18: 19, 19: 13, 20: 14 };
+// 100 et 101 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
+// 19-28 = elfes et armée moderne : SPRITES PROVISOIRES (images existantes teintées) en attendant des visuels dédiés.
+const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 4, 18: 19, 100: 13, 101: 14,
+  19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25 };
+// Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18]);
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
-export const RANGED = new Set([2, 3, 11, 15]);
+export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28]);
+/** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
+export const GUNS = new Set([11, 24, 25, 26, 27, 28]);
+export const MAGES = new Set([3, 22]);
 /** Cracheur : tire une boule de bave verte. */
 export const SPITTER = 15;
 export const MAGE = 3;
 export const GUN = 11;
-export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteresse' };
+export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteresse', elfes: 'Elfes sylvains',
+  moderne: 'Armée moderne' };
 /** Point d'accroche vertical dans l'image (le personnage n'occupe pas le centre exact de sa case de 32 px). */
 export const ANCHOR_Y = 0.42;
 /** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). */
 export const DEATH = 4;
 
 const CELL = 32;
-const ATLAS_W = 768 * 2;
+const ATLAS_W = 768 * 4;     // 4 grandes planches par ligne : l'atlas reste sous 4 096 px de haut
 let base = [];   // base[kind][owner] = index de la première image de la feuille de ce type (et de ce commandant)
 
 // Puny Characters (Shade, CC0) : 24 colonnes x 8 lignes. Lignes = directions, en partant de « bas » puis dans le
@@ -126,8 +136,35 @@ const KINDS = [
   { src: 'SlimeBlue', cols: 6, rows: 4, cell: 16, dirs: 1, death: [0, 0, 0],       // KINDS[18] : Mère-Gelée
     frames(dir, anim) { return range(0, 5).map((c) => [anim === 2 ? 1 : 0, c]); } },
   mw('ArmouredRedDemon', null, 6, 8, 5, 4),                                          // KINDS[19] : Seigneur de guerre
+  // Elfes et armée moderne (15/12/2026) : les planches existantes, REPEINTES (voir PAINTS) ; KINDS[20..25], pointés par
+  // ALIAS. La bande d'équipe (pixels qui diffèrent entre les deux couleurs du pack) n'est pas repeinte : elle prend la
+  // couleur du commandant comme pour les autres soldats.
+  mw('ElfSentinel', 'ElfSentinelAlt', 5, 8, 5, 4),                                           // KINDS[20] : Sentinelles (tools/build_elves.py)
+  mw('ElfBlade', 'ElfBladeAlt', 5, 8, 5, 4),                                                 // KINDS[21] : Gardes-lames
+  mw('ElfArcanist', 'ElfArcanistAlt', 5, 8, 5, 4),                                           // KINDS[22] : Arcanistes
+  { src: 'ElfStagRider', alt: 'ElfStagRiderAlt', cols: 4, rows: 12, dirs: 4, fall: true,       // KINDS[23] : chevaucheurs de cerf
+    frames(dir, anim) {
+      const b = KNIGHT_BLOCK[dir] * 3;
+      if (anim === DEATH) return [[b, 0]];
+      return range(0, 3).map((c) => [b + (anim === 2 ? 2 : anim === 0 ? 0 : 1), c]);
+    } },
+  mw('ModernPistol', 'ModernPistolAlt', 5, 8, 5, 4),                                         // KINDS[24] : pistolier (tools/build_moderns.py)
+  mw('Tank', 'TankAlt', 4, 8, 2, 2),                                                         // KINDS[25] : char (tools/build_tank.py)
+  mw('ModernSmg', 'ModernSmgAlt', 5, 8, 5, 4),                                               // KINDS[26] : mitrailleur léger
+  mw('ModernHmg', 'ModernHmgAlt', 5, 8, 5, 4),                                               // KINDS[27] : mitrailleur lourd
+  mw('ModernGren', 'ModernGrenAlt', 5, 8, 5, 4),                                             // KINDS[28] : grenadier
+  mw('ElfWatcher', 'ElfWatcherAlt', 5, 8, 5, 4),                                             // KINDS[29] : Veilleurs
 ];
-const HERO_SPRITES = { taiko: 19, gambler: 20 };
+
+/** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
+ * `from` = plage de teintes (0-1) remplacée par `to` ; `gray` = pixels sans couleur (acier, blanc) éclaircis de `lift`. */
+const PAINTS = {
+  elf: { from: [0.2, 0.85], to: 0.4, sat: 0.75, light: 0.1, lift: 0.08,           // vert pâle, argent : sylvains
+    team: { sat: 0.5, light: 0.17 } },                                           // couleur du commandant en pastel
+  khaki: { from: [0.0, 1.0], to: 0.17, sat: 0.45, light: -0.03, lift: -0.04, keepSkin: true,
+    team: { sat: 0.4, light: -0.14 } },                                           // kaki / olive : armée moderne, couleur sourde
+};
+const HERO_SPRITES = { taiko: 100, gambler: 101 };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
@@ -184,7 +221,7 @@ function hslToRgb(h, s, l) {
 }
 
 /** Repeint en couleur `hex` les pixels de `a` qui diffèrent de `b` (la teinte d'équipe du pack). */
-export function recolor(a, b, hex) {
+export function recolor(a, b, hex, tune = null) {
   const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
   const [h, s] = hexToHsl(hex);
   const d = out.data;
@@ -195,8 +232,9 @@ export function recolor(a, b, hex) {
     const max = Math.max(d[i], d[i + 1], d[i + 2]) / 255;
     const min = Math.min(d[i], d[i + 1], d[i + 2]) / 255;
     // luminosité d'origine, un peu relevée : les teintes du pack sont sombres et les couleurs doivent se lire
-    const l = Math.min(0.85, ((max + min) / 2) * 1.15 + 0.05);
-    const [r, g, bl] = hslToRgb(h, Math.max(s, 0.6), l);
+    let l = Math.min(0.85, ((max + min) / 2) * 1.15 + 0.05);
+    if (tune) l = Math.min(0.92, Math.max(0.08, l + tune.light));
+    const [r, g, bl] = hslToRgb(h, tune ? tune.sat : Math.max(s, 0.6), l);
     d[i] = r;
     d[i + 1] = g;
     d[i + 2] = bl;
@@ -217,6 +255,30 @@ export function tintMask(a, which = 'blue') {
   const hit = TINT_TEST[which];
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] && hit(d[i], d[i + 1], d[i + 2])) d[i] = d[i + 1] = d[i + 2] = 0;
+  }
+  return out;
+}
+
+/** Repeint les pixels de `a` selon PAINTS[name], sauf ceux de la bande d'équipe (qui diffèrent de `b`). */
+export function repaint(a, b, name) {
+  const P = PAINTS[name];
+  const out = new ImageData(new Uint8ClampedArray(a.data), a.width, a.height);
+  const d = out.data;
+  const o = b ? b.data : null;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    if (o && (d[i] !== o[i] || d[i + 1] !== o[i + 1] || d[i + 2] !== o[i + 2])) continue;   // bande d'équipe
+    const hex = '#' + ((1 << 24) + (d[i] << 16) + (d[i + 1] << 8) + d[i + 2]).toString(16).slice(1);
+    let [h, s, l] = hexToHsl(hex);
+    if (s < 0.12) {
+      l = Math.min(0.95, Math.max(0.02, l + P.lift));            // acier, blanc, noir : un peu plus clair / sombre
+    } else if (P.keepSkin && h > 0.02 && h < 0.13 && l > 0.45) {
+      continue;                                                  // peau : intacte (armée moderne)
+    } else if (h >= P.from[0] && h <= P.from[1]) {
+      h = P.to; s *= P.sat; l = Math.min(0.9, Math.max(0.05, l + P.light));
+    } else continue;
+    const [r, g, bl] = hslToRgb(h, s, l);
+    d[i] = r; d[i + 1] = g; d[i + 2] = bl;
   }
   return out;
 }
@@ -245,23 +307,24 @@ export async function buildAtlas() {
   const imgs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await loadImage(n)])));
 
   // Une « feuille » = une planche, recolorée pour un commandant (soldats : 4 feuilles) ou telle quelle (monstres).
-  // Rangement : cases de 768 x 256 sur 2 colonnes, puis les petites planches sur une dernière bande.
+  // Rangement : cases de 768 x 256 sur 4 colonnes, puis les petites planches sur une dernière bande.
   const sheets = [];
   KINDS.forEach((k, kind) => {
     const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
     if (k.alt || k.tint) {
-      const a = pixels(imgs[k.src]);
+      let a = pixels(imgs[k.src]);
       const b = k.alt ? pixels(imgs[k.alt]) : tintMask(a, k.tint);
+      if (k.paint) a = repaint(a, b, k.paint);
       for (let owner = 0; owner < 4; owner++) {
-        sheets.push({ kind, owner, k, data: fit(recolor(a, b, OWNER_COLORS[owner])) });
+        sheets.push({ kind, owner, k, data: fit(recolor(a, b, OWNER_COLORS[owner], k.paint ? PAINTS[k.paint].team : null)) });
       }
     } else if (k.cell === 16) sheets.push({ kind, owner: 0, k, data: fit(pixels(imgs[k.src])) });
     else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
   });
   const big = sheets.filter((s) => s.k.cols === 24);
   const small = sheets.filter((s) => s.k.cols !== 24);
-  const bigRows = Math.ceil(big.length / 2);
-  big.forEach((s, i) => { s.x = (i & 1) * 768; s.y = (i >> 1) * 256; });
+  const bigRows = Math.ceil(big.length / 4);
+  big.forEach((s, i) => { s.x = (i % 4) * 768; s.y = Math.floor(i / 4) * 256; });
   // Petites planches rangées en étagères sous les grandes (on passe à l'étagère suivante quand la ligne est pleine)
   let sx = 0;
   let sy = bigRows * 256;

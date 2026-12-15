@@ -48,6 +48,7 @@ class UnitDef:
     boss: bool = False         # boss : barre de vie publique, jamais soigné
     splits_into: str = ""      # monstres : à sa mort, se divise en `split_count` monstres de ce type
     split_count: int = 0
+    zone: bool = False         # troupe : ses tirs frappent aussi les monstres de la case de la cible (x SPLASH)
     size: int = STD_SIZE       # soldats dans un régiment complet : une troupe d'élite en compte moins. PV et dégâts
                                # de chaque soldat sont multipliés par STD_SIZE / size (le régiment garde sa force)
 
@@ -57,22 +58,23 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("sword", "Épéistes", "melee", 70.0, 100.0, 14.0, 22.0, cost=200.0),
     UnitDef("spear", "Lanciers", "melee", 65.0, 110.0, 11.0, 30.0, cost=200.0,
             bonus={"orc": 1.5}),                       # les lanciers tiennent les gros monstres à distance
-    UnitDef("archer", "Archers", "ranged", 70.0, 60.0, 7.0, 180.0, cost=250.0, shot_period=1.2),
-    UnitDef("mage", "Mages", "ranged", 60.0, 50.0, 5.0, 150.0, cost=300.0, shot_period=1.5,
-            size=15),   # zone : SPLASH
+    UnitDef("archer", "Archers", "ranged", 70.0, 60.0, 5.25, 200.0, cost=250.0, shot_period=1.2,
+            size=30),                                  # fiche du 15/12 : 30 archers de 80 PV, portée 200
+    UnitDef("mage", "Mages", "ranged", 60.0, 50.0, 5.0, 180.0, cost=300.0, shot_period=1.5,
+            size=15, zone=True),   # zone : SPLASH
     # 4-7 : monstres (numéros inchangés depuis la v1 : protocole)
     UnitDef("rat", "Rat", "monster", 95.0, 18.0, 4.0, 18.0, gold=1.0, base_dmg=1.0),           # nombreux, fragiles
     UnitDef("goblin", "Gobelin", "monster", 75.0, 45.0, 7.0, 20.0, gold=2.0, base_dmg=2.0),
     UnitDef("orc", "Orc", "monster", 55.0, 180.0, 16.0, 26.0, gold=5.0, base_dmg=5.0),          # costaud
     UnitDef("bat", "Chauve-souris", "monster", 90.0, 30.0, 5.0, 18.0, fly=True, gold=2.0, base_dmg=2.0),
     # 8 : Royaume (étape 4a) ; 9-11 : Nains
-    UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 24.0, cost=350.0,
+    UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 58.0, cost=350.0,
             charge=5.0, size=15),                      # rapide, charge dévastatrice, moyen ensuite
     UnitDef("warden", "Gardiens au pavois", "tank", 45.0, 230.0, 7.0, 24.0, cost=250.0,
             morale_taken=0.5, size=30),                # très lent, moral solide
-    UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 22.0, cost=250.0,
+    UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 55.0, cost=250.0,
             bonus={"orc": 1.3}),                       # hache à deux mains : gros dégâts, peu de défense
-    UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 210.0, cost=300.0, shot_period=2.2,
+    UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 450.0, cost=300.0, shot_period=2.2,
             bonus={"orc": 2.0}, size=30),              # longue portée, tir lent, une balle traverse le cuir d'un orc
     # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
     # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
@@ -90,6 +92,23 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("jelly", "Gelée mère", "monster", 70.0, 140.0, 9.0, 22.0, gold=3.0, base_dmg=3.0),
     UnitDef("warlord", "Seigneur de guerre", "monster", 40.0, 9000.0, 70.0, 34.0, gold=100.0, base_dmg=50.0,
             splash=60.0, morale_hit=4.0, boss=True),   # boss : gros dégâts, terrorise les régiments
+    # 19-23 : ELFES (15/12/2026, fiche des unités) : petits régiments, forts et distants. Les stats sont celles de la
+    # fiche, par soldat ; on stocke hp et dps x size / 40 (le moteur les remultiplie par 40 / size).
+    UnitDef("sentinel", "Sentinelles", "ranged", 75.0, 55.0, 11.0, 260.0, cost=400.0, shot_period=1.6,
+            bonus={"bat": 1.5}, size=20),              # archers longs, redoutables contre les volants
+    UnitDef("blade", "Gardes-lames", "melee", 95.0, 95.0, 13.0, 24.0, cost=350.0, size=20),   # duellistes rapides
+    UnitDef("watcher", "Veilleurs", "ranged", 80.0, 56.25, 6.75, 200.0, cost=380.0, shot_period=1.2, size=15),
+    UnitDef("arcanist", "Arcanistes", "ranged", 62.0, 47.5, 5.25, 180.0, cost=450.0, shot_period=1.8, size=10,
+            zone=True),                                # mages de zone
+    UnitDef("stag", "Chevaucheurs de cerf", "melee", 125.0, 87.0, 9.0, 24.0, cost=400.0, charge=6.0, size=12),
+    # 24-28 : ARMÉE MODERNE : armes à feu, mitraille, blindé
+    UnitDef("pistol", "Pistoliers", "ranged", 75.0, 63.75, 9.0, 120.0, cost=250.0, shot_period=0.8, size=30),
+    UnitDef("smg", "Mitrailleurs légers", "ranged", 72.0, 67.5, 15.0, 110.0, cost=320.0, shot_period=0.3, size=30),
+    UnitDef("hmg", "Mitrailleurs lourds", "ranged", 40.0, 75.0, 20.625, 240.0, cost=450.0, shot_period=0.2, size=15),
+    UnitDef("grenadier", "Grenadiers", "ranged", 60.0, 48.75, 9.375, 170.0, cost=380.0, shot_period=1.8, size=15,
+            zone=True),
+    UnitDef("tank", "Chars", "ranged", 50.0, 150.0, 7.0, 240.0, cost=700.0, shot_period=1.5, morale_taken=0.4,
+            bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
 )
 
 NK = len(UNITS)
@@ -130,6 +149,7 @@ def _power(u: UnitDef) -> float:
 
 KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u in UNITS],
                       dtype=np.float64)
+ZONE = np.array([u.zone for u in UNITS])      # troupes dont les tirs font des dégâts de zone
 IS_MONSTER = np.array([u.role == "monster" for u in UNITS])
 
 

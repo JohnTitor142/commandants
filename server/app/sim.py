@@ -57,6 +57,7 @@ from .content.units import (
     SPLIT_KIND,
     TROOP_SPEED_MULT,
     XP_BY_KIND,
+    ZONE,
     tuned_stats,
 )
 from .hero import Hero
@@ -82,6 +83,8 @@ DEPOSITS = list(CLASSIC.deposits)
 # (statistiques, prix, or, contres…) sont dans content/units.py ; les numéros des monstres ne bougent pas (protocole) :
 # les nouvelles troupes s'ajoutent à la fin.
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
+# Elfes (19-23) et armée moderne (24-28), à la suite du bestiaire (content/units.py)
+SENTINEL, BLADE, WATCHER, ARCANIST, STAG, PISTOL, SMG, HMG, GRENADIER, TANK = range(19, 29)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
@@ -123,6 +126,12 @@ FACTIONS = {
                 "reserve": (SPEAR, ARCHER), "guard": ARCHER},
     "nains": {"roster": (WARDEN, AXE, GUN), "start": (WARDEN, AXE, AXE, WARDEN, GUN, GUN),
               "reserve": (WARDEN, GUN), "guard": GUN},
+    "elfes": {"roster": (SENTINEL, BLADE, WATCHER, ARCANIST, STAG),
+              "start": (BLADE, BLADE, STAG, SENTINEL, WATCHER, ARCANIST),
+              "reserve": (BLADE, SENTINEL), "guard": SENTINEL},
+    "moderne": {"roster": (PISTOL, SMG, HMG, GRENADIER, TANK),
+                "start": (TANK, SMG, PISTOL, PISTOL, HMG, GRENADIER),
+                "reserve": (TANK, HMG), "guard": HMG},
 }
 ROSTER_MAX = 5
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
@@ -468,25 +477,27 @@ def _line_clear(grid: np.ndarray, x0: float, y0: float, x1: float, y1: float) ->
     return bool((grid[i, j] > 0).all())
 
 
-def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H) -> np.ndarray:
+def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, rings: int = 1) -> np.ndarray:
     """Pour chaque unité de `src`, une unité de `tgt` à portée ou -1.
 
-    Grille « case -> une unité de cette case » (la dernière écrite), puis 9 lectures (la case et ses 8 voisines) :
-    on garde la plus proche. Approximation assumée (une seule candidate par case) mais tout est vectorisé.
+    Grille « case -> une unité de cette case » (la dernière écrite), puis lecture de la case et de ses voisines à
+    `rings` cases (9 lectures pour 1, 81 pour 4) : on garde la plus proche. Approximation assumée (une seule candidate
+    par case) mais tout est vectorisé. `rings` doit couvrir la portée : rings x cell >= reach.
     """
     out = np.full(len(src), -1, dtype=np.int64)
     if len(src) == 0 or len(tgt) == 0:
         return out
-    cols, rows = int(w // cell) + 3, int(h // cell) + 3
+    cols, rows = int(w // cell) + 1 + 2 * rings, int(h // cell) + 1 + 2 * rings
     table = np.full(cols * rows, -1, dtype=np.int64)
-    table[((x[tgt] // cell).astype(np.int64) + 1) * rows + (y[tgt] // cell).astype(np.int64) + 1] = tgt
+    table[((x[tgt] // cell).astype(np.int64) + rings) * rows + (y[tgt] // cell).astype(np.int64) + rings] = tgt
     sx, sy = x[src], y[src]
-    cx = (sx // cell).astype(np.int64) + 1
-    cy = (sy // cell).astype(np.int64) + 1
+    cx = (sx // cell).astype(np.int64) + rings
+    cy = (sy // cell).astype(np.int64) + rings
     best = np.full(len(src), np.inf)
     r2 = reach * reach
-    for ox, oy in NEIGH:
-        cand = table[(cx + ox) * rows + cy + oy]          # marge d'une case : jamais hors table
+    near = NEIGH if rings == 1 else [(i, j) for i in range(-rings, rings + 1) for j in range(-rings, rings + 1)]
+    for ox, oy in near:
+        cand = table[(cx + ox) * rows + cy + oy]          # marge de `rings` cases : jamais hors table
         c = np.maximum(cand, 0)
         d2 = (x[c] - sx) ** 2 + (y[c] - sy) ** 2
         better = (cand >= 0) & (d2 < best) & (d2 <= r2)
@@ -1566,7 +1577,12 @@ class World:
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
         s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
-        s_target[ranged] = _nearest_in_reach(x, y, ranged, self.ks[kind[ranged], REACH], mons, 128, self.w, self.h)
+        rr = self.ks[kind[ranged], REACH]
+        need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
+        for rings in np.unique(need):
+            grp = ranged[need == rings]
+            s_target[grp] = _nearest_in_reach(x, y, grp, self.ks[kind[grp], REACH], mons, 128, self.w, self.h,
+                                              int(rings))
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
@@ -1591,14 +1607,14 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk]      # u_atk : attaque d'un héros
         np.add.at(dmg, s_target[atk], self.ks[kind[atk], DPS] * boost * dt)
         self._visible_shots(atk, s_target, dt)
-        mag = atk[kind[atk] == MAGE]
+        mag = atk[ZONE[kind[atk]]]
         if len(mag) and len(mons):
             # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
             rows = self.h // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
             t = s_target[mag]
             cell = (x[t] // SPLASH_CELL).astype(np.int64) * rows + (y[t] // SPLASH_CELL).astype(np.int64)
-            zone = (np.bincount(cell, minlength=(self.w // SPLASH_CELL + 1) * rows)
-                    * (self.ks[MAGE, DPS] * SPLASH * dt))
+            zone = np.bincount(cell, weights=self.ks[kind[mag], DPS] * (SPLASH * dt),
+                               minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)

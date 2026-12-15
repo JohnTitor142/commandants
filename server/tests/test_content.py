@@ -18,17 +18,18 @@ def test_kind_numbers_are_frozen():
     assert picked == ["sword", "rat", "bat", "knight", "gun"]
     assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT, sim.SHAMAN, sim.TROLL, sim.SPITTER,
                                    sim.MOTHER, sim.JELLY, sim.WARLORD)
-    assert ids[12:] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
+    assert ids[12:19] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
+    assert ids[19:] == ["sentinel", "blade", "watcher", "arcanist", "stag", "pistol", "smg", "hmg", "grenadier", "tank"]
 
 
 def test_tables_match_the_values_before_the_refactor():
     """H0 ne change aucun comportement : les tableaux reconstruits valent les anciennes constantes de sim.py.
     (Les 12 premiers types ; le héros, ajouté en H2, est vérifié à part.)"""
     base = np.array([
-        [70.0, 100.0, 14.0, 22.0, 0], [65.0, 110.0, 11.0, 30.0, 0], [70.0, 60.0, 7.0, 180.0, 0],
-        [60.0, 50.0, 5.0, 150.0, 0], [95.0, 18.0, 4.0, 18.0, 0], [75.0, 45.0, 7.0, 20.0, 0],
-        [55.0, 180.0, 16.0, 26.0, 0], [90.0, 30.0, 5.0, 18.0, 1], [115.0, 130.0, 10.0, 24.0, 0],
-        [45.0, 230.0, 7.0, 24.0, 0], [62.0, 95.0, 22.0, 22.0, 0], [55.0, 70.0, 10.0, 210.0, 0]])
+        [70.0, 100.0, 14.0, 22.0, 0], [65.0, 110.0, 11.0, 30.0, 0], [70.0, 60.0, 5.25, 200.0, 0],
+        [60.0, 50.0, 5.0, 180.0, 0], [95.0, 18.0, 4.0, 18.0, 0], [75.0, 45.0, 7.0, 20.0, 0],
+        [55.0, 180.0, 16.0, 26.0, 0], [90.0, 30.0, 5.0, 18.0, 1], [115.0, 130.0, 10.0, 58.0, 0],
+        [45.0, 230.0, 7.0, 24.0, 0], [62.0, 95.0, 22.0, 55.0, 0], [55.0, 70.0, 10.0, 450.0, 0]])
     # Effectifs variables (17/12) : un soldat d'une troupe d'élite (régiment de moins de 40) a plus de PV et de
     # dégâts, dans la proportion 40 / effectif : le régiment garde la même force
     power = 40.0 / sim.KIND_SIZE[:12]
@@ -39,7 +40,7 @@ def test_tables_match_the_values_before_the_refactor():
     base[:, 1] *= np.where(mon, units.MONSTER_HP_MULT, 1.0)
     base[:, 2] *= np.where(mon, units.MONSTER_DPS_MULT, 1.0)
     assert np.allclose(sim.KIND_STATS[:12], base)
-    assert sim.KIND_SIZE[:12].tolist() == [40, 40, 40, 15, 40, 40, 40, 40, 15, 30, 40, 30]
+    assert sim.KIND_SIZE[:12].tolist() == [40, 40, 30, 15, 40, 40, 40, 40, 15, 30, 40, 30]
     assert sim.REG_COST.tolist()[:12] == [200, 200, 250, 300, 0, 0, 0, 0, 350, 250, 250, 300]
     assert sim.GOLD_BY_KIND.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
     assert sim.BASE_DMG.tolist()[:12] == [0, 0, 0, 0, 1, 2, 5, 2, 0, 0, 0, 0]
@@ -48,13 +49,14 @@ def test_tables_match_the_values_before_the_refactor():
     assert sim.MORALE_TAKEN.tolist()[:12] == [1.0] * 9 + [0.5, 1.0, 1.0]
     bonus = np.ones((sim.NK, sim.NK))
     bonus[sim.SPEAR, sim.ORC], bonus[sim.GUN, sim.ORC], bonus[sim.AXE, sim.ORC] = 1.5, 2.0, 1.3
+    bonus[sim.SENTINEL, sim.BAT], bonus[sim.TANK, sim.ORC] = 1.5, 1.5            # elfes et armée moderne (15/12)
     assert np.array_equal(sim.BONUS, bonus)
 
 
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
     assert units.HERO_KIND == sim.HERO == 12
-    assert sim.NK == 19                     # puis le bestiaire (4c)
+    assert sim.NK == 29                     # puis le bestiaire (4c), les elfes et l'armée moderne
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0

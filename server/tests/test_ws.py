@@ -189,7 +189,7 @@ def test_join_with_a_faction_then_switch_faction():
         assert _next_json(ws, "players")["factions"][owner] == "nains"
         world.gold[owner] = 1000
         ws.send_json({"t": "recruit", "kind": 0})                          # épéistes : pas chez les nains
-        ws.send_json({"t": "faction", "faction": "elfes"})                 # faction inconnue : ignoré
+        ws.send_json({"t": "faction", "faction": "gobelins"})               # faction inconnue : ignoré
         ws.send_json({"t": "faction", "faction": "royaume"})
         players = _next_json(ws, "players")
         assert players["factions"][owner] == "royaume"

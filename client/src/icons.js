@@ -19,6 +19,27 @@ const DRUM = [
 ];
 const SWAP = (rows, from, to) => rows.map((row) => row.replaceAll(from, to));
 
+const ICONS_VOLLEY = [
+  '............', '............', 'rrnnnnnnnws.', '............', '............', '..rrnnnnnnws',
+  '............', '............', 'rrnnnnnnnws.', '............', '............', '............',
+];
+const ICONS_OVERLOAD = [
+  '............', '.....pp.....', '.....pp.....', '..p.pwwp.p..', '...pwwwwp...', '.pppwwwwppp.',
+  '.pppwwwwppp.', '...pwwwwp...', '..p.pwwp.p..', '.....pp.....', '.....pp.....', '............',
+];
+const ICONS_GALLOP = [
+  '.yy......yy.', '.yy......yy.', '.ys......sy.', '.ys......sy.', '.yy......yy.', '.yy......yy.',
+  '.yyy....yyy.', '..yyy..yyy..', '..yyyyyyyy..', '...yyyyyy...', '............', '............',
+];
+const ICONS_FURY = [
+  '.....r......', '.....rr.....', '....rrr.r...', '...rrrrrr...', '..rrroorrr..', '..rroooorr..',
+  '.rrooyyoorr.', '.rrooyyoorr.', '.rrooyyoorr.', '..rroyyorr..', '..rroooorr..', '...rrrrrr...',
+];
+const ICONS_FIRE = [
+  '....rrrr....', '..rr....rr..', '.r...rr...r.', '.r...rr...r.', 'r..........r', 'r.rrrwwrrr.r',
+  'r.rrrwwrrr.r', 'r..........r', '.r...rr...r.', '.r...rr...r.', '..rr....rr..', '....rrrr....',
+];
+
 export const ICONS = {
   // --- compétences de troupe (content/abilities.py)
   bulwark: SHIELD,
@@ -51,6 +72,17 @@ export const ICONS = {
     '..nrrrrrrr..', '..nrrrwwrrr.', '..nrrwwwwrr.', '..nrrrwwrrr.', '..nrrrrrrr..', '..nrrrrr....',
     '..n.........', '..n.........', '..n.........', '..n.........', '..n.........', '.nnnnnn.....',
   ],
+  // --- elfes et armée moderne (15/12) : premiers jets, réemploient les images ci-dessus avec d'autres couleurs
+  precision: SWAP(ICONS_VOLLEY, 'r', 'g'),
+  blade_dance: SWAP(ICONS_FURY, 'r', 'c'),
+  rain: SWAP(ICONS_VOLLEY, 'r', 'b'),
+  nova: SWAP(ICONS_OVERLOAD, 'p', 'c'),
+  ghost_charge: SWAP(ICONS_GALLOP, 'y', 'g'),
+  run_and_gun: SWAP(ICONS_GALLOP, 'y', 's'),
+  burst: SWAP(ICONS_FIRE, 'r', 'y'),
+  emplace: SWAP(SHIELD, 'b', 's'),
+  barrage: SWAP(ICONS_FIRE, 'r', 'o'),
+  armor: SWAP(SHIELD, 'b', 'g'),
   // --- sorts de héros (content/spells.py et content/heroes/)
   whirl: [
     '...yyyyyy...', '..yy....yy..', '.yy......yy.', '.y........y.', '.y........y.', '.y...ww...y.',
@@ -95,6 +127,8 @@ export const ICONS = {
 export const TINTS = {
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e', fury: '#7f1d1d', massed_fire: '#7f1d1d', close_ranks: '#14532d',
+  precision: '#14532d', blade_dance: '#155e75', rain: '#1e3a8a', nova: '#155e75', ghost_charge: '#14532d',
+  run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',

@@ -4,7 +4,8 @@ import { ICONS, PALETTE, SIZE, iconUrl, tintOf } from '../src/icons.js';
 
 const IDS = ['bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 'fury', 'massed_fire', 'close_ranks',
   'whirl', 'rally', 'leap', 'smite', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
-  'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate'];
+  'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate',
+  'precision', 'blade_dance', 'rain', 'nova', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor'];
 
 test('chaque compétence et chaque sort a une icône 12 x 12 aux couleurs connues', () => {
   for (const id of IDS) {

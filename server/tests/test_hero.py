@@ -396,7 +396,8 @@ def test_a_level_10_hero_takes_less_and_deals_more_than_a_level_1_hero():
     taken10, dealt10 = fight(10)
     assert taken10 < taken1 * 0.9                                # armure 10 -> 23,5
     assert dealt10 > dealt1 * 1.6                                # 30 -> 52,5 dps
-    assert taken1 == pytest.approx(6 * KIND_STATS[ORC, DPS] * 2 * 100 / 110 - 2 * 2.0, rel=0.05)
+    # (marge de 10 % : la phase du balancement des monstres dépend de leur numéro d'unité)
+    assert taken1 == pytest.approx(6 * KIND_STATS[ORC, DPS] * 2 * 100 / 110 - 2 * 2.0, rel=0.1)
 
 
 def test_hero_stats_reach_the_simulation_arrays_and_others_stay_at_1():

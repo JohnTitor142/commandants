@@ -44,6 +44,28 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                          cooldown=40, duration=8, atk=1.6, taken=1.3), CLOSE_RANKS),
     "gun": (TroopAbility("massed_fire", "Tir groupé", "4 s : dégâts x 2.",
                          cooldown=35, duration=4, atk=2.0), CLOSE_RANKS),
+    # Elfes et armée moderne (15/12/2026) : premiers jets, tous des effets temporaires sur le régiment (les actifs à
+    # mécanique nouvelle, comme un tir ciblé ou une zone au sol, viendront avec la description de l'utilisateur)
+    "sentinel": (TroopAbility("precision", "Tir de précision", "5 s : dégâts x3.",
+                              cooldown=35, duration=5, atk=3.0), CLOSE_RANKS),
+    "blade": (TroopAbility("blade_dance", "Danse des lames", "6 s : vitesse x1,5, dégâts x1,4.",
+                           cooldown=35, duration=6, atk=1.4, speed=1.5), CLOSE_RANKS),
+    "watcher": (TroopAbility("rain", "Pluie de flèches", "5 s : cadence de tir doublée.",
+                             cooldown=30, duration=5, atk=2.0), CLOSE_RANKS),
+    "arcanist": (TroopAbility("nova", "Nova", "5 s : dégâts x2,5.",
+                              cooldown=45, duration=5, atk=2.5), CLOSE_RANKS),
+    "stag": (TroopAbility("ghost_charge", "Charge fantôme", "5 s : vitesse x1,6, dégâts x1,5.",
+                          cooldown=35, duration=5, atk=1.5, speed=1.6), CLOSE_RANKS),
+    "pistol": (TroopAbility("run_and_gun", "Tir en mouvement", "6 s : dégâts x1,5.",
+                            cooldown=30, duration=6, atk=1.5), CLOSE_RANKS),
+    "smg": (TroopAbility("burst", "Rafale", "4 s : dégâts x2.",
+                         cooldown=30, duration=4, atk=2.0), CLOSE_RANKS),
+    "hmg": (TroopAbility("emplace", "Mise en batterie", "10 s : dégâts x2,5, mais vitesse x0,1.",
+                         cooldown=45, duration=10, atk=2.5, speed=0.1), CLOSE_RANKS),
+    "grenadier": (TroopAbility("barrage", "Barrage", "5 s : dégâts x2.",
+                               cooldown=35, duration=5, atk=2.0), CLOSE_RANKS),
+    "tank": (TroopAbility("armor", "Blindage renforcé", "8 s : dégâts reçus x0,4.",
+                          cooldown=40, duration=8, taken=0.4), CLOSE_RANKS),
 }
 
 

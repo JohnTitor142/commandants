@@ -112,6 +112,14 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   *_SPEED_MULT, AI_GOLD_MULT, AI_HP_MULT) ne sont plus que les valeurs par défaut. Banc (1 graine, IA seule) : l'or seul ne change
   rien (défaite vague 4 jusqu'à x5, l'or s'accumule : plafond de 10 régiments) ; monstres 1,5 / 1,2 -> vague 12 ; PV IA x3 -> vague 12
   mais x4 -> défaite vague 8 (bruit ?). Équilibre à régler en jouant. Vérifié dans le navigateur : volet, réglage rapide, relance.
+- ELFES ET ARMÉE MODERNE (15/12/2026) : types 19-23 (Sentinelles, Gardes-lames, Veilleurs, Arcanistes, Chevaucheurs de cerf) et 24-28
+  (Pistoliers, Mitrailleurs légers / lourds, Grenadiers, Chars), factions `elfes` et `moderne` (`sim.FACTIONS`) ; stats issues de la fiche
+  (artefact « Fiche des unités », docs/UNITES.md) : `UnitDef.zone` = dégâts de zone des tirs (mage, arcaniste, grenadier). Portées > 128 px :
+  `_nearest_in_reach(..., rings)` lit plus de cases (la portée des arquebusiers est 450). Actifs : premiers jets (`content/abilities.py`),
+  mécaniques nouvelles (tir ciblé, zone au sol, soin) à venir. Sprites : planches existantes REPEINTES (`PAINTS`, `repaint` dans atlas.js :
+  elfes = tons pastel + vert pâle, moderne = kaki ; la bande d'équipe est exclue) + char dessiné par `tools/build_tank.py`. Atlas
+  3 072 x ~3 500 px (4 grandes planches par ligne). Types client 100 / 101 = sprites des héros Taiko / Gambler (ils étaient 19 / 20).
+  Sprites volontairement en pixel art uniquement (pas de packs vectoriels). Aspect en jeu PAS vérifié.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

@@ -17,8 +17,8 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUN, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
-  KIND_SCALE, KIND_TINT, MAGE, OWNER_COLORS, RANGED, SPITTER,
+  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
+  KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
@@ -599,6 +599,8 @@ function updateMenu() {
 const FACTION_HINT = {
   royaume: 'Ligne solide, archers, mages et cavalerie de charge',
   nains: 'Lents et très solides ; arquebuses qui percent les orcs',
+  elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
+  moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
 };
 function buildFactions() {
   const el = document.getElementById('factions');
@@ -1358,11 +1360,11 @@ function updateShots(t, alpha) {
   for (const sh of state.shots) {
     const id = sh.id;
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
-    if (inView(sh.x, sh.y, v)) { const m = kind[id] === MAGE ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
+    if (inView(sh.x, sh.y, v)) { const m = MAGES.has(kind[id]) ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
-    const mage = kind[id] === MAGE;
-    const gun = kind[id] === GUN;
+    const mage = MAGES.has(kind[id]);
+    const gun = GUNS.has(kind[id]);
     const spit = kind[id] === SPITTER;
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
     // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
