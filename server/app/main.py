@@ -34,6 +34,7 @@ from .models import (
     LeaveMsg,
     LineMsg,
     MapMsg,
+    ParamsMsg,
     PromptAnswerMsg,
     RecruitMsg,
     ReinforceMsg,
@@ -237,8 +238,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, AbilityMsg) and owner is not None:
                 if world.use_ability(owner, msg.regs, msg.slot):
                     await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite
-            elif isinstance(msg, MapMsg) and owner is not None:
-                if world.set_map(owner, msg.map):              # nouvelle carte : tout le monde recharge le décor
+            elif isinstance(msg, (MapMsg, ParamsMsg)) and owner is not None:
+                changed = (world.set_map(owner, msg.map) if isinstance(msg, MapMsg)
+                           else world.set_params(owner, msg.values))
+                if changed:                                    # nouvelle partie : tout le monde recharge le décor
                     hello, game = dumps(world.static_info()), dumps(world.game_state())
                     need_key.update(connections)
                     await asyncio.gather(*[_send_text(c, t) for c in list(connections) for t in (hello, game)])

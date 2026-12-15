@@ -103,6 +103,15 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   CHARGE (13/12, `CAP` 4 096 -> 8 192, `MONSTERS` 2 000 -> 4 000 en ligne ; `Settings` reste à 2 000 pour les tests) : banc horde sans fin, PC
   calme : 4 000 monstres = 4 557 unités, 11 ms/pas (p95 18), 100 Ko/s compressé par client ; 6 000 = 6 155 unités, 13 ms (p95 20), 135 Ko/s.
   Affichage navigateur au-delà de 2 900 unités non mesuré.
+- PARAMÈTRES DE PARTIE (15/12/2026) : réglés au salon (volet « Paramètres de partie » sous le choix de carte, `client/src/params.js`,
+  réglages rapides Détendu / Normal / Difficile) ; message `{"t":"params","values":{…}}` -> `World.set_params` (salon, joueur assis,
+  bornes `PARAM_LIMITS`, relance la partie), valeurs et bornes dans `hello.params`. Champs de `Settings` : `monster_hp`, `monster_dps`,
+  `monster_speed` (défaut 0,6), `troop_speed` (0,8, héros compris), `ai_gold`, `ai_hp` (IA seulement : or gagné x, dégâts reçus / x ;
+  `_gold_mult`, bonus dans le calcul des dégâts), `difficulty` (taille des vagues). `units.KIND_STATS` est BRUT ; la partie lit sa
+  copie réglée `World.ks` (`tuned_stats`) : ne jamais lire `KIND_STATS` dans sim.py. Les variables d'environnement (MONSTER_*_MULT,
+  *_SPEED_MULT, AI_GOLD_MULT, AI_HP_MULT) ne sont plus que les valeurs par défaut. Banc (1 graine, IA seule) : l'or seul ne change
+  rien (défaite vague 4 jusqu'à x5, l'or s'accumule : plafond de 10 régiments) ; monstres 1,5 / 1,2 -> vague 12 ; PV IA x3 -> vague 12
+  mais x4 -> défaite vague 8 (bruit ?). Équilibre à régler en jouant. Vérifié dans le navigateur : volet, réglage rapide, relance.
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).

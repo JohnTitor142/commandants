@@ -100,6 +100,15 @@ button:disabled { opacity: 0.4; cursor: default; }
 .mapchoice button.on { border-color: var(--gold); color: var(--gold); }
 .mapchoice .small { display: inline; margin-right: 6px; }
 .mapchoice div.small { display: block; margin-top: 4px; color: var(--dim); }
+.paramchoice { margin: 0 0 10px; text-align: center; }
+.paramchoice summary { cursor: pointer; color: var(--gold); }
+.paramchoice .presets { margin: 6px 0; }
+.paramchoice .presets button { margin: 0 3px; padding: 3px 10px; }
+.paramchoice .presets button.on { border-color: var(--gold); color: var(--gold); }
+.paramchoice .row { display: grid; grid-template-columns: 11em 1fr 5em; gap: 8px; align-items: center; text-align: left;
+  max-width: 460px; margin: 3px auto; }
+.paramchoice .row output { text-align: right; color: var(--gold); }
+.paramchoice .note { margin-top: 4px; color: var(--dim); }
 /* Ordres : de grandes cases carrées, une icône en fond qui dit ce que fait la compétence (icons.js) */
 #abil { display: flex; gap: 6px; }
 #abil[hidden], #actions[hidden], #actions .ctx[hidden] { display: none; }

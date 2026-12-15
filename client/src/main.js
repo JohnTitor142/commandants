@@ -2,6 +2,7 @@
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
+import { PARAMS, PRESETS, formatParam, snap, activePreset, presetValues } from './params.js';
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
@@ -667,6 +668,7 @@ function renderLobby() {
   const el = document.getElementById('lobby');
   el.hidden = game?.phase !== 'lobby';
   renderMapChoice(!el.hidden);
+  renderParamChoice(!el.hidden);
   if (el.hidden) return;
   el.innerHTML = [0, 1, 2, 3].map((o) => {
     const who = players[o] ? escape(players[o]) : 'IA';
@@ -693,6 +695,39 @@ function renderMapChoice(show) {
   el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.map !== cur) net.send({ t: 'map', map: b.dataset.map });
   }));
+}
+// Paramètres de partie (salon) : réglages rapides + curseurs ; tout joueur assis peut les changer, le serveur relance
+// alors la partie avec ces réglages et renvoie `hello` à tout le monde (valeurs dans info.params)
+function renderParamChoice(show) {
+  const el = document.getElementById('paramchoice');
+  const cur = info?.params;
+  el.hidden = !show || !cur;
+  if (el.hidden) return;
+  const sig = `${me === null}|${PARAMS.map((p) => cur[p.id]?.[0]).join()}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const off = me === null ? 'disabled' : '';
+  const active = activePreset(cur);
+  el.innerHTML = `<summary>Paramètres de partie${active ? ` · ${PRESETS.find((p) => p.id === active).label}` : ' · personnalisés'}</summary>
+    <div class="presets"><span class="small">Réglages rapides :</span>${PRESETS.map((p) => `<button data-preset="${p.id}"
+      class="${p.id === active ? 'on' : ''}" ${off}>${p.label}</button>`).join('')}</div>
+    ${PARAMS.filter((p) => cur[p.id]).map((p) => `<label class="row" title="${escape(p.hint)}"><span>${p.label}</span>
+      <input type="range" data-param="${p.id}" min="${cur[p.id][1]}" max="${cur[p.id][2]}" step="${p.step}"
+        value="${cur[p.id][0]}" ${off}><output>${formatParam(p, cur[p.id][0])}</output></label>`).join('')}
+    <div class="small note">Changer un réglage relance la partie au salon. Les réglages « IA » ne touchent que les commandants IA.</div>`;
+  el.open = el.dataset.open === '1';
+  el.ontoggle = () => { el.dataset.open = el.open ? '1' : '0'; };
+  el.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+    net.send({ t: 'params', values: presetValues(PRESETS.find((p) => p.id === b.dataset.preset), cur) });
+  }));
+  el.querySelectorAll('input[data-param]').forEach((inp) => {
+    const def = PARAMS.find((p) => p.id === inp.dataset.param);
+    inp.addEventListener('input', () => { inp.nextElementSibling.textContent = formatParam(def, Number(inp.value)); });
+    inp.addEventListener('change', () => {
+      const [, lo, hi] = cur[def.id];
+      net.send({ t: 'params', values: { [def.id]: snap(def, Number(inp.value), lo, hi) } });
+    });
+  });
 }
 document.getElementById('resume').addEventListener('click', () => showMenu(false));
 document.getElementById('leave').addEventListener('click', () => {

@@ -105,14 +105,22 @@ SPEED, HP, DPS, REACH, FLY = range(5)
 # d'environnement servent au banc (tools.bench) pour chercher la bonne valeur sans toucher au code.
 MONSTER_HP_MULT = float(os.environ.get("MONSTER_HP_MULT", 3.5))
 MONSTER_DPS_MULT = float(os.environ.get("MONSTER_DPS_MULT", 2.75))
+# Vitesse de déplacement (15/12/2026 : le jeu allait trop vite, pas le temps de faire une stratégie) : multiplicateur
+# sur la vitesse de chaque type, monstres d'un côté, troupes et héros de l'autre. 1.0 = vitesses du registre.
+# Ces quatre réglages ne sont que les VALEURS PAR DÉFAUT des paramètres de partie (sim.Settings) : KIND_STATS ci-dessous
+# est « brut » ; chaque partie en tire sa copie réglée avec `tuned_stats` (World.ks).
+MONSTER_SPEED_MULT = float(os.environ.get("MONSTER_SPEED_MULT", 0.6))
+TROOP_SPEED_MULT = float(os.environ.get("TROOP_SPEED_MULT", 0.8))
+
+
 
 
 def _hp(u: UnitDef) -> float:
-    return u.hp * _power(u) * (MONSTER_HP_MULT if u.role == "monster" else 1.0)
+    return u.hp * _power(u)
 
 
 def _dps(u: UnitDef) -> float:
-    return u.dps * _power(u) * (MONSTER_DPS_MULT if u.role == "monster" else 1.0)
+    return u.dps * _power(u)
 
 
 def _power(u: UnitDef) -> float:
@@ -122,6 +130,20 @@ def _power(u: UnitDef) -> float:
 
 KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u in UNITS],
                       dtype=np.float64)
+IS_MONSTER = np.array([u.role == "monster" for u in UNITS])
+
+
+def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, troop_speed: float) -> np.ndarray:
+    """Copie de KIND_STATS réglée pour une partie : PV, dégâts et vitesse des monstres, vitesse des troupes (héros
+    compris). C'est la table que lit la simulation (`World.ks`)."""
+    ks = KIND_STATS.copy()
+    ks[IS_MONSTER, HP] *= monster_hp
+    ks[IS_MONSTER, DPS] *= monster_dps
+    ks[IS_MONSTER, SPEED] *= monster_speed
+    ks[~IS_MONSTER, SPEED] *= troop_speed
+    return ks
+
+
 KIND_ABILITIES = [TROOP_ABILITIES.get(u.id, ()) for u in UNITS]     # compétences par type (content/abilities.py)
 KIND_SIZE = np.array([u.size for u in UNITS], dtype=np.int64)     # soldats d'un régiment complet, par type
 REG_COST = np.array([u.cost for u in UNITS])

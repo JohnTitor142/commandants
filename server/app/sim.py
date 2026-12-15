@@ -39,8 +39,11 @@ from .content.units import (
     KIND_ABILITIES,
     KIND_CHARGE,
     KIND_SIZE,
-    KIND_STATS,
+    KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
+    MONSTER_DPS_MULT,
+    MONSTER_HP_MULT,
     MONSTER_KINDS,  # noqa: F401  (réexporté)
+    MONSTER_SPEED_MULT,
     MORALE_HIT,
     MORALE_TAKEN,
     NK,
@@ -52,7 +55,9 @@ from .content.units import (
     SPLASH_R,
     SPLIT_COUNT,
     SPLIT_KIND,
+    TROOP_SPEED_MULT,
     XP_BY_KIND,
+    tuned_stats,
 )
 from .hero import Hero
 
@@ -131,6 +136,12 @@ BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
 
 # Économie et casernes (étape 1c)
 # Prix d'un régiment par type : REG_COST (content/units.py)
+# Or des IA (15/12/2026) : multiplicateur sur TOUT l'or qu'un commandant IA gagne (monstres tués, mines), pour qu'elles
+# tiennent seules jusqu'à la vague ~10 et peinent jusqu'à ~15 sans fardeau pour 1 à 3 joueurs. Variable AI_GOLD_MULT.
+AI_GOLD_MULT = float(os.environ.get("AI_GOLD_MULT", 1.0))
+# PV des IA (15/12/2026) : les soldats (et le héros) d'un commandant IA encaissent 1 / AI_HP_MULT des dégâts, sans
+# toucher à la difficulté des humains ni des monstres. Variable AI_HP_MULT (1 = aucun bonus).
+AI_HP_MULT = float(os.environ.get("AI_HP_MULT", 1.0))
 START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
@@ -275,6 +286,13 @@ def _occ_index(x: np.ndarray, y: np.ndarray, orows: int = OROWS) -> np.ndarray:
     return cx * (orows + 2 * _BR) + cy
 
 
+# Bornes (min, max) des paramètres de partie : validées par World.set_params, envoyées au client (`hello.params`)
+PARAM_LIMITS: dict[str, tuple[float, float]] = {
+    "monster_hp": (0.5, 8.0), "monster_dps": (0.3, 6.0), "monster_speed": (0.3, 1.5), "troop_speed": (0.4, 1.5),
+    "ai_gold": (0.0, 10.0), "ai_hp": (0.5, 8.0), "difficulty": (0.2, 3.0),
+}
+
+
 @dataclass
 class Settings:
     monsters: int = 2000       # monstres vivants au plus (horde sans fin : nombre visé, réalimenté en continu)
@@ -284,6 +302,13 @@ class Settings:
     difficulty: float = 1.0    # multiplie la taille des vagues
     lobby: bool = False        # salon avant chaque partie (serveur réel) ; False = la partie démarre tout de suite
     map: str = CLASSIC.id      # carte (fichier app/maps/<map>.json)
+    # Paramètres de partie (15/12/2026), réglables au salon (message `params`) ; valeurs par défaut = variables d'env.
+    monster_hp: float = MONSTER_HP_MULT        # x PV des monstres
+    monster_dps: float = MONSTER_DPS_MULT      # x dégâts des monstres
+    monster_speed: float = MONSTER_SPEED_MULT  # x vitesse des monstres
+    troop_speed: float = TROOP_SPEED_MULT      # x vitesse des troupes et des héros
+    ai_gold: float = AI_GOLD_MULT              # x or gagné par les commandants IA
+    ai_hp: float = AI_HP_MULT                  # PV des soldats IA (dégâts reçus / ai_hp)
 
 
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
@@ -594,6 +619,7 @@ def hero_respawn_delay(wave: int) -> float:
 class World:
     def __init__(self, settings: Settings | None = None) -> None:
         self.s = settings or Settings()
+        self.ks = tuned_stats(self.s.monster_hp, self.s.monster_dps, self.s.monster_speed, self.s.troop_speed)
         self.map = CLASSIC if self.s.map == CLASSIC.id else load_map(self.s.map)   # ValueError si inconnue
         self.bx, self.by = self.map.base
         # Taille du terrain et des grilles (propres à la carte)
@@ -690,7 +716,7 @@ class World:
         self.reg_timer = np.zeros(n_reg)
         self.reg_interval = np.full(n_reg, BARRACKS_SPAWN)   # intervalle entre deux soldats qui rejoignent
         self.reg_mixed = np.zeros(n_reg, dtype=bool)         # plusieurs types de soldats (reg_kind = le majoritaire)
-        self.reg_speed = KIND_STATS[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
+        self.reg_speed = self.ks[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
         self.reg_turn = np.full(n_reg, TURN_RATE)
         self.reg_max_morale = np.full(n_reg, 100.0)
         self.reg_cd = np.zeros((n_reg, 4))               # recharge restante des 4 compétences de troupe (s)
@@ -770,8 +796,8 @@ class World:
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
             self.reg_cap[r] = KIND_SIZE[kinds[k]]
-            self.reg_speed[r] = KIND_STATS[kinds[k], SPEED]
-            if KIND_STATS[kinds[k], REACH] >= 60:
+            self.reg_speed[r] = self.ks[kinds[k], SPEED]
+            if self.ks[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
                 rad = 620.0
@@ -819,7 +845,7 @@ class World:
         self.reg_cap[r] = KIND_SIZE[kind]
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_mixed[r] = False
-        self.reg_speed[r] = KIND_STATS[kind, SPEED]
+        self.reg_speed[r] = self.ks[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
         self.reg_max_morale[r] = 100.0
         self.reg_morale[r] = 100.0
@@ -938,7 +964,7 @@ class World:
                 self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + e.morale)
                 sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
                 sold = sold[np.isin(self.reg[sold], regs)]
-                top = KIND_STATS[self.kind[sold], HP]
+                top = self.ks[self.kind[sold], HP]
                 self.hp[sold] = np.minimum(top, self.hp[sold] + e.heal * top)
 
     # ---- services pour les mécaniques des héros (content/mechanics.py) : seul moyen qu'elles ont de toucher au monde
@@ -962,6 +988,13 @@ class World:
         hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         self.spell_dmg[hit] += amount
         self.spell_by[hit] = owner
+
+    def _gold_mult(self) -> np.ndarray:
+        """Multiplicateur d'or par commandant : AI_GOLD_MULT pour une IA, 1 pour un joueur."""
+        m = np.full(OWNERS, self.s.ai_gold)
+        for o in self.humans:
+            m[o] = 1.0
+        return m
 
     def grant_gold(self, owner: int, amount: float) -> None:
         """De l'or au commandant (compté dans l'or gagné de la partie)."""
@@ -991,7 +1024,7 @@ class World:
         nombre de soldats touchés."""
         sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
         sold = sold[np.hypot(self.x[sold] - x, self.y[sold] - y) <= radius]
-        top = KIND_STATS[self.kind[sold], HP]
+        top = self.ks[self.kind[sold], HP]
         self.hp[sold] = np.clip(self.hp[sold] + fraction * top, np.minimum(1.0, self.hp[sold]), top)
         return len(sold)
 
@@ -1008,7 +1041,7 @@ class World:
 
     def unit_max_hp(self, u: int) -> float:
         """PV max de l'unité (de son type ; pour un héros, ceux du type de base)."""
-        return float(KIND_STATS[self.kind[u], HP])
+        return float(self.ks[self.kind[u], HP])
 
     def hero_unit(self, owner: int) -> int:
         """Unité du héros vivant de ce commandant, -1 s'il est mort."""
@@ -1102,14 +1135,14 @@ class World:
         (attaque, armure, vitesse) et pas de son régiment. `hp_gain` : PV max gagnés (montée de niveau), ajoutés aussi
         à ses PV actuels. Sans effet sur un héros mort (sa réapparition rappelle cette fonction)."""
         h, r = self.heroes[owner], int(self.hero_reg[owner])
-        speed = h.stat(Stat.MOVE_SPEED)
+        speed = h.stat(Stat.MOVE_SPEED) * self.s.troop_speed
         self.reg_speed[r] = speed / MARCH_SPEED                         # le « bloc » va au pas du héros
         u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
         if u < 0:
             return
-        self.u_atk[u] = h.stat(Stat.ATTACK) / KIND_STATS[HERO, DPS]
+        self.u_atk[u] = h.stat(Stat.ATTACK) / self.ks[HERO, DPS]
         self.u_taken[u] = 100.0 / (100.0 + max(0.0, h.stat(Stat.ARMOR)))
-        self.u_speed[u] = speed / KIND_STATS[HERO, SPEED]
+        self.u_speed[u] = speed / self.ks[HERO, SPEED]
         self.hp[u] = min(h.hp_max, self.hp[u] + hp_gain)
 
     def grant_xp(self, owner: int, amount: float) -> int:
@@ -1340,7 +1373,7 @@ class World:
         self.kind[i] = kind
         self.x[i], self.y[i] = x, y
         self.vx[i] = self.vy[i] = 0.0
-        self.hp[i] = KIND_STATS[kind, HP]
+        self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
@@ -1374,7 +1407,7 @@ class World:
         self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, self.w - 10)
         self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, self.h - 10)
         self.vx[free] = self.vy[free] = 0.0
-        self.hp[free] = KIND_STATS[kinds, HP]
+        self.hp[free] = self.ks[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
@@ -1527,13 +1560,13 @@ class World:
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
-        m_target = _nearest_in_reach(x, y, mons, KIND_STATS[kind[mons], REACH], sold, CELL, self.w, self.h)
-        melee = sold[KIND_STATS[kind[sold], REACH] < 60]
-        ranged = sold[KIND_STATS[kind[sold], REACH] >= 60]
+        m_target = _nearest_in_reach(x, y, mons, self.ks[kind[mons], REACH], sold, CELL, self.w, self.h)
+        melee = sold[self.ks[kind[sold], REACH] < 60]
+        ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
-        s_target[melee] = _nearest_in_reach(x, y, melee, KIND_STATS[kind[melee], REACH], mons, CELL, self.w, self.h)
-        s_target[ranged] = _nearest_in_reach(x, y, ranged, KIND_STATS[kind[ranged], REACH], mons, 128, self.w, self.h)
+        s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
+        s_target[ranged] = _nearest_in_reach(x, y, ranged, self.ks[kind[ranged], REACH], mons, 128, self.w, self.h)
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
@@ -1543,20 +1576,20 @@ class World:
         m_mine = np.full(len(mons), -1, dtype=np.int64)
         for d in np.flatnonzero(self.mine_owner >= 0):
             near = (m_target < 0) & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
-                                     < MINE_R + KIND_STATS[kind[mons], REACH])
+                                     < MINE_R + self.ks[kind[mons], REACH])
             m_mine[near] = d
 
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
         hit = mons[m_target >= 0]
-        np.add.at(dmg, m_target[m_target >= 0], KIND_STATS[kind[hit], DPS] * dt)
+        np.add.at(dmg, m_target[m_target >= 0], self.ks[kind[hit], DPS] * dt)
         self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
         if self.tick % HEAL_EVERY == 0:
             self._shaman_heal(mons, dt * HEAL_EVERY)
         atk = sold[s_target[sold] >= 0]
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, KIND_CHARGE[kind[atk]], 1.0)
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk]      # u_atk : attaque d'un héros
-        np.add.at(dmg, s_target[atk], KIND_STATS[kind[atk], DPS] * boost * dt)
+        np.add.at(dmg, s_target[atk], self.ks[kind[atk], DPS] * boost * dt)
         self._visible_shots(atk, s_target, dt)
         mag = atk[kind[atk] == MAGE]
         if len(mag) and len(mons):
@@ -1565,7 +1598,7 @@ class World:
             t = s_target[mag]
             cell = (x[t] // SPLASH_CELL).astype(np.int64) * rows + (y[t] // SPLASH_CELL).astype(np.int64)
             zone = (np.bincount(cell, minlength=(self.w // SPLASH_CELL + 1) * rows)
-                    * (KIND_STATS[MAGE, DPS] * SPLASH * dt))
+                    * (self.ks[MAGE, DPS] * SPLASH * dt))
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
@@ -1573,6 +1606,9 @@ class World:
         if len(spelled):
             dmg += self.spell_dmg
         self.hp -= dmg * self.u_taken                     # u_taken : armure d'un héros (1 pour les autres)
+        if self.s.ai_hp != 1.0:                           # bonus de PV des commandants IA (soldats seulement)
+            fac = np.array([1.0 if o in self.humans else 1.0 / self.s.ai_hp for o in range(OWNERS)])
+            self.hp += dmg * self.u_taken * np.where(self.team == 0, 1.0 - fac[self.reg_owner[self.reg]], 0.0)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         dead = a & (self.hp <= 0)
@@ -1601,7 +1637,7 @@ class World:
         if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
             self._update_flow(sold)
         mx, my = x[mons], y[mons]
-        fly = KIND_STATS[kind[mons], FLY] > 0
+        fly = self.ks[kind[mons], FLY] > 0
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
             fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, sold)
@@ -1612,7 +1648,7 @@ class World:
         dx = np.where(fly, self.bx - mx, fx)
         dy = np.where(fly, self.by - my, fy)
         norm = np.hypot(dx, dy) + 1e-9
-        spd = KIND_STATS[kind[mons], SPEED]
+        spd = self.ks[kind[mons], SPEED]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
         mt_full = np.full(CAP, -1, dtype=np.int64)
         mt_full[mons0] = m_target
@@ -1654,7 +1690,7 @@ class World:
             sx, sy = x[sold], y[sold]
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
-            spd = KIND_STATS[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
+            spd = self.ks[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
             # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
@@ -1665,7 +1701,7 @@ class World:
             vy = np.where(rout, np.sin(ang) * rv, vy)
             st = s_target[sold]
             st_ok = (st >= 0) & self.alive[np.maximum(st, 0)]
-            melee_fight = st_ok & (KIND_STATS[kind[sold], REACH] < 60)
+            melee_fight = st_ok & (self.ks[kind[sold], REACH] < 60)
             # Au corps à corps on tient sa place : on ne poursuit pas, mais on y revient doucement si la pression de
             # la foule nous en a écarté (sinon la ligne se distend et s'ouvre)
             # (sauf un héros qui a un ordre de marche : il peut se dégager, comme dans un MOBA)
@@ -1714,7 +1750,7 @@ class World:
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
-        fly_act = KIND_STATS[kind[act], FLY] > 0           # les volants passent au-dessus de la foule (sinon une
+        fly_act = self.ks[kind[act], FLY] > 0           # les volants passent au-dessus de la foule (sinon une
         push_x[fly_act] = 0.0                              # chauve-souris reste en vol stationnaire devant la ligne,
         push_y[fly_act] = 0.0                              # hors de portée de tous : la vague ne finit jamais)
 
@@ -1727,7 +1763,7 @@ class World:
         ny = y[act] + vy * lim * dt
         nx = np.clip(nx, 2, self.w - 2)
         ny = np.clip(ny, 2, self.h - 2)
-        flying = KIND_STATS[kind[act], FLY] > 0
+        flying = self.ks[kind[act], FLY] > 0
         # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
         occ = self._occupancy()
         ground_mon = (self.team[act] == 1) & ~flying
@@ -1775,8 +1811,10 @@ class World:
         # --- 7. Revenu des mines (or par seconde, au propriétaire)
         built = self.mine_owner >= 0
         if built.any():
-            np.add.at(self.gold, self.mine_owner[built], self.dep[built, 2] * dt)
-            np.add.at(self.gold_earned, self.mine_owner[built], self.dep[built, 2] * dt)
+            own = self.mine_owner[built]
+            inc = self.dep[built, 2] * dt * self._gold_mult()[own]
+            np.add.at(self.gold, own, inc)
+            np.add.at(self.gold_earned, own, inc)
 
         # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
         n_mons = int((self.alive & (self.team == 1)).sum())
@@ -1802,7 +1840,7 @@ class World:
             for i in wide:                                    # quelques trolls et boss au plus : boucle acceptable
                 t = target[i]
                 near = (np.hypot(sx - self.x[t], sy - self.y[t]) < SPLASH_R[k[i]]) & (sold != t)
-                dmg[sold[near]] += KIND_STATS[k[i], DPS] * SPLASH_MULT[k[i]] * dt
+                dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * dt
         scary = MORALE_HIT[k] > 0
         if scary.any():
             r = self.reg[target[scary]]
@@ -1827,7 +1865,7 @@ class World:
             near = np.hypot(mx - self.x[sh], my - self.y[sh]) < HEAL_R
             heal[near] += HEAL_RATE[self.kind[sh]] * dt
         heal[IS_BOSS[self.kind[mons]]] = 0.0
-        top = KIND_STATS[self.kind[mons], HP]
+        top = self.ks[self.kind[mons], HP]
         self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
 
     def _split_dead(self, dead: np.ndarray) -> None:
@@ -1884,7 +1922,7 @@ class World:
         self.reg_run[(self.reg_idle > CHARGE_GRACE) | ~line] = 0.0
         self.reg_charge = np.maximum(0.0, self.reg_charge - dt)
         fighting = getattr(self, "_contact", np.zeros(len(self.reg_state), dtype=bool))
-        go = line & fighting & (self.reg_run >= CHARGE_RUN) & (KIND_STATS[self.reg_kind, REACH] < 60)
+        go = line & fighting & (self.reg_run >= CHARGE_RUN) & (self.ks[self.reg_kind, REACH] < 60)
         self.reg_charge[go] = CHARGE_TIME
         self.reg_morale[go] = np.minimum(self.reg_max_morale[go], self.reg_morale[go] + CHARGE_MORALE)
         self.reg_run[go] = 0.0
@@ -1962,6 +2000,19 @@ class World:
         self.restart()
         return True
 
+    def set_params(self, owner: int, values: dict) -> bool:
+        """Un joueur assis règle les paramètres de partie pendant le salon (bornes dans PARAM_LIMITS) : nouvelle
+        partie avec ces réglages (mêmes joueurs, factions, carte). Valeurs hors bornes ramenées dans les bornes."""
+        if self.phase != PHASE_LOBBY or owner not in self.humans:
+            return False
+        new = {k: min(PARAM_LIMITS[k][1], max(PARAM_LIMITS[k][0], float(v))) for k, v in values.items()
+               if k in PARAM_LIMITS}
+        if not new or all(abs(getattr(self.s, k) - v) < 1e-9 for k, v in new.items()):
+            return False
+        self.s = replace(self.s, factions=tuple(self.faction), **new)
+        self.restart()
+        return True
+
     def game_state(self) -> dict:
         """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
         name, count, _ = wave_plan(max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1),
@@ -1978,7 +2029,7 @@ class World:
     def bosses_state(self) -> list:
         """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""
         idx = np.flatnonzero(self.alive & (self.team == 1) & IS_BOSS[self.kind])
-        out = [[int(self.kind[i]), max(1, math.ceil(100 * float(self.hp[i]) / KIND_STATS[self.kind[i], HP]))]
+        out = [[int(self.kind[i]), max(1, math.ceil(100 * float(self.hp[i]) / self.ks[self.kind[i], HP]))]
                for i in idx]
         return sorted(out, key=lambda b: b[1])
     def buffs_state(self) -> dict:
@@ -2101,6 +2152,7 @@ class World:
         n = np.bincount(t2, minlength=CAP)
         share = GOLD_BY_KIND[self.kind[t2]] / n[t2]
         owners = self.reg_owner[self.reg[a2]]
+        share = share * self._gold_mult()[owners]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
         np.add.at(self.owner_kills, owners, 1.0 / n[t2])
@@ -2118,7 +2170,7 @@ class World:
         if not len(k):
             return
         owners = self.spell_by[k]
-        gold = GOLD_BY_KIND[self.kind[k]]
+        gold = GOLD_BY_KIND[self.kind[k]] * self._gold_mult()[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
         np.add.at(self.owner_kills, owners, 1.0)
@@ -2142,7 +2194,7 @@ class World:
     def _hit_mines(self, m_mine: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les mines ; une mine à 0 PV est détruite (le gisement redevient libre)."""
         att = m_mine >= 0
-        dmg = np.bincount(m_mine[att], weights=KIND_STATS[self.kind[mons[att]], DPS] * dt, minlength=len(self.dep))
+        dmg = np.bincount(m_mine[att], weights=self.ks[self.kind[mons[att]], DPS] * dt, minlength=len(self.dep))
         self.mine_hp -= dmg
         gone = (self.mine_owner >= 0) & (self.mine_hp <= 0)
         self.mine_owner[gone] = -1
@@ -2189,8 +2241,8 @@ class World:
         roster = FACTIONS[self.faction[owner]]["roster"]
         if kind in roster:
             return kind
-        ranged = KIND_STATS[kind, REACH] >= 60
-        return next((k for k in roster if (KIND_STATS[k, REACH] >= 60) == ranged), roster[0])
+        ranged = self.ks[kind, REACH] >= 60
+        return next((k for k in roster if (self.ks[k, REACH] >= 60) == ranged), roster[0])
 
     def set_faction(self, owner: int, faction: str) -> bool:
         """Changer la faction d'un commandant : ses casernes changent tout de suite ; ses régiments restent."""
@@ -2259,7 +2311,7 @@ class World:
             return False
         kinds = np.flatnonzero(take)
         self.depot[owner] -= take
-        self.reg_todo[r] = [int(k) for k in sorted(kinds, key=lambda k: KIND_STATS[k, REACH]) for _ in range(take[k])]
+        self.reg_todo[r] = [int(k) for k in sorted(kinds, key=lambda k: self.ks[k, REACH]) for _ in range(take[k])]
         self.reg_interval[r] = POOL_SPAWN
         self.reg_door[r] = (self.bx + (BASE_R + 10) * ox, self.by + (BASE_R + 10) * oy)
         self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
@@ -2268,7 +2320,7 @@ class World:
             self.reg_mixed[r] = True
             self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
             self.reg_turn[r] = TURN_RATE * MIXED_TURN
-            self.reg_speed[r] = KIND_STATS[kinds, SPEED].min()
+            self.reg_speed[r] = self.ks[kinds, SPEED].min()
         self.forming[owner] = r
         return True
 
@@ -2334,7 +2386,7 @@ class World:
           postes de réserve vacants (AI_RESERVE_N) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner]) & ~self.reg_hero   # héros : _update_hero_ai
-        melee = KIND_STATS[self.reg_kind, REACH] < 60
+        melee = self.ks[self.reg_kind, REACH] < 60
         line = self.reg_state == REG_LINE
         for r in np.flatnonzero(ai & (self.reg_cover >= 0)):
             c = self.reg_cover[r]
@@ -2604,7 +2656,7 @@ class World:
         if self.tick % 5 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
             if len(s):
-                ranged = KIND_STATS[self.kind[s], REACH] >= 60      # mixtes : mêlée devant, tireurs derrière
+                ranged = self.ks[self.kind[s], REACH] >= 60      # mixtes : mêlée devant, tireurs derrière
                 order = s[np.lexsort((self.slot[s], ranged, self.reg[s]))]
                 r = self.reg[order]
                 start = np.r_[0, np.flatnonzero(np.diff(r)) + 1]
@@ -2629,6 +2681,7 @@ class World:
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits], "mine_cost": MINE_COST,
                 "mine_r": MINE_R,
+                "params": {k: [getattr(self.s, k), *PARAM_LIMITS[k]] for k in PARAM_LIMITS},
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
 

@@ -115,6 +115,13 @@ class MapMsg(_Msg):
     map: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z0-9_-]+$")]
 
 
+class ParamsMsg(_Msg):
+    """Régler les paramètres de partie pendant le salon : nom -> valeur (bornes vérifiées par sim.World.set_params)."""
+    t: Literal["params"]
+    values: dict[Annotated[str, Field(max_length=24)], Annotated[float, Field(ge=-1000, le=1000)]] = Field(
+        max_length=10)
+
+
 class CastMsg(_Msg):
     """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par sim.World.cast."""
     t: Literal["cast"]
@@ -147,5 +154,6 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | AbilityMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg | LeaveMsg
-          | FactionMsg | SessionMsg | CastMsg | MapMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg)
+          | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
+          | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
