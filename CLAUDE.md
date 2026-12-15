@@ -337,6 +337,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   sort = une entrée). « Reformer » n'apparaît plus qu'en CLIQUANT LE CHÂTEAU (`pickedHq`, anneau blanc), « Construire une
   mine » qu'en cliquant un gisement ; le bouton « Compléter » est retiré (le message `reinforce` reste côté serveur). Vérifié
   dans le navigateur (1280 x 720) ; à 800 px de large la barre du bas est trop étroite.
+- SONS D'ATTAQUE ET IMPACTS (16/12/2026, client seul) : `src/attackvoices.js` (pur, testé) = une signature sonore par type de
+  troupe (`ATTACK_VOICE` : recette, hauteur, volume ; 23 recettes jouées par `Sound.attackRecipe` dans audio.js, toutes
+  derrière un passe-bas) ; `pickAttack` : ~4 sons/s au plus, un même type au plus toutes les 0,9 s, pondéré par la racine du
+  nombre d'attaquants visibles et x2,5 pour MES types. Gains `RECIPE_GAIN` mesurés (OfflineAudioContext) : 0,05-0,10 RMS, la
+  lame enregistrée de la mêlée = 0,085 ; aucune recette plus aiguë que l'arc / le choc existants. `battle` ne compte plus que
+  la mêlée des monstres ; `arrows` n'est plus appelé. `src/impacts.js` (pur, testé) : à l'arrivée de chaque tir visible et des
+  sorts de héros qui blessent (`DAMAGE_SPELLS`), les unités du camp visé dans le rayon CLIGNOTENT en rouge (`HIT_TINT`, 0,16 s ;
+  grille `UnitGrid` construite seulement quand un impact tombe) ; tireurs de zone et sorts : disque coloré AU SOL (effet `zone`
+  de vfx.js, couche `groundFx` sous les unités), explosion animée (`IMPACTS` : grenade, obus, gel, feu, poison, onde), brûlure
+  (`scorch`), détonation sourde (`Sound.explosion`) ; grenades lancées en cloche ; projectiles et explosions gardent une taille
+  minimale à l'écran (`screenFloor`, 14 px). Vérifié dans le navigateur (tirs simulés + vraie partie) ; PAS écouté par un humain :
+  volumes et timbres à régler en jouant. Ports de dev alternatifs : `client-2` / `serveur-2` (5175 / 8101) dans launch.json.
 - HALOS PAR SOLDAT (13/12/2026) : `client/src/halos.js` (pur, testé : `test/halos.test.mjs`) remplace le cercle / l'anneau autour du
   régiment : chaque soldat d'un régiment dont une compétence est en cours (`game.buffs`) porte sa petite lueur (`drawHalos` dans
   main.js, Graphics additif `halos`) : rouge + étincelle qui monte (rage), bleu + bulle (défense), jaune + trait (vitesse), éclat

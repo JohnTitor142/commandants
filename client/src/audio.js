@@ -7,9 +7,15 @@
 //   le nombre de combattants visibles puis plafonne. (Retirés le 10/12 : le « brouhaha » de bruit filtré, qui
 //   grésillait, et les 14 chocs aigus par seconde, trop perçants) ;
 // - flèches (4/s au plus), sorts, morts : quelques sons par seconde, un peu plus forts quand il y en a beaucoup ;
-// - événements : cor et tambours au début d'une vague, cor de déroute, fanfare de victoire, glas de défaite.
+// - événements : cor et tambours au début d'une vague, cor de déroute, fanfare de victoire, glas de défaite ;
+// - signatures d'ATTAQUE (16/12/2026) : chaque type de troupe a son petit son quand il frappe ou tire (attackvoices.js
+//   choisit, `attackRecipe` joue ; tout passe par un passe-bas, rien de strident) ; la mêlée de fond (`battle`) ne
+//   compte plus que les monstres ; explosions sourdes à l'impact des grenades, obus et carreaux de baliste.
+
+import { pickAttack } from './attackvoices.js';
 
 const STORE_KEY = 'commandants:sound';
+const ATTACK_VOLUME = 0.2;  // signatures d'attaque : un peu sous la mêlée de fond (0,22), à régler en jouant
 const VOL_KEY = 'commandants:volumes';
 // Réglages par défaut (0..1) : la musique reste discrète sous les effets
 const DEFAULT_VOLUMES = { master: 0.8, music: 0.3, sfx: 0.7 };
@@ -44,7 +50,8 @@ class Sound {
       Object.assign(this.volumes, JSON.parse(globalThis.localStorage?.getItem(VOL_KEY) || '{}'));
     } catch { /* stockage bloqué ou valeur abîmée : réglages par défaut */ }
     this.voices = 0;
-    this.next = { arrow: 0, spell: 0, death: 0, clash: 0 };
+    this.next = { arrow: 0, spell: 0, death: 0, clash: 0, boom: 0 };
+    this.attackState = { next: 0, last: {} };       // voir pickAttack (attackvoices.js)
     this.onChange = () => {};
   }
 
@@ -196,7 +203,7 @@ class Sound {
     if (t < this.next.clash) return;
     this.next.clash = t + (0.6 + Math.random() * 0.8) / rate;
     const loud = Math.min(1, 0.45 + fighters / 120);           // une grosse mêlée : un peu plus fort, pas plus dense
-    const dest = this.out(0.22 * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.6);
+    const dest = this.out(0.18 * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.6);
     if (!dest) return;
     // Sons enregistrés : surtout des lames qui fendent l'air, parfois un vrai choc d'armes (pas trop : « tin tin »)
     if (Math.random() < 0.7 ? this.sample(dest, t, 'swing', jitter(0.12), 0.7)
@@ -241,6 +248,178 @@ class Sound {
     f.Q.value = 6;
     f.frequency.exponentialRampToValueAtTime(900, t + 0.26);
     if (n > 4) this.noiseBurst(dest, t + 0.02, 0.2, 'highpass', 2000, 0.25);   // volée : plus large
+  }
+
+  // ------------------------------------------------------------ signatures d'attaque (attackvoices.js)
+  /**
+   * Appelé à chaque image : `counts[k]` = soldats de type k visibles qui frappent ou tirent ; `mine` = types du joueur ;
+   * `pan`, `near` comme pour `battle`. Au plus ~4 sons par seconde, un même type pas plus d'une fois par 0,9 s.
+   */
+  attacks(counts, mine, pan, near) {
+    if (!this.ready) return;
+    const pick = pickAttack(counts, mine, this.attackState, this.ctx.currentTime);
+    if (!pick) return;
+    const loud = Math.min(1, 0.6 + pick.n / 60);
+    const dest = this.out(ATTACK_VOLUME * pick.vol * loud * (0.35 + 0.65 * near), pan + (Math.random() - 0.5) * 0.5);
+    if (dest) this.attackRecipe(dest, this.ctx.currentTime, pick.recipe, pick.pitch * jitter(0.05));
+  }
+
+  /** Filtre passe-bas branché sur `dest` : tout ce qui passe par lui perd ses aigus (rien de strident). */
+  lowpass(dest, freq) {
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = freq;
+    f.connect(dest);
+    return f;
+  }
+
+  /** Joue la recette `name` (voir RECIPES) à l'heure `t`, hauteur `p` (1 = normale). Sorties de crête comparables
+   * (mesurées dans le navigateur avec un OfflineAudioContext, voir `measureAttacks`). */
+  attackRecipe(dest, t, name, p = 1) {
+    const soft = this.lowpass(dest, 2600);
+    switch (name) {
+      case 'blade':                // lame qui fend l'air + petit tintement étouffé
+        if (!this.sample(soft, t, 'swing', 1.05 * p, 0.75)) this.noiseBurst(soft, t, 0.14, 'bandpass', 900 * p, 0.7);
+        this.tone(this.lowpass(dest, 1800), t + 0.06, 900 * p, 860 * p, 0.09, 0.09, 'triangle');
+        break;
+      case 'thrust': {             // estoc : souffle bref qui monte + choc de hampe en bois
+        const f = this.noiseBurst(soft, t, 0.1, 'bandpass', 600 * p, 0.8);
+        f.frequency.exponentialRampToValueAtTime(1500 * p, t + 0.09);
+        this.tone(soft, t + 0.08, 230 * p, 150 * p, 0.06, 0.35, 'triangle', 0.002);
+        break;
+      }
+      case 'axe':                  // lame lourde puis coup sourd
+        this.sample(soft, t, 'swing', 0.72 * p, 0.6);
+        this.noiseBurst(this.lowpass(dest, 600), t + 0.1, 0.12, 'lowpass', 320, 0.9);
+        this.tone(dest, t + 0.1, 95 * p, 48 * p, 0.16, 0.55, 'sine', 0.003);
+        break;
+      case 'shield':               // coup de bouclier : planche frappée, grave
+        this.noiseBurst(soft, t, 0.08, 'lowpass', 480 * p, 0.9);
+        this.tone(dest, t, 130 * p, 65 * p, 0.12, 0.55, 'sine', 0.002);
+        this.tone(soft, t + 0.01, 310 * p, 250 * p, 0.05, 0.18, 'triangle', 0.002);
+        break;
+      case 'club':                 // massue d'ogre : très grave + grognement parfois
+        this.tone(dest, t, 72 * p, 34 * p, 0.28, 0.75, 'sine', 0.004);
+        this.noiseBurst(this.lowpass(dest, 400), t, 0.16, 'lowpass', 260, 0.8);
+        if (Math.random() < 0.35) this.sample(this.lowpass(dest, 900), t + 0.04, 'ogre', 1.1 * p, 0.35);
+        break;
+      case 'hooves':               // trois sabots étouffés + lame
+        for (let i = 0; i < 3; i++) {
+          const ti = t + i * 0.075 * (2 - p);
+          this.noiseBurst(this.lowpass(dest, 700), ti, 0.05, 'lowpass', 380 * p, 0.7);
+          this.tone(dest, ti, 170 * p, 95 * p, 0.05, 0.3, 'sine', 0.002);
+        }
+        this.sample(soft, t + 0.2, 'swing', 1.1 * p, 0.45);
+        break;
+      case 'wolf':                 // grondement de loup + pattes
+        this.sample(this.lowpass(dest, 1200), t, 'beast', 0.72 * p, 0.45);
+        for (let i = 0; i < 2; i++) this.noiseBurst(this.lowpass(dest, 600), t + 0.12 + i * 0.07, 0.04, 'lowpass', 400, 0.6);
+        break;
+      case 'ghoul':                // feulement rauque
+        if (!this.sample(this.lowpass(dest, 900), t, 'beast', 0.62 * p, 0.45)) {
+          this.noiseBurst(this.lowpass(dest, 900), t, 0.25, 'bandpass', 500, 0.7);
+        }
+        this.noiseBurst(soft, t, 0.18, 'bandpass', 1100 * p, 0.25, 0.7);
+        break;
+      case 'bones': {              // cliquetis d'os : petits chocs secs de bois creux
+        const lp = this.lowpass(dest, 1900);
+        for (let i = 0; i < 4; i++) {
+          const f = (620 + Math.random() * 260) * p;
+          this.tone(lp, t + i * 0.045 + Math.random() * 0.015, f, f * 0.9, 0.03, 0.28, 'triangle', 0.001);
+        }
+        break;
+      }
+      case 'bow':                  // corde d'arc
+        if (!this.sample(soft, t, 'bow', p, 0.75)) {
+          this.tone(soft, t, 260 * p, 180 * p, 0.12, 0.4, 'triangle', 0.002);
+          this.noiseBurst(soft, t, 0.06, 'bandpass', 1200, 0.3);
+        }
+        break;
+      case 'javelin': {            // effort + javelot qui siffle grave
+        const f = this.noiseBurst(soft, t, 0.3, 'bandpass', 1400 * p, 0.55, 0.9);
+        f.Q.value = 3;
+        f.frequency.exponentialRampToValueAtTime(500 * p, t + 0.28);
+        this.tone(this.lowpass(dest, 800), t, 150 * p, 110 * p, 0.12, 0.25, 'sawtooth', 0.02);
+        break;
+      }
+      case 'ballista':             // gros ressort : corde grave + choc du bras
+        this.tone(this.lowpass(dest, 700), t, 120 * p, 62 * p, 0.3, 0.45, 'sawtooth', 0.003);
+        this.noiseBurst(soft, t, 0.07, 'lowpass', 900, 0.8);
+        this.tone(dest, t + 0.05, 90, 45, 0.15, 0.5, 'sine', 0.002);
+        break;
+      case 'arcane': {             // éclat de magie : deux notes douces qui glissent + souffle
+        const lp = this.lowpass(dest, 2200);
+        this.tone(lp, t, 740 * p, 520 * p, 0.3, 0.22, 'sine', 0.02);
+        this.tone(lp, t + 0.03, 1110 * p, 780 * p, 0.25, 0.1, 'sine', 0.02);
+        this.noiseBurst(lp, t, 0.25, 'bandpass', 900 * p, 0.25);
+        break;
+      }
+      case 'fire': {               // boule de feu : souffle qui monte + grondement
+        const f = this.noiseBurst(soft, t, 0.32, 'lowpass', 350 * p, 0.9);
+        f.frequency.exponentialRampToValueAtTime(1500 * p, t + 0.25);
+        this.tone(dest, t, 90 * p, 60 * p, 0.3, 0.3, 'sine', 0.03);
+        break;
+      }
+      case 'necro': {              // magie noire : deux notes graves désaccordées
+        const lp = this.lowpass(dest, 520);
+        this.tone(lp, t, 110 * p, 82 * p, 0.4, 0.35, 'sawtooth', 0.05);
+        this.tone(lp, t, 113.5 * p, 84 * p, 0.4, 0.35, 'sawtooth', 0.05);
+        break;
+      }
+      case 'wind': {               // rafale : souffle qui monte puis retombe
+        const f = this.noiseBurst(soft, t, 0.42, 'bandpass', 500 * p, 0.9, 0.8);
+        f.Q.value = 2;
+        f.frequency.exponentialRampToValueAtTime(1500 * p, t + 0.18);
+        f.frequency.exponentialRampToValueAtTime(650 * p, t + 0.4);
+        break;
+      }
+      case 'musket':               // détonation étouffée (pas de claquement aigu)
+        this.noiseBurst(this.lowpass(dest, 1300), t, 0.16, 'lowpass', 1100 * p, 0.9);
+        this.tone(dest, t, 95 * p, 45 * p, 0.2, 0.6, 'sine', 0.002);
+        break;
+      case 'pistol':
+        this.noiseBurst(this.lowpass(dest, 1700), t, 0.07, 'lowpass', 1500 * p, 0.8);
+        this.tone(dest, t, 150 * p, 72 * p, 0.08, 0.45, 'sine', 0.002);
+        break;
+      case 'smg':                  // rafale courte : trois détonations légères
+      case 'hmg': {                // mitrailleuse lourde : quatre, plus graves, plus espacées
+        const heavy = name === 'hmg';
+        const lp = this.lowpass(dest, heavy ? 1000 : 1500);
+        for (let i = 0; i < (heavy ? 4 : 3); i++) {
+          const ti = t + i * (heavy ? 0.09 : 0.065);
+          this.noiseBurst(lp, ti, 0.05, 'lowpass', (heavy ? 800 : 1300) * p, 0.7);
+          this.tone(dest, ti, (heavy ? 110 : 150) * p, (heavy ? 55 : 80) * p, 0.06, heavy ? 0.45 : 0.3, 'sine', 0.002);
+        }
+        break;
+      }
+      case 'grenade':              // départ du lance-grenades : « toung » creux (l'explosion vient à l'impact)
+        this.tone(soft, t, 210 * p, 120 * p, 0.09, 0.45, 'triangle', 0.002);
+        this.noiseBurst(this.lowpass(dest, 700), t, 0.06, 'lowpass', 600, 0.6);
+        break;
+      case 'cannon':               // canon du char : boum grave et long
+        this.tone(dest, t, 70 * p, 30 * p, 0.45, 0.85, 'sine', 0.003);
+        this.noiseBurst(this.lowpass(dest, 600), t, 0.35, 'lowpass', 480, 0.9);
+        break;
+      case 'spit':                 // crachat de bave
+        if (!this.sample(this.lowpass(dest, 1400), t, 'slime', 1.4 * p, 0.4)) {
+          this.noiseBurst(soft, t, 0.12, 'bandpass', 700, 0.6);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Explosion à l'impact (grenade, obus, gros carreau) : grave et sourde, au plus ~2 par seconde. */
+  explosion(big, pan, near) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    if (t < this.next.boom) return;
+    this.next.boom = t + 0.4 + Math.random() * 0.2;
+    const dest = this.out((big ? 0.32 : 0.24) * (0.35 + 0.65 * near), pan);
+    if (!dest) return;
+    this.noiseBurst(this.lowpass(dest, big ? 700 : 900), t, big ? 0.5 : 0.35, 'lowpass', big ? 500 : 700, 1);
+    this.tone(dest, t, big ? 60 : 80, 28, big ? 0.5 : 0.35, 0.8, 'sine', 0.004);
   }
 
   /** Coup de tambour du Taiko (étape H6) : `kind` 0 = don (grave), 1 = ka (bord, sec) ; `grade` 'perfect' | 'good' |

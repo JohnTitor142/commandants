@@ -2,7 +2,8 @@
 // `primitives(fx, now)` rend à cet instant une liste de formes simples (cercles, traits) que main.js dessine dans un
 // Graphics. Les étincelles viennent d'une graine (mulberry32) : deux appels au même instant donnent la même image,
 // ce qui rend le module testable. Largeurs de trait en pixels ÉCRAN (main.js les divise par le zoom).
-//   { k: 'circle', x, y, r, fill?: alpha, stroke?: alpha, w?, white? }   { k: 'line', x1, y1, x2, y2, a, w }
+//   { k: 'circle', x, y, r, fill?: alpha, stroke?: alpha, w?, white?, dark?, ground? }   { k: 'line', x1, y1, x2, y2, a, w }
+//   (ground = dessiné AU SOL, sous les unités ; dark = couleur de brûlure au lieu de la couleur de l'effet)
 //   { k: 'sprite', id, fx, fy, x, y, scale, alpha }   (animation d'une feuille d'images, voir `anim` et le catalogue)
 // Ajouter un effet = une entrée dans EFFECTS (fonction (t 0..1, fx) -> primitives).
 
@@ -97,6 +98,17 @@ export const EFFECTS = {
     return [{ k: 'sprite', id: fx.anim, fx: f[0], fy: f[1], x: fx.x, y: fx.y, scale: (fx.size || a.w) / a.w,
       alpha: fx.alpha ?? 1 }];
   } },
+  // AU SOL (`ground: true` : dessiné sous les unités) — zone touchée par un tir ou un sort de zone : disque coloré
+  // qui s'étend vite jusqu'au rayon r et s'éteint (on voit la surface réellement couverte)
+  zone: { dur: 0.5, build: (t, fx) => [
+    { k: 'circle', x: fx.x, y: fx.y, r: fx.r * (0.55 + 0.45 * ease(Math.min(1, t * 2.5))), fill: 0.3 * (1 - t),
+      stroke: 0.85 * (1 - t), w: 2, ground: true },
+  ] },
+  // Brûlure / cratère laissé par une explosion : tache sombre qui s'efface lentement
+  scorch: { dur: 3, build: (t, fx) => [
+    { k: 'circle', x: fx.x, y: fx.y, r: fx.r, fill: 0.45 * (1 - t) * (1 - t), ground: true, dark: true },
+    { k: 'circle', x: fx.x, y: fx.y, r: fx.r * 0.55, fill: 0.3 * (1 - t) * (1 - t), ground: true, dark: true },
+  ] },
   // Trait entre deux points (bond, projectile instantané)
   beam: { dur: 0.35, build: (t, fx) => [
     { k: 'line', x1: fx.from[0], y1: fx.from[1], x2: fx.x, y2: fx.y, a: 1 - t, w: 4 * (1 - t) + 1 },

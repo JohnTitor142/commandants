@@ -26,6 +26,7 @@ import { buffStyle, haloPrims, inFormation } from './halos.js';
 import { formChoices } from './formations.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
+import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
@@ -69,8 +70,9 @@ halos.blendMode = 'add';
 const corpses = new Sprite();             // cadavres et sang « cuits » (RenderTexture de la taille de la carte)
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
+const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
-world.addChild(grassLayer, ground, corpses, decor, marks, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -150,6 +152,17 @@ const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (her
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
+// Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
+const pendingHits = [];   // { at, x, y, r, monsters }
+const pendingBooms = [];  // { at, x, big }
+let hitUntil = new Float64Array(0);   // par unité : heure (s) jusqu'à laquelle elle clignote
+const unitGrid = new UnitGrid();
+let sparkTokens = 0;      // étincelles de balles : au plus SPARK_RATE par seconde (beaucoup de tirs)
+let sparkAt = 0;
+const SPARK_RATE = 30;
+const attackKinds = new Float32Array(64);   // attaquants visibles par type depuis la dernière image (sons d'attaque)
+const mineMask = new Uint8Array(64);        // types de MES troupes (leur son passe en priorité)
+const mineKinds = { has: (k) => mineMask[k] === 1 };
 let spellSig = '';         // barre de sorts : signature des boutons affichés
 let spellBarAt = 0;
 let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées de niveau)
@@ -530,6 +543,7 @@ const net = connect({
       spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
       vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { anim: vfx.spellAnim(msg.spell), size: 2 * (msg.r || 40), delay: msg.delay || 0 });
       vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+      if (DAMAGE_SPELLS.has(msg.spell)) spellImpact(msg, performance.now() / 1000);
     }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
     else if (msg.t === 'game') {
@@ -1283,6 +1297,9 @@ function resetBattlefield() {
   spellFx.length = 0;
   gamblerFx.length = 0;
   vfxList.length = 0;
+  pendingHits.length = 0;
+  pendingBooms.length = 0;
+  hitUntil.fill(0);
   selected.clear();
   order = null;
   moralePast.clear();
@@ -1378,20 +1395,24 @@ function updateDeaths(t) {
 const ARROW_SPEED = 650;                  // px/s
 const SPELL_SPEED = 380;
 const BULLET_SPEED = 1800;                // balle d'arquebuse : en ligne droite, un trait jaune
-const BURST = 0.35;                       // s : durée de l'éclat d'un sort
 const MAX_FLYING = 1500;
-const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage }
+const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage, gun, spit, lob }
+const GRENADIER = 27;                     // grenade : lancée en cloche, explose à l'arrivée (impacts.js)
+let attackX = 0;                          // sons d'attaque : position moyenne des attaquants visibles (panoramique)
+let attackN = 0;
 
 function updateShots(t, alpha) {
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind } = state;
   const v = view();
-  const heard = [0, 0];                   // flèches, sorts visibles
-  const heardX = [0, 0];
+  if (hitUntil.length < alive.length) hitUntil = new Float64Array(alive.length);
+  sparkTokens = Math.min(SPARK_RATE, sparkTokens + (t - sparkAt) * SPARK_RATE);
+  sparkAt = t;
   for (const sh of state.shots) {
     const id = sh.id;
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
-    if (inView(sh.x, sh.y, v)) { const m = MAGES.has(kind[id]) ? 1 : 0; heard[m]++; heardX[m] += sh.x; }
+    const seen = inView(sh.x, sh.y, v);
+    if (seen) { attackKinds[kind[id]]++; attackX += sh.x; attackN++; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
     const mage = MAGES.has(kind[id]);
@@ -1400,37 +1421,37 @@ function updateShots(t, alpha) {
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
     // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
     const j = mage ? 0 : 6;
-    flying.push({ sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
-      dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)), mage, gun, spit });
+    const lob = kind[id] === GRENADIER;
+    const f = { sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
+      dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : lob ? 420 : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)),
+      mage, gun: gun && !lob, spit: spit || lob, lob };
+    flying.push(f);
+    if (seen) shotImpact(kind[id], f, t);
   }
   state.shots.length = 0;
-  if (heard[0]) sound.arrows(heard[0], panOf(heardX[0] / heard[0], v), nearness());
-  if (heard[1]) sound.spells(heard[1], panOf(heardX[1] / heard[1], v), nearness());
   fx.clear();
+  const zw = 1 / cam.z;                  // 1 px d'écran : un projectile reste visible en dézoomant
   for (let i = flying.length - 1; i >= 0; i--) {
     const f = flying[i];
     const u = (t - f.t0) / f.dur;
-    if (u >= 1 + (f.mage ? BURST / f.dur : 0)) {
+    if (u >= 1) {
       flying[i] = flying[flying.length - 1];
       flying.pop();
       continue;
     }
     if (f.mage) {
-      if (u < 1) {
-        const cx = f.sx + (f.tx - f.sx) * u;
-        const cy = f.sy + (f.ty - f.sy) * u;
-        fx.circle(cx, cy, 6).fill({ color: '#38bdf8', alpha: 0.25 });
-        fx.circle(cx, cy, 2.5).fill('#e0f2ff');
-      } else {
-        const b = (u - 1) * f.dur / BURST;               // 0 -> 1 pendant l'éclat
-        fx.circle(f.tx, f.ty, 8 + b * 20).stroke({ width: 3 * (1 - b) + 0.5, color: '#7dd3fc', alpha: 1 - b })
-          .circle(f.tx, f.ty, 10 * (1 - b)).fill({ color: '#bae6fd', alpha: 0.5 * (1 - b) });
-      }
+      const cx = f.sx + (f.tx - f.sx) * u;
+      const cy = f.sy + (f.ty - f.sy) * u;
+      fx.circle(cx, cy, Math.max(6, 3 * zw)).fill({ color: '#38bdf8', alpha: 0.25 });
+      fx.circle(cx, cy, Math.max(2.5, 1.2 * zw)).fill('#e0f2ff');
       continue;
     }
-    if (f.spit) {                                         // boule de bave : cloche courte, verte
-      const [ax, ay] = [f.sx + (f.tx - f.sx) * u, f.sy + (f.ty - f.sy) * u - Math.sin(Math.PI * u) * 14];
-      fx.circle(ax, ay, 3.2).fill({ color: '#84cc16', alpha: 0.9 }).circle(ax, ay, 1.4).fill('#ecfccb');
+    if (f.spit) {                                         // boule de bave (verte) ou grenade (sombre) : en cloche
+      const arc = f.lob ? Math.min(60, Math.hypot(f.tx - f.sx, f.ty - f.sy) * 0.3) : 14;
+      const [ax, ay] = [f.sx + (f.tx - f.sx) * u, f.sy + (f.ty - f.sy) * u - Math.sin(Math.PI * u) * arc];
+      const rr = Math.max(3.2, 1.2 * zw);
+      if (f.lob) fx.circle(ax, ay, rr).fill({ color: '#3f3f2a', alpha: 0.95 }).circle(ax, ay, rr * 0.4).fill('#fbbf24');
+      else fx.circle(ax, ay, rr).fill({ color: '#84cc16', alpha: 0.9 }).circle(ax, ay, rr * 0.45).fill('#ecfccb');
       continue;
     }
     if (f.gun) {
@@ -1438,7 +1459,7 @@ function updateShots(t, alpha) {
       const ay = f.sy + (f.ty - f.sy) * u;
       const len = Math.hypot(f.tx - f.sx, f.ty - f.sy) || 1;
       const k = Math.min(18, len * u) / len;
-      fx.moveTo(ax - (f.tx - f.sx) * k, ay - (f.ty - f.sy) * k).lineTo(ax, ay).stroke({ width: 1.6, color: '#fde68a' });
+      fx.moveTo(ax - (f.tx - f.sx) * k, ay - (f.ty - f.sy) * k).lineTo(ax, ay).stroke({ width: Math.max(1.6, zw), color: '#fde68a' });
       continue;
     }
     // Flèche : trajectoire en cloche (hauteur = 15 % de la distance), dessinée dans le sens du vol
@@ -1448,8 +1469,34 @@ function updateShots(t, alpha) {
     const [bx, by] = at(Math.max(0, u - 0.04));
     const len = Math.hypot(ax - bx, ay - by) || 1;
     const k = 10 / len;
-    fx.moveTo(ax - (ax - bx) * k, ay - (ay - by) * k).lineTo(ax, ay).stroke({ width: 1.8, color: '#f5edd6' });
+    fx.moveTo(ax - (ax - bx) * k, ay - (ay - by) * k).lineTo(ax, ay).stroke({ width: Math.max(1.8, zw), color: '#f5edd6' });
   }
+}
+
+// Impact d'un tir visible (impacts.js) : à l'heure où le projectile arrive, les unités du camp visé autour du point
+// clignotent ; zone colorée au sol pour les dégâts de zone, animation d'explosion / d'étincelle, brûlure, détonation.
+function shotImpact(k, f, t) {
+  const imp = impactOf(k);
+  const at = t + f.dur;
+  pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !MONSTER_KINDS.has(k) });
+  if (imp.boom) pendingBooms.push({ at, x: f.tx, big: imp.boom > 1 });
+  if (imp.spark) {
+    if (sparkTokens < 1) return;
+    sparkTokens -= 1;
+  }
+  const opts = { delay: f.dur };
+  if (imp.zone) vfx.spawn(vfxList, 'zone', f.tx, f.ty, t, { ...opts, r: imp.hitR, color: imp.zone });
+  if (imp.scorch) vfx.spawn(vfxList, 'scorch', f.tx, f.ty, t, { ...opts, r: imp.scorch, color: 0x1a130c });
+  if (imp.anim) vfx.spawn(vfxList, 'anim', f.tx, f.ty, t, { ...opts, anim: imp.anim, size: screenFloor(imp.size, cam.z) });
+}
+
+// Sort de héros qui fait des dégâts (message fx) : sa zone se marque au sol et les monstres dedans clignotent.
+function spellImpact(msg, t) {
+  const r = msg.r || 40;
+  const at = t + (msg.delay || 0);
+  pendingHits.push({ at, x: msg.x, y: msg.y, r, monsters: true });
+  vfx.spawn(vfxList, 'zone', msg.x, msg.y, t, { r, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0, dur: 0.7 });
+  if (r >= 80) vfx.spawn(vfxList, 'scorch', msg.x, msg.y, t, { r: r * 0.6, delay: msg.delay || 0 });
 }
 
 // --- Boucle d'affichage
@@ -1494,8 +1541,21 @@ function frame(ticker) {
 
   const alpha = playback.update(now / 1000);
   updateDeaths(now / 1000);
+  attackKinds.fill(0);
+  mineMask.fill(0);
+  attackX = 0;
+  attackN = 0;
   updateShots(now / 1000, alpha);
   const t = now / 1000;
+  applyHits(pendingHits, t, () => unitGrid.build(state.alive, state.x, state.y, state.alive.length, 1 / (info.pos_scale || 8),
+    info.w, info.h), state.kind, hitUntil);
+  for (let i = pendingBooms.length - 1; i >= 0; i--) {
+    const b = pendingBooms[i];
+    if (b.at > t) continue;
+    sound.explosion(b.big, panOf(b.x, view()), nearness());
+    pendingBooms[i] = pendingBooms[pendingBooms.length - 1];
+    pendingBooms.pop();
+  }
   drawMarks(t);
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind, flags } = state;
@@ -1522,9 +1582,13 @@ function frame(ticker) {
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
     s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, t * fps + id * 0.37)];
-    if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) { fighters++; fightX += s.x; }
+    if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
+    if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) {
+      if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
+      else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
+    }
     s.scale.set(KIND_SCALE[k]);
-    s.tint = KIND_TINT[k] ?? 0xffffff;
+    s.tint = hitUntil[id] > t ? HIT_TINT : KIND_TINT[k] ?? 0xffffff;
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
@@ -1535,6 +1599,7 @@ function frame(ticker) {
   drawSpells(now);
   drawGambler(now);
   sound.battle(fighters, fighters ? panOf(fightX / fighters, v) : 0, nearness());
+  if (attackN) sound.attacks(attackKinds, me === null ? null : mineKinds, panOf(attackX / attackN, v), nearness());
 }
 app.ticker.add((ticker) => { try { frame(ticker); } catch (e) { frameFailed(e); } });
 
@@ -1777,6 +1842,7 @@ function drawSpells(now) {
     }
   }
   vfx.prune(vfxList, now / 1000);
+  groundFx.clear();
   vfxSprites.begin();
   for (const fx of vfxList) {
     if (fx.follow !== undefined) {                          // aura : suit son régiment
@@ -1784,13 +1850,14 @@ function drawSpells(now) {
       if (r) { fx.x = r.cx; fx.y = r.cy; }
     }
     for (const p of vfx.primitives(fx, now / 1000)) {
-      const c = p.white ? 0xffffff : fx.color;
+      const c = p.white ? 0xffffff : p.dark ? 0x1a130c : fx.color;
+      const g = p.ground ? groundFx : orders;
       if (p.k === 'sprite') vfxSprites.sprite(p);
-      else if (p.k === 'line') orders.moveTo(p.x1, p.y1).lineTo(p.x2, p.y2).stroke({ width: p.w / z, color: c, alpha: p.a });
+      else if (p.k === 'line') g.moveTo(p.x1, p.y1).lineTo(p.x2, p.y2).stroke({ width: p.w / z, color: c, alpha: p.a });
       else {
-        orders.circle(p.x, p.y, p.r);
-        if (p.fill !== undefined) orders.fill({ color: c, alpha: p.fill });
-        if (p.stroke !== undefined) orders.stroke({ width: p.w / z, color: c, alpha: p.stroke });
+        g.circle(p.x, p.y, p.r);
+        if (p.fill !== undefined) g.fill({ color: c, alpha: p.fill });
+        if (p.stroke !== undefined) g.stroke({ width: p.w / z, color: c, alpha: p.stroke });
       }
     }
   }
@@ -1843,5 +1910,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; } };
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
+    get hitUntil() { return hitUntil; } };
 }
