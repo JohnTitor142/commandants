@@ -54,6 +54,25 @@ export const BOSS_KINDS = new Set([16, 18]);
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
+/** Tache laissée sous le cadavre de chaque type (couleur du sang ; os et poussière pour les morts-vivants, huile
+ * pour le char). Une entrée par type : une couleur manquante faisait sauter tous les cadavres de l'image. */
+const RED = '#5c0f0f', DARK = '#4d1010', SLIME = '#3e6b22', BONE = '#6b6458';
+export const BLOOD = [RED, RED, RED, RED, SLIME, DARK, DARK, DARK, RED, RED, RED, RED, RED,
+  DARK, DARK, DARK, SLIME, SLIME, DARK,                  // 13-18 : bestiaire
+  RED, RED, RED, RED, RED, RED, RED, RED, RED, '#2a2622', // 19-28 : elfes, armée moderne (char : huile)
+  RED, RED, RED, RED, RED,                               // 29-33 : horde orque
+  BONE, BONE, DARK, BONE, RED,                           // 34-38 : légions des morts
+  RED, RED, RED, RED, RED,                               // 39-43 : empire du soleil
+  RED, RED, RED, RED, RED];                              // 44-48 : clans des steppes
+/** Sigle du régiment (pastille au-dessus du drapeau, `drawSigil` dans main.js) : chaque type reprend l'une des
+ * formes de base 0 épée, 1 lance, 2 arc, 3 étoile (mage), 8 chevrons (cavalerie), 9 bouclier, 10 hache,
+ * 11 arquebuse (arme à feu) ; un régiment mixte (255) a le losange. Monstres et héros : sans objet. */
+export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0,
+  2, 0, 2, 3, 8, 11, 11, 11, 11, 9,          // 19-28 : elfes, armée moderne (le char : blindé)
+  10, 8, 1, 9, 3,                            // 29-33 : horde orque
+  0, 1, 10, 9, 3,                            // 34-38 : légions des morts
+  9, 2, 2, 8, 0,                             // 39-43 : empire du soleil
+  2, 8, 1, 8, 3];                            // 44-48 : clans des steppes
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
 export const GUNS = new Set([11, 24, 25, 26, 27, 28]);

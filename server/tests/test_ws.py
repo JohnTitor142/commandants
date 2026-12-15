@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, sim
 from app.main import app, world
 from app.sim import HEADER, NK
 
@@ -190,10 +190,15 @@ def test_join_with_a_faction_then_switch_faction():
         world.gold[owner] = 1000
         ws.send_json({"t": "recruit", "kind": 0})                          # épéistes : pas chez les nains
         ws.send_json({"t": "faction", "faction": "gobelins"})               # faction inconnue : ignoré
-        ws.send_json({"t": "faction", "faction": "royaume"})
+        ws.send_json({"t": "faction", "faction": "nains"})                  # la même : rien ne change
+        _next_json(ws, "players")                                           # (les messages sont traités dans l'ordre)
+        assert world.gold[owner] == 1000 and world.faction[owner] == "nains"   # l'épéiste refusé n'a rien coûté
+        ws.send_json({"t": "faction", "faction": "royaume"})                # partie pas commencée : relancée
         players = _next_json(ws, "players")
         assert players["factions"][owner] == "royaume"
-        assert world.gold[owner] == 1000                                   # l'épéiste refusé n'a rien coûté
+        army = (world.reg_owner == owner) & ~world.reg_hero & (world.reg_state != sim.REG_EMPTY)
+        assert set(world.reg_kind[army].tolist()) == set(sim.FACTIONS["royaume"]["start"])
+        world.gold[owner] = 1000
         ws.send_json({"t": "recruit", "kind": 0})
         me = _next_json(ws, "me")
         while me["gold"] == 1000:

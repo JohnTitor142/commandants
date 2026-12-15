@@ -13,10 +13,21 @@ Suite de `docs/HANDOVER_SPRITES.md` (elfes et armée moderne, déjà poussés).
 - Tests : serveur 255 + `tests/test_factions.py` (24, lents : ~3,5 min), client 106 (`test/kinds.test.mjs` impose
   49 noms / pluriels / échelles : un type serveur de plus = une entrée dans chaque tableau).
 
+## Corrigé le 15/12/2026 (après le commit des factions)
+- **Recruter ne marchait pas** pour les types 12 et plus (elfes, moderne et les 4 nouvelles factions) : `RecruitMsg.kind`
+  était borné à 11 dans `models.py`, le message était jeté sans bruit (les tests appelaient `World.recruit` directement).
+  Borne 255 (le monde vérifie la faction) + `test_recruit_message_accepts_every_roster_type`. Vérifié à la souris
+  (Brutes, Légionnaires : l'or baisse, le régiment sort).
+- **Armée de départ de l'ancienne faction** : choisir une faction au salon ne changeait que les casernes. `set_faction`
+  (et `claim_commander` avec une faction) relance maintenant la partie pas encore commencée, comme `set_map` ;
+  test `test_a_faction_picked_in_the_lobby_brings_its_own_starting_army`. Vérifié dans le navigateur.
+- **Sigles** : tous les types >= 12 avaient le losange (= régiment mixte) ; table `SIGIL` dans atlas.js (forme de base par type).
+- **Cadavres** : `BLOOD` n'avait que 13 couleurs : dès qu'un type >= 13 mourait (bestiaire compris, depuis le 12/12), toute
+  la fournée de cadavres de l'image sautait (« image ignorée » dans la console). Table de 49 dans atlas.js, testée.
+
 ## Pas vérifié — à faire en premier
-1. **Jouer une partie** avec chaque faction (volet du navigateur VISIBLE). Dans le navigateur intégré, les clics sur
-   « recruter » n'ont pas été pris en compte (or resté à 300) alors que les tests serveur recrutent bien : cause inconnue
-   (pane bridé ? bug client ?). Vérifier d'abord que recruter marche à la souris avec une faction existante (elfes).
+1. **Jouer une partie** avec chaque faction (volet du navigateur VISIBLE) : seuls orcs et empire ont été lancés (recrutement,
+   sigles, une vague) ; pas joués vraiment.
 2. Aspect et tailles à l'écran (`KIND_SCALE` 29-48), cavaliers vus de face / de dos (loup, chevaux), tirs des balistes.
 3. Équilibre : tous les chiffres sont des premiers jets (docs/UNITES.md).
 

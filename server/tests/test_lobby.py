@@ -117,6 +117,31 @@ def test_faction_hero_and_map_are_locked_once_the_game_runs():
     assert w.set_hero(a, "gambler") and w.heroes[a].defn.id == "gambler"     # de nouveau possible au salon
 
 
+def _army_kinds(w: World, owner: int) -> set[int]:
+    """Types des régiments (héros exclu) de ce commandant et de leurs soldats vivants."""
+    from app.sim import REG_EMPTY
+    regs = np.flatnonzero((w.reg_owner == owner) & (w.reg_state != REG_EMPTY) & ~w.reg_hero)
+    units = np.flatnonzero(w.alive & (w.team == 0) & np.isin(w.reg, regs))
+    return set(w.reg_kind[regs].tolist()) | set(w.kind[units].tolist())
+
+
+@pytest.mark.parametrize("faction", ["orcs", "elfes", "steppes"])
+def test_a_faction_picked_in_the_lobby_brings_its_own_starting_army(faction):
+    """Au salon, changer de faction change aussi l'armée de départ (pas seulement les casernes) ; les autres
+    commandants, le héros choisi et le joueur restent."""
+    from app.sim import FACTIONS
+    w = lobby_world()
+    a = w.claim_commander("Anne")
+    assert w.set_hero(a, "taiko") and w.set_faction(a, faction)
+    assert _army_kinds(w, a) == set(FACTIONS[faction]["start"])
+    assert w.humans == {a: "Anne"} and w.hero_pick[a] == "taiko"
+    for o in range(1, 4):
+        assert _army_kinds(w, o) == set(FACTIONS[w.faction[o]]["start"])
+    b = w.claim_commander("Bob", "undead")                        # en arrivant avec une faction
+    assert w.faction[b] == "undead" and _army_kinds(w, b) == set(FACTIONS["undead"]["start"])
+    assert w.faction[a] == faction and _army_kinds(w, a) == set(FACTIONS[faction]["start"])
+
+
 def test_joining_a_running_game_takes_the_ai_faction_and_hero():
     w = lobby_world()
     a = w.claim_commander("Anne")

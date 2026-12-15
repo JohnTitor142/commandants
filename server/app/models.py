@@ -38,7 +38,7 @@ class LineMsg(_Msg):
 class RecruitMsg(_Msg):
     """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
-    kind: Annotated[int, Field(ge=0, le=11)]
+    kind: Annotated[int, Field(ge=0, le=255)]  # World.recruit vérifie qu'il est dans les casernes de sa faction
 
 
 class AbilityMsg(_Msg):

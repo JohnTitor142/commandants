@@ -127,8 +127,9 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   identités — rage des orcs, relève des morts, tortue de l'empire, tir en mouvement des steppes — sont à coder). Sprites
   dessinés par `tools/build_orcs.py` (préfixe `Horde*`, pas `Orc*` : `OrcShaman.png` est le chaman gobelin du bestiaire) et
   `tools/build_factions.py` ; atlas 3 072 x 3 776 (les petites planches sont triées par hauteur pour rester sous 4 096).
-  Seul le serveur / les tests / l'atlas ont été vérifiés : pas de partie jouée avec ces factions (recruter depuis le
-  navigateur intégré n'a pas répondu : à revérifier).
+  Pas encore de vraie partie jouée avec ces factions. Corrigé ensuite (docs/HANDOVER_FACTIONS.md) : `RecruitMsg.kind` borné
+  à 11 (recruter un type >= 12 était ignoré), faction choisie au salon = armée de départ de cette faction (`set_faction`
+  relance la partie pas commencée), tables client `SIGIL` et `BLOOD` (une entrée par type, testées dans kinds.test.mjs).
 - Défauts connus : la horde suit encore des couloirs (ceux entre les rochers, par nature) et quelques filets le
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).
@@ -416,8 +417,8 @@ VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en co
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
 Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?}` (réponse
 `{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé et `factions` =
-faction de chaque commandant), `{"t":"faction","faction"}` (changer de faction en jeu : les casernes changent, les
-régiments restent), `{"t":"recruit","kind"}` (un type de SA faction),
+faction de chaque commandant), `{"t":"faction","faction"}` (changer de faction au salon : la partie pas encore commencée
+est relancée avec l'armée de départ de cette faction), `{"t":"recruit","kind"}` (un type de SA faction),
 `{"t":"auth","token"?}` (connexion / déconnexion d'un compte en cours de partie), `{"t":"leave"}` (quitter depuis le menu : le
 commandant retourne tout de suite à l'IA), en fin de partie le serveur
 envoie `{"t":"profile"}` aux joueurs connectés à un compte. HTTP : `/api/register`, `/api/login` (corps

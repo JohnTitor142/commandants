@@ -17,8 +17,8 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
-  KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SPITTER,
+  ANCHOR_Y, BLOOD, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
+  KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
@@ -1175,7 +1175,7 @@ function drawMarks(t) {
       marks.rect(fx - w / 2, fy + 3 * s, w, 4 * s).fill('#111111');
       const m = r.morale / 100;
       marks.rect(fx - w / 2, fy + 3 * s, w * m, 4 * s).fill(m > 0.5 ? '#4ade80' : m > 0.25 ? '#facc15' : '#ef4444');
-      drawSigil(marks, ...sigilAt(r, z), s, r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
+      drawSigil(marks, ...sigilAt(r, z), s, SIGIL[r.kind] ?? r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
     // Objectif des régiments choisis : trait + silhouette de la ligne visée
     if (sel && r.moving) {
@@ -1227,8 +1227,6 @@ function drawBox() {
 // Exception : les disparitions dans le cercle du QG (fuyards rentrés au dépôt, monstres qui frappent le QG).
 const DEATH_FPS = 8;
 const MAX_DYING = 600;                    // au-delà, les morts sont cuites tout de suite (pas d'animation)
-const BLOOD = ['#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#3e6b22', '#4d1010', '#4d1010', '#4d1010',
-  '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f', '#5c0f0f'];
 let corpseRT = null;
 let lastTick = 0;
 const dying = [];                         // { s, kind, owner, d8, t0 }

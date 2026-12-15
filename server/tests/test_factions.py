@@ -26,6 +26,15 @@ def test_every_roster_type_can_be_recruited(faction, kind):
     assert w.gold[0] < 10_000.0
 
 
+def test_recruit_message_accepts_every_roster_type():
+    """Le message `recruit` du navigateur passe la validation pour tous les types de toutes les factions
+    (la borne était restée à 11 : les clics sur les casernes des factions récentes étaient ignorés sans bruit)."""
+    from app.models import RecruitMsg, client_msg
+    for f in sim.FACTIONS.values():
+        for k in f["roster"]:
+            assert isinstance(client_msg.validate_python({"t": "recruit", "kind": int(k)}), RecruitMsg)
+
+
 @pytest.mark.parametrize("faction", NEW)
 def test_start_army_and_ai_posts_use_the_roster(faction):
     f = sim.FACTIONS[faction]

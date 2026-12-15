@@ -1442,7 +1442,7 @@ class World:
     # ------------------------------------------------------------------ joueurs et ordres
     def claim_commander(self, name: str, faction: str | None = None, hero: str | None = None) -> int | None:
         """Un joueur prend un commandant libre : de préférence un de la faction voulue, sinon le premier libre, qui
-        passe à cette faction (ses régiments restent, ses casernes changent)."""
+        passe à cette faction si les choix sont encore ouverts (voir set_faction)."""
         free = [o for o in range(OWNERS) if o not in self.humans]
         same = [o for o in free if self.faction[o] == faction]
         for owner in (same or free)[:1]:
@@ -1451,7 +1451,7 @@ class World:
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
                 if self.picks_open():                             # en cours de partie, on prend ce que l'IA avait
                     if faction in FACTIONS:
-                        self.faction[owner] = faction
+                        self.set_faction(owner, faction)
                     if hero in HEROES:
                         self.set_hero(owner, hero)
                 return owner
@@ -2277,10 +2277,15 @@ class World:
         return next((k for k in roster if (self.ks[k, REACH] >= 60) == ranged), roster[0])
 
     def set_faction(self, owner: int, faction: str) -> bool:
-        """Changer la faction d'un commandant : ses casernes changent tout de suite ; ses régiments restent."""
+        """Changer la faction d'un commandant (salon, ou avant la 1re vague sans salon) : la partie, pas encore
+        commencée, est relancée pour que son armée de départ, ses casernes et les postes de son IA soient ceux de la
+        nouvelle faction (mêmes joueurs, héros, carte)."""
         if not 0 <= owner < OWNERS or faction not in FACTIONS or not self.picks_open():
             return False
-        self.faction[owner] = faction
+        if faction != self.faction[owner]:
+            self.faction[owner] = faction
+            self.s = replace(self.s, factions=tuple(self.faction))
+            self.restart()
         return True
 
     def recruit(self, owner: int, kind: int) -> bool:
