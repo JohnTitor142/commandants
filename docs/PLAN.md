@@ -108,3 +108,51 @@ Chaque mécanique = une règle vectorisée dans sim.py + un test + un duel (§ 4
 - **Niveau 3, ailleurs que sur ce PC** : un workflow GitHub Actions déclenché à la main (`workflow_dispatch`) qui lance
   les duels et la partie IA et publie les CSV en pièce jointe. Ça tourne chez GitHub, pas sur ce PC ni sur le VPS.
 - **Niveau 4, parties humaines** avec les réglages rapides du salon (Détendu / Normal / Difficile).
+
+## 3 bis. Identités de faction : FAIT le 17/12 (nuit)
+
+Rage des orcs, tir parthe et flancs des steppes, tortue et discipline de l'Empire (détail : CLAUDE.md, IDENTITÉS DE
+FACTION ; docs/UNITES.md § 4 bis). Duels avec / sans (2 graines, paquets de 120 or, réglage de partie) :
+- tir parthe : archers à cheval contre 60 gobelins = déroute à 45 % de pertes -> victoire sans perte ; contre
+  40 cracheurs, 3 fois plus de tués ;
+- flancs : gardes du khan contre gobelins, 2 fois plus de tués ; effet faible dans un duel de face ;
+- tortue : légionnaires contre cracheurs, tiennent 55 s au lieu de 17 s (mais tuent moins vite les gobelins) ;
+- rage : à double tranchant. Contre un paquet qu'ils ne battent pas (orcs, trolls), les orcs tiennent plus longtemps puis
+  sont ANÉANTIS (60-68 % de pertes -> 80-100 %) ; quand ils tuent, ça les sauve (loups contre gobelins : déroute ->
+  victoire). L'effondrement à x 2 sous 35 % est peut-être trop dur : à régler en jouant.
+Pas mesuré : la discipline (il faut plusieurs régiments côte à côte : partie IA, pas duel).
+
+## 5. Construction des commandants — plan (choix de l'utilisateur le 17/12)
+
+Choix faits (docs/UNITES.md § 6) : on bâtit dans un RAYON autour du QG (ou d'un bâtiment à soi déjà debout), jamais
+sur un obstacle ni sur un chemin de la horde ; bâtiments : CASERNES par type, TOURS de défense, MURS / palissades,
+ATELIER (recherches) ; le chantier prend l'or AU FIL DE LA CONSTRUCTION (arrêté sans or, reprend dès qu'il y en a) ;
+les casernes préfaites deviennent des BÂTIMENTS DE DÉPART (une caserne gratuite par type de l'armée de départ),
+destructibles comme les mines.
+
+Valeurs proposées (premiers jets, à confirmer / régler en jouant) :
+
+| Bâtiment | Prix | Chantier | PV | Effet |
+|---|---|---|---|---|
+| Caserne (d'un type de sa faction) | 150 | 20 s | 1 500 | permet de recruter ce type ; les recrues sortent de sa porte |
+| Tour de défense | 300 | 25 s | 1 500 | tire sur le monstre le plus proche (portée ~260 px, ~ un régiment d'archers à demi) |
+| Palissade (par segment de 32 px) | 20 | 4 s | 600 | bloque la horde au sol (les monstres la frappent) ; les soldats ne la traversent pas |
+| Atelier | 400 | 40 s | 2 000 | ouvre les RECHERCHES (or au fil de la recherche, comme un chantier) |
+
+Règles proposées : rayon de construction 900 px autour du QG, ou 350 px autour d'un de ses bâtiments terminés ;
+une seule caserne par type (plusieurs = file parallèle, à voir plus tard) ; une caserne détruite bloque ce type jusqu'à
+sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'avancement (attaqué, il peut tomber).
+
+Étapes (chacune testée et jouable à part) :
+- **C1 Bâtiments et chantiers** : `content/buildings.py` (données), tableaux de bâtiments dans sim.py (propriétaire, type,
+  position, PV, avancement), validation du placement, or prélevé par seconde, monstres qui frappent les bâtiments à leur
+  portée (comme les mines, qu'on pourra ensuite fondre dans les bâtiments), destruction ; casernes de départ = bâtiments
+  (remplacent l'anneau fixe `self.barracks`) ; recrutement lié à la caserne ; message `{"t":"build","what","x","y"}` et
+  état commun `buildings` toutes les 0,5 s. IA : rebâtit les casernes perdues. Client : clic sur le château = menu
+  « Construire », fantôme vert / rouge qui suit la souris, barre d'avancement et de PV ; sprites MiniWorld déjà là
+  (`Barracks.png`, `RedBarracks.png`, `Tower.png`, `Keep.png`).
+- **C2 Tours** : tir des bâtiments (cible la plus proche à portée, tirs visibles par le bloc de tirs existant).
+- **C3 Murs / palissades** : tracé au glisser comme une ligne de régiment, segments ; grille `blocked` + carte de flux
+  recalculée (cartes sans chemins) ; sur une carte à chemins, interdits sur le couloir, mais l'aggro doit les contourner.
+- **C4 Atelier et recherches** : `content/research.py` (ex. armures +10 % PV d'un type, forge +10 % dégâts, débloquer un
+  5e type…), effets par le résolveur de multiplicateurs (`u_atk`, `u_taken`).

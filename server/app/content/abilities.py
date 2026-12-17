@@ -66,7 +66,7 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                                cooldown=35, duration=5, atk=2.0), CLOSE_RANKS),
     "tank": (TroopAbility("armor", "Blindage renforcé", "8 s : dégâts reçus x0,4.",
                           cooldown=40, duration=8, taken=0.4), CLOSE_RANKS),
-    # Horde orque (15/12/2026) : premiers jets (la montée de moral à chaque mort viendra avec une mécanique dédiée)
+    # Horde orque (15/12/2026) : premiers jets (la rage, moral gagné à chaque monstre tué, est dans sim.py)
     "grunt": (TroopAbility("war_cry", "Cri de guerre", "6 s : dégâts x1,4 ; rend 20 de moral.",
                            cooldown=40, duration=6, atk=1.4, morale=20), CLOSE_RANKS),
     "wolf": (TroopAbility("howl", "Hurlement", "5 s : vitesse x1,5, dégâts x1,4.",
@@ -88,8 +88,9 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                               cooldown=40, duration=8, taken=0.4, speed=0.7), CLOSE_RANKS),
     "necromancer": (TroopAbility("plague", "Épidémie", "5 s : dégâts x2,3.",
                                  cooldown=45, duration=5, atk=2.3), CLOSE_RANKS),
-    "legionary": (TroopAbility("testudo", "Tortue", "10 s : dégâts reçus x0,3, vitesse x0,5.",
-                               cooldown=40, duration=10, taken=0.3, speed=0.5), CLOSE_RANKS),
+    # (la tortue des légionnaires est devenue une FORMATION le 17/12 : content/formations.py)
+    "legionary": (TroopAbility("pila", "Volée de pilums", "4 s : dégâts x2.",
+                               cooldown=35, duration=4, atk=2.0), CLOSE_RANKS),
     "auxiliary": (TroopAbility("auxiliary_volley", "Volée", "5 s : dégâts x2.",
                                cooldown=30, duration=5, atk=2.0), CLOSE_RANKS),
     "ballista": (TroopAbility("heavy_bolts", "Traits lourds", "6 s : dégâts x2,2.",

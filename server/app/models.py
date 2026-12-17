@@ -49,10 +49,11 @@ class AbilityMsg(_Msg):
 
 
 class FormationMsg(_Msg):
-    """Changer la formation des régiments choisis (0 ligne, 1 coin, 2 colonne, 3 carré : content/formations.py)."""
+    """Changer la formation des régiments choisis (0 ligne, 1 coin, 2 colonne, 3 carré, 4 tortue :
+    content/formations.py)."""
     t: Literal["formation"]
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
-    form: Annotated[int, Field(ge=0, le=3)]
+    form: Annotated[int, Field(ge=0, le=4)]
 
 
 class FormMsg(_Msg):

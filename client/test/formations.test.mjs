@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMN, extent, formChoices, inBox, LINE, middle, outline, SQUARE, WEDGE } from '../src/formations.js';
+import { COLUMN, extent, formChoices, inBox, LINE, middle, outline, SQUARE, TESTUDO, WEDGE } from '../src/formations.js';
 
 test('boutons de formation selon la sélection', () => {
-  const kinds = { 0: [LINE, COLUMN, SQUARE], 2: [LINE, COLUMN], 8: [WEDGE, LINE, COLUMN] };
+  const kinds = { 0: [LINE, COLUMN, SQUARE], 2: [LINE, COLUMN], 8: [WEDGE, LINE, COLUMN], 39: [LINE, TESTUDO, COLUMN, SQUARE] };
   const pick = (regs) => formChoices(regs, kinds).map((c) => `${c.label}${c.allowed ? '' : '-'}${c.current ? '*' : ''}`);
-  assert.deepEqual(pick([{ kind: 8, form: WEDGE }]), ['Ligne', 'Coin*', 'Colonne', 'Carré-']);
-  assert.deepEqual(pick([{ kind: 2, form: LINE }, { kind: 0, form: SQUARE }]), ['Ligne*', 'Coin-', 'Colonne', 'Carré*']);
-  assert.deepEqual(pick([{ kind: 255, form: COLUMN }]), ['Ligne', 'Coin-', 'Colonne*', 'Carré-']);   // mixte
+  assert.deepEqual(pick([{ kind: 8, form: WEDGE }]), ['Ligne', 'Coin*', 'Colonne', 'Carré-', 'Tortue-']);
+  assert.deepEqual(pick([{ kind: 2, form: LINE }, { kind: 0, form: SQUARE }]), ['Ligne*', 'Coin-', 'Colonne', 'Carré*', 'Tortue-']);
+  assert.deepEqual(pick([{ kind: 255, form: COLUMN }]), ['Ligne', 'Coin-', 'Colonne*', 'Carré-', 'Tortue-']);   // mixte
+  assert.deepEqual(pick([{ kind: 39, form: TESTUDO }]), ['Ligne', 'Coin-', 'Colonne', 'Carré', 'Tortue*']);   // légionnaires
   assert.deepEqual(pick([{ kind: 12, hero: true }]), []);                                             // héros seul
   assert.deepEqual(pick([]), []);
 });

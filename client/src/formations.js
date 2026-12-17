@@ -8,8 +8,9 @@ export const LINE = 0;
 export const WEDGE = 1;
 export const COLUMN = 2;
 export const SQUARE = 3;
-export const NAMES = ['line', 'wedge', 'column', 'square'];
-export const LABELS = ['Ligne', 'Coin', 'Colonne', 'Carré'];
+export const TESTUDO = 4;   // tortue (Empire) : rangs pleins comme la ligne
+export const NAMES = ['line', 'wedge', 'column', 'square', 'testudo'];
+export const LABELS = ['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'];
 export const COLUMN_FILES = 4;
 export const WEDGE_ROW = 0.87;
 const SQUARE_MIN = 4;
@@ -20,7 +21,7 @@ export function squareSide(n) {
 
 const MIXED = 255;
 
-/** Boutons de formation pour une sélection de régiments : les 4 formations dans l'ordre (touches A S D F), chacune
+/** Boutons de formation pour une sélection de régiments : les 5 formations dans l'ordre (touches A S D F G), chacune
  * `allowed` si au moins un régiment choisi y a droit (`kindForms` = hello.formations.kinds : permises par type, défaut
  * en tête ; un mixte : ligne ou colonne ; un héros n'en a pas) et `current` si au moins un l'a déjà. */
 export function formChoices(regs, kindForms) {

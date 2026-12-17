@@ -95,7 +95,7 @@ export const ICONS = {
   frenzy: SWAP(ICONS_FURY, 'r', 'g'),
   iron_will: SWAP(SHIELD, 'b', 'p'),
   plague: SWAP(ICONS_OVERLOAD, 'p', 'g'),
-  testudo: SWAP(SHIELD, 'b', 'r'),
+  pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
   heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
   iron_charge: SWAP(ICONS_GALLOP, 'y', 's'),

@@ -10,6 +10,8 @@ demandée par le joueur (soldats par rang, donnée par la longueur du tracé). C
   Cavalerie de choc.
 - COLONNE : rangs de COLUMN_FILES soldats, quelle que soit la largeur demandée : étroite et profonde.
 - CARRÉ : deux anneaux carrés (extérieur puis intérieur), soldats répartis régulièrement : face de tous les côtés.
+- TORTUE (17/12/2026, identité de l'Empire) : rangs pleins comme la ligne, boucliers levés : aucun tir reçu de face,
+  moins de dégâts au corps à corps, mais lente et frappe peu. Réservée à l'infanterie lourde de l'Empire.
 
 Tout est vectorisé (numpy) : la simulation calcule la place de tous les soldats d'un coup à chaque pas.
 """
@@ -17,21 +19,26 @@ from __future__ import annotations
 
 import numpy as np
 
-LINE, WEDGE, COLUMN, SQUARE = 0, 1, 2, 3
-NAMES = ("line", "wedge", "column", "square")          # identifiants (contenu, messages, client)
-LABELS = ("Ligne", "Coin", "Colonne", "Carré")
+LINE, WEDGE, COLUMN, SQUARE, TESTUDO = 0, 1, 2, 3, 4
+NAMES = ("line", "wedge", "column", "square", "testudo")   # identifiants (contenu, messages, client)
+LABELS = ("Ligne", "Coin", "Colonne", "Carré", "Tortue")   # (protocole : 3 bits, 8 formations au plus)
 # Effets en combat (premiers jets, à régler en jouant), une valeur par formation, dans l'ordre LINE, WEDGE, COLUMN,
-# SQUARE. Lus par sim.py dans le chemin vectorisé : FORM_xxx[reg_form[reg]].
-FORM_ATTACK = np.array([1.0, 1.0, 0.8, 0.9])    # dégâts infligés (la colonne ne frappe que de sa tête)
-FORM_CHARGE = np.array([1.0, 1.4, 0.7, 0.0])    # part du bonus de charge gardée (coin : charge x 1,4 ; carré : pas de
-                                                # charge, ni dégâts ni moral)
-FORM_FLANK = np.array([1.0, 1.5, 1.5, 0.0])     # moral perdu aux coups de flanc / de dos (carré : face partout)
-FORM_SPEED = np.array([1.0, 1.0, 1.25, 0.5])    # vitesse de marche du bloc
+# SQUARE, TESTUDO. Lus par sim.py dans le chemin vectorisé : FORM_xxx[reg_form[reg]].
+FORM_ATTACK = np.array([1.0, 1.0, 0.8, 0.9, 0.6])     # dégâts infligés (la colonne ne frappe que de sa tête)
+FORM_CHARGE = np.array([1.0, 1.4, 0.7, 0.0, 0.0])     # part du bonus de charge gardée (coin : charge x 1,4 ; carré et
+                                                      # tortue : pas de charge, ni dégâts ni moral)
+FORM_FLANK = np.array([1.0, 1.5, 1.5, 0.0, 0.5])      # moral perdu aux coups de flanc / de dos (carré : face partout)
+FORM_SPEED = np.array([1.0, 1.0, 1.25, 0.5, 0.4])     # vitesse de marche du bloc
+FORM_TAKEN = np.array([1.0, 1.0, 1.0, 1.0, 0.6])      # dégâts reçus des coups de MÊLÉE des monstres
+FORM_SHOT_FRONT = np.array([1.0, 1.0, 1.0, 1.0, 0.0])  # dégâts reçus des TIRS venus de face (moins de 90° de la face)
+FORM_SHOT_BACK = np.array([1.0, 1.0, 1.0, 1.0, 0.5])   # ... et des tirs venus des côtés ou de l'arrière
 DESCS = (
     "Rangs pleins : la formation de base, équilibrée.",
     "Pointe vers l'avant : charge x 1,4 ; flancs fragiles (moral x 1,5 de flanc et de dos).",
     "Étroite et profonde : marche x 1,25 ; frappe x 0,8, charge x 0,7, flancs fragiles (x 1,5).",
     "Face de tous les côtés : aucun moral perdu de flanc ni de dos ; marche x 0,5, frappe x 0,9, pas de charge.",
+    "Boucliers levés : aucun tir reçu de face (x 0,5 ailleurs), coups reçus x 0,6, moral de flanc x 0,5 ; "
+    "marche x 0,4, frappe x 0,6, pas de charge.",
 )
 COLUMN_FILES = 4               # largeur d'une colonne
 WEDGE_ROW = 0.87               # profondeur d'un rang du coin (x SPACING) : rangs décalés d'une demi-place

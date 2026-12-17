@@ -688,10 +688,10 @@ const FACTION_HINT = {
   nains: 'Lents et très solides ; arquebuses qui percent les orcs',
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
-  orcs: 'Moral de fer et charges brutales : brutes, loups, ogres ; tireurs médiocres',
-  undead: 'Peu chers et presque sans panique : squelettes, goules, revenants et nécromanciens',
-  empire: 'Lignes disciplinées : légionnaires en tortue, balistes, cataphractaires',
-  steppes: 'Mobilité et tir à cheval : archers montés, lanciers légers, gardes du khan',
+  orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
+  undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
+  empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
+  steppes: 'TIR PARTHE : les archers montés reculent en tirant ; cavaliers redoutables de flanc (dégâts x 1,5)',
 };
 function buildFactions() {
   const el = document.getElementById('factions');
@@ -1241,8 +1241,8 @@ function renderAbilities(subs) {
   updateAbilities();
   renderFormations();
 }
-// Formations (ligne, coin, colonne, carré) : pour TOUTE la sélection ; le serveur n'applique une formation qu'aux
-// régiments qui y ont droit. Pastilles dans l'en-tête « Ordres », touches formation1..4 (A S D F, places physiques).
+// Formations (ligne, coin, colonne, carré, tortue) : pour TOUTE la sélection ; le serveur n'applique une formation qu'aux
+// régiments qui y ont droit. Pastilles dans l'en-tête « Ordres », touches formation1..5 (A S D F G, places physiques).
 function selectedRegs() {
   return [...selected].map((i) => state?.regById[i]).filter((r) => r && r.owner === me);
 }
@@ -1251,7 +1251,7 @@ function renderFormations() {
   if (!el) return;
   const castleOrMine = pickedHq || pickedDep !== null;         // le panneau montre alors le château ou la mine
   const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
-  const keys = [1, 2, 3, 4].map((n) => binds[`formation${n}`]?.[0]);
+  const keys = [1, 2, 3, 4, 5].map((n) => binds[`formation${n}`]?.[0]);
   const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;

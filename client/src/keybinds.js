@@ -35,9 +35,9 @@ export const ACTIONS = [
   { id: 'prevSub', label: 'Sous-groupe précédent', keys: ['Shift+Tab'] },
   ...[1, 2, 3, 4].map((n) => ({ id: `ability${n}`, label: `Compétence ${n} du sous-groupe`,
     keys: [['KeyZ', 'KeyX', 'KeyC', 'KeyV'][n - 1]] })),
-  // Formations des régiments choisis, sur la rangée du milieu (A S D F en QWERTY, Q S D F en AZERTY) : une PLACE
-  ...['Ligne', 'Coin', 'Colonne', 'Carré'].map((label, i) => ({ id: `formation${i + 1}`, label: `Formation : ${label}`,
-    keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF'][i]] })),
+  // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE
+  ...['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'].map((label, i) => ({ id: `formation${i + 1}`,
+    label: `Formation : ${label}`, keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'][i]] })),
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),

@@ -179,6 +179,19 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Vu dans le navigateur (Carrefour, zoom 0,4 à 3) : les 18 effets posés à la main, la zone de visée, rats / loups /
   araignées dans la mêlée (loups et araignées affichés en changeant le type côté client : les vraies vagues 3-4 pas vues).
 
+- IDENTITÉS DE FACTION (17/12/2026, nuit ; docs/UNITES.md § 4 bis ; tests `tests/test_identities.py`) : champs `UnitDef.rage`,
+  `kite`, `flank`, `discipline` (tableaux `RAGE`, `KITE`, `FLANK_MULT`, `DISCIPLINE`), règles dans sim.py (constantes `RAGE_*`,
+  `KITE_*`, `FLANK_ANGLE`, `DISCIPLINE_*`). `_morale_factor()` = multiplicateur du moral PERDU (morts, flanc, panique) : ORCS
+  (rage) x 0,5 au-dessus de 35 % du moral max, x 2 en dessous, + 2 de moral par monstre tué (`_rage_kills`, partagé comme
+  l'or) ; EMPIRE (discipline) x (1 - 0,2 n) et régénération x (1 + 0,5 n), n = voisins alliés alignés (`_update_discipline`,
+  tous les `AI_EVERY` pas). STEPPES : tir parthe des archers à cheval (`_update_kite` : arrêtés, ils reculent sans se
+  retourner quand un monstre au sol est à < 110 px, jusqu'à 320 px de la position ordonnée ; l'IA ne les ramène à leur poste
+  qu'après 4 s sans recul) ; flancs (`_flank_bonus` : x 1,5 contre un monstre frappé à > 60° de sa face, selon `self.face`
+  des monstres). TORTUE = 5e formation (`TESTUDO` = 4, `FORM_TAKEN`, `FORM_SHOT_FRONT`, `FORM_SHOT_BACK`, `_guard_mult` sur
+  les coups des monstres ; disposition = la ligne) pour légionnaires et prétoriens (`TESTUDO_FORMS`) ; formation sur 3 bits
+  (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche physique G. Cartes de faction du salon
+  (`FACTION_HINT`) décrivent les identités. Pas fait : IA qui passe en tortue, prêtres soigneurs, retour visuel de la rage.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms
@@ -261,7 +274,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `UnitDef.formations` (la 1re = défaut ; vide = selon le rôle : mêlée / tank ligne-colonne-carré, tir ligne-colonne) ;
   cavalerie (`CAVALRY`) en coin par défaut ; mixte ligne / colonne ; héros ligne seule. `KIND_FORMS`, `KIND_FORM` (units.py),
   `hello.formations` (noms, libellés, descriptions, permises par type). Message `{"t":"formation","regs","form"}` ->
-  `World.set_formation` (régiments à lui, en ligne ou en rassemblement, formation permise). Protocole : bits 3-4 de l'octet
+  `World.set_formation` (régiments à lui, en ligne ou en rassemblement, formation permise). Protocole : bits 3-5 (3 bits depuis la tortue du 17/12) de l'octet
   d'état du régiment (`protocol.js` : `reg.form`). Effets (premiers jets, `FORM_*` dans formations.py) : attaque (colonne x 0,8,
   carré x 0,9), part du bonus de charge (coin x 1,4, colonne x 0,7, carré 0 = ne charge pas), moral de flanc / dos (coin et
   colonne x 1,5, carré 0), vitesse de marche du bloc (colonne x 1,25, carré x 0,5). Client : pastilles dans l'en-tête « Ordres »
@@ -530,7 +543,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Vérifié dans le navigateur (ligne, colonne, carré, pendant le tracé et la marche).
 
 ## Protocole (binaire, petit-boutiste) — décrit en détail dans `sim.py` (World.snapshot) et `protocol.js`
-En-tête 16 o, régiments 18 o chacun (état — bits 0-1 état, bit 2 en marche, bits 3-4 formation —, moral, effectifs, commandant, type, orientation, largeur, centre et
+En-tête 16 o, régiments 18 o chacun (état — bits 0-1 état, bit 2 en marche, bits 3-5 formation —, moral, effectifs, commandant, type, orientation, largeur, centre et
 objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
 VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). SAUT (17/12) : une unité qui a

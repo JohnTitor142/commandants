@@ -104,7 +104,7 @@ def test_set_formation_checks_owner_and_allowed_forms():
     assert w.set_formation(0, [WOLF, JAVELIN], COLUMN) == [WOLF, JAVELIN]
     assert (w.reg_form[[WOLF, GRUNT, JAVELIN]] == [COLUMN, SQUARE, COLUMN]).all()
     assert isinstance(client_msg.validate_python({"t": "formation", "regs": [3], "form": 1}), FormationMsg)
-    for bad in ({"t": "formation", "regs": [], "form": 1}, {"t": "formation", "regs": [3], "form": 4}):
+    for bad in ({"t": "formation", "regs": [], "form": 1}, {"t": "formation", "regs": [3], "form": 5}):
         with pytest.raises(ValueError):
             client_msg.validate_python(bad)
 

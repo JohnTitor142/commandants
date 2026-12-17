@@ -84,8 +84,7 @@ pour qu'il paraisse massif, on grossit le sprite (comme le héros, x3,4). Régim
 ## 4 bis. Quatre nouvelles factions (15/12/2026) — premiers jets, à régler en jouant
 
 Stats « par soldat telles que le jeu les applique » ; `Effectif` x stats = force du régiment. Tous les actifs sont des
-effets temporaires (comme les premiers jets des elfes) ; les mécaniques d'identité (en dernière colonne) ne sont PAS
-encore codées : elles demandent du développement dans `sim.py`.
+effets temporaires (comme les premiers jets des elfes) ; les mécaniques d'identité sont décrites sous le tableau.
 
 | Faction | Unité | Eff. | PV | Dég./s | Portée | Vit. | Prix | Moral | Actif (Z) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -110,14 +109,21 @@ encore codées : elles demandent du développement dans `sim.py`.
 | | Gardes du khan | 12 | 300 | 26 | 24 | 115 | 400 | x1 | Charge du khan : vitesse x1,5, dégâts x1,5 |
 | | Chamans du vent | 10 | 150 | 16 | 170 | 75 | 420 | x1 | Bourrasque : dégâts x2,3 (zone) |
 
-À coder pour que chaque faction ait vraiment son identité (rien de cela n'existe encore) :
-- **Orcs** : le moral monte à chaque mort infligée (rage) ; un régiment orc tient jusqu'au bout puis s'effondre d'un coup.
+Identités de faction (valeurs = premiers jets, à régler en jouant ; règles dans `sim.py`, types marqués dans `units.py`) :
+- **Orcs** : FAIT le 17/12/2026 (RAGE, `tests/test_identities.py`) : chaque monstre tué rend 2 de moral au régiment
+  (partagé entre ses tueurs comme l'or) ; au-dessus de 35 % de son moral maximal, un régiment orc ne perd que la moitié du
+  moral (morts, flanc, panique), en dessous il en perd le double : il tient, puis s'effondre d'un coup.
 - **Morts-vivants** : FAIT le 17/12/2026 (`_raise_dead` dans sim.py, `tests/test_raise.py`) : un squelette, lancier
   squelette, goule ou revenant tombé à moins de 420 px d'un régiment de nécromanciens en ligne de son commandant se relève
   dans son régiment, à 50 % de ses PV (3 par régiment de nécromanciens toutes les 3 s, cadavre gardé 12 s). Valeurs à régler.
-- **Empire** : formation « tortue » (immunité aux tirs de face), bonus de moral des régiments alignés, prêtres soigneurs
-  (il faut d'abord le soin de troupe).
-- **Steppes** : tir en mouvement réel (les archers à cheval tirent en reculant), bonus de flanc.
+- **Empire** : FAIT le 17/12/2026 : 5e formation TORTUE (légionnaires et prétoriens, touche G) : aucun tir reçu de face,
+  tirs de côté / de dos x 0,5, coups de mêlée x 0,6, moral de flanc x 0,5 ; marche x 0,4, frappe x 0,6, pas de charge (la
+  compétence « Tortue » des légionnaires devient « Volée de pilums » : 4 s, dégâts x 2). DISCIPLINE (tous les types de
+  l'Empire) : par régiment allié aligné à côté (un à gauche, un à droite au plus), moral perdu x 0,8 et regagné x 1,5.
+  Reste : prêtres soigneurs (il faut d'abord le soin de troupe), IA qui passe en tortue.
+- **Steppes** : FAIT le 17/12/2026 : TIR PARTHE (archers à cheval) : arrêtés, ils reculent d'eux-mêmes sans se retourner
+  (et en tirant) quand un monstre au sol arrive à 110 px, au plus à 320 px de la position ordonnée ; FLANCS (archers à
+  cheval, lanciers légers, gardes du khan) : dégâts x 1,5 contre un monstre frappé à plus de 60° de sa face.
 
 Sprites : dessinés par code (`tools/build_orcs.py`, `tools/build_factions.py`), pixel art original CC0.
 
@@ -129,6 +135,9 @@ leurs stats de base ; sinon je propose des héros par faction (un elfe archer-ch
 la fiche des troupes.
 
 ## 6. Construction des commandants — questions ouvertes (pour ensuite)
+
+> Réponses du 17/12/2026 : rayon autour du QG ; casernes, tours, murs, atelier ; or au fil du chantier ; casernes de
+> départ = bâtiments de départ destructibles. Plan et valeurs proposées : docs/PLAN.md § 5.
 
 Objectif décrit : chaque commandant **construit où il veut**, les bâtiments **se bâtissent petit à petit** et
 **consomment de l'or**. Avant de coder, j'ai besoin de vos choix :

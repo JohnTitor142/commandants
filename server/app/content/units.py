@@ -54,9 +54,16 @@ class UnitDef:
                                # de chaque soldat sont multipliés par STD_SIZE / size (le régiment garde sa force)
     formations: tuple[str, ...] = ()   # formations permises (content/formations.py), la 1re = par défaut ; vide =
                                        # selon le rôle (mêlée : ligne, colonne, carré ; tir : ligne, colonne)
+    # Identités de faction (17/12/2026, docs/UNITES.md § 4 bis ; règles dans sim.py) :
+    rage: bool = False         # orcs : moral gagné à chaque monstre tué ; tient bon tant que le moral est haut, puis
+                               # s'effondre d'un coup (RAGE_* dans sim.py)
+    kite: bool = False         # steppes : tireur monté qui recule de lui-même quand la horde s'approche (tir parthe)
+    flank: float = 1.0         # steppes : x dégâts contre un monstre pris de flanc ou de dos (il regarde ailleurs)
+    discipline: bool = False   # empire : moral plus solide quand un régiment allié est aligné à côté
 
 
 CAVALRY = ("wedge", "line", "column")   # cavalerie de choc : en coin par défaut
+TESTUDO_FORMS = ("line", "testudo", "column", "square")   # infanterie lourde de l'Empire : la tortue en plus
 
 
 def unit_formations(u: UnitDef) -> tuple[str, ...]:
@@ -132,14 +139,14 @@ UNITS: tuple[UnitDef, ...] = (
             bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
     # 29-33 : HORDE ORQUE (15/12/2026) : moral solide, charge énorme, tireurs médiocres. Stats « par soldat telles que
     # le jeu les applique », stockées divisées par 40 / size comme les elfes.
-    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7),
+    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7, rage=True),
     UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15,
-            formations=CAVALRY),
+            formations=CAVALRY, rage=True),
     UnitDef("javelin", "Lanceurs de javelots", "ranged", 65.0, 60.0, 10.5, 140.0, cost=260.0, shot_period=1.0,
-            size=30),
-    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8),
+            size=30, rage=True),
+    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8, rage=True),
     UnitDef("warshaman", "Chamans de guerre", "ranged", 60.0, 37.5, 5.0, 170.0, cost=420.0, shot_period=1.8, size=10,
-            zone=True),
+            zone=True, rage=True),
     # 34-38 : MORTS-VIVANTS : peu chers, presque jamais de panique ; les nécromanciens soutiennent de loin
     UnitDef("skeleton", "Squelettes", "melee", 68.0, 60.0, 10.0, 22.0, cost=150.0, morale_taken=0.25),
     UnitDef("bonespear", "Lanciers squelettes", "melee", 64.0, 55.0, 9.0, 32.0, cost=170.0, morale_taken=0.25,
@@ -149,19 +156,24 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("necromancer", "Nécromanciens", "ranged", 62.0, 35.0, 4.5, 190.0, cost=420.0, shot_period=1.8, size=10,
             zone=True),
     # 39-43 : EMPIRE DU SOLEIL : lignes disciplinées, artillerie, cavalerie lourde
-    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6),
-    UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30),
-    UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8),
+    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6,
+            formations=TESTUDO_FORMS, discipline=True),
+    UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30,
+            discipline=True),
+    UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8,
+            discipline=True),
     UnitDef("cataphract", "Cataphractaires", "melee", 100.0, 114.0, 8.4, 24.0, cost=420.0, charge=5.0,
-            morale_taken=0.8, size=12, formations=CAVALRY),
-    UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20),
+            morale_taken=0.8, size=12, formations=CAVALRY, discipline=True),
+    UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20,
+            formations=TESTUDO_FORMS, discipline=True),
     # 44-48 : CLANS DES STEPPES : mobilité, tir à cheval, flancs
     UnitDef("hunter", "Chasseurs", "ranged", 85.0, 55.0, 5.0, 160.0, cost=220.0, shot_period=1.2),
-    UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20),
+    UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20,
+            kite=True, flank=1.5),
     UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30,
-            formations=CAVALRY),
+            formations=CAVALRY, flank=1.5),
     UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12,
-            formations=CAVALRY),
+            formations=CAVALRY, flank=1.5),
     UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
             zone=True),
     # 49-50 : bêtes sauvages de la horde (17/12/2026, sprites PunyMonsters, CC0). Monstres « spéciaux » lâchés au fil
@@ -243,6 +255,10 @@ BASE_DMG = np.array([u.base_dmg for u in UNITS])
 SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
 KIND_CHARGE = np.array([u.charge for u in UNITS])
 MORALE_TAKEN = np.array([u.morale_taken for u in UNITS])
+RAGE = np.array([u.rage for u in UNITS])                 # identités de faction (lues par sim.py)
+KITE = np.array([u.kite for u in UNITS])
+FLANK_MULT = np.array([u.flank for u in UNITS])
+DISCIPLINE = np.array([u.discipline for u in UNITS])
 BONUS = np.ones((NK, NK))                              # BONUS[attaquant, cible]
 for _a, _u in enumerate(UNITS):
     for _target, _mult in _u.bonus.items():
@@ -278,6 +294,12 @@ def validate() -> list[str]:
         forms = unit_formations(u)
         if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
             errors.append(f"{u.id} : formations invalides {forms!r}")
+        if u.role in ("monster", "hero") and (u.rage or u.kite or u.flank != 1.0 or u.discipline):
+            errors.append(f"{u.id} : les identités de faction sont réservées aux troupes")
+        if u.kite and u.role != "ranged":
+            errors.append(f"{u.id} : seul un tireur fait du tir parthe")
+        if u.flank < 1.0:
+            errors.append(f"{u.id} : bonus de flanc < 1")
         if u.role in ("monster", "hero") and forms != ("line",):
             errors.append(f"{u.id} : un monstre ou un héros n'a pas de formation")
     return errors
