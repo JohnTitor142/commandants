@@ -31,3 +31,17 @@ test('haloPrims : une lueur par soldat, plus grosse de loin, éclat au début', 
   assert.ok(haloPrims(style, 0, 0, 1, 3, 1, 1)[0].a > near[0].a);
   for (const s of ['def', 'spd']) assert.ok(haloPrims({ ...style, shape: s }, 0, 0, 1, 3, 1).length >= 2);
 });
+
+test('buffStyles : la régénération (4e valeur) s\'ajoute à l\'effet de compétence ; choix = anneau aux pieds', async () => {
+  const { buffStyles, REGEN_STYLE, SELECT_STYLE } = await import('../src/halos.js');
+  assert.deepEqual(buffStyles([1, 1, 1, 6.5]), [REGEN_STYLE]);
+  assert.equal(buffStyles([1, 0.5, 1, 3]).length, 2);
+  assert.deepEqual(buffStyles([1, 0.5, 1, 0]).map((s) => s.shape), ['def']);
+  assert.deepEqual(buffStyles([1, 1, 1]), []);
+  const heal = haloPrims(REGEN_STYLE, 10, 10, 0.3, 2, 1);
+  assert.ok(heal.some((p) => p.k === 'plus'));
+  const sel = haloPrims(SELECT_STYLE, 10, 10, 0.3, 2, 1);
+  assert.equal(sel.length, 1);
+  assert.equal(sel[0].k, 'sel');
+  assert.ok(sel[0].y > 10, 'sous les pieds');
+});

@@ -43,11 +43,11 @@ export function animFrame(id, age) {
 // Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu. `pfx/*` = effets pixelfx cuits
 // par tools/build_pixelfx.mjs (leur feuille est recadrée : `size` = largeur de ce qui est dessiné).
 export const SPELL_ANIMS = {
-  whirl: 'melee/spin-slash', rally: 'pfx/rally', leap: 'pfx/blink_in', smite: 'pfx/smite',
-  taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'pfx/feathers',
-  taiko_ultimate: 'impacts/shockwave-ring', taiko_shock: 'impacts/shockwave-ring',
+  whirl: 'pfx/whirl', rally: 'pfx/rally', leap: 'pfx/blink_in', smite: 'pfx/smite',
+  taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'pfx/coins', taiko_morale: 'pfx/feathers',
+  taiko_ultimate: 'pfx/slam', taiko_shock: 'pfx/slam',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
-  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'pfx/lightning',
+  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'pfx/power', gambler_ultimate: 'pfx/lightning',
 };
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 
@@ -55,12 +55,16 @@ export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-
 // card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
 export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate']);
 const CARD_ANIMS = { 'Épée': 'pfx/smite', Coupe: 'pfx/heal', Soleil: 'pfx/rally' };
+// Cartes qui agissent sur le héros (pas de zone) : un petit éclat sur lui (or, mana)
+const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'pfx/mana' };
+const HERO_CARD_SIZE = 80;
 
 /**
  * Animation au sol d'un message `fx` : { anim, size } (size = largeur en px de carte), ou null = rien au sol (sort tu,
  * ou effet sans zone : r = 0, comme la pioche du tarot et les cartes qui agissent sur le héros).
  */
 export function fxAnim(msg) {
+  if (msg.spell === 'gambler_card' && HERO_CARD_ANIMS[msg.card]) return { anim: HERO_CARD_ANIMS[msg.card], size: HERO_CARD_SIZE };
   if (QUIET_SPELLS.has(msg.spell) || msg.r === 0) return null;
   const size = 2 * (msg.r || 40);
   if (msg.spell === 'gambler_roll') {

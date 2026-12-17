@@ -36,6 +36,123 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['s
   ['human', 1], ['human', 1.05], ['human', 0.9], ['beast', 0.8], ['human', 0.9],     // 39-43 : empire
   ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15]];   // 44-48 : steppes   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
+
+// Sons d'ÉVÉNEMENT (gamefx.js CUES) : une recette par nom, jouée par Sound.cue. Chaque recette reçoit le moteur `s`, la
+// sortie `d` (volume et panoramique déjà réglés) et l'instant `t` ; elle dure moins de VOICE_LIFE. Tout est synthétisé,
+// sans aigu strident (passe-bas sur ce qui gratte) : un même type d'événement a toujours le même son (cohérence).
+const notes = (s, d, t, freqs, step, len, vol, type = 'triangle', attack = 0.02) =>
+  freqs.forEach((f, i) => s.tone(d, t + i * step, f, f, len, vol, type, attack));
+export const CUE_RECIPES = {
+  shield(s, d, t) {              // bouclier frappé + reflet
+    s.tone(d, t, 620, 600, 0.45, 0.22, 'triangle', 0.002);
+    s.tone(d, t, 930, 900, 0.3, 0.1, 'sine', 0.002);
+    s.noiseBurst(d, t, 0.08, 'bandpass', 2500, 0.5);
+    s.tone(d, t + 0.05, 1200, 1500, 0.5, 0.05, 'sine', 0.12);
+  },
+  power(s, d, t) {               // cri de guerre grave + coup de tambour
+    s.tone(s.lowpass(d, 900), t, 140, 185, 0.4, 0.3, 'sawtooth', 0.04);
+    s.tone(d, t, 95, 45, 0.3, 0.7, 'sine', 0.003);
+  },
+  gallop(s, d, t) {              // sabots : trois battues de deux coups
+    for (let i = 0; i < 3; i++) for (const k of [0, 0.07]) s.noiseBurst(d, t + i * 0.2 + k, 0.06, 'lowpass', 420, 0.9);
+  },
+  horn(s, d, t) {                // cor court, deux notes
+    const lp = s.lowpass(d, 1000);
+    s.tone(lp, t, 196, 198, 0.45, 0.3, 'sawtooth', 0.05);
+    s.tone(lp, t + 0.4, 262, 262, 0.6, 0.3, 'sawtooth', 0.04);
+  },
+  arcane(s, d, t) {              // charge qui monte puis grésille
+    s.tone(d, t, 300, 1600, 0.4, 0.2, 'sine', 0.01);
+    s.tone(d, t + 0.05, 2400, 800, 0.35, 0.06, 'triangle', 0.01);
+    s.noiseBurst(d, t + 0.15, 0.3, 'highpass', 3000, 0.12);
+  },
+  whoosh(s, d, t) {              // lame qui tourne
+    const f = s.noiseBurst(d, t, 0.38, 'bandpass', 500, 0.8);
+    f.frequency.exponentialRampToValueAtTime(2600, t + 0.3);
+  },
+  blink(s, d, t) {               // disparition (descend) puis réapparition (monte)
+    s.tone(d, t, 1800, 300, 0.18, 0.16, 'sine', 0.003);
+    s.noiseBurst(d, t, 0.12, 'highpass', 4000, 0.2);
+    s.tone(d, t + 0.16, 300, 1500, 0.22, 0.16, 'sine', 0.01);
+  },
+  holy(s, d, t) {                // accord lumineux + grondement
+    notes(s, d, t, [523, 659, 784], 0, 0.9, 0.1);
+    s.tone(d, t, 80, 35, 0.6, 0.7, 'sine', 0.004);
+  },
+  thunder(s, d, t) {             // éclat sec puis roulement
+    s.noiseBurst(d, t, 0.07, 'highpass', 2200, 0.9);
+    s.noiseBurst(s.lowpass(d, 1400), t + 0.03, 1.0, 'lowpass', 900, 1);
+    s.tone(d, t, 60, 28, 0.9, 0.6, 'sine', 0.004);
+  },
+  coins(s, d, t) {               // pièces qui tintent
+    for (let i = 0; i < 5; i++) { const f = 2000 + Math.random() * 1200; s.tone(d, t + i * 0.055, f, f, 0.09, 0.08, 'triangle', 0.001); }
+  },
+  chime(s, d, t) { notes(s, d, t, [880, 1175, 1319], 0.08, 0.6, 0.07, 'sine'); },
+  crit(s, d, t) {                // choc d'acier
+    s.noiseBurst(d, t, 0.12, 'bandpass', 3000, 0.6);
+    s.tone(d, t, 1400, 900, 0.15, 0.12, 'triangle', 0.001);
+    s.tone(d, t, 100, 50, 0.2, 0.5, 'sine', 0.003);
+  },
+  slam(s, d, t) {                // onde de choc au sol
+    s.tone(d, t, 70, 28, 0.6, 0.9, 'sine', 0.003);
+    s.noiseBurst(s.lowpass(d, 700), t, 0.5, 'lowpass', 600, 0.8);
+  },
+  regen(s, d, t) { notes(s, d, t, [523, 659, 784, 1047], 0.07, 0.4, 0.05, 'sine', 0.03); },
+  levelup(s, d, t) {             // arpège montant qui se pose
+    notes(s, d, t, [392, 523, 659, 784], 0.08, 0.25, 0.1);
+    s.tone(d, t + 0.32, 1047, 1047, 0.8, 0.1, 'triangle', 0.02);
+  },
+  soul(s, d, t) {                // voix qui s'éteint, glas grave
+    s.tone(d, t, 660, 330, 1.3, 0.1, 'sine', 0.2);
+    s.tone(d, t, 990, 495, 1.3, 0.04, 'sine', 0.2);
+    s.tone(d, t, 110, 108, 1.2, 0.25, 'triangle', 0.005);
+  },
+  respawn(s, d, t) {             // lumière qui monte
+    s.tone(d, t, 330, 1320, 0.8, 0.1, 'sine', 0.3);
+    s.tone(d, t + 0.1, 495, 1980, 0.7, 0.04, 'sine', 0.3);
+    s.noiseBurst(d, t + 0.2, 0.6, 'highpass', 5000, 0.08);
+  },
+  bossdeath(s, d, t) {           // grosse explosion + rugissement qui tombe
+    s.noiseBurst(s.lowpass(d, 500), t, 1.3, 'lowpass', 420, 1);
+    s.tone(d, t, 55, 24, 1.3, 1, 'sine', 0.003);
+    s.tone(s.lowpass(d, 650), t, 130, 45, 1.1, 0.4, 'sawtooth', 0.02);
+  },
+  bigdeath(s, d, t) {
+    s.tone(d, t, 85, 35, 0.5, 0.8, 'sine', 0.003);
+    s.noiseBurst(s.lowpass(d, 600), t, 0.4, 'lowpass', 500, 0.7);
+  },
+  build(s, d, t) {               // trois coups de marteau puis des pièces
+    for (let i = 0; i < 3; i++) s.noiseBurst(d, t + i * 0.16, 0.05, 'bandpass', 1800, 0.6);
+    CUE_RECIPES.coins(s, d, t + 0.5);
+  },
+  collapse(s, d, t) {            // effondrement : craquement puis éboulis
+    s.noiseBurst(d, t, 0.25, 'bandpass', 1200, 0.6);
+    s.noiseBurst(s.lowpass(d, 800), t + 0.1, 1.1, 'lowpass', 700, 0.9);
+    s.tone(d, t + 0.1, 70, 28, 0.9, 0.8, 'sine', 0.004);
+  },
+  firework(s, d, t) {            // sifflet, détonation, crépitement
+    s.tone(d, t, 800, 2000, 0.5, 0.04, 'sine', 0.05);
+    s.noiseBurst(d, t + 0.55, 0.18, 'lowpass', 2500, 0.8);
+    for (let i = 0; i < 8; i++) s.noiseBurst(d, t + 0.7 + i * 0.06 + Math.random() * 0.03, 0.03, 'highpass', 3000, 0.3);
+  },
+  defeat(s, d, t) {
+    CUE_RECIPES.bossdeath(s, d, t);
+    s.noiseBurst(s.lowpass(d, 400), t + 0.4, 1.2, 'lowpass', 300, 0.7);
+  },
+  card(s, d, t) {                // carte retournée
+    s.noiseBurst(d, t, 0.06, 'highpass', 3500, 0.35);
+    s.tone(d, t + 0.03, 1200, 1500, 0.1, 0.05, 'sine', 0.005);
+  },
+  raise(s, d, t) {               // souffle sinistre
+    s.tone(d, t, 110, 88, 0.9, 0.15, 'sine', 0.2);
+    s.tone(d, t, 330, 300, 0.9, 0.04, 'triangle', 0.2);
+  },
+};
+// Gain de chaque son d'événement, mesuré (OfflineAudioContext, 17/12) pour que tous sortent à un niveau comparable :
+// ~0,04-0,07 RMS pour les sons courants, ~0,1 pour les gros événements (boss, défaite) ; les sons d'attaque font ~0,085.
+const CUE_GAIN = { coins: 4, regen: 3.5, gallop: 5, build: 4, chime: 3, levelup: 3.5, respawn: 3, firework: 3, arcane: 2,
+  blink: 2, whoosh: 3, horn: 2, shield: 2, raise: 2, card: 1.5, soul: 1.8 };
+const CUE_GAP = 0.12;      // s : un même son d'événement au plus toutes les 0,12 s (une salve de lancers = un son)
 const MAX_VOICES = 10;     // effets simultanés au maximum
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
@@ -51,6 +168,7 @@ class Sound {
     } catch { /* stockage bloqué ou valeur abîmée : réglages par défaut */ }
     this.voices = 0;
     this.next = { arrow: 0, spell: 0, death: 0, clash: 0, boom: 0 };
+    this.nextCue = {};
     this.attackState = { next: 0, last: {} };       // voir pickAttack (attackvoices.js)
     this.onChange = () => {};
   }
@@ -438,6 +556,20 @@ class Sound {
       this.noiseBurst(dest, t, 0.09, 'highpass', 2500, 0.6);
     }
     if (grade === 'perfect') this.tone(dest, t, 1500, 1500, 0.14, 0.12, 'sine', 0.002);   // petit « ting » du parfait
+  }
+
+  /**
+   * Son d'ÉVÉNEMENT `name` (gamefx.js CUES, recette CUE_RECIPES) ; `pan` -1..1, `near` 0..1 (zoom : de loin, plus bas),
+   * `loud` = volume relatif (1 = normal ; plus fort pour ce qui touche le joueur). Un même son au plus toutes les CUE_GAP s.
+   */
+  cue(name, pan = 0, near = 1, loud = 1) {
+    const recipe = CUE_RECIPES[name];
+    if (!recipe || !this.ready) return;
+    const t = this.ctx.currentTime;
+    if (t < (this.nextCue[name] ?? 0)) return;
+    this.nextCue[name] = t + CUE_GAP;
+    const dest = this.out(Math.min(2.5, 0.55 * loud * (CUE_GAIN[name] ?? 1)) * (0.35 + 0.65 * near), pan);
+    if (dest) recipe(this, dest, t);
   }
 
   /** `n` sorts lancés à l'écran. */

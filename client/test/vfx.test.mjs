@@ -88,7 +88,7 @@ test('effets au sol des messages fx : sorts tus, zones nulles, dé et cartes du 
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'pfx/lightning');
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 9, good: false }), null);
   assert.equal(fxAnim({ spell: 'gambler_card', r: 260, card: 'Coupe' }).anim, 'pfx/heal');
-  assert.equal(fxAnim({ spell: 'gambler_card', r: 0, card: 'Pièce' }), null);
+  assert.equal(fxAnim({ spell: 'gambler_card', r: 0, card: 'Pièce' }).anim, 'pfx/coins');   // petit éclat sur le héros
   assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'pfx/smite', size: 180 });
 });
 

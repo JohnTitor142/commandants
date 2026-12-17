@@ -767,6 +767,8 @@ class World:
         self.reg_cd = np.zeros((n_reg, 4))               # recharge restante des 4 compétences de troupe (s)
         self.reg_buff = np.zeros(n_reg)                  # s restantes de l'effet temporaire en cours
         self.reg_mul = np.ones((n_reg, 3))               # (attaque, dégâts reçus, vitesse) de l'effet en cours
+        self.reg_regen = np.zeros(n_reg)                 # régénération (cri de ralliement) : part des PV max par s
+        self.reg_regen_t = np.zeros(n_reg)               # … et s restantes
         self._mul_dirty = False
         self.reg_cap = np.full(n_reg, REG_SIZE, dtype=np.int64)   # effectif d'un régiment complet (selon son type)
         self.reg_alive = np.zeros(n_reg, dtype=np.int64)
@@ -898,6 +900,7 @@ class World:
         self.reg_cap[r] = KIND_SIZE[kind]
         self.reg_form[r] = KIND_FORM[kind]
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
+        self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
         self.reg_mixed[r] = False
         self.reg_speed[r] = self.ks[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
@@ -1018,10 +1021,9 @@ class World:
                 regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
                                       & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= sp.radius))
                 self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + e.morale)
-                sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
-                sold = sold[np.isin(self.reg[sold], regs)]
-                top = self.ks[self.kind[sold], HP]
-                self.hp[sold] = np.minimum(top, self.hp[sold] + e.heal * top)
+                if e.heal > 0 and e.duration > 0:          # soin PROGRESSIF (_update_regen) ; relancé = reprend à zéro
+                    self.reg_regen[regs] = e.heal / e.duration
+                    self.reg_regen_t[regs] = e.duration
 
     # ---- services pour les mécaniques des héros (content/mechanics.py) : seul moyen qu'elles ont de toucher au monde
     def hero_position(self, owner: int) -> tuple[float, float] | None:
@@ -1259,8 +1261,30 @@ class World:
                 self._mul_dirty = True
             if a.morale:
                 self.reg_morale[r] = min(self.reg_max_morale[r], self.reg_morale[r] + a.morale)
+            # effet visible de tous (client : animation et son selon la compétence, au milieu du régiment)
+            self.emit_fx({"t": "fx", "spell": "ability", "ability": a.id, "owner": owner, "reg": int(r),
+                          "x": round(float(self.reg_cx[r])), "y": round(float(self.reg_cy[r])),
+                          "atk": a.atk, "taken": a.taken, "speed": a.speed, "morale": a.morale})
             n += 1
         return n
+
+    def _update_regen(self, dt: float) -> None:
+        """Régénération des régiments sous un cri de ralliement : chaque soldat regagne `reg_regen` de ses PV max par
+        seconde tant qu'il en reste. Ne coûte rien sans régénération en cours."""
+        active = self.reg_regen_t > 0
+        if not active.any():
+            return
+        sold = np.flatnonzero(self.alive & (self.team == 0) & (self.reg >= 0))
+        regs = self.reg[sold]
+        keep = active[regs] & ~self.reg_hero[regs]
+        sold, regs = sold[keep], regs[keep]
+        top = self.ks[self.kind[sold], HP]
+        step = np.minimum(dt, self.reg_regen_t)                   # le dernier pas ne soigne que le temps qui reste
+        self.hp[sold] = np.minimum(top, self.hp[sold] + self.reg_regen[regs] * step[regs] * top)
+        self.reg_regen_t[active] = np.maximum(self.reg_regen_t[active] - dt, 0.0)
+        done = self.reg_regen_t < 1e-6
+        self.reg_regen_t[done] = 0.0
+        self.reg_regen[done] = 0.0
 
     def _update_abilities(self, dt: float) -> None:
         """Recharges, fin des effets, et report des multiplicateurs de chaque régiment sur ses soldats (les héros ont
@@ -1632,6 +1656,7 @@ class World:
                 return
         self._update_spells(dt)
         self._update_abilities(dt)
+        self._update_regen(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
         mons = np.flatnonzero(a & (self.team == 1))
@@ -2165,10 +2190,10 @@ class World:
                for i in idx]
         return sorted(out, key=lambda b: b[1])
     def buffs_state(self) -> dict:
-        """Effets de compétence en cours, visibles de tous (halo) : {id de régiment: [x attaque, x dégâts reçus,
-        x vitesse]} ; un régiment sans effet temporaire n'y figure pas."""
-        return {int(r): [float(v) for v in self.reg_mul[r]]
-                for r in np.flatnonzero((self.reg_buff > 0) & (self.reg_state != REG_EMPTY))}
+        """Effets en cours, visibles de tous (halo) : {id de régiment: [x attaque, x dégâts reçus, x vitesse,
+        s de régénération restantes]} ; un régiment sans effet temporaire ni régénération n'y figure pas."""
+        return {int(r): [float(v) for v in self.reg_mul[r]] + [round(float(self.reg_regen_t[r]), 1)]
+                for r in np.flatnonzero(((self.reg_buff > 0) | (self.reg_regen_t > 0)) & (self.reg_state != REG_EMPTY))}
 
     def heroes_state(self) -> list[dict]:
         """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son

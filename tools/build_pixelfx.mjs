@@ -17,6 +17,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const NECRO = ['#06120a', '#0c2412', '#16401c', '#2a6e26', '#4fa83a', '#8ad65a', '#c8f59a', '#f2ffe0'];
 const GOLD = ['#2a1a05', '#5a3a0a', '#8a5a10', '#c08a1a', '#e8b830', '#ffd860', '#fff0a8', '#ffffff'];
+const GREEN = ['#0a2010', '#14401c', '#1f6a2a', '#35a040', '#5fd060', '#a0f090', '#dcffd0', '#ffffff'];
+const BLUE = ['#06142a', '#0c2650', '#163e80', '#2a64b8', '#4a92e8', '#86c0ff', '#cfe6ff', '#ffffff'];
 
 // clé -> effet pixelfx. from / to : fenêtre gardée (s) ; fps : cadence de la feuille ; opts : options de l'effet
 // (palette = rampe du sombre au clair) ; la fenêtre commence peu avant le coup : le client pose l'effet au moment
@@ -35,6 +37,27 @@ export const PICKS = {
   acid:        { id: 'nature/acid-splash', from: 0.25, to: 2.3, fps: 15, half: true },
   // relève des morts : la silhouette qui sort du cercle s'efface (fade) et laisse voir le soldat relevé
   raise:       { id: 'spawn/summon-rise', from: 0.3, to: 2.7, fps: 12, half: true, fade: 0.7, opts: { palette: NECRO } },
+  // sorts des héros
+  whirl:       { id: 'melee/spin-slash', from: 0, to: 0.8, fps: 16 },                                    // Tourbillon
+  regen:       { id: 'holy/heal', from: 0.1, to: 1.7, fps: 12, half: true, opts: { palette: GREEN } },    // Cri : régénération
+  slam:        { id: 'impacts/ground-slam', from: 0, to: 2.0, fps: 12, half: true, fade: 0.6 },          // onde du Taiko
+  coins:       { id: 'pickups/collect-burst', from: 0, to: 1.2, fps: 15, half: true, opts: { palette: GOLD } },
+  mana:        { id: 'pickups/collect-burst', from: 0, to: 1.2, fps: 15, half: true, opts: { palette: BLUE } },
+  // compétences de troupe (une par famille d'effet : défense, attaque, vitesse, moral, arcanes)
+  shield:      { id: 'holy/divine-shield', from: 0, to: 1.4, fps: 12, half: true, fade: 0.5, opts: { palette: BLUE } },
+  power:       { id: 'impacts/crit-hit', from: 0, to: 0.75, fps: 16, half: true },
+  dust:        { id: 'impacts/heavy-landing', from: 0.05, to: 1.2, fps: 12, half: true },
+  blessing:    { id: 'holy/blessing', from: 0, to: 1.6, fps: 12, half: true, fade: 0.6 },
+  arcane:      { id: 'arcane/mana-burst', from: 0.1, to: 1.6, fps: 15, half: true },
+  // événements : héros (niveau, mort, retour), gros monstres, mines, fin de partie
+  level_up:    { id: 'ui/level-up', from: 0.15, to: 2.9, fps: 12, fade: 0.5, opts: { text: 'NIVEAU !' } },
+  soul:        { id: 'spawn/soul-rise', from: 0.2, to: 3.0, fps: 12, half: true },
+  respawn:     { id: 'spawn/respawn-beam', from: 0.2, to: 2.2, fps: 15, half: true },
+  boss_death:  { id: 'shadow/dark-explosion', from: 0, to: 3.2, fps: 12, half: true, fade: 0.6 },
+  big_death:   { id: 'explosions/dirt-explosion', from: 0, to: 2.4, fps: 12, half: true, fade: 0.6 },
+  mine_down:   { id: 'explosions/barrel-explosion', from: 0.85, to: 4.0, fps: 12, half: true, fade: 0.6 },
+  firework:    { id: 'explosions/firework-burst', from: 0.2, to: 2.8, fps: 12, half: true },
+  defeat:      { id: 'explosions/big-explosion', from: 0, to: 4.0, fps: 10, half: true, fade: 0.8 },
 };
 
 const ALPHA_MIN = 6;          // un pixel plus transparent que ça ne compte pas dans le recadrage

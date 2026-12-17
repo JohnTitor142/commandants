@@ -1,7 +1,7 @@
 // Tests du décodage des snapshots (format décrit dans src/protocol.js et server/app/sim.py).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_GONE, MAX_SHOTS, Playback, WorldState } from '../src/protocol.js';
+import { MAX_GONE, MAX_SHOTS, Playback, regPose, WorldState } from '../src/protocol.js';
 
 const CAP = 64;
 
@@ -49,9 +49,11 @@ test('état complet puis différences', () => {
   assert.equal(s.apply(delta(1, [], [], [])), false, 'delta ignoré avant le premier état complet');
   s.apply(keyframe(2, [{ id: 3, x: 800, y: 1600, kind: 5, flags: 9 }, { id: 10, x: 80, y: 80, kind: 0, flags: 0 }]));
   assert.equal(s.count, 2);
-  assert.deepEqual({ ...s.regs[0], face: +s.regs[0].face.toFixed(4), tface: +s.regs[0].tface.toFixed(4) }, {
+  const r0 = s.regs[0];
+  assert.deepEqual({ ...r0, face: +r0.face.toFixed(4), tface: +r0.tface.toFixed(4), pface: +r0.pface.toFixed(4) }, {
     id: 5, state: 1, moving: true, form: 1, morale: 42, alive: 30, pool: 5, owner: 2, kind: 1, face: 1.5708, tface: 3.1416,
-    files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500, hero: false });
+    files: 10, tfiles: 20, cx: 1000, cy: 1600, tx: 1200, ty: 1500, hero: false,
+    pcx: 1000, pcy: 1600, pface: 1.5708 });                      // nouveau régiment : pas d'interpolation depuis ailleurs
   assert.equal(s.regById[5], s.regs[0], 'régiment retrouvé par son id');
   assert.equal(s.simMs, 4.5);
   // id 3 bouge, id 10 meurt, id 20 apparaît
@@ -84,6 +86,15 @@ test('une unité qui a sauté (FLAG_JUMP) est placée d\'un coup sans être comp
   assert.equal(s.flags[5], 0x23, 'le bit de saut ne reste pas dans les flags');
   assert.equal(s.gone.length, 0, 'pas de cadavre au point de départ');
   assert.equal(s.alive[5], 1);
+});
+
+test('regPose : un régiment glisse entre deux snapshots, par le plus court chemin pour l\'orientation', () => {
+  const r = { cx: 200, cy: 100, face: 0.1, pcx: 100, pcy: 100, pface: 2 * Math.PI - 0.1 };
+  const p = regPose(r, 0.5);
+  assert.equal(p.cx, 150);
+  assert.equal(p.cy, 100);
+  assert.ok(Math.abs(p.face) < 1e-9, 'passe par 0, pas par pi');
+  assert.deepEqual(regPose({ cx: 5, cy: 6, face: 1 }, 0.3), { cx: 5, cy: 6, face: 1 });
 });
 
 test('lecture différée : interpolation entre deux snapshots', () => {

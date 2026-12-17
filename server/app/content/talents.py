@@ -83,7 +83,7 @@ SOCLE_TALENTS: tuple[TalentNode, ...] = (
                (SpellBonus("rally", radius=40, morale=10),), ranks=2),
     TalentNode("soins", "Soins de campagne", "Cri de ralliement : +10 % de PV soignés, 2 s de recharge en moins.",
                C, 9, (SpellBonus("rally", heal=0.10, cooldown=-2),), ranks=2, requires=("voix",)),
-    TalentNode("elan", "Élan", "Bond : +80 px de portée, +30 dégâts, 2 s de recharge en moins.", C, 13,
+    TalentNode("elan", "Élan", "Téléportation : +80 px de portée, +30 dégâts, 2 s de recharge en moins.", C, 13,
                (SpellBonus("leap", range=80, damage=30, cooldown=-2),), ranks=2, requires=("pas",)),
     TalentNode("banniere", "Bannière immortelle", "Cri de ralliement : +30 de moral, 6 s de recharge en moins.", C,
                17, (SpellBonus("rally", morale=30, cooldown=-6),), requires=("soins",)),

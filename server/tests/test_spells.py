@@ -94,7 +94,8 @@ def test_leap_into_an_obstacle_is_refused():
     assert w.cast(0, LEAP, x, y) is None
 
 
-def test_rally_restores_morale_and_heals_nearby_regiments():
+def test_rally_restores_morale_and_regenerates_nearby_regiments():
+    """Le moral revient tout de suite ; les PV reviennent PEU À PEU (25 % en 8 s), visibles dans game.buffs."""
     w = quiet()
     ready(w)
     w.step(DT)
@@ -107,7 +108,16 @@ def test_rally_restores_morale_and_heals_nearby_regiments():
     w.hp[sold] = top / 2
     assert w.cast(0, RALLY) is not None
     assert w.reg_morale[near] == pytest.approx(65)
-    assert w.hp[sold[0]] == pytest.approx(top * 0.75)
+    assert w.hp[sold[0]] == pytest.approx(top * 0.5)                 # rien d'instantané
+    assert w.buffs_state()[near][3] == pytest.approx(8.0)
+    w.u_taken[:] = 0.0                                               # (aucun dégât pendant la mesure)
+    for _ in range(int(4 / DT)):
+        w._update_regen(DT)
+    assert w.hp[sold[0]] == pytest.approx(top * 0.625, rel=1e-3)     # moitié du soin à mi-chemin
+    for _ in range(int(5 / DT)):
+        w._update_regen(DT)
+    assert w.hp[sold[0]] == pytest.approx(top * 0.75, rel=1e-3)      # puis plus rien
+    assert near not in w.buffs_state()
     assert u >= 0
 
 

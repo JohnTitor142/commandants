@@ -48,6 +48,18 @@ def test_bulwark_halves_damage_taken_then_ends():
     assert (w.u_taken[soldiers] == 1).all() and w.reg_buff[r] == 0
 
 
+def test_every_ability_used_is_announced_to_all_for_its_effect():
+    """Message `fx` « ability » (diffusé) : le client y joue l'animation et le son de la compétence."""
+    w = world()
+    r = reg_of(w, SWORD)
+    w.fx_out.clear()
+    assert w.use_ability(0, [r], 0) == 1 and w.use_ability(0, [r], 1) == 1
+    got = [(m["spell"], m["ability"], m["reg"]) for m in w.fx_out]
+    assert got == [("ability", "bulwark", r), ("ability", "close_ranks", r)]
+    w.fx_out.clear()
+    assert w.use_ability(0, [r], 0) == 0 and w.fx_out == []        # refusée (recharge) : rien
+
+
 def test_heroes_keep_their_own_multipliers():
     w = world()
     hero_unit = int(w.reg_unit(int(w.hero_reg[0])))
@@ -179,7 +191,7 @@ def test_active_effects_are_public_in_the_game_state():
     assert w.game_state()["buffs"] == {}
     r = reg_of(w, SWORD)
     w.use_ability(0, [r], 0)
-    assert w.game_state()["buffs"] == {r: [1.0, 0.5, 1.0]}
+    assert w.game_state()["buffs"] == {r: [1.0, 0.5, 1.0, 0.0]}
     w.use_ability(0, [reg_of(w, SWORD, 0)], 1)                 # instantané : pas de halo
     run(w, 9)
     assert w.game_state()["buffs"] == {}

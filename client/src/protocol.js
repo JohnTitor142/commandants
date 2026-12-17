@@ -67,6 +67,7 @@ export class WorldState {
     this.simMs = v.getFloat32(8, true);
     this.leaks = v.getUint32(12, true);
     let off = HEADER_SIZE;
+    const before = this.regById;              // régiments du snapshot précédent : base de leur interpolation (regPose)
     this.regs = [];
     this.regById = [];
     for (let r = 0; r < nreg; r++, off += REG_SIZE) {
@@ -81,6 +82,11 @@ export class WorldState {
         tx: v.getUint16(off + 15, true), ty: v.getUint16(off + 17, true),
       };
       reg.hero = reg.kind === HERO_KIND;            // sélection : le héros passe en tête (selection.js)
+      const old = before[id];                       // même place, même commandant, même type : même régiment
+      const same = old && old.owner === reg.owner && old.kind === reg.kind;
+      reg.pcx = same ? old.cx : reg.cx;
+      reg.pcy = same ? old.cy : reg.cy;
+      reg.pface = same ? old.face : reg.face;
       this.regs.push(reg);
       this.regById[id] = reg;
     }
@@ -140,6 +146,17 @@ export class WorldState {
       this.flags[id] = v.getUint8(off + 7) & ~FLAG_JUMP;
     }
   }
+}
+
+/**
+ * Position AFFICHÉE d'un régiment (centre du 1er rang et orientation), interpolée entre le snapshot précédent et
+ * l'actuel comme les unités (`alpha` de Playback.update) : drapeau, sigle et étiquette glissent au lieu de sauter.
+ */
+export function regPose(r, alpha) {
+  let d = r.face - (r.pface ?? r.face);
+  d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;           // plus court chemin
+  return { cx: (r.pcx ?? r.cx) + (r.cx - (r.pcx ?? r.cx)) * alpha, cy: (r.pcy ?? r.cy) + (r.cy - (r.pcy ?? r.cy)) * alpha,
+    face: r.face - d * (1 - alpha) };
 }
 
 /**

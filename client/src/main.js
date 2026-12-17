@@ -15,20 +15,21 @@ import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spel
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
-import { ANIM, Playback, REG_STATE, WorldState } from './protocol.js';
+import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
 import {
   ANCHOR_Y, BLOOD, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
-import { buffStyle, haloPrims, inFormation } from './halos.js';
-import { formChoices, slotPoints } from './formations.js';
+import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
+import * as gamefx from './gamefx.js';
+import { extent, formChoices, middle, slotPoints } from './formations.js';
 import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
-import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
+import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
@@ -91,8 +92,8 @@ const regTexts = [];
 function regText(id) {
   let t = regTexts[id];
   if (!t) {
-    t = new Text({ text: '', style: { fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'bold', fill: '#ffffff',
-      stroke: { color: '#111111', width: 3 } }, resolution: 2 });
+    t = new Text({ text: '', style: { fontFamily: 'sans-serif', fontSize: 17, fontWeight: 'bold', fill: '#ffffff',
+      stroke: { color: '#111111', width: 4 } }, resolution: 2 });
     t.anchor.set(1, 0.5);
     regTexts[id] = t;
     regLabels.addChild(t);
@@ -396,6 +397,19 @@ function view() {
 const nearness = () => Math.min(1, Math.max(0.25, cam.z));
 const panOf = (x, v) => ((x - v[0]) / (v[2] - v[0])) * 2 - 1;
 const inView = (x, y, v) => x > v[0] && x < v[2] && y > v[1] && y < v[3];
+// Son d'événement placé sur la carte : panoramique selon x, plus bas de loin ou hors de l'écran
+function playCue(name, x, y, loud = 1) {
+  if (!name) return;
+  const v = view();
+  sound.cue(name, panOf(x, v), inView(x, y, v) ? nearness() : 0.15, loud);
+}
+// Événement (gamefx.EVENTS) : animation pixelfx au point (x, y) + son ; `loud` > 1 pour ce qui touche le joueur
+function eventFx(ev, x, y, { delay = 0, loud = 1, size } = {}) {
+  const e = gamefx.EVENTS[ev];
+  vfx.spawn(vfxList, 'anim', x, y, performance.now() / 1000, { anim: e.anim, size: screenFloor(size ?? e.size, cam.z), delay });
+  if (delay > 0) setTimeout(() => playCue(e.cue, x, y, loud), delay * 1000);
+  else playCue(e.cue, x, y, loud);
+}
 
 // --- Raccourcis (étape C1) : défauts + surcharges du joueur. Invité : gardées dans ce navigateur ; connecté :
 // enregistrées avec le compte (PUT /api/keybinds) et retrouvées sur un autre ordinateur.
@@ -558,22 +572,42 @@ const net = connect({
     else if (msg.t === 'raise') {         // relève des morts (sim.py : _raise_dead) : un cercle par soldat relevé
       const t = performance.now() / 1000;
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'pfx/raise', size: screenFloor(RAISE_SIZE, cam.z) });
+      if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
-      const ground = vfx.fxAnim(msg);       // null : sort tu (sa mécanique envoie ses effets) ou effet sans zone au sol
+      if (msg.spell === 'ability') abilityFx(msg);
+      const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
+      const cue = gamefx.spellCue(msg);
+      if (cue && msg.spell !== 'ability') {                // son du sort, au moment de l'effet (délai du sort ou du lancer compris)
+        const later = (msg.delay || 0) * 1000;
+        if (later > 0) setTimeout(() => playCue(cue, msg.x, msg.y, msg.owner === me ? 1.3 : 1), later);
+        else playCue(cue, msg.x, msg.y, msg.owner === me ? 1.3 : 1);
+      }
       if (ground) {
-        spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
+        if (!cue) sound.spells(1, 0, 1);
         vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { ...ground, delay: msg.delay || 0 });
         if (msg.spell === 'leap' && msg.from) vfx.spawn(vfxList, 'anim', msg.from[0], msg.from[1], performance.now() / 1000, { anim: 'pfx/blink_out', size: ground.size });
-        vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+        if (msg.r > 0) {
+          spellFx.push({ ...msg, t0: performance.now() });
+          vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+        }
       }
       if (DAMAGE_SPELLS.has(msg.spell)) spellImpact(msg, performance.now() / 1000);
     }
-    else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
+    else if (msg.t === 'mines') {
+      if (info?.deposits && game && game.phase !== 'lobby') {
+        for (const { dep, ev } of gamefx.mineEvents(mines, msg.mines)) {
+          const [x, y] = info.deposits[dep];
+          eventFx(ev, x, y, { loud: (ev === 'mineUp' ? msg.mines[dep][0] : mines[dep]?.[0]) === me ? 1.4 : 0.8 });
+        }
+      }
+      mines = msg.mines; updateEco();
+    }
     else if (msg.t === 'game') {
       if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
+      if (game && msg.games === game.games) gameEvents(game, msg);
       game = msg; updateGame();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
@@ -947,10 +981,62 @@ function heroProgress(hero) {
   const ups = levelUps(myHeroPrev, hero);
   myHeroPrev = hero ?? null;
   if (!ups.length) return;
-  sound.waveCleared();                                     // deux notes montantes (déjà utilisées en fin de vague)
   const n = ups[ups.length - 1];
   localFeed.push({ html: `<span class="lvl">★ Votre héros passe niveau ${n}</span>`, until: performance.now() + 8000 });
   renderFeed();
+}
+
+// --- Effets d'événements (gamefx.js) : compétences de troupe, héros, régénération, fin de partie
+// Compétence de troupe lancée (message fx « ability », diffusé) : animation de sa famille au milieu du régiment + son
+function abilityFx(msg) {
+  const r = state?.regById[msg.reg];
+  if (!r || !info) return;
+  const [mx, my] = middle(r, info.spacing);
+  const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, info.spacing).width);
+  vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
+  playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
+}
+// Héros revenu : on attend qu'il soit de nouveau AFFICHÉ (lecture différée de 0,2 s) pour poser le faisceau sur lui
+const pendingHeroFx = [];
+function heroPos(owner) {
+  const h = heroInfo(owner);
+  const r = h && h.reg !== null ? state?.regById[h.reg] : null;
+  return r && r.alive ? [r.cx, r.cy] : null;
+}
+function flushHeroFx(nowMs) {
+  for (let i = pendingHeroFx.length - 1; i >= 0; i--) {
+    const f = pendingHeroFx[i];
+    if (nowMs < f.at) continue;
+    pendingHeroFx.splice(i, 1);
+    const p = heroPos(f.owner);
+    if (p) eventFx(f.ev, p[0], p[1], { loud: f.loud });
+  }
+}
+// Différences entre deux messages « game » de la même partie : héros (niveau, mort, retour), régiments qui commencent
+// à régénérer (cri de ralliement), victoire (feux d'artifice au-dessus du QG) ou défaite (le QG explose)
+function gameEvents(prev, g) {
+  for (const { owner, ev } of gamefx.heroEvents(prev.heroes, g.heroes)) {
+    const loud = owner === me ? 1.5 : 0.6;
+    if (ev === 'heroBack') { pendingHeroFx.push({ owner, ev, at: performance.now() + 350, loud }); continue; }
+    const p = heroAt[owner] ?? heroPos(owner);
+    if (p) eventFx(ev, p[0], p[1], { loud });
+  }
+  if (info) {
+    for (const id of gamefx.regenStarts(prev.buffs, g.buffs)) {
+      const r = state?.regById[id];
+      if (!r || !r.alive) continue;
+      const [mx, my] = middle(r, info.spacing);
+      eventFx('regen', mx, my, { loud: r.owner === me ? 1 : 0.5, size: Math.max(70, extent(r.form, r.files, r.alive, info.spacing).width * 0.7) });
+    }
+  }
+  if (prev.phase !== g.phase && info?.base && (g.phase === 'won' || g.phase === 'lost')) {
+    const [bx, by, br] = info.base;
+    if (g.phase === 'lost') eventFx('defeat', bx, by, { loud: 1.2 });
+    else for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * 2 * Math.PI;
+      eventFx('victory', bx + Math.cos(a) * br * 1.6, by - br * 0.6 + Math.sin(a) * br * 0.8, { delay: i * 0.5, loud: 0.8 });
+    }
+  }
 }
 
 let wasLobby = false;
@@ -1197,12 +1283,6 @@ function escape(s) {
 }
 
 // --- Repères des régiments : emprise, drapeau, moral ; objectif des régiments choisis ; ligne en cours de tracé
-function poly(g, pts) {
-  g.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-  g.closePath();
-}
-
 // Aperçu d'un régiment à l'arrivée : un point par soldat à sa place (formations.js slotPoints, mêmes places que le
 // serveur) et un chevron devant le milieu du premier rang (le côté « avant »). Un héros : un anneau. Taille minimale
 // à l'écran pour rester lisible dézoomé.
@@ -1224,7 +1304,7 @@ function drawGhosts(g, r, sp, z, alpha) {
     .fill({ color: '#ffffff', alpha: Math.min(1, alpha + 0.25) });
 }
 
-function drawMarks(t) {
+function drawMarks(t, alpha = 1) {
   marks.clear();
   orders.clear();
   for (const lbl of regTexts) if (lbl) lbl.visible = false;
@@ -1252,23 +1332,20 @@ function drawMarks(t) {
     if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
   });
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
-  for (const r of state.regs) {
-    if (r.alive === 0) continue;
-    const mine = r.owner === me;
-    const sel = selected.has(r.id);
-    const color = OWNER_COLORS[r.owner];
-    if (r.hero) {
+  for (const reg of state.regs) {
+    if (reg.alive === 0) continue;
+    const mine = reg.owner === me;
+    const sel = selected.has(reg.id);
+    const color = OWNER_COLORS[reg.owner];
+    if (reg.hero) {
       // Héros : ni emprise ni drapeau (barre de vie au-dessus de lui, dessinée avec les sprites) ; objectif s'il marche
-      if (sel && r.moving) drawGhosts(orders, { ...r, cx: r.tx, cy: r.ty, face: r.tface }, sp, z, 0.45);
+      if (sel && reg.moving) drawGhosts(orders, { ...reg, cx: reg.tx, cy: reg.ty, face: reg.tface }, sp, z, 0.45);
       continue;
     }
-    if (r.state === REG_STATE.LINE) {
-      poly(marks, footprint(r, sp));
-      if (sel) marks.fill({ color: '#ffffff', alpha: 0.12 }).stroke({ width: lw * 1.5, color: '#ffffff' });
-      else if (mine) marks.stroke({ width: lw, color, alpha: 0.9 });
-      else marks.stroke({ width: lw * 0.6, color, alpha: 0.35 });
-    }
-    // Drapeau planté devant le régiment + barre de moral (taille constante à l'écran)
+    // Plus de rectangle d'emprise (17/12) : le régiment choisi se voit à l'anneau sous chaque soldat (drawHalos) et au
+    // sigle cerclé de blanc. Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (pas de saccade).
+    const r = { ...reg, ...regPose(reg, alpha) };
+    // Drapeau planté devant le régiment + étiquette (taille constante à l'écran)
     const fx = r.cx + Math.cos(r.face) * 14;
     const fy = r.cy + Math.sin(r.face) * 14;
     const s = 1 / z;
@@ -1388,6 +1465,8 @@ function updateDeaths(t) {
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
+    const big = gamefx.deathEvent(g.kind);
+    if (big) eventFx(big, x, y);
     const s = spritePool.pop() || new Sprite();
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
@@ -1592,7 +1671,8 @@ function frame(ticker) {
     pendingBooms[i] = pendingBooms[pendingBooms.length - 1];
     pendingBooms.pop();
   }
-  drawMarks(t);
+  flushHeroFx(now);
+  drawMarks(t, alpha);
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind, flags } = state;
   const v = view();
@@ -1646,33 +1726,39 @@ app.ticker.add((ticker) => { try { frame(ticker); } catch (e) { frameFailed(e); 
 // chevrons de cavalerie, bouclier, hache, arquebuse ; losange = régiment mixte).
 // Étiquette sous le drapeau (taille constante à l'écran, `s` = 1 / zoom) : effectif restant écrit à gauche, jauges
 // d'effectif (bleu) et de moral (vert -> rouge) l'une sur l'autre, flèches de tendance du moral à droite (1 à 3 ▲ / ▼).
-// Les régiments des autres commandants sont plus discrets.
-function drawBadge(r, fx, fy, s, mine, now) {
-  const a = mine ? 1 : 0.7;
-  const w = 24 * s;
+// Grande, OPAQUE et identique pour tous les régiments (lisible de loin) ; les miens ont un liseré blanc.
+const BADGE_W = 54;       // px d'écran
+const BADGE_BAR = 6;      // hauteur de chaque jauge (px d'écran)
+function drawBadge(r, fx, fy, s0, mine, now) {
+  const s = s0 * Math.min(1, Math.max(0.65, 0.55 + 0.6 * cam.z));   // très dézoomé : un peu plus petite (chevauchements)
+  const w = BADGE_W * s;
+  const bh = BADGE_BAR * s;
   const x0 = fx - w / 2;
-  const y0 = fy + 3 * s;
+  const y0 = fy + 4 * s;
   const d = cardData(r, regCap(r), moraleTrend.level(r, now));
-  marks.rect(x0 - s, y0 - s, w + 2 * s, 8 * s).fill({ color: '#111111', alpha: 0.85 * a });
-  marks.rect(x0, y0, w * d.strength, 3 * s).fill({ color: '#93c5fd', alpha: a });
-  marks.rect(x0, y0 + 3 * s, w * d.morale / 100, 3 * s).fill({ color: d.moraleColor, alpha: a });
+  marks.rect(x0 - 2 * s, y0 - 2 * s, w + 4 * s, 2 * bh + 5 * s).fill('#111111')
+    .stroke({ width: 1.5 * s, color: mine ? '#ffffff' : '#3a3a3a' });
+  marks.rect(x0, y0, w, bh).fill('#1e293b');
+  marks.rect(x0, y0, w * d.strength, bh).fill('#60a5fa');
+  marks.rect(x0, y0 + bh + s, w, bh).fill('#2a1d12');
+  marks.rect(x0, y0 + bh + s, w * d.morale / 100, bh).fill(d.moraleColor);
   const n = Math.min(TREND_STEPS.length, d.arrows.length);
+  const up = d.dir === 'up';
   for (let i = 0; i < n; i++) {
-    const ax = fx + w / 2 + (4 + 6 * i) * s;
-    const ay = y0 + 3 * s;
-    const up = d.dir === 'up';
-    const tip = up ? ay - 4 * s : ay + 4 * s;
-    const base = up ? ay + 2 * s : ay - 2 * s;
-    marks.poly([ax - 3 * s, base, ax + 3 * s, base, ax, tip])
-      .fill({ color: up ? '#4ade80' : '#ef4444', alpha: a }).stroke({ width: s, color: '#111111', alpha: a });
+    const ax = fx + w / 2 + (9 + 11 * i) * s;
+    const ay = y0 + bh + s / 2;
+    const tip = up ? ay - 7 * s : ay + 7 * s;
+    const base = up ? ay + 4 * s : ay - 4 * s;
+    marks.poly([ax - 5 * s, base, ax + 5 * s, base, ax, tip])
+      .fill(up ? '#4ade80' : '#ef4444').stroke({ width: 1.5 * s, color: '#111111' });
   }
   const lbl = regText(r.id);
   const txt = String(d.count);
   if (lbl.text !== txt) lbl.text = txt;
   lbl.visible = true;
-  lbl.alpha = a;
+  lbl.alpha = 1;
   lbl.scale.set(s);
-  lbl.position.set(x0 - 3 * s, y0 + 3 * s);
+  lbl.position.set(x0 - 5 * s, y0 + bh + s / 2);
 }
 
 function drawSigil(g, x, y, s, kind, color, edge) {
@@ -1706,15 +1792,28 @@ function drawSigil(g, x, y, s, kind, color, edge) {
 // quand un effet est en cours.
 function drawHalos(t, alpha) {
   halos.clear();
-  const buffs = game?.buffs;
-  if (!buffs || !state || !info) return;
-  const list = [];
+  if (!state || !info) return;
+  const buffs = game?.buffs || {};
+  // un élément par régiment concerné : { reg (position interpolée), looks: [{ style, boost }] } ; un soldat prend tous les
+  // styles du PREMIER régiment dont il est dans l'emprise (compétence, régénération, choisi)
+  const byReg = new Map();
+  const add = (reg, style, boost) => {
+    let e = byReg.get(reg.id);
+    if (!e) byReg.set(reg.id, e = { reg: { ...reg, ...regPose(reg, alpha) }, looks: [] });
+    e.looks.push({ style, boost });
+  };
   for (const id of Object.keys(buffs)) {
     const reg = state.regById[id];
-    const style = reg && reg.state === REG_STATE.LINE ? buffStyle(buffs[id]) : null;
-    if (style) list.push({ reg, style, boost: Math.max(0, 1 - (t - (buffStart[id] ?? 0)) / 0.8) });
+    if (!reg || reg.state !== REG_STATE.LINE) continue;
+    const boost = Math.max(0, 1 - (t - (buffStart[id] ?? 0)) / 0.8);
+    for (const style of buffStyles(buffs[id])) add(reg, style, style.shape === 'heal' ? 0 : boost);
   }
-  if (!list.length) return;
+  for (const id of selected) {
+    const reg = state.regById[id];
+    if (reg && !reg.hero && reg.alive && reg.state === REG_STATE.LINE) add(reg, SELECT_STYLE, 0);
+  }
+  if (!byReg.size) return;
+  const list = [...byReg.values()];
   const sp = info.spacing;
   const z = cam.z;
   const scale = 1 / (info.pos_scale || 8);
@@ -1728,12 +1827,15 @@ function drawHalos(t, alpha) {
       const ux = (px[id] + (x[id] - px[id]) * alpha) * scale;
       const uy = (py[id] + (y[id] - py[id]) * alpha) * scale - 3;
       if (!inFormation(h.reg, sp, ux, uy)) continue;
-      for (const p of haloPrims(h.style, ux, uy, t, id, z, h.boost)) {
-        if (p.k === 'disc') halos.circle(p.x, p.y, p.r).fill({ color: h.style.color, alpha: p.a });
-        else if (p.k === 'ring') halos.circle(p.x, p.y, p.r).stroke({ width: rr, color: h.style.color, alpha: p.a });
+      for (const { style, boost } of h.looks) for (const p of haloPrims(style, ux, uy, t, id, z, boost)) {
+        if (p.k === 'sel') halos.ellipse(p.x, p.y, p.r, p.r * 0.5).stroke({ width: rr * 0.9, color: '#ffffff', alpha: p.a });
+        else if (p.k === 'plus') halos.rect(p.x - p.r, p.y - p.r * 0.3, p.r * 2, p.r * 0.6).rect(p.x - p.r * 0.3, p.y - p.r, p.r * 0.6, p.r * 2)
+          .fill({ color: style.color, alpha: p.a });
+        else if (p.k === 'disc') halos.circle(p.x, p.y, p.r).fill({ color: style.color, alpha: p.a });
+        else if (p.k === 'ring') halos.circle(p.x, p.y, p.r).stroke({ width: rr, color: style.color, alpha: p.a });
         else if (p.k === 'dot') halos.circle(p.x, p.y, p.r).fill({ color: '#ffffff', alpha: p.a });
         else halos.moveTo(p.x, p.y).lineTo(p.x - p.dx * Math.cos(h.reg.face), p.y - p.dx * Math.sin(h.reg.face))
-          .stroke({ width: rr, color: h.style.color, alpha: p.a });
+          .stroke({ width: rr, color: style.color, alpha: p.a });
       }
       break;
     }
@@ -1749,24 +1851,24 @@ function drawHeroBars() {
     label.visible = !!(p && h && !h.dead);
     if (!label.visible) continue;
     const reg = h.reg !== null ? state.regById[h.reg] : null;
-    if (reg && selected.has(reg.id)) orders.circle(p[0], p[1], 14).stroke({ width: 1.5 / z, color: '#ffffff' });
-    // Signe distinctif : anneau à la couleur du commandant sous ses pieds + losange de taille constante au-dessus
-    orders.circle(p[0], p[1], 20).stroke({ width: 3, color: OWNER_COLORS[o], alpha: 0.85 });
-    const w = 30 / z;
-    const bh = 4 / z;
-    const top = p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 8 / z;
+    // Choisi : anneau blanc aplati sous les pieds (comme les soldats) ; plus d'anneau de couleur permanent
+    if (reg && selected.has(reg.id)) orders.ellipse(p[0], p[1] + 3, Math.max(14, 7 / z), Math.max(7, 3.5 / z)).stroke({ width: 2 / z, color: '#ffffff' });
+    // Barre de vie grande et opaque (taille constante à l'écran) + losange à la couleur du commandant au-dessus
+    const w = 64 / z;
+    const bh = 9 / z;
+    const top = p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 14 / z;
     const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
-    orders.rect(p[0] - w / 2 - 1 / z, top - 1 / z, w + 2 / z, bh + 2 / z).fill(o === me ? '#ffffff' : '#111111');
-    orders.rect(p[0] - w / 2, top, w, bh).fill('#111111');
+    orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
+    orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
     orders.rect(p[0] - w / 2, top, w * frac, bh).fill(hpColor(frac));
-    const dy = top - 12 / z;
-    const dr = 9 / z;
+    const dy = top - 15 / z;
+    const dr = 10 / z;
     orders.poly([p[0], dy - dr, p[0] + dr * 0.8, dy, p[0], dy + dr, p[0] - dr * 0.8, dy])
       .fill(OWNER_COLORS[o]).stroke({ width: 1.5 / z, color: o === me ? '#ffffff' : '#111111' });
     const lvl = String(h.level ?? 1);
     if (label.text !== lvl) label.text = lvl;
-    label.scale.set(0.5 / z);                                // ~11 px à l'écran quel que soit le zoom
-    label.position.set(p[0] - w / 2 - 3 / z, top + bh / 2);
+    label.scale.set(0.8 / z);                                // ~18 px à l'écran quel que soit le zoom
+    label.position.set(p[0] - w / 2 - 5 / z, top + bh / 2);
   }
 }
 
@@ -1940,7 +2042,7 @@ function drawSpells(now) {
       continue;
     }
     const k = age / 0.6;
-    if (f.spell === 'leap' || f.spell === 'taiko_shot') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
+    if (f.spell === 'taiko_shot') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
     if (f.spell === 'smite') orders.rect(f.x - 6, f.y - 400 * (1 - k), 12, 400 * (1 - k)).fill({ color, alpha: 1 - k });
     orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
       .stroke({ width: 3 / z, color, alpha: 1 - k });

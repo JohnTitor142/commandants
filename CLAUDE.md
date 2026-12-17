@@ -260,7 +260,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   régiment, à 50 % de PV, là où il est tombé (3 par régiment de nécromanciens / 3 s, cadavre gardé 12 s) ; message commun
   `{"t":"raise","pts":[[x,y]…]}` -> effet `pfx/raise` (summon-rise repeint en vert, fondu de sortie). Tests
   `tests/test_raise.py` ; vu en vraie partie (relèves au front, cercles verts) ; coût négligeable (5,5 ms/pas avec ou sans).
-  RETOUCHES (17/12) : dé du Gambler -> `pfx/heal` (4-6) ou explosion (1-3) quand il s'arrête ; Bond -> `pfx/blink_out` au
+  EFFETS D'ÉVÉNEMENTS (17/12, 2e lot) : 29 effets pfx (~46 Mo de mémoire vidéo). `client/src/gamefx.js` (pur, testé : `test/gamefx.test.mjs`
+  vérifie que chaque animation existe dans index.json et chaque son a sa recette) = animation + taille + SON par événement : compétence de
+  troupe (message fx `ability` diffusé par `World.use_ability`, avec atk / taken / speed / morale -> famille arcanes `pfx/arcane`, attaque
+  `pfx/power`, défense `pfx/shield`, vitesse `pfx/dust`, moral `pfx/blessing`), héros (niveau `pfx/level_up` « NIVEAU ! », mort `pfx/soul`,
+  retour `pfx/respawn` : différences de `game.heroes`), régénération du cri (`pfx/regen`), mort d'un boss (`pfx/boss_death`) ou d'un
+  troll / char (`pfx/big_death`), mine construite / détruite (`pfx/coins` / `pfx/mine_down`, différences du message `mines`), victoire
+  (feux d'artifice autour du QG) / défaite (`pfx/defeat`). Sorts : Tourbillon `pfx/whirl`, onde du Taiko `pfx/slam`, or `pfx/coins`, duel
+  `pfx/power`, cartes Pièce / Étoile = petit éclat sur le héros. SONS : `audio.js CUE_RECIPES` (25 recettes synthétisées, `Sound.cue(nom,
+  pan, près, fort)`, une même recette au plus toutes les 0,12 s, gains `CUE_GAIN` mesurés hors ligne : ~0,04-0,1 RMS). PAS écouté par un
+  humain : volumes et timbres à régler en jouant.
+  RETOUCHES (17/12) : dé du Gambler -> `pfx/heal` (4-6) ou explosion (1-3) quand il s'arrête ; Bond (renommé TÉLÉPORTATION) -> `pfx/blink_out` au
   départ + `pfx/blink_in` à l'arrivée (l'ancienne planche Foundry montrait un petit bonhomme étranger) ; `vfx.fxAnim(msg)`
   choisit l'effet au sol d'un message `fx` (null = rien : `QUIET_SPELLS` dont la mécanique envoie ses propres effets, ou
   r = 0). TAROT : la pioche ne marque plus rien au sol ; une carte de zone (Épée, Coupe, Soleil : `PLACED`) se POSE au point
@@ -323,7 +333,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (pression inégale, voir docs/HEROES_DESIGN.md § 7).
 - SORTS DU HÉROS (étape H4, 11/12/2026) : `content/spells.py` = `SpellDef` (cible none/point, mana, recharge, rayon,
   portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash`. Héros « socle » : Tourbillon, Cri de ralliement,
-  Bond, Frappe céleste (niv. 6, délai 1 s). `World.cast(owner, slot, x, y)` valide (vie, niveau, recharge, mana, portée,
+  Téléportation (ex-Bond), Frappe céleste (niv. 6, délai 1 s). `World.cast(owner, slot, x, y)` valide (vie, niveau, recharge, mana, portée,
   case praticable) ; les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus
   rapporte or + XP au lanceur (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition.
   Message `cast {slot,x,y}` ; réponse diffusée `fx` (effet visuel). Héros IA : tourbillon si entouré, cri si un régiment
@@ -460,6 +470,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
+- LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
+  choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
+  Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
+  précédent) : plus de saccades à 10 Hz. Étiquette (`drawBadge`) grande et OPAQUE pour tous : 54 px d'écran, jauges de 6 px, effectif
+  en 17 px, flèches de tendance plus grosses ; un peu réduite très dézoomé (chevauchements). Barre de vie du héros 64 x 9 px.
+- CRI DE RALLIEMENT = RÉGÉNÉRATION (17/12) : `Rally(morale, heal, duration=8)` : moral tout de suite, `heal` (part des PV max) rendu peu
+  à peu pendant `duration` (`reg_regen`, `reg_regen_t`, `World._update_regen`, gratuit sans régénération en cours) ; `game.buffs` a une
+  4e valeur = s de régénération restantes (halo vert à croix qui montent, `REGEN_STYLE`).
 - APERÇU DES ORDRES (17/12/2026) : plus de trait blanc. Pendant le clic droit (glissé ou non) et pendant la marche des
   régiments choisis, chaque soldat est dessiné à sa place d'ARRIVÉE, dans la formation de son régiment, avec un chevron
   devant (`drawGhosts` dans main.js). `formations.js slotOffsets / slotPoints` (jumeau de `slot_offsets`) et `controls.js
