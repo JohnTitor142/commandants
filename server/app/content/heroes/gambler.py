@@ -40,6 +40,8 @@ DICE_RADIUS = 220.0
 DICE_HEAL = (-0.30, -0.20, -0.10, 0.15, 0.30, 0.45)        # part des PV max, selon la face 1..6
 CARDS = ("Épée", "Coupe", "Pièce", "Étoile", "Soleil")
 CARD_RADIUS = 260.0
+CARD_RANGE = 650.0          # px : une carte de zone (PLACED) se pose où l'on veut dans cette portée
+PLACED = ("Épée", "Coupe", "Soleil")   # cartes qui agissent sur une zone ; les autres agissent sur le héros
 ROLL_TIME = 3.0             # s : durée de l'animation (dé qui roule, carte qui se retourne) ; l'effet tombe à la fin
 TAROT_PICK_CD = 0.5         # s APRÈS la révélation de la carte : de quoi la jouer aussitôt
 STAKE = (100.0, 15.0)       # mise d'un duel (base, par niveau)
@@ -168,7 +170,7 @@ class GamblerMechanic(HeroMechanic):
         if play.mode == "dice":
             self._dice(world, owner, sp, play, pos)
         elif play.mode == "tarot":
-            self._tarot(world, owner, sp, play, level, pos, slot)
+            self._tarot(world, owner, sp, play, level, pos, slot, (x, y))
         elif play.mode == "duel":
             refund = not self._duel(world, owner, sp, play, level, x, y)
         elif play.mode == "ultimate":
@@ -186,6 +188,9 @@ class GamblerMechanic(HeroMechanic):
                 "assets": [{"name": ASSETS[i], "price": round(m.price[i], 2), "regime": m.regime[i],
                             "units": round(self.units[i], 4), "invested": round(self.invested[i]),
                             "history": m.history[i]} for i in range(len(ASSETS))]}
+
+    def aim(self, sp: SpellDef) -> float | None:
+        return CARD_RANGE if sp.id == "gambler_tarot" and self.card in PLACED else None
 
     # ---- sorts
     def _fx(self, world, owner: int, kind: str, pos, r: float, **extra) -> None:
@@ -205,11 +210,14 @@ class GamblerMechanic(HeroMechanic):
 
         self._later(land)
 
-    def _tarot(self, world, owner: int, sp: SpellDef, play: Play, level: int, pos, slot: int) -> None:
+    def _tarot(self, world, owner: int, sp: SpellDef, play: Play, level: int, pos, slot: int, at) -> None:
+        """1er lancer : pioche (rien au sol : la carte n'est révélée qu'au bout de ROLL_TIME). 2e lancer : la carte est
+        jouée ; une carte de zone (PLACED) agit au point visé `at` (World.cast l'a ramené à CARD_RANGE), les autres
+        sur le héros."""
         if self.card is None:                                 # 1er lancer : on pioche, le sort devient la carte
             drawn = self.rng.choice(CARDS) if self.rng else CARDS[0]
             self.hero.cooldowns[slot] = self.delay + TAROT_PICK_CD
-            self._fx(world, owner, "gambler_draw", pos, 30.0, dur=self.delay, delay=self.delay)
+            self._fx(world, owner, "gambler_draw", pos, 0.0, dur=self.delay, delay=self.delay)
 
             def reveal() -> None:
                 self.card = drawn
@@ -219,7 +227,10 @@ class GamblerMechanic(HeroMechanic):
             return
         card, self.card = self.card, None                     # 2e lancer : on joue la carte, recharge complète
         self.hero.cooldowns[slot] = sp.cooldown
-        self._fx(world, owner, "gambler_card", pos, CARD_RADIUS, card=card, dur=self.delay, delay=self.delay)
+        if card in PLACED:
+            pos = at
+        self._fx(world, owner, "gambler_card", pos, CARD_RADIUS if card in PLACED else 0.0, card=card,
+                 dur=self.delay, delay=self.delay)
         self._later(lambda: self._play_card(world, owner, card, play.power, level, pos))
 
     def _play_card(self, world, owner: int, card: str, p: float, level: int, pos) -> None:

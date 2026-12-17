@@ -8,11 +8,13 @@
 // type 1 : count unités de 8 o (id u16, x u16, y u16 en 1/8 px, type u8, flags u8).
 // type 2 : masque des vivants (cap/8 o, bit de poids fort = plus petit id), count NOUVELLES unités de 8 o, puis pour
 //          chaque autre vivant (id croissant) : dx i8, dy i8, flags u8.
-// flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant.
+// flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant ; bit 7 (FLAG_JUMP, unités
+// entières d'un delta seulement) = l'unité n'est pas nouvelle, elle a SAUTÉ plus loin qu'un delta ne le permet.
 // Puis, dans les deux types : nombre de tirs visibles (u16) et les tirs de 6 o (id du tireur u16, point visé x, y
 // en px u16) ; purement visuels, seuls les deltas en contiennent.
 
 export const HEADER_SIZE = 16;
+export const FLAG_JUMP = 0x80;
 export const REG_SIZE = 19;
 export const REG_STATE = { LINE: 0, ROUT: 1, REFORM: 2 };
 // Héros (étape H2) : régiment d'un seul homme de type 12. Mort, son régiment reste envoyé à l'état REFORM avec
@@ -97,11 +99,12 @@ export class WorldState {
       off += cap >> 3;
       this.isNew.fill(0);
       const recEnd = off + count * REC_SIZE;
-      for (let o = off; o < recEnd; o += REC_SIZE) this.isNew[v.getUint16(o, true)] = 1;
+      // 1 = nouvelle unité ; 2 = unité qui a SAUTÉ (bond du héros, flags & FLAG_JUMP) : placée d'un coup, pas morte
+      for (let o = off; o < recEnd; o += REC_SIZE) this.isNew[v.getUint16(o, true)] = v.getUint8(o + 7) & FLAG_JUMP ? 2 : 1;
       let b = recEnd;
       for (let id = 0; id < cap; id++) {
         const on = (mask[id >> 3] >> (7 - (id & 7))) & 1;
-        if (this.alive[id] && (!on || this.isNew[id])) {
+        if (this.alive[id] && (!on || this.isNew[id] === 1)) {
           this.gone.push({ x: this.x[id], y: this.y[id], kind: this.kind[id], flags: this.flags[id] });
         }
         if (on && this.alive[id] && !this.isNew[id]) {
@@ -134,7 +137,7 @@ export class WorldState {
       this.x[id] = this.px[id] = v.getUint16(off + 2, true);   // nouvelle unité : pas d'interpolation depuis
       this.y[id] = this.py[id] = v.getUint16(off + 4, true);   // l'ancienne position de cet identifiant
       this.kind[id] = v.getUint8(off + 6);
-      this.flags[id] = v.getUint8(off + 7);
+      this.flags[id] = v.getUint8(off + 7) & ~FLAG_JUMP;
     }
   }
 }

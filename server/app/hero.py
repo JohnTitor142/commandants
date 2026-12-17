@@ -143,6 +143,13 @@ class Hero:
             self.mana += self.mana_max - before            # le mana max gagné s'ajoute au mana actuel
         return max(0, gained)
 
+    def target_of(self, sp) -> tuple[str, float]:
+        """Cible effective d'un sort ("none" / "point") et sa portée : la mécanique peut demander de viser un sort
+        sans cible (HeroMechanic.aim)."""
+        if sp.target != "point" and self.mechanic is not None and (rng := self.mechanic.aim(sp)) is not None:
+            return "point", rng
+        return sp.target, sp.range
+
     def private_state(self) -> dict:
         """Détail pour son propriétaire (message `me`, champ `hero`)."""
         return {"level": self.level, "xp": round(self.xp, 1),
@@ -151,8 +158,9 @@ class Hero:
                 "points": self.points, "hero": self.defn.id, "talents": dict(self.ranks),
                 "mech": self.mechanic.state_for_client() if self.mechanic else None,
                 "mana": round(self.mana, 1), "mana_max": round(self.mana_max),
-                "spells": [{"id": sp.id, "name": sp.name, "desc": sp.desc, "target": sp.target, "mana": sp.mana,
-                            "cd": sp.cooldown, "cd_left": round(c, 1), "range": sp.range, "radius": sp.radius,
+                "spells": [{"id": sp.id, "name": sp.name, "desc": sp.desc, "target": self.target_of(sp)[0],
+                            "mana": sp.mana, "cd": sp.cooldown, "cd_left": round(c, 1), "range": self.target_of(sp)[1],
+                            "radius": sp.radius,
                             "delay": sp.delay, "level": sp.level}
                            for sp, c in zip(self.spells, self.cooldowns, strict=True)],
                 "stats": {s.value: round(v, 1) for s, v in self.stats.items() if s in self.defn.stats or v}}

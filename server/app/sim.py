@@ -239,6 +239,7 @@ MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régime
 ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
+FLAG_JUMP = 0x80               # flags d'une unité envoyée en entier dans un delta : elle a sauté (pas une nouvelle)
 # Tir visible (6 o) : id du tireur, point visé en px. Bloc final de chaque snapshot : nombre (u16) puis les tirs.
 SHOT_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2")])
 HEADER = np.dtype([("type", "u1"), ("nreg", "u1"), ("count", "<u2"), ("tick", "<u4"), ("sim_ms", "<f4"),
@@ -968,12 +969,13 @@ class World:
             return None
         sp = h.spells[slot]
         hx, hy = float(self.x[u]), float(self.y[u])
-        if sp.target == "point":
+        target, reach = h.target_of(sp)                         # la mécanique peut demander de viser (tarot)
+        if target == "point":
             if x is None or y is None:
                 return None
             d = math.hypot(x - hx, y - hy)
-            if d > sp.range:                                    # trop loin : au bout de la portée, dans sa direction
-                x, y = hx + (x - hx) * sp.range / d, hy + (y - hy) * sp.range / d
+            if d > reach:                                       # trop loin : au bout de la portée, dans sa direction
+                x, y = hx + (x - hx) * reach / d, hy + (y - hy) * reach / d
             x, y = min(max(x, 0.0), self.w - 1.0), min(max(y, 0.0), self.h - 1.0)
             if any(isinstance(e, Dash) for e in sp.effects) and self.blocked[int(x // CELL), int(y // CELL)]:
                 return None
@@ -2853,13 +2855,18 @@ class World:
         owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)], 0)
         return (d8 | (self.anim[idx].astype(np.int64) << 3) | (owner << 5)).astype(np.uint8)
 
-    def _records(self, idx: np.ndarray) -> bytes:
+    def _records(self, idx: np.ndarray, jump: np.ndarray | None = None) -> bytes:
+        """Unités en 8 o. `jump` (masque sur toutes les unités) : celles-ci ne sont pas nouvelles, elles ont SAUTÉ
+        (bond du héros) : bit 7 des flags (FLAG_JUMP), le client les déplace d'un coup sans les compter mortes."""
         units = np.empty(len(idx), dtype=SNAP_DTYPE)
         units["id"] = idx
         units["x"] = self.known_x[idx]
         units["y"] = self.known_y[idx]
         units["kind"] = self.kind[idx]
-        units["flags"] = self._flags(idx)
+        flags = self._flags(idx)
+        if jump is not None:
+            flags = np.where(jump[idx], flags | FLAG_JUMP, flags).astype(np.uint8)
+        units["flags"] = flags
         return units.tobytes()
 
     def _head(self, typ: int, count: int) -> bytes:
@@ -2900,7 +2907,9 @@ class World:
         delta    (type 2) : en-tête + régiments + masque des vivants (512 o) + unités NOUVELLES (8 o chacune,
                             `count` dans l'en-tête) + pour chaque autre vivant, par id croissant : dx, dy (int8, en
                             1/8 px) et flags. Le déplacement est borné à ±127 : le serveur retient ce que le client
-                            connaît et rattrape l'écart au snapshot suivant (pas de dérive).
+                            connaît et rattrape l'écart au snapshot suivant (pas de dérive). Une unité qui a SAUTÉ
+                            plus loin (bond du héros) est renvoyée en entier avec FLAG_JUMP (bit 7 des flags) : le
+                            client la place d'un coup, sans la compter morte (sinon elle glisserait ~2 s).
         Puis, dans les deux : nombre de tirs visibles (u16) et les tirs (6 o : tireur, point visé en px) ; ils ne
         sont envoyés que dans le delta (la keyframe en annonce 0).
         """
@@ -2909,6 +2918,9 @@ class World:
         moved = alive & self.prev_alive & ~self.spawned
         tx = np.clip(np.round(self.x * self.pos_scale), 0, 65535).astype(np.int64)
         ty = np.clip(np.round(self.y * self.pos_scale), 0, 65535).astype(np.int64)
+        jump = moved & ((np.abs(tx - self.known_x) > 127) | (np.abs(ty - self.known_y) > 127))
+        new |= jump
+        moved &= ~jump
         ni = np.flatnonzero(new)
         mi = np.flatnonzero(moved)
         self.known_x[ni], self.known_y[ni] = tx[ni], ty[ni]
@@ -2920,7 +2932,7 @@ class World:
         body[:, 0] = dx.astype(np.int8).view(np.uint8)
         body[:, 1] = dy.astype(np.int8).view(np.uint8)
         body[:, 2] = self._flags(mi)
-        delta = (self._head(2, len(ni)) + np.packbits(alive).tobytes() + self._records(ni) + body.tobytes()
+        delta = (self._head(2, len(ni)) + np.packbits(alive).tobytes() + self._records(ni, jump) + body.tobytes()
                  + self._shot_block())
         self.prev_alive = alive.copy()
         self.spawned[:] = False

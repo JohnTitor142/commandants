@@ -23,12 +23,12 @@ import {
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
 import { buffStyle, haloPrims, inFormation } from './halos.js';
-import { formChoices } from './formations.js';
+import { formChoices, slotPoints } from './formations.js';
 import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
-import { boxSelect, footprint, lineFace, pickRegiment, pickSigil, sigilAt } from './controls.js';
+import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, loadDecor } from './decor.js';
 import { connect } from './net.js';
@@ -561,9 +561,13 @@ const net = connect({
     }
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
-      spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
-      vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { anim: vfx.spellAnim(msg.spell), size: 2 * (msg.r || 40), delay: msg.delay || 0 });
-      vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+      const ground = vfx.fxAnim(msg);       // null : sort tu (sa mécanique envoie ses effets) ou effet sans zone au sol
+      if (ground) {
+        spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);
+        vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { ...ground, delay: msg.delay || 0 });
+        if (msg.spell === 'leap' && msg.from) vfx.spawn(vfxList, 'anim', msg.from[0], msg.from[1], performance.now() / 1000, { anim: 'pfx/blink_out', size: ground.size });
+        vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r || 40, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
+      }
       if (DAMAGE_SPELLS.has(msg.spell)) spellImpact(msg, performance.now() / 1000);
     }
     else if (msg.t === 'mines') { mines = msg.mines; updateEco(); }
@@ -1199,6 +1203,27 @@ function poly(g, pts) {
   g.closePath();
 }
 
+// Aperçu d'un régiment à l'arrivée : un point par soldat à sa place (formations.js slotPoints, mêmes places que le
+// serveur) et un chevron devant le milieu du premier rang (le côté « avant »). Un héros : un anneau. Taille minimale
+// à l'écran pour rester lisible dézoomé.
+function drawGhosts(g, r, sp, z, alpha) {
+  if (r.hero) {
+    g.circle(r.cx, r.cy, Math.max(10, 5 / z)).stroke({ width: 2 / z, color: '#ffffff', alpha });
+    return;
+  }
+  const rad = Math.max(sp * 0.24, 1.4 / z);
+  for (const [x, y] of slotPoints(r, sp)) g.circle(x, y, rad);
+  g.fill({ color: '#ffffff', alpha });
+  const fx = Math.cos(r.face);
+  const fy = Math.sin(r.face);
+  const d = sp * 0.6 + 4 / z;
+  const a = 7 / z;
+  const tx = r.cx + fx * (d + a);
+  const ty = r.cy + fy * (d + a);
+  g.poly([tx, ty, r.cx + fx * d - fy * a, r.cy + fy * d + fx * a, r.cx + fx * d + fy * a, r.cy + fy * d - fx * a])
+    .fill({ color: '#ffffff', alpha: Math.min(1, alpha + 0.25) });
+}
+
 function drawMarks(t) {
   marks.clear();
   orders.clear();
@@ -1234,10 +1259,7 @@ function drawMarks(t) {
     const color = OWNER_COLORS[r.owner];
     if (r.hero) {
       // Héros : ni emprise ni drapeau (barre de vie au-dessus de lui, dessinée avec les sprites) ; objectif s'il marche
-      if (sel && r.moving) {
-        orders.moveTo(r.cx, r.cy).lineTo(r.tx, r.ty).stroke({ width: lw, color: '#ffffff', alpha: 0.5 });
-        orders.circle(r.tx, r.ty, 8).stroke({ width: lw, color: '#ffffff', alpha: 0.6 });
-      }
+      if (sel && r.moving) drawGhosts(orders, { ...r, cx: r.tx, cy: r.ty, face: r.tface }, sp, z, 0.45);
       continue;
     }
     if (r.state === REG_STATE.LINE) {
@@ -1259,39 +1281,14 @@ function drawMarks(t) {
       drawBadge(r, fx, fy, s, mine, now);
       drawSigil(marks, ...sigilAt(r, z), s, SIGIL[r.kind] ?? r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
-    // Objectif des régiments choisis : trait + silhouette de la ligne visée
-    if (sel && r.moving) {
-      orders.moveTo(r.cx, r.cy).lineTo(r.tx, r.ty).stroke({ width: lw, color: '#ffffff', alpha: 0.5 });
-      poly(orders, footprint({ cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form }, sp, 4));
-      orders.stroke({ width: lw, color: '#ffffff', alpha: 0.6 });
-    }
+    // Objectif des régiments choisis : chaque soldat à sa place d'arrivée, dans la formation du régiment
+    if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form }, sp, z, 0.35);
   }
-  // Ligne en cours de tracé (clic droit glissé) : premier rang + flèche vers l'avant, découpée par régiment
+  // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
+  // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
-    const { ax, ay, bx, by } = order;
-    const len = Math.hypot(bx - ax, by - ay);
-    if (len >= 30) {
-      const f = lineFace(ax, ay, bx, by);
-      const n = selected.size;
-      orders.moveTo(ax, ay).lineTo(bx, by).stroke({ width: lw * 2, color: '#ffffff', alpha: 0.9 });
-      for (let i = 1; i < n; i++) {
-        const u = i / n;
-        const px = ax + (bx - ax) * u;
-        const py = ay + (by - ay) * u;
-        orders.circle(px, py, 4 / z).fill('#ffffff');
-      }
-      const mx = (ax + bx) / 2;
-      const my = (ay + by) / 2;
-      const a = 40 / z;
-      orders.moveTo(mx, my).lineTo(mx + Math.cos(f) * a, my + Math.sin(f) * a)
-        .stroke({ width: lw * 1.5, color: '#ffffff' });
-      orders.poly([mx + Math.cos(f) * (a + 8 / z), my + Math.sin(f) * (a + 8 / z),
-        mx + Math.cos(f + 2.6) * (10 / z) + Math.cos(f) * a, my + Math.sin(f + 2.6) * (10 / z) + Math.sin(f) * a,
-        mx + Math.cos(f - 2.6) * (10 / z) + Math.cos(f) * a, my + Math.sin(f - 2.6) * (10 / z) + Math.sin(f) * a])
-        .fill('#ffffff');
-    } else {
-      orders.circle(ax, ay, 6 / z).stroke({ width: lw, color: '#ffffff' });
-    }
+    const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
+    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap)) drawGhosts(orders, p, sp, z, 0.6);
   }
 }
 
@@ -1971,7 +1968,9 @@ function drawGambler(now) {
     const p = heroAt[fx.owner] ?? [fx.x, fx.y];
     const sx = p[0] * cam.z + cam.x;
     const sy = p[1] * cam.z + cam.y;
-    drawFx(gfxCtx, fx, now, sx, sy - 70 - 40 * Math.min(cam.z, 2), 30, { faceCard: fx.owner === me ? faceCard : null });
+    // Au-dessus du héros pour les autres ; le lanceur voit son dé / sa carte en GRAND au milieu (une carte en double,
+    // petite et grande, déroutait : seul le dé garde aussi sa petite version, qui montre où il roule)
+    if (fx.owner !== me || fx.kind === 'roll') drawFx(gfxCtx, fx, now, sx, sy - 70 - 40 * Math.min(cam.z, 2), 30, { faceCard: fx.owner === me ? faceCard : null });
     if (fx.owner === me) drawFx(gfxCtx, fx, now, cx, cy, 84, { big: true, faceCard });
     else if (fx.foeOwner === me) drawFx(gfxCtx, { ...fx, roll: fx.foe, foe: fx.roll }, now, cx, cy, 84, { big: true, you: true });
   }

@@ -43,13 +43,34 @@ export function animFrame(id, age) {
 // Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu. `pfx/*` = effets pixelfx cuits
 // par tools/build_pixelfx.mjs (leur feuille est recadrée : `size` = largeur de ce qui est dessiné).
 export const SPELL_ANIMS = {
-  whirl: 'melee/spin-slash', rally: 'pfx/rally', leap: 'arcane/blink-dash', smite: 'pfx/smite',
+  whirl: 'melee/spin-slash', rally: 'pfx/rally', leap: 'pfx/blink_in', smite: 'pfx/smite',
   taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'pfx/feathers',
   taiko_ultimate: 'impacts/shockwave-ring', taiko_shock: 'impacts/shockwave-ring',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
   gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'pfx/lightning',
 };
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
+
+// Sorts dont la MÉCANIQUE envoie ses propres effets (dé, tarot, ultime du Gambler : message `fx` gambler_roll / draw /
+// card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
+export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate']);
+const CARD_ANIMS = { 'Épée': 'pfx/smite', Coupe: 'pfx/heal', Soleil: 'pfx/rally' };
+
+/**
+ * Animation au sol d'un message `fx` : { anim, size } (size = largeur en px de carte), ou null = rien au sol (sort tu,
+ * ou effet sans zone : r = 0, comme la pioche du tarot et les cartes qui agissent sur le héros).
+ */
+export function fxAnim(msg) {
+  if (QUIET_SPELLS.has(msg.spell) || msg.r === 0) return null;
+  const size = 2 * (msg.r || 40);
+  if (msg.spell === 'gambler_roll') {
+    if (msg.foe === undefined) return { anim: msg.good ? 'pfx/heal' : 'px/explosion-fire-64-a', size };   // dé : soin / blessure
+    if (msg.faces === 12) return msg.good ? { anim: 'pfx/lightning', size } : null;                       // quitte ou double
+    return { anim: 'px/explosion-gold-48', size: Math.min(size, 60) };                                    // duel
+  }
+  if (msg.spell === 'gambler_card') return CARD_ANIMS[msg.card] ? { anim: CARD_ANIMS[msg.card], size } : null;
+  return { anim: spellAnim(msg.spell), size };
+}
 
 const ease = (t) => 1 - (1 - t) * (1 - t);                      // décélération
 

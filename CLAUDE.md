@@ -260,7 +260,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   régiment, à 50 % de PV, là où il est tombé (3 par régiment de nécromanciens / 3 s, cadavre gardé 12 s) ; message commun
   `{"t":"raise","pts":[[x,y]…]}` -> effet `pfx/raise` (summon-rise repeint en vert, fondu de sortie). Tests
   `tests/test_raise.py` ; vu en vraie partie (relèves au front, cercles verts) ; coût négligeable (5,5 ms/pas avec ou sans).
-  `pfx/heal` cuit mais pas encore branché. Vérifié dans le navigateur (effets lancés à la main, zoom 1,2) ; PAS vu en vraie partie.
+  RETOUCHES (17/12) : dé du Gambler -> `pfx/heal` (4-6) ou explosion (1-3) quand il s'arrête ; Bond -> `pfx/blink_out` au
+  départ + `pfx/blink_in` à l'arrivée (l'ancienne planche Foundry montrait un petit bonhomme étranger) ; `vfx.fxAnim(msg)`
+  choisit l'effet au sol d'un message `fx` (null = rien : `QUIET_SPELLS` dont la mécanique envoie ses propres effets, ou
+  r = 0). TAROT : la pioche ne marque plus rien au sol ; une carte de zone (Épée, Coupe, Soleil : `PLACED`) se POSE au point
+  visé (`CARD_RANGE` 650 px) grâce au crochet `HeroMechanic.aim(sp)` -> `Hero.target_of` (cible effective dans `me.hero.spells`,
+  utilisée par `World.cast`) ; le lanceur ne voit plus la carte en double (seulement la grande, au milieu). Vérifié dans le navigateur (effets lancés à la main, zoom 1,2) ; PAS vu en vraie partie.
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
@@ -455,11 +460,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
+- APERÇU DES ORDRES (17/12/2026) : plus de trait blanc. Pendant le clic droit (glissé ou non) et pendant la marche des
+  régiments choisis, chaque soldat est dessiné à sa place d'ARRIVÉE, dans la formation de son régiment, avec un chevron
+  devant (`drawGhosts` dans main.js). `formations.js slotOffsets / slotPoints` (jumeau de `slot_offsets`) et `controls.js
+  planLine` (jumeau de `World.order_line`, arrondi au pair de Python compris) ; vecteurs communs `client/test/slots.json`,
+  `plan.json` vérifiés par `server/tests/test_client_twins.py` (`python -m tests.test_client_twins` les régénère).
+  Vérifié dans le navigateur (ligne, colonne, carré, pendant le tracé et la marche).
+
 ## Protocole (binaire, petit-boutiste) — décrit en détail dans `sim.py` (World.snapshot) et `protocol.js`
 En-tête 16 o, régiments 18 o chacun (état — bits 0-1 état, bit 2 en marche, bits 3-4 formation —, moral, effectifs, commandant, type, orientation, largeur, centre et
 objectif) ; keyframe = unités de 8 o (id, x, y en 1/8 px, type, flags) ; delta = masque
 des vivants + nouvelles unités (8 o) + (dx, dy, flags) sur 3 o par unité ; puis, dans les deux, un bloc de TIRS
-VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). Toute modification se fait ENSEMBLE dans
+VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en contiennent). SAUT (17/12) : une unité qui a
+bougé de plus de ±127 (bond du héros) est renvoyée en entier dans le delta avec le bit 7 des flags (`FLAG_JUMP`) : le client
+la place d'un coup sans la compter morte (avant : elle glissait ~2 s). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
 Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?}` (réponse
 `{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé et `factions` =

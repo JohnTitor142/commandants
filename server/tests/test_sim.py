@@ -58,7 +58,7 @@ class Client:
             rec = np.frombuffer(buf, SNAP_DTYPE, int(head["count"]), off)
             off += rec.nbytes
             is_new = np.zeros(CAP, dtype=bool)
-            is_new[rec["id"]] = True
+            is_new[rec["id"]] = True                         # (sautées comprises : FLAG_JUMP, placées d'un coup)
             moved = np.flatnonzero(mask & self.alive & ~is_new)
             body = np.frombuffer(buf, np.uint8, len(moved) * 3, off).reshape(-1, 3)
             self.x[moved] += body[:, 0].view(np.int8)
@@ -73,7 +73,27 @@ class Client:
         ids = rec["id"].astype(np.int64)
         self.alive[ids] = True
         self.x[ids], self.y[ids] = rec["x"], rec["y"]
-        self.kind[ids], self.flags[ids] = rec["kind"], rec["flags"]
+        self.kind[ids], self.flags[ids] = rec["kind"], rec["flags"] & 0x7F
+        self.jumped = ids[(rec["flags"] & 0x80) > 0] if head["type"] == 2 else ids[:0]
+
+
+def test_a_unit_that_jumps_far_is_sent_whole_with_the_jump_flag():
+    """Bond du héros : plus loin qu'un delta ne le permet (±127/8 px), l'unité est renvoyée en entier avec FLAG_JUMP
+    (le client la place d'un coup) au lieu de glisser pendant des secondes ; une unité qui marche reste en delta."""
+    w = World(Settings(monsters=0))
+    c = Client()
+    delta, key = w.snapshot(want_key=True)
+    c.apply(key)
+    i = int(np.flatnonzero(w.alive)[0])
+    j = int(np.flatnonzero(w.alive)[1])
+    w.x[i] += 300.0
+    w.x[j] += 5.0
+    c.apply(w.snapshot()[0])
+    assert list(c.jumped) == [i]
+    assert c.x[i] == round(w.x[i] * w.pos_scale) and c.flags[i] < 0x80
+    assert c.x[j] == round(w.x[j] * w.pos_scale)
+    c.apply(w.snapshot()[0])
+    assert len(c.jumped) == 0
 
 
 def test_world_runs_with_thousands_of_units():

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EFFECTS, animFrame, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
+import { EFFECTS, animFrame, fxAnim, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
 
 test('rng : même graine, même suite, valeurs dans [0, 1[', () => {
   const a = rng(7), b = rng(7);
@@ -77,6 +77,19 @@ test('effet anim : durée du catalogue, taille voulue, coupure par dur = 0, inco
   aura.dur = 0;
   prune(list, 1);
   assert.equal(list.includes(aura), false);
+});
+
+test('effets au sol des messages fx : sorts tus, zones nulles, dé et cartes du Gambler', () => {
+  assert.equal(fxAnim({ spell: 'gambler_tarot', r: 260 }), null);              // la mécanique envoie ses effets
+  assert.equal(fxAnim({ spell: 'gambler_ultimate', r: 60 }), null);
+  assert.equal(fxAnim({ spell: 'gambler_draw', r: 0 }), null);                  // la pioche ne marque rien au sol
+  assert.deepEqual(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: true }), { anim: 'pfx/heal', size: 440 });
+  assert.equal(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: false }).anim, 'px/explosion-fire-64-a');
+  assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'pfx/lightning');
+  assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 9, good: false }), null);
+  assert.equal(fxAnim({ spell: 'gambler_card', r: 260, card: 'Coupe' }).anim, 'pfx/heal');
+  assert.equal(fxAnim({ spell: 'gambler_card', r: 0, card: 'Pièce' }), null);
+  assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'pfx/smite', size: 180 });
 });
 
 test('chaque sort a une animation, avec un repli', () => {

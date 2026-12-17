@@ -30,6 +30,8 @@ export const PICKS = {
   lightning:   { id: 'lightning/lightning-strike', from: 0.6, to: 2.3, fps: 20 },
   grenade:     { id: 'explosions/grenade', from: 1.75, to: 3.2, fps: 20, half: true },
   shell:       { id: 'explosions/small-explosion', from: 0, to: 2.6, fps: 20, half: true },
+  blink_out:   { id: 'arcane/blink-out', from: 0.1, to: 1.4, fps: 20 },    // Bond : le héros se dissout au départ…
+  blink_in:    { id: 'arcane/blink-in', from: 0.25, to: 1.3, fps: 20 },    // … et se reforme à l'arrivée
   acid:        { id: 'nature/acid-splash', from: 0.25, to: 2.3, fps: 15, half: true },
   // relève des morts : la silhouette qui sort du cercle s'efface (fade) et laisse voir le soldat relevé
   raise:       { id: 'spawn/summon-rise', from: 0.3, to: 2.7, fps: 12, half: true, fade: 0.7, opts: { palette: NECRO } },

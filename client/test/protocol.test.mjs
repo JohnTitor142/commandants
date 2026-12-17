@@ -76,6 +76,16 @@ test('un id réutilisé dans le même intervalle est traité comme nouveau', () 
   assert.deepEqual(s.gone, [{ x: 100, y: 100, kind: 4, flags: 0 }], 'l\'ancienne unité de cet id a disparu');
 });
 
+test('une unité qui a sauté (FLAG_JUMP) est placée d\'un coup sans être comptée morte', () => {
+  const s = new WorldState(CAP);
+  s.apply(keyframe(2, [{ id: 5, x: 100, y: 100, kind: 12, flags: 0x23 }]));
+  s.apply(delta(4, [5], [{ id: 5, x: 3000, y: 2000, kind: 12, flags: 0x80 | 0x23 }], []));
+  assert.deepEqual([s.x[5], s.y[5], s.px[5], s.py[5]], [3000, 2000, 3000, 2000], 'pas de glissade depuis le départ');
+  assert.equal(s.flags[5], 0x23, 'le bit de saut ne reste pas dans les flags');
+  assert.equal(s.gone.length, 0, 'pas de cadavre au point de départ');
+  assert.equal(s.alive[5], 1);
+});
+
 test('lecture différée : interpolation entre deux snapshots', () => {
   const s = new WorldState(CAP);
   const p = new Playback(s, 20, 0.2);

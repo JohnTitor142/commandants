@@ -179,7 +179,7 @@ def test_every_card_works_and_is_consumed(card):
     w.heroes[0].mana = 10.0
     w.heroes[0].mechanic.card = card
     w.heroes[0].mana = 200.0
-    assert w.cast(0, TAROT) is not None
+    assert w.cast(0, TAROT, 2450, 1620) is not None              # (le point ne sert qu'aux cartes de zone)
     w.step(DT)
     assert mech(w).card is None
     if card == "Épée":
@@ -188,6 +188,51 @@ def test_every_card_works_and_is_consumed(card):
         assert w.hp[s] > 10.0
     if card == "Étoile":
         assert w.heroes[0].mana > 150.0
+
+
+def test_zone_cards_are_placed_where_the_player_aims():
+    """Épée, Coupe, Soleil se posent au point visé (dans CARD_RANGE) ; le sort devient alors un sort à viser."""
+    from app.content.heroes.gambler import CARD_RANGE
+    w = gambler_world()
+    far = w._spawn(1, RAT, 2900, 1600)                            # hors de la zone autour du héros, dans la portée
+    near = w._spawn(1, RAT, 2450, 1600)
+    spells = lambda: w.player_state(0)["hero"]["spells"]          # noqa: E731
+    assert spells()[TAROT]["target"] == "none"                    # rien en main : on pioche sans viser
+    mech(w).card = "Épée"
+    assert spells()[TAROT]["target"] == "point" and spells()[TAROT]["range"] == CARD_RANGE
+    assert w.cast(0, TAROT) is None                               # une carte de zone se vise
+    w.fx_out.clear()
+    assert w.cast(0, TAROT, 2900, 1600) is not None
+    w.step(DT)
+    assert w.hp[far] < KIND_STATS[RAT, HP] or not w.alive[far]
+    assert w.hp[near] == pytest.approx(KIND_STATS[RAT, HP])
+    fx = next(f for f in w.fx_out if f["spell"] == "gambler_card")
+    assert (fx["x"], fx["y"]) == (2900, 1600) and fx["r"] > 0
+    assert spells()[TAROT]["target"] == "none"
+
+
+def test_an_aimed_card_is_brought_back_within_range():
+    from app.content.heroes.gambler import CARD_RANGE
+    w = gambler_world()
+    mech(w).card = "Soleil"
+    w.fx_out.clear()
+    assert w.cast(0, TAROT, 2400 + 3000, 1600) is not None
+    fx = next(f for f in w.fx_out if f["spell"] == "gambler_card")
+    assert fx["x"] == pytest.approx(2400 + CARD_RANGE, abs=2)
+
+
+def test_drawing_and_hero_cards_mark_nothing_on_the_ground():
+    """La pioche et les cartes qui agissent sur le héros (Pièce, Étoile) n'annoncent pas de zone au sol (r = 0)."""
+    w = gambler_world()
+    mech(w).rng = type("R", (), {"choice": staticmethod(lambda seq: "Pièce")})()
+    w.fx_out.clear()
+    w.cast(0, TAROT)
+    assert next(f for f in w.fx_out if f["spell"] == "gambler_draw")["r"] == 0
+    w.heroes[0].cooldowns[TAROT] = 0
+    w.fx_out.clear()
+    assert w.cast(0, TAROT, 2900, 1600) is not None
+    fx = next(f for f in w.fx_out if f["spell"] == "gambler_card")
+    assert fx["r"] == 0 and fx["x"] == 2400                       # au héros, pas au point visé
 
 
 # ---- duel

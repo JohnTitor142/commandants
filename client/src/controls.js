@@ -3,7 +3,7 @@
 // Un régiment est décrit par le centre de son PREMIER rang (cx, cy), son orientation `face` (radians, 0 = est,
 // y vers le bas comme à l'écran), sa largeur `files` (soldats par rang) et sa formation `form` (formations.js :
 // ligne, coin, colonne, carré) ; les rangs suivants sont derrière.
-import { middle, outline } from './formations.js';
+import { extent, middle, outline } from './formations.js';
 
 /** Contour de l'emprise au sol d'un régiment. Ligne, colonne, carré : [avant-gauche, avant-droit, arrière-droit,
  * arrière-gauche] ; coin : la pointe d'abord. */
@@ -67,6 +67,74 @@ export function boxSelect(regs, x0, y0, x1, y1, owner, spacing) {
     const [mx, my] = center(r, spacing);
     return mx >= ax && mx <= bx && my >= ay && my <= by;
   }).map((r) => r.id);
+}
+
+// Arrondi « au pair » de Python (round(2.5) = 2) : la largeur prévue est celle que le serveur choisira.
+const roundEven = (v) => {
+  const f = Math.floor(v);
+  const d = v - f;
+  return d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f;
+};
+
+export const LINE_GAP = 12;          // px entre deux régiments d'une même ligne (sim.py : order_line)
+export const HERO_BEHIND = 40;       // px : un héros envoyé avec des régiments se place derrière le milieu
+
+/**
+ * Où iront les régiments choisis pour un tracé A -> B : jumelle de World.order_line (sim.py), pour l'aperçu. `regs` =
+ * régiments EN LIGNE à moi ({ id, cx, cy, face, files, alive, form, hero }) ; `capOf(r)` = effectif complet.
+ * Renvoie [{ id, cx, cy, face, files, alive, form, hero }] = position, orientation et largeur à l'arrivée.
+ */
+export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40) {
+  const out = [];
+  const troops = regs.filter((r) => !r.hero);
+  let ux = bx - ax;
+  let uy = by - ay;
+  const length = Math.hypot(ux, uy);
+  for (const r of regs.filter((h) => h.hero)) {
+    let hx = (ax + bx) / 2;
+    let hy = (ay + by) / 2;
+    let face;
+    if (length >= 30) {
+      face = lineFace(ax, ay, bx, by);
+      if (troops.length) { hx -= Math.cos(face) * HERO_BEHIND; hy -= Math.sin(face) * HERO_BEHIND; }
+    } else {
+      const dx = hx - r.cx;
+      const dy = hy - r.cy;
+      face = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : r.face;
+    }
+    out.push({ ...r, cx: hx, cy: hy, face });
+  }
+  if (!troops.length) return out;
+  let face;
+  let widths;
+  if (length < 30) {
+    const mx = troops.reduce((s, r) => s + r.cx, 0) / troops.length;
+    const my = troops.reduce((s, r) => s + r.cy, 0) / troops.length;
+    face = Math.hypot(ax - mx, ay - my) > 1 ? Math.atan2(ay - my, ax - mx) : troops[0].face;
+    ux = -Math.sin(face);
+    uy = Math.cos(face);
+    widths = troops.map((r) => extent(r.form ?? 0, r.files, r.alive || capOf(r), spacing).width);
+    const total = widths.reduce((s, w) => s + w, 0) + LINE_GAP * (troops.length - 1);
+    ax -= ux * total / 2;
+    ay -= uy * total / 2;
+  } else {
+    ux /= length;
+    uy /= length;
+    face = Math.atan2(-ux, uy);
+    const each = Math.max(0, (length - LINE_GAP * (troops.length - 1)) / troops.length);
+    widths = troops.map(() => each);
+  }
+  const order = troops.map((r, i) => ({ r, w: widths[i], key: (r.cx - ax) * ux + (r.cy - ay) * uy }))
+    .sort((a, b) => a.key - b.key);
+  let pos = 0;
+  for (const { r, w } of order) {
+    const files = length < 30 ? r.files
+      : Math.min(Math.max(roundEven(w / spacing) + 1, 4), Math.max(4, capOf(r)));
+    const mid = pos + w / 2;
+    out.push({ ...r, cx: ax + ux * mid, cy: ay + uy * mid, face, files });
+    pos += w + LINE_GAP;
+  }
+  return out;
 }
 
 /** Orientation donnée par un tracé A -> B (même convention que le serveur : gauche -> droite = face vers le haut). */
