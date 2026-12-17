@@ -24,6 +24,7 @@ import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
 import { buffStyle, haloPrims, inFormation } from './halos.js';
 import { formChoices } from './formations.js';
+import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
@@ -72,7 +73,8 @@ const dyingLayer = new Container();       // unités en train de mourir (animati
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, heroLabels);
+const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -83,6 +85,20 @@ const levelTexts = [0, 1, 2, 3].map(() => {
   heroLabels.addChild(t);
   return t;
 });
+// Effectif sous le drapeau : un texte Pixi par place de régiment (64 au plus), créé à la demande, réécrit seulement quand
+// le nombre change ; taille constante à l'écran (échelle 1 / zoom).
+const regTexts = [];
+function regText(id) {
+  let t = regTexts[id];
+  if (!t) {
+    t = new Text({ text: '', style: { fontFamily: 'sans-serif', fontSize: 11, fontWeight: 'bold', fill: '#ffffff',
+      stroke: { color: '#111111', width: 3 } }, resolution: 2 });
+    t.anchor.set(1, 0.5);
+    regTexts[id] = t;
+    regLabels.addChild(t);
+  }
+  return t;
+}
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -778,18 +794,27 @@ const account = mountAccount(document.getElementById('account'), {
 });
 
 // --- Barre de commandes du bas : casernes (recrutement) et ordres (reformer, compléter, mines)
-function unitIcon(kind) {
+function unitIcon(kind, owner = me ?? 0) {
   // une image de l'atlas (marche, vers le bas), agrandie sans lissage
   const c = document.createElement('canvas');
   c.width = c.height = 32;
   try {
-    const f = atlas.frames[frameIndex(kind, me ?? 0, 2, ANIM.IDLE, 0)];
+    const f = atlas.frames[frameIndex(kind, owner, 2, ANIM.IDLE, 0)];
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     // le personnage n'occupe que le centre de sa case : on recadre dessus
     ctx.drawImage(atlas.canvas, f.x + f.w * 0.22, f.y + f.h * 0.12, f.w * 0.56, f.h * 0.56, 0, 0, 32, 32);
   } catch { /* pas d'icône */ }
   return c;
+}
+// Même portrait en image (data URL, gardée par type et commandant) : les cartes du panneau de sélection sont du HTML
+// réécrit toutes les 0,5 s.
+const iconSrcs = new Map();
+function iconSrc(kind, owner) {
+  const k = `${kind}:${owner}`;
+  let u = iconSrcs.get(k);
+  if (!u) { u = unitIcon(kind, owner).toDataURL(); iconSrcs.set(k, u); }
+  return u;
 }
 function buildEco() {
   if (!info) return;
@@ -974,16 +999,21 @@ banner.addEventListener('click', (e) => {
 });
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
-// Tendance du moral : comparaison avec la valeur d'il y a ~1 s (affichage seulement)
-const moralePast = new Map();
-let moraleStamp = 0;
-function trend(r) {
-  const past = moralePast.get(r.id);
-  if (past === undefined) return '';
-  if (r.morale > past + 0.5) return ' <span class="up">▲</span>';
-  if (r.morale < past - 0.5) return ' <span class="down">▼</span>';
-  return '';
-}
+// Cartes du panneau de sélection : clic = ne garder que ce régiment, Maj+clic = le retirer, double clic = caméra dessus
+hud.addEventListener('click', (e) => {
+  const id = Number(e.target.closest('[data-reg]')?.dataset.reg);
+  if (!Number.isInteger(id) || !state?.regById[id]) return;
+  if (e.shiftKey) selected.delete(id);
+  else selected = new Set([id]);
+  renderSelection();
+});
+hud.addEventListener('dblclick', (e) => {
+  const id = Number(e.target.closest('[data-reg]')?.dataset.reg);
+  if (Number.isInteger(id) && state?.regById[id]) centerOnRegs([id]);
+});
+// Tendance du moral (▲ / ▼, 1 à 3 flèches selon la vitesse) : mesurée à chaque image dans drawMarks (regbadge.js)
+let moraleTrend = new MoraleTrend();
+let hudHtml = '';
 function updateHud(now) {
   if (now - meter.last < 500) return;
   const dt = (now - meter.last) / 1000;
@@ -1005,10 +1035,7 @@ function updateHud(now) {
     statsEl.textContent = `${app.ticker.FPS.toFixed(0)} images/s · ${state.count} unités · ${meter.rate.toFixed(0)} Ko/s · `
       + `serveur ${state.simMs.toFixed(1)} ms/pas · monstres arrivés au QG : ${state.leaks}`;
   }
-  if (now - moraleStamp > 1000) {
-    moraleStamp = now;
-    for (const r of state.regs) moralePast.set(r.id, r.morale);
-  }
+  moraleTrend.prune(state.regs);
 }
 
 // --- Sélection (étape C4) : sous-groupes par type (portraits cliquables), régiments, carte de commandes
@@ -1037,36 +1064,42 @@ function renderSelection() {
   }));
   const sel = [...selected].map((i) => state.regById[i]).filter(Boolean);
   const mixedSel = subs.length > 1;
-  hud.innerHTML = sel.length ? sel.map((r) => {
+  // Une CARTE par régiment, à la Total War : portrait, effectif restant, tendance du moral et deux jauges (effectif
+  // bleu, moral vert -> rouge) dans la même case. Clic = ne garder que lui, Maj+clic = le retirer, double clic = caméra.
+  hud.classList.toggle('cards', sel.length > 0);
+  const now = performance.now();
+  const html = sel.length ? sel.map((r) => {
     const tags = groups.of(r.id).map((n) => `<span class="gtag">${groupLabel(n)}</span>`).join('');
+    const off = mixedSel && r.kind !== activeSub ? ' off' : '';
     if (r.hero) {
-      // Héros : ses PV (barre verte -> jaune -> rouge) au lieu de l'effectif et du moral ; mort : le compte à rebours
+      // Héros : ses PV (vert -> jaune -> rouge) à la place de l'effectif et du moral ; mort : le compte à rebours.
+      // Niveau (public) ; pour MON héros : mana, XP, points de talent, stats en infobulle (message « me »).
       const h = heroInfo(r.owner);
-      const off = mixedSel && r.kind !== activeSub ? ' off' : '';
-      // Niveau (public) ; pour MON héros : barre d'XP, points de talent à dépenser, stats en infobulle (message « me »).
-      // L'XP continue de monter pendant la mort : on la montre aussi.
       const detail = r.owner === me ? mine?.hero : null;
+      const lvl = h?.level ?? detail?.level ?? 1;
       const pts = detail?.points ? ` · ${detail.points} point${detail.points > 1 ? 's' : ''} de talent` : '';
-      const xp = detail ? `<div class="meter xp"><i style="width:${(100 * xpProgress(detail)).toFixed(0)}%"></i></div>` : '';
-      const tip = detail ? ` title="${statsTitle(detail)}"` : '';
-      const mana = detail?.mana_max ? `<div class="meter mana"><i style="width:${(100 * detail.mana / detail.mana_max).toFixed(0)}%"></i></div>` : '';
-      const level = `<span class="small">Niveau ${h?.level ?? detail?.level ?? 1}${pts}</span>${mana}${xp}`;
-      if (!h || h.dead) {
-        return `<div class="reg${off}"${tip}><span class="who">${tags}Héros · mort</span>
-          <span class="small">réapparaît au QG dans ${Math.ceil(h?.respawn ?? 0)} s</span>${level}</div>`;
-      }
-      const f = Math.max(0, Math.min(1, h.hp / h.hp_max));
-      return `<div class="reg${off}"${tip}><span class="who">${tags}Héros · PV ${h.hp} / ${h.hp_max}</span>
-        <div class="meter"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div>${level}</div>`;
+      const dead = !h || h.dead;
+      const f = dead ? 0 : Math.max(0, Math.min(1, h.hp / h.hp_max));
+      const tip = `Héros · niveau ${lvl}${pts}${dead ? ` · mort, réapparaît dans ${Math.ceil(h?.respawn ?? 0)} s` : ` · PV ${h.hp} / ${h.hp_max}`}`
+        + (detail ? `\n${statsTitle(detail)}` : '');
+      const mana = detail?.mana_max ? `<div class="bar mana"><i style="width:${(100 * detail.mana / detail.mana_max).toFixed(0)}%"></i></div>` : '';
+      const xp = detail ? `<div class="bar xp"><i style="width:${(100 * xpProgress(detail)).toFixed(0)}%"></i></div>` : '';
+      return `<div class="rc hero${off}${dead ? ' dead' : ''}" data-reg="${r.id}" title="${escape(tip)}">${tags}
+        <img src="${iconSrc(heroSprite(heroPicks[r.owner]), r.owner)}" alt="">
+        <span class="n">${dead ? `${Math.ceil(h?.respawn ?? 0)} s` : `N${lvl}`}</span>${detail?.points ? '<span class="pts">+</span>' : ''}
+        <div class="bar"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div>${mana}${xp}</div>`;
     }
-    const name = tags + (r.kind === 255 ? 'Mixtes' : KIND_PLURAL[r.kind]);
-    const m = Math.max(0, Math.min(100, r.morale));
-    const mc = m > 50 ? '#4ade80' : m > 25 ? '#facc15' : '#ef4444';
-    return `<div class="reg${mixedSel && r.kind !== activeSub ? ' off' : ''}"><span class="who">${name} · ${r.alive}/${regCap(r)}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}</span>
-      <span class="small">moral ${r.morale}${trend(r)}</span>
-      <div class="meter"><i style="width:${(100 * r.alive / regCap(r)).toFixed(0)}%;background:#93c5fd"></i></div>
-      <div class="meter"><i style="width:${m}%;background:${mc}"></i></div></div>`;
+    const name = r.kind === MIXED ? 'Mixtes' : KIND_PLURAL[r.kind];
+    const d = cardData(r, regCap(r), moraleTrend.level(r, now));
+    const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
+    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}`;
+    const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}
+      <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
+      <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
+      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
   }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
+  if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
   renderAbilities(subs);
 }
 // Carte de commandes : les compétences du sous-groupe actif (étape H6), sur la grille de touches Z X C V (places
@@ -1164,8 +1197,11 @@ function poly(g, pts) {
 function drawMarks(t) {
   marks.clear();
   orders.clear();
+  for (const lbl of regTexts) if (lbl) lbl.visible = false;
   if (!state) return;
   const sp = info.spacing;
+  const now = performance.now();
+  for (const r of state.regs) if (!r.hero) moraleTrend.sample(r, now);
   const z = cam.z;
   const lw = 2 / z;
   // Mines : bâtiment à la couleur du propriétaire, barre de PV ; gisement choisi entouré de blanc
@@ -1215,10 +1251,7 @@ function drawMarks(t) {
       marks.rect(fx - 1 * s, fy - 22 * s, 2 * s, 22 * s).fill('#2a1d12');
       marks.poly([fx + s, fy - 22 * s, fx + 13 * s, fy - 18 * s, fx + s, fy - 14 * s]).fill(flagColor)
         .stroke({ width: s, color: mine ? '#ffffff' : '#111111' });
-      const w = 22 * s;
-      marks.rect(fx - w / 2, fy + 3 * s, w, 4 * s).fill('#111111');
-      const m = r.morale / 100;
-      marks.rect(fx - w / 2, fy + 3 * s, w * m, 4 * s).fill(m > 0.5 ? '#4ade80' : m > 0.25 ? '#facc15' : '#ef4444');
+      drawBadge(r, fx, fy, s, mine, now);
       drawSigil(marks, ...sigilAt(r, z), s, SIGIL[r.kind] ?? r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
     // Objectif des régiments choisis : trait + silhouette de la ligne visée
@@ -1303,7 +1336,7 @@ function resetBattlefield() {
   hitUntil.fill(0);
   selected.clear();
   order = null;
-  moralePast.clear();
+  moraleTrend = new MoraleTrend();
 }
 
 function clearCorpses() {
@@ -1609,6 +1642,37 @@ app.ticker.add((ticker) => { try { frame(ticker); } catch (e) { frameFailed(e); 
 // SIGLE de régiment (étape « icônes », docs/HEROES_DESIGN.md § 10) : pastille à la couleur du commandant plantée au-dessus
 // du drapeau, de taille CONSTANTE à l'écran (lisible de loin), avec la silhouette du type (épée, lance, arc, étoile,
 // chevrons de cavalerie, bouclier, hache, arquebuse ; losange = régiment mixte).
+// Étiquette sous le drapeau (taille constante à l'écran, `s` = 1 / zoom) : effectif restant écrit à gauche, jauges
+// d'effectif (bleu) et de moral (vert -> rouge) l'une sur l'autre, flèches de tendance du moral à droite (1 à 3 ▲ / ▼).
+// Les régiments des autres commandants sont plus discrets.
+function drawBadge(r, fx, fy, s, mine, now) {
+  const a = mine ? 1 : 0.7;
+  const w = 24 * s;
+  const x0 = fx - w / 2;
+  const y0 = fy + 3 * s;
+  const d = cardData(r, regCap(r), moraleTrend.level(r, now));
+  marks.rect(x0 - s, y0 - s, w + 2 * s, 8 * s).fill({ color: '#111111', alpha: 0.85 * a });
+  marks.rect(x0, y0, w * d.strength, 3 * s).fill({ color: '#93c5fd', alpha: a });
+  marks.rect(x0, y0 + 3 * s, w * d.morale / 100, 3 * s).fill({ color: d.moraleColor, alpha: a });
+  const n = Math.min(TREND_STEPS.length, d.arrows.length);
+  for (let i = 0; i < n; i++) {
+    const ax = fx + w / 2 + (4 + 6 * i) * s;
+    const ay = y0 + 3 * s;
+    const up = d.dir === 'up';
+    const tip = up ? ay - 4 * s : ay + 4 * s;
+    const base = up ? ay + 2 * s : ay - 2 * s;
+    marks.poly([ax - 3 * s, base, ax + 3 * s, base, ax, tip])
+      .fill({ color: up ? '#4ade80' : '#ef4444', alpha: a }).stroke({ width: s, color: '#111111', alpha: a });
+  }
+  const lbl = regText(r.id);
+  const txt = String(d.count);
+  if (lbl.text !== txt) lbl.text = txt;
+  lbl.visible = true;
+  lbl.alpha = a;
+  lbl.scale.set(s);
+  lbl.position.set(x0 - 3 * s, y0 + 3 * s);
+}
+
 function drawSigil(g, x, y, s, kind, color, edge) {
   const R = 11 * s;
   const lw = 1.8 * s;
@@ -1912,5 +1976,5 @@ window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
     selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
-    get hitUntil() { return hitUntil; } };
+    get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

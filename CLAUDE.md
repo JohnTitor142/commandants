@@ -349,6 +349,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`scorch`), détonation sourde (`Sound.explosion`) ; grenades lancées en cloche ; projectiles et explosions gardent une taille
   minimale à l'écran (`screenFloor`, 14 px). Vérifié dans le navigateur (tirs simulés + vraie partie) ; PAS écouté par un humain :
   volumes et timbres à régler en jouant. Ports de dev alternatifs : `client-2` / `serveur-2` (5175 / 8101) dans launch.json.
+- CARTES ET ÉTIQUETTES DE RÉGIMENT (17/12/2026, client seul) : `client/src/regbadge.js` (pur, testé : `test/regbadge.test.mjs`) :
+  `MoraleTrend` (pente du moral sur 1,5 s, clé id + commandant + type car les numéros sont réutilisés), `trendLevel` = 1 à 3 flèches
+  (seuils `TREND_STEPS` 0,4 / 3 / 8 par s : régénération / pertes / débâcle), `cardData`. Panneau de sélection = une CARTE par
+  régiment (portrait, effectif, flèches, jauges d'effectif et de moral ; déroute = clignote en rouge ; héros = PV, mana, XP, niveau) ;
+  clic = ne garder que lui, Maj+clic = retirer, double clic = caméra ; HTML réécrit seulement s'il change. Terrain : `drawBadge`
+  (main.js) sous le drapeau : effectif (texte Pixi par place, `regTexts`), jauges, flèches ▲ / ▼. Vérifié dans le navigateur intégré
+  (cartes, clic, double clic, carte du héros, niveaux de tendance pendant une vraie vague) ; l'aspect des étiquettes à l'écran est petit
+  dans le volet, à juger en jouant. Plan de travail refait : docs/PLAN.md.
 - HALOS PAR SOLDAT (13/12/2026) : `client/src/halos.js` (pur, testé : `test/halos.test.mjs`) remplace le cercle / l'anneau autour du
   régiment : chaque soldat d'un régiment dont une compétence est en cours (`game.buffs`) porte sa petite lueur (`drawHalos` dans
   main.js, Graphics additif `halos`) : rouge + étincelle qui monte (rage), bleu + bulle (défense), jaune + trait (vitesse), éclat

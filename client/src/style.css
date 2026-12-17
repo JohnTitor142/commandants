@@ -56,7 +56,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .sub { display: flex; align-items: center; gap: 2px; padding: 1px 5px 1px 1px; font-size: 11px; }
 .sub canvas { width: 22px; height: 22px; image-rendering: pixelated; }
 .sub.on { border-color: var(--gold); color: var(--gold); background: var(--btn-hi); }
-.reg.off { opacity: 0.45; }
 /* Sorts du héros (étape H4) : barre flottante au-dessus de la barre du bas, mana dessous */
 #spellbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom-h) + 8px); z-index: 5;
   display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
@@ -137,13 +136,35 @@ button:disabled { opacity: 0.4; cursor: default; }
 #forms button:disabled { opacity: 0.3; }
 #abil .who { max-width: 90px; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hud { font-size: 13px; overflow-y: auto; max-height: calc(var(--bottom-h) - 68px); }
-.reg { display: grid; grid-template-columns: 1fr 70px; gap: 2px 8px; align-items: center; margin-bottom: 4px; }
-.reg .meter { height: 5px; background: #0b0a08; border-radius: 2px; overflow: hidden; }
-.reg .meter > i { display: block; height: 100%; }
-.reg .meter.xp { height: 3px; }                                   /* XP du héros (étape H3) */
-.reg .meter.xp > i { background: #a78bfa; }
+/* Cartes de régiment (à la Total War) : portrait, effectif, tendance du moral, jauges d'effectif et de moral */
+#hud.cards { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
+.rc { position: relative; width: 48px; height: 72px; padding: 2px; box-sizing: border-box; display: flex;
+  flex-direction: column; gap: 2px; background: #1a1712; border: 1px solid #4a3f2e; border-radius: 3px; cursor: pointer; }
+.rc:hover { border-color: var(--gold); }
+.rc img, .rc .mx { width: 42px; height: 42px; align-self: center; image-rendering: pixelated; }
+.rc .mx { display: flex; align-items: center; justify-content: center; font-size: 22px; color: #d6c7a1; }
+.rc .gtag { position: absolute; left: 1px; top: 1px; margin: 0; min-width: 9px; font-size: 9px; line-height: 11px; }
+.rc .n { position: absolute; right: 2px; top: 31px; font: bold 12px/12px sans-serif; color: #fff;
+  text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000; }
+.rc .tr { position: absolute; right: 1px; top: 1px; font-size: 8px; line-height: 8px; letter-spacing: -1px;
+  text-shadow: 0 0 2px #000; }
+.rc .pts { position: absolute; right: 2px; top: 0; font: bold 13px/13px sans-serif; color: #4ade80; }
+.rc .bar { height: 5px; flex: none; background: #0b0a08; border-radius: 1px; overflow: hidden; }
+.rc .bar > i { display: block; height: 100%; }
+.rc .bar.s > i { background: #93c5fd; }
+.rc .bar.mana { height: 3px; }
+.rc .bar.mana > i { background: #3b82f6; }
+.rc .bar.xp { height: 2px; }                                       /* XP du héros (étape H3) */
+.rc .bar.xp > i { background: #a78bfa; }
+.rc.hero { border-color: #8a7444; }
+.rc.rout { border-color: #ef4444; animation: rc-rout 0.6s steps(2) infinite; }
+@keyframes rc-rout { 50% { background: #4a1414; } }
+.rc.rout img { filter: saturate(0.4); }
+.rc.reform { opacity: 0.6; border-style: dashed; }
+.rc.dead img { filter: grayscale(1) brightness(0.5); }
+.rc.dead .n { font-size: 10px; }
+.rc.off { opacity: 0.45; }
 #feed .lvl { color: #fcd34d; }
-.reg .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #recruit { display: flex; gap: 8px; }
 .card { width: 76px; height: 84px; padding: 4px; display: flex; flex-direction: column; align-items: center;
   justify-content: space-between; font-size: 12px; position: relative; }
