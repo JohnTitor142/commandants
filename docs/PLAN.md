@@ -157,6 +157,13 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   constructibles même serrés (l'IA y rebâtit). Coût mesuré : ~0,2 ms par pas (profilage) ; le banc varie de 10 à 15 ms
   d'un passage à l'autre sur ce PC, avec ou sans.
 - **C2 Tours** : tir des bâtiments (cible la plus proche à portée, tirs visibles par le bloc de tirs existant).
+  **FAIT (17/12)** : `BuildingDef` gagne `limit`, `reach`, `damage`, `period` ; Tour = 300 or, 25 s, 1 500 PV, portée 320,
+  66 dégâts / 1,2 s (~55 dps ; une compagnie d'archers ~210), volants compris, 6 au plus par commandant (premiers jets).
+  `World._update_towers` : tours x monstres proches du QG, dégâts par `spell_dmg` / `spell_by` (butin et XP au commandant
+  de la tour par `_spell_kills`) ; tir visible : tireur = `TOWER_SHOT` (0xFFFF) - place du bâtiment, le client le fait
+  partir du sommet de la tour. IA riche (>= AI_RICH + 300) : `AI_TOWERS` 2 tours devant son secteur (`_ai_tower`).
+  Vu en partie (vague 2 venue du nord, joueur seul au nord) : les 4 casernes du joueur détruites, QG à 123 / 300 ;
+  perdre ses casernes coupe tout recrutement : à équilibrer (PV des casernes, monstres qui les visent moins).
 - **C3 Murs / palissades** : tracé au glisser comme une ligne de régiment, segments ; grille `blocked` + carte de flux
   recalculée (cartes sans chemins) ; sur une carte à chemins, interdits sur le couloir, mais l'aggro doit les contourner.
 - **C4 Atelier et recherches** : `content/research.py` (ex. armures +10 % PV d'un type, forge +10 % dégâts, débloquer un

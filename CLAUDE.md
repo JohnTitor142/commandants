@@ -206,7 +206,15 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   + bulle (raison du refus) + cercles de la zone constructible, clic = poser, clic droit / Échap = annuler ; barres
   d'avancement (orange si arrêté) et de PV ; carte de recrutement grisée sans caserne. Tests : `tests/test_buildings.py`,
   `client/test/buildings.test.mjs`. Vérifié dans le navigateur (Royaume : caserne de cavaliers posée, chantier qui avance,
-  or prélevé). PAS vu : destruction d'une caserne en partie, rebâtir à la main après destruction.
+  or prélevé). PAS vu : rebâtir à la main après destruction.
+- TOURS C2 (17/12/2026) : `BuildingDef.limit / reach / damage / period` ; Tour (300 or, 25 s, 1 500 PV, portée 320, 66 dégâts
+  toutes les 1,2 s, volants compris, 6 par commandant). `World._update_towers` (appelé dans `step` avant les dégâts) : dégâts
+  par `spell_dmg` / `spell_by`, donc or et XP au commandant de la tour ; tir visible dans le bloc de tirs avec tireur
+  `TOWER_SHOT` (0xFFFF) - place du bâtiment (jamais une unité : le client cherche le bâtiment, `towerShot` dans main.js).
+  IA riche : `AI_TOWERS` 2 tours devant son secteur (`_ai_tower`). Client : tour de garde haute de `Tower.png` + fanion à la
+  couleur du commandant (`decor.buildingSprite`), bouton « Tour n/6 » dans la liste du château, cercle de portée pendant le
+  placement. Vérifié dans le navigateur : deux tours bâties, tirs reçus des deux. Vu aussi : à la vague 2 (nord, joueur seul),
+  les 4 casernes du joueur détruites (recrutement coupé) : équilibre à revoir.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

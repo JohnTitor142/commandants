@@ -1,7 +1,7 @@
 // Décor de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
 // public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
 // Tout est statique (créé une fois par carte), sauf les mines, qui apparaissent quand on les construit.
-import { Container, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { discCells, forestCells, pathCells } from './terrain.js';
 import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
@@ -58,6 +58,7 @@ export async function loadDecor() {
     forest: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, c * T, (7 + r) * T))),
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
+    tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
     barracks: owned('Barracks', 'RedBarracks', T, T),
     shed: owned('Resources', 'RedResources', 0, 32),
     ore: sub(tex.Resources, 0, 64),
@@ -142,9 +143,20 @@ export function buildDecor(D, h, groundLayer, layer) {
   return mines;
 }
 
-/** Sprite d'un bâtiment (étape C1) : caserne au toit de son commandant, initiale du type d'unité sur la porte. */
+/** Sprite d'un bâtiment (étapes C1, C2) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;
+ * tour de garde haute avec un fanion à la couleur du commandant. Ancré au centre de l'emprise (au sol). */
 export function buildingSprite(D, type, owner, kind) {
   const c = new Container();
+  if (type === 1) {
+    const s = new Sprite(D.tallTower);
+    s.anchor.set(0.5, 0.85);
+    s.scale.set(2.4);
+    const flag = new Graphics();
+    flag.rect(-1, -80, 2, 18).fill('#3b2a1a');
+    flag.poly([1, -80, 15, -75, 1, -70]).fill(OWNER_COLORS[owner] ?? '#ffffff').stroke({ width: 1, color: '#14100a' });
+    c.addChild(s, flag);
+    return c;
+  }
   const s = new Sprite(D.barracks[owner] ?? D.barracks[0]);
   s.anchor.set(0.5);
   s.scale.set(3.4);

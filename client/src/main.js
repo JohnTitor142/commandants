@@ -32,7 +32,7 @@ import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloo
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, loadDecor } from './decor.js';
-import { barracksOf, buildingEvents, missingBarracks, parseBuildings, placeProblem } from './buildings.js';
+import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem } from './buildings.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
@@ -1026,13 +1026,17 @@ function renderBuildList() {
   const def = info.buildings[0];
   const roster = info.factions?.[factions[me] || myFaction] || [];
   const kinds = missingBarracks(roster, buildings, me);
-  const sig = kinds.join() + (mine.gold >= def.cost);
+  // autres bâtiments (tour…) : un bouton chacun, grisé à la limite
+  const others = info.buildings.map((d, i) => ({ d, i, n: countOf(buildings, me, i) })).filter(({ d }) => !d.per_kind);
+  const sig = kinds.join() + others.map(({ n }) => n).join();
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
-  el.innerHTML = kinds.length ? `<span class="small">Construire (or prélevé au fil du chantier, ${def.time} s) :</span>`
-    + kinds.map((k) => `<button data-kind="${k}" title="${escape(def.desc)}">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
-    : '<span class="small">Toutes vos casernes sont bâties.</span>';
-  el.querySelectorAll('button[data-kind]').forEach((b) => b.addEventListener('click', () => startPlacing(0, Number(b.dataset.kind))));
+  el.innerHTML = '<span class="small">Construire (or prélevé au fil du chantier) :</span>'
+    + kinds.map((k) => `<button data-kind="${k}" data-b="0" title="${escape(def.desc)} (${def.time} s)">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
+    + others.map(({ d, i, n }) => `<button data-b="${i}" ${d.limit && n >= d.limit ? 'disabled' : ''} title="${escape(d.desc)} (${d.time} s`
+      + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}</button>`).join('');
+  el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
+    () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
 }
 
 // Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;
@@ -1526,7 +1530,9 @@ function drawBuildings(lw) {
   }
   const [x, y] = toWorld(mouse.x, mouse.y);
   const why = placeProblem(info, buildings, me, placing.type, x, y, placing.kind);
-  const r = info.buildings[placing.type].r;
+  const def = info.buildings[placing.type];
+  const r = def.r;
+  if (def.reach) marks.circle(x, y, def.reach).stroke({ width: lw * 1.5, color: '#ffffff', alpha: 0.45 });
   marks.circle(x, y, r + 6).fill({ color: why ? '#ef4444' : '#4ade80', alpha: 0.3 })
     .stroke({ width: lw * 2, color: why ? '#ef4444' : '#4ade80' });
   if (!placeGhost) {
@@ -1540,7 +1546,8 @@ function drawBuildings(lw) {
   const tip = document.getElementById('place-tip');
   if (tip) {
     tip.hidden = false;
-    tip.textContent = why ? `Impossible : ${why}` : `Caserne : ${KIND_PLURAL[placing.kind] ?? ''} · clic : bâtir · clic droit : annuler`;
+    const what = def.per_kind ? `${def.name} : ${KIND_PLURAL[placing.kind] ?? ''}` : def.name;
+    tip.textContent = why ? `Impossible : ${why}` : `${what} · clic : bâtir · clic droit : annuler`;
     tip.className = why ? 'bad' : '';
     tip.style.left = `${mouse.x + 16}px`;
     tip.style.top = `${mouse.y + 16}px`;
@@ -1668,6 +1675,7 @@ function updateShots(t, alpha) {
   sparkAt = t;
   for (const sh of state.shots) {
     const id = sh.id;
+    if (id >= TOWER_SHOT - 255) { towerShot(sh, t, v); continue; }   // tir d'une tour (étape C2) : pas une unité
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
     const seen = inView(sh.x, sh.y, v);
     if (seen) { attackKinds[kind[id]]++; attackX += sh.x; attackN++; }
@@ -1733,6 +1741,20 @@ function updateShots(t, alpha) {
 
 // Impact d'un tir visible (impacts.js) : à l'heure où le projectile arrive, les unités du camp visé autour du point
 // clignotent ; zone colorée au sol pour les dégâts de zone, animation d'explosion / d'étincelle, brûlure, détonation.
+// Tir d'une tour : une flèche part du haut de la tour (serveur : tireur = TOWER_SHOT - place du bâtiment)
+const TOWER_SHOT = 0xFFFF;
+const ARCHER = 2;                         // son et impact d'une flèche d'archer
+function towerShot(sh, t, v) {
+  const b = buildings.find((e) => e.id === TOWER_SHOT - sh.id);
+  if (!b || flying.length >= MAX_FLYING) return;
+  const sx = b.x;
+  const sy = b.y - 58;                    // sommet de la tour
+  const tx = sh.x + (Math.random() - 0.5) * 6;
+  const ty = sh.y + (Math.random() - 0.5) * 6;
+  const f = { sx, sy, tx, ty, t0: t, dur: Math.max(0.12, Math.hypot(tx - sx, ty - sy) / ARROW_SPEED) };
+  flying.push(f);
+  if (inView(sh.x, sh.y, v)) { attackKinds[ARCHER]++; attackX += sh.x; attackN++; shotImpact(ARCHER, f, t); }
+}
 function shotImpact(k, f, t) {
   const imp = impactOf(k);
   const at = t + f.dur;

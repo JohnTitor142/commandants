@@ -9,7 +9,9 @@ mines).
 Types (le numéro = la position dans BUILDINGS : il circule dans les messages, ne jamais le changer) :
 - CASERNE : permet de recruter UN type d'unité de sa faction (`kind`), une seule par type et par commandant ; les
   recrues sortent de sa porte. Chaque commandant commence avec une caserne terminée par type de son armée de départ.
-(Tours, palissades et atelier : étapes C2 à C4.)
+- TOUR (étape C2) : tire seule sur le monstre le plus proche à portée (volants compris), toutes les `period` s ;
+  au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
+(Palissades et atelier : étapes C3 et C4.)
 """
 from __future__ import annotations
 
@@ -32,20 +34,30 @@ class BuildingDef:
     radius: float        # px : emprise (cercle) ; un monstre le frappe à radius + sa portée
     desc: str = ""
     per_kind: bool = False   # caserne : se bâtit pour un type d'unité de sa faction
+    limit: int = 0           # au plus tant par commandant (0 = sans limite propre)
+    reach: float = 0.0       # px : portée de tir depuis le centre (0 = ne tire pas)
+    damage: float = 0.0      # dégâts d'un tir
+    period: float = 0.0      # s entre deux tirs
 
 
 BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 30.0,
                 "Permet de recruter un type d'unité ; les recrues sortent de sa porte.", per_kind=True),
+    # Premier jet (17/12) : ~55 dégâts/s, un peu plus loin que les archers (200) ; une compagnie d'archers fait ~210.
+    BuildingDef("tower", "Tour", 300.0, 25.0, 1500.0, 24.0,
+                "Tire seule sur le monstre le plus proche (volants compris), plus loin que les archers.",
+                limit=6, reach=320.0, damage=66.0, period=1.2),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
+TOWER = BUILDING_INDEX["tower"]
 
 
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
-             "desc": b.desc, "per_kind": b.per_kind} for b in BUILDINGS]
+             "desc": b.desc, "per_kind": b.per_kind, "limit": b.limit, "reach": b.reach,
+             "dps": round(b.damage / b.period, 1) if b.period else 0} for b in BUILDINGS]
 
 
 def validate() -> list[str]:
@@ -55,4 +67,6 @@ def validate() -> list[str]:
     for b in BUILDINGS:
         if b.cost < 0 or b.build_time <= 0 or b.hp <= 0 or b.radius <= 0 or not b.name:
             errors.append(f"{b.id} : valeurs invalides")
+        if b.reach and (b.damage <= 0 or b.period <= 0):
+            errors.append(f"{b.id} : une portée de tir demande des dégâts et une cadence")
     return errors

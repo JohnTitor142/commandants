@@ -7,6 +7,7 @@
 // base [x, y, r], obstacles [[x, y, l, h], …], paths [{points, width}, …].
 
 export const BARRACKS = 0;
+export const TOWER = 1;
 const MUSTER_CLEAR = 70;
 
 /** Lignes du message `buildings` en objets. */
@@ -18,6 +19,11 @@ export function parseBuildings(rows) {
 /** Caserne de ce type chez ce commandant (terminée si `done`, sinon même en chantier), ou null. */
 export function barracksOf(list, owner, kind, done = true) {
   return list.find((b) => b.type === BARRACKS && b.owner === owner && b.kind === kind && (b.done || !done)) ?? null;
+}
+
+/** Nombre de bâtiments de ce type chez ce commandant (chantiers compris). */
+export function countOf(list, owner, type) {
+  return list.filter((b) => b.owner === owner && b.type === type).length;
 }
 
 /** Types de sa faction sans caserne (ni terminée, ni en chantier) : ce qu'on peut encore bâtir. */
@@ -37,6 +43,7 @@ export function placeProblem(info, list, owner, type, x, y, kind = -1) {
   const def = info?.buildings?.[type];
   if (!def) return 'bâtiment inconnu';
   if (def.per_kind && barracksOf(list, owner, kind, false)) return 'vous avez déjà une caserne de ce type';
+  if (def.limit && countOf(list, owner, type) >= def.limit) return `vous avez déjà ${def.limit} bâtiments de ce type`;
   const r = def.r;
   if (x < r || y < r || x > info.w - r || y > info.h - r) return 'hors de la carte';
   const [bx, by, br] = info.base;

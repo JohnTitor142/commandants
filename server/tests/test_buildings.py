@@ -1,5 +1,5 @@
 """Bâtiments et chantiers (étape C1, 17/12/2026) : casernes de départ, placement, or au fil du chantier, recrutement lié
-à la caserne, bâtiments frappés et détruits par la horde, IA qui rebâtit."""
+à la caserne, bâtiments frappés et détruits par la horde, IA qui rebâtit. Tours (étape C2) : tir, butin, limite, IA."""
 import math
 
 import numpy as np
@@ -7,7 +7,7 @@ import pytest
 
 from app import sim
 from app.content import buildings as bld
-from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS
+from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS, TOWER
 from app.models import ConstructMsg, client_msg
 
 DT = 1.0 / sim.TICK_RATE
@@ -40,7 +40,7 @@ def _run(w, secs):
 
 def test_content_is_valid():
     assert bld.validate() == []
-    assert [b["id"] for b in bld.info()] == ["barracks"]
+    assert [b["id"] for b in bld.info()] == ["barracks", "tower"]
 
 
 def test_each_commander_starts_with_a_finished_barracks_per_starting_type(world):
@@ -137,3 +137,84 @@ def test_buildings_state_and_message():
     assert isinstance(client_msg.validate_python({"t": "construct", "b": 0, "x": 10, "y": 20, "kind": 8}), ConstructMsg)
     info = w.static_info()
     assert info["buildings"][0]["id"] == "barracks" and info["build_r"] == BUILD_R
+
+
+# ---------------------------------------------------------------------------------------------- tours (étape C2)
+TOUR = BUILDINGS[TOWER]
+
+
+def _tower(w, owner=0, dist=650.0):
+    x, y = _spot(w, owner, dist)
+    b = w._add_building(TOWER, owner, x, y, done=True)
+    assert b >= 0
+    return b, x, y
+
+
+def _run_pinned(w, secs, units):
+    """Comme _run, mais ces monstres restent sur place (ils marcheraient vers le QG)."""
+    pos = {int(u): (float(w.x[u]), float(w.y[u])) for u in units}
+    for _ in range(int(secs * sim.TICK_RATE)):
+        w.step(DT)
+        for u, (px, py) in pos.items():
+            if w.alive[u] and w.team[u] == 1:                      # (place reprise par une recrue : on la laisse)
+                w.x[u], w.y[u] = px, py
+
+
+def test_tower_shoots_the_nearest_monster_in_reach_and_earns_its_loot(world):
+    w = world
+    b, x, y = _tower(w)
+    ux, uy = (x - w.bx) / math.hypot(x - w.bx, y - w.by), (y - w.by) / math.hypot(x - w.bx, y - w.by)
+    d = TOUR.reach - 40                                            # vers l'extérieur : loin des tirs de la ligne
+    near = w._spawn(1, sim.RAT, x + ux * d, y + uy * d)            # dans la portée
+    far = w._spawn(1, sim.RAT, x + ux * (TOUR.reach + 200), y + uy * (TOUR.reach + 200))   # hors de portée
+    hp0 = float(w.hp[far])
+    gold0 = float(w.gold[0])
+    _run_pinned(w, TOUR.period * 3, [near, far])
+    assert w.kills == 1                                            # le rat à portée est tué (sa place est reprise)
+    assert w.alive[far] and w.team[far] == 1 and w.hp[far] == hp0  # jamais touché hors de portée
+    assert w.gold[0] > gold0 and w.owner_kills[0] == 1             # butin à son commandant
+
+
+def test_tower_shots_are_visible_and_rate_limited(world):
+    w = world
+    b, x, y = _tower(w)
+    m = w._spawn(1, sim.ORC, x + 100, y)
+    w.hp[m] = 1e9
+    w._shots = []
+    _run_pinned(w, TOUR.period * 5 + 0.01, [m])
+    shots = np.concatenate(w._shots) if w._shots else np.zeros((0, 3))
+    mine = shots[shots[:, 0] == sim.TOWER_SHOT - b]
+    assert 5 <= len(mine) <= 6                                     # un tir par période
+    assert abs(mine[0, 1] - w.x[m]) < 2 and abs(mine[0, 2] - w.y[m]) < 2
+
+
+def test_tower_under_construction_does_not_shoot(world):
+    w = world
+    x, y = _spot(w)
+    b = w._add_building(TOWER, 0, x, y)
+    w.gold[0] = 0.0                                                # chantier arrêté
+    m = w._spawn(1, sim.ORC, x + 100, y)
+    w.hp[m] = 1e9
+    w._shots = []
+    _run_pinned(w, 3.0, [m])
+    shots = np.concatenate(w._shots) if w._shots else np.zeros((0, 3))
+    assert w.b_prog[b] < 1.0 and not (shots[:, 0] == sim.TOWER_SHOT - b).any()
+
+
+def test_tower_limit_per_commander(world):
+    w = world
+    w.gold[0] = 1e6
+    for _ in range(TOUR.limit):
+        _tower(w, dist=500.0 + 60 * _)
+    x, y = _spot(w, dist=820.0)
+    assert w.can_build(0, TOWER, x, y) == f"vous avez déjà {TOUR.limit} bâtiments de ce type"
+    assert w.can_build(1, TOWER, *_spot(w, 1, 650.0)) is None     # la limite est par commandant
+
+
+def test_rich_ai_builds_towers():
+    w = sim.World(sim.Settings(monsters=0))
+    for o in range(sim.OWNERS):
+        w.gold[o] = 20_000.0
+    _run(w, 30.0)
+    n = [int(((w.b_type == TOWER) & (w.b_owner == o)).sum()) for o in range(sim.OWNERS)]
+    assert n == [sim.AI_TOWERS] * sim.OWNERS

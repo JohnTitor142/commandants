@@ -21,7 +21,16 @@ import numpy as np
 import tcod.path
 
 from .content import buildings as bld
-from .content.buildings import BARRACKS, BUILD_GAP, BUILD_HP_START, BUILD_NEAR, BUILD_R, BUILDINGS, MAX_BUILDINGS
+from .content.buildings import (
+    BARRACKS,
+    BUILD_GAP,
+    BUILD_HP_START,
+    BUILD_NEAR,
+    BUILD_R,
+    BUILDINGS,
+    MAX_BUILDINGS,
+    TOWER,
+)
 from .content.formations import (
     COLUMN,
     FORM_ATTACK,
@@ -274,6 +283,8 @@ MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque �
 AI_MINE_RANGE = 900.0          # px : l'IA ne construit que sur les gisements à moins de cette distance du QG...
 AI_RICH = 800.0                # ... sauf si elle a au moins cet or : elle va alors jusqu'aux flancs
 AI_MINE_RANGE_RICH = 1400.0
+AI_TOWERS = 2                  # tours qu'une IA riche bâtit devant son secteur (étape C2), après garde et mines
+TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - place du bâtiment (jamais une unité)
 AI_GUARDS = 2                  # régiments d'archers de la garde du QG qu'une IA riche achète (contre les volants)
 GUARD_R = BASE_R + 160         # px : demi-cercle de la garde, derrière le QG (côté opposé à la horde)
 AI_REINFORCE_AT = 8            # l'IA complète un régiment à qui il manque au moins 8 soldats
@@ -896,6 +907,7 @@ class World:
         self.b_hp = np.zeros(MAX_BUILDINGS)
         self.b_prog = np.zeros(MAX_BUILDINGS)
         self.b_stall = np.zeros(MAX_BUILDINGS, dtype=bool)
+        self.b_shot_t = np.zeros(MAX_BUILDINGS)              # tours : temps depuis le dernier tir
         for o in range(OWNERS):                              # une caserne terminée par type de l'armée de départ
             for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
                 x, y, _, _ = self.barracks[o * ROSTER_MAX + self._slot(o, k)]
@@ -1764,6 +1776,7 @@ class World:
                                      < MINE_R + self.ks[kind[mons], REACH])
             m_mine[near] = d
         m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0))   # ... ou un bâtiment (étape C1)
+        self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
 
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
@@ -2607,6 +2620,7 @@ class World:
         b = int(free[0])
         d = BUILDINGS[btype]
         self.b_type[b], self.b_owner[b], self.b_kind[b] = btype, owner, kind
+        self.b_shot_t[b] = 0.0
         self.b_x[b], self.b_y[b] = x, y
         self.b_prog[b] = 1.0 if done else 0.0
         self.b_hp[b] = d.hp if done else d.hp * BUILD_HP_START
@@ -2629,6 +2643,8 @@ class World:
                 return "type d'unité étranger à votre faction"
             if self.barracks_of(owner, kind, done=False) >= 0:
                 return "vous avez déjà une caserne de ce type"
+        if d.limit and int(((self.b_type == btype) & (self.b_owner == owner)).sum()) >= d.limit:
+            return f"vous avez déjà {d.limit} bâtiments de ce type"
         if not (self.b_type < 0).any():
             return "plus de place pour un bâtiment"
         r = d.radius
@@ -2690,6 +2706,51 @@ class World:
             self.gold[o] -= price
             self.b_prog[b] = 1.0 if self.b_prog[b] + step >= 1.0 - 1e-9 else self.b_prog[b] + step
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
+
+    def _update_towers(self, mons: np.ndarray, dt: float) -> None:
+        """Tours terminées (étape C2) : chacune tire toutes les `period` s sur le monstre vivant le plus proche à sa
+        portée (volants compris). Le tir passe par spell_dmg / spell_by : appliqué avec les autres dégâts de ce pas, il
+        rapporte or et XP au commandant de la tour s'il tue (_spell_kills). Tir visible : tireur TOWER_SHOT - place."""
+        towers = np.flatnonzero((self.b_type >= 0) & (self.b_prog >= 1.0))
+        if not len(towers):
+            return
+        reach = np.array([BUILDINGS[t].reach for t in self.b_type[towers]])
+        towers, reach = towers[reach > 0], reach[reach > 0]
+        if not len(towers):
+            return
+        period = np.array([BUILDINGS[t].period for t in self.b_type[towers]])
+        self.b_shot_t[towers] = np.minimum(self.b_shot_t[towers] + dt, period)   # prête : tire dès qu'un monstre vient
+        ready = self.b_shot_t[towers] >= period
+        if not ready.any() or not len(mons):
+            return
+        towers, reach = towers[ready], reach[ready]
+        tx, ty = self.b_x[towers], self.b_y[towers]
+        far = float((np.hypot(tx - self.bx, ty - self.by) + reach).max())
+        cand = mons[np.hypot(self.x[mons] - self.bx, self.y[mons] - self.by) <= far]
+        if not len(cand):
+            return
+        d = np.hypot(self.x[cand][None, :] - tx[:, None], self.y[cand][None, :] - ty[:, None])   # tours x monstres
+        best = np.argmin(d, axis=1)
+        fire = d[np.arange(len(towers)), best] <= reach
+        if not fire.any():
+            return
+        towers, tgt = towers[fire], cand[best[fire]]
+        dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]])
+        np.add.at(self.spell_dmg, tgt, dmg)
+        self.spell_by[tgt] = self.b_owner[towers]
+        self.b_shot_t[towers] = 0.0
+        self._shots.append(np.stack([TOWER_SHOT - towers, np.round(self.x[tgt]), np.round(self.y[tgt])], axis=1))
+
+    def _ai_tower(self, owner: int) -> bool:
+        """IA riche : une tour devant son secteur, entre le QG et sa ligne (premier emplacement permis)."""
+        _, _, face = hero_spawn(owner, self.map)
+        for dist in (420.0, 520.0, 340.0, 620.0):
+            for da in (0.0, 0.3, -0.3, 0.6, -0.6):
+                x = self.bx + math.cos(face + da) * dist
+                y = self.by + math.sin(face + da) * dist
+                if self.can_build(owner, TOWER, x, y) is None:
+                    return self._add_building(TOWER, owner, x, y) >= 0
+        return False
 
     def _building_targets(self, mons: np.ndarray, free: np.ndarray) -> np.ndarray:
         """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : un bâtiment à moins de
@@ -3044,6 +3105,11 @@ class World:
                 d = np.hypot(self.dep[free, 0] - self.bx, self.dep[free, 1] - self.by)
                 if len(free) and d.min() < reach:
                     self.build_mine(owner, int(free[np.argmin(d)]))
+                    continue
+            # ... puis, très riche, des tours devant son secteur (étape C2)
+            towers = int(((self.b_type == TOWER) & (self.b_owner == owner)).sum())
+            if towers < AI_TOWERS and self.gold[owner] >= AI_RICH + BUILDINGS[TOWER].cost:
+                self._ai_tower(owner)
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0) & (self.reg_kite_t > KITE_HOLD)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
