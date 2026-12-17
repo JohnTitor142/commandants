@@ -13,25 +13,28 @@
 export const OWNER_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#eab308'];
 // Types d'unités (numéros du serveur, sim.py) : 0-3 Royaume, 4-7 monstres, 8 cavalier (Royaume), 9-11 Nains,
 // 12 héros (étape H2 : un régiment d'un seul homme par commandant)
-export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Gelée', 'Gobelin', 'Orc', 'Dragonnet',
+export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Rat', 'Gobelin', 'Orc', 'Dragonnet',
   'Cavalier', 'Gardien', 'Brise-fer', 'Arquebusier', 'Héros', 'Chaman gobelin', 'Troll briseur', 'Cracheur',
   'Mère-Gelée', 'Gelée mère', 'Seigneur de guerre', 'Sentinelle', 'Garde-lame', 'Veilleur', 'Arcaniste',
   'Chevaucheur de cerf', 'Pistolier', 'Mitrailleur léger', 'Mitrailleur lourd', 'Grenadier', 'Char',
   'Brute', 'Chevaucheur de loup', 'Lanceur de javelots', 'Ogre', 'Chaman de guerre',
   'Squelette', 'Lancier squelette', 'Goule', 'Revenant', 'Nécromancien', 'Légionnaire', 'Archer auxiliaire', 'Baliste',
-  'Cataphractaire', 'Prétorien', 'Chasseur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent'];
-export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelées', 'Gobelins', 'Orcs', 'Dragonnets',
+  'Cataphractaire', 'Prétorien', 'Chasseur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent',
+  'Loup', 'Araignée'];
+export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
   'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre', 'Sentinelles', 'Gardes-lames', 'Veilleurs', 'Arcanistes',
   'Chevaucheurs de cerf', 'Pistoliers', 'Mitrailleurs légers', 'Mitrailleurs lourds', 'Grenadiers', 'Chars',
   'Brutes', 'Chevaucheurs de loups', 'Lanceurs de javelots', 'Ogres', 'Chamans de guerre',
   'Squelettes', 'Lanciers squelettes', 'Goules', 'Revenants', 'Nécromanciens', 'Légionnaires', 'Archers auxiliaires', 'Balistes',
-  'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent'];
+  'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent',
+  'Loups', 'Araignées'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
   1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
   1.25, 1.15, 1.25, 2.2, 1.25,
-  1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25];   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25,
+  1.4, 1.2];   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
 function mountedFrames(dir, anim) {
   const b = KNIGHT_BLOCK[dir] * 3;
@@ -42,11 +45,12 @@ function mountedFrames(dir, anim) {
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
 // 100 et 101 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
 // 19-28 = elfes et armée moderne : SPRITES PROVISOIRES (images existantes teintées) en attendant des visuels dédiés.
-const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 4, 18: 19, 100: 13, 101: 14,
+const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14,
   19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25,
   29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
   34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
-  44: 45, 45: 46, 46: 47, 47: 48, 48: 49 };   // horde orque : Brutes, loups, javelots, ogres, chamans
+  44: 45, 45: 46, 46: 47, 47: 48, 48: 49,
+  49: 51, 50: 52 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
@@ -57,13 +61,14 @@ export const HERO = 12;
 /** Tache laissée sous le cadavre de chaque type (couleur du sang ; os et poussière pour les morts-vivants, huile
  * pour le char). Une entrée par type : une couleur manquante faisait sauter tous les cadavres de l'image. */
 const RED = '#5c0f0f', DARK = '#4d1010', SLIME = '#3e6b22', BONE = '#6b6458';
-export const BLOOD = [RED, RED, RED, RED, SLIME, DARK, DARK, DARK, RED, RED, RED, RED, RED,
+export const BLOOD = [RED, RED, RED, RED, RED, DARK, DARK, DARK, RED, RED, RED, RED, RED,
   DARK, DARK, DARK, SLIME, SLIME, DARK,                  // 13-18 : bestiaire
   RED, RED, RED, RED, RED, RED, RED, RED, RED, '#2a2622', // 19-28 : elfes, armée moderne (char : huile)
   RED, RED, RED, RED, RED,                               // 29-33 : horde orque
   BONE, BONE, DARK, BONE, RED,                           // 34-38 : légions des morts
   RED, RED, RED, RED, RED,                               // 39-43 : empire du soleil
-  RED, RED, RED, RED, RED];                              // 44-48 : clans des steppes
+  RED, RED, RED, RED, RED,                               // 44-48 : clans des steppes
+  RED, SLIME];                                           // 49-50 : loup, araignée
 /** Sigle du régiment (pastille au-dessus du drapeau, `drawSigil` dans main.js) : chaque type reprend l'une des
  * formes de base 0 épée, 1 lance, 2 arc, 3 étoile (mage), 8 chevrons (cavalerie), 9 bouclier, 10 hache,
  * 11 arquebuse (arme à feu) ; un régiment mixte (255) a le losange. Monstres et héros : sans objet. */
@@ -72,7 +77,8 @@ export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0
   10, 8, 1, 9, 3,                            // 29-33 : horde orque
   0, 1, 10, 9, 3,                            // 34-38 : légions des morts
   9, 2, 2, 8, 0,                             // 39-43 : empire du soleil
-  2, 8, 1, 8, 3];                            // 44-48 : clans des steppes
+  2, 8, 1, 8, 3,                             // 44-48 : clans des steppes
+  0, 0];                                     // 49-50 : loup, araignée (monstres)
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
 export const GUNS = new Set([11, 24, 25, 26, 27, 28]);
@@ -98,6 +104,11 @@ let base = [];   // base[kind][owner] = index de la première image de la feuill
 // Colonnes : 0-3 marche (0-1 au repos), 4-7 épée, 8-11 arc, 12-14 bâton, 15-18 lancer, 19-20 blessé, 21-23 mort.
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 const puny = (attack) => ({ cols: 24, rows: 8, dirs: 8, idle: [0, 1], walk: range(0, 3), attack, death: range(21, 23) });
+// PunyMonsters (Shade, CC0, 17/12/2026) : 12 colonnes x 8 lignes (mêmes directions que Puny). Colonnes : 0-1 repos,
+// 2-5 marche, 6-9 bond (attaque), 10 éclair blanc (coup reçu), 11 grimace. Pas d'animation de mort : l'éclair puis
+// la grimace, et la bête bascule sur le côté (`fall`).
+const beast = (src) => ({ src, cols: 12, rows: 8, dirs: 8, idle: [0, 1], walk: range(2, 5), attack: range(6, 9),
+  death: [10, 11], fall: true });
 
 const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
 
@@ -127,8 +138,7 @@ const KINDS = [
   { ...puny(range(4, 7)), src: 'Warrior-Blue', alt: 'Warrior-Red' },   // lancier
   { ...puny(range(8, 11)), src: 'Archer-Green', alt: 'Archer-Purple' }, // archer
   { ...puny(range(12, 14)), src: 'Mage-Cyan', alt: 'Mage-Red' },       // mage
-  // Gelée (Puny, 15 images sur une ligne, une seule direction) : 0-5 saut, 10-14 éclatement
-  { src: 'Slime', cols: 15, rows: 1, dirs: 1, idle: [0, 1], walk: range(0, 5), attack: range(3, 5), death: range(10, 14) },
+  beast('BeastRat'),                                                    // rat (17/12 : avant, une gelée)
   { ...puny(range(4, 7)), src: 'Orc-Peon-Red' },                        // gobelin
   { ...puny(range(4, 7)), src: 'Orc-Grunt' },                           // orc
   // Dragonnet (MiniWorld, Shade, CC0) : 4 colonnes ; lignes 0-3 vol (bas, haut, gauche, droite), 4-7 attaque
@@ -218,6 +228,11 @@ const KINDS = [
   mw('LightLancer', 'LightLancerAlt', 5, 8, 5, 4),   // KINDS[47] : Lanciers légers
   { src: 'Kheshig', alt: 'KheshigAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[48] : Gardes du khan
   mw('WindShaman', 'WindShamanAlt', 5, 8, 5, 4),   // KINDS[49] : Chamans du vent
+  // Gelée (Puny, 15 images sur une ligne, une seule direction) : 0-5 saut, 10-14 éclatement. KINDS[50] : la gelée
+  // mère (type 17) ; c'était le rat jusqu'au 17/12.
+  { src: 'Slime', cols: 15, rows: 1, dirs: 1, idle: [0, 1], walk: range(0, 5), attack: range(3, 5), death: range(10, 14) },
+  beast('BeastWolf'),     // KINDS[51] : loup (type 49)
+  beast('BeastSpider'),   // KINDS[52] : araignée (type 50)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.

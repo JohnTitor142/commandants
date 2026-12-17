@@ -3,7 +3,7 @@
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
 // commandants (les miens cerclés de blanc), mines, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
-const MONSTERS = new Set([4, 5, 6, 7]);
+import { MONSTER_KINDS as MONSTERS } from './impacts.js';   // bestiaire et bêtes compris (avant : 4-7 seulement)
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
 const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
 

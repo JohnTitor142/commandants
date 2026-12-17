@@ -26,3 +26,16 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+## pixel-vfx-codex (MIT) — feuilles `cdx-*.png`, entrées `cdx/*` de index.json (17/12/2026)
+
+Source : https://github.com/888wing/pixel-vfx-codex (effets en pixel art écrits en code, rendus une fois par
+`tools/build_vfxcodex.mjs` en vue 2.5D sur fond transparent). 18 effets : thunder-strike, fire-vortex, smoke-puff,
+shockwave, magic-barrier, aegis-weave, golden-aura-armor, energy-burst, verdant-restoration, healing-field,
+burning-ground, fire-explosion, ice-shatter, venom-pool, revival-bloom, darkchain-detonation, sacred-relic-descent,
+spell-indicator-circle.
+
+Licence MIT, Copyright (c) 2026 Pixel VFX Codex contributors ; effets dérivés de la bibliothèque 00GameDevs
+(MIT, Copyright (c) 2026 00GameDevs) et moteur inspiré de pixel-plays (MIT, Copyright (c) 2026 Amir Mushich).
+Texte complet de la licence et des mentions tierces : [LICENSE-pixel-vfx-codex.txt](LICENSE-pixel-vfx-codex.txt).

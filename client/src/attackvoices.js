@@ -22,6 +22,7 @@ export const ATTACK_VOICE = [
   ['bones', 1, 1], ['bones', 0.85, 1], ['ghoul', 1, 1], ['shield', 0.8, 1], ['necro', 1, 1],                // 34-38 morts
   ['shield', 1.1, 1], ['bow', 0.95, 1], ['ballista', 1, 1], ['hooves', 0.85, 1.1], ['blade', 0.95, 1],     // 39-43 empire
   ['bow', 1.08, 1], ['bow', 1.15, 0.9], ['thrust', 1.1, 1], ['hooves', 1, 1], ['wind', 1, 1],             // 44-48 steppes
+  null, null,                                                               // 49-50 loup, araignée (monstres)
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

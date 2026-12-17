@@ -41,22 +41,34 @@ export function animFrame(id, age) {
 }
 
 // Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu. `pfx/*` = effets pixelfx cuits
-// par tools/build_pixelfx.mjs (leur feuille est recadrée : `size` = largeur de ce qui est dessiné).
+// par tools/build_pixelfx.mjs, `cdx/*` = effets pixel-vfx-codex cuits par tools/build_vfxcodex.mjs (17/12/2026) ; leur
+// feuille est recadrée : `size` = largeur de ce qui est dessiné.
 export const SPELL_ANIMS = {
-  whirl: 'pfx/whirl', rally: 'pfx/rally', leap: 'pfx/blink_in', smite: 'pfx/smite',
+  whirl: 'cdx/vortex', rally: 'pfx/rally', leap: 'cdx/puff', smite: 'cdx/thunder',
   taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'pfx/coins', taiko_morale: 'pfx/feathers',
-  taiko_ultimate: 'pfx/slam', taiko_shock: 'pfx/slam',
+  taiko_ultimate: 'cdx/quake', taiko_shock: 'cdx/quake',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
-  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'pfx/power', gambler_ultimate: 'pfx/lightning',
+  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'pfx/power', gambler_ultimate: 'cdx/thunder',
 };
+// Zone du sort pendant la visée : cercle rouge animé (en boucle) posé AU SOL. Dessiné en 3/4 (ellipse 2 fois plus
+// large que haute) : on l'étire en hauteur pour retrouver un cercle vu de dessus.
+export const AIM_ANIM = 'cdx/aim';
+const AIM_SQUASH = 2;
+/** Primitive sprite de la zone visée (rayon en px de carte), ou null sans feuille. `age` en s depuis le début de la visée. */
+export function aimSprite(x, y, radius, age) {
+  const a = catalog[AIM_ANIM], f = animFrame(AIM_ANIM, age);
+  if (!a || !f) return null;
+  const scale = (2 * radius) / a.w;
+  return { k: 'sprite', id: AIM_ANIM, fx: f[0], fy: f[1], x, y, scale, sy: AIM_SQUASH, alpha: 0.8 };
+}
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 
 // Sorts dont la MÉCANIQUE envoie ses propres effets (dé, tarot, ultime du Gambler : message `fx` gambler_roll / draw /
 // card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
 export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate']);
-const CARD_ANIMS = { 'Épée': 'pfx/smite', Coupe: 'pfx/heal', Soleil: 'pfx/rally' };
+const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Soleil: 'cdx/burn' };
 // Cartes qui agissent sur le héros (pas de zone) : un petit éclat sur lui (or, mana)
-const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'pfx/mana' };
+const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'cdx/aegis' };
 const HERO_CARD_SIZE = 80;
 
 /**
@@ -68,8 +80,8 @@ export function fxAnim(msg) {
   if (QUIET_SPELLS.has(msg.spell) || msg.r === 0) return null;
   const size = 2 * (msg.r || 40);
   if (msg.spell === 'gambler_roll') {
-    if (msg.foe === undefined) return { anim: msg.good ? 'pfx/heal' : 'px/explosion-fire-64-a', size };   // dé : soin / blessure
-    if (msg.faces === 12) return msg.good ? { anim: 'pfx/lightning', size } : null;                       // quitte ou double
+    if (msg.foe === undefined) return { anim: msg.good ? 'cdx/sigil' : 'px/explosion-fire-64-a', size };   // dé : soin / blessure
+    if (msg.faces === 12) return msg.good ? { anim: 'cdx/thunder', size } : null;                         // quitte ou double
     return { anim: 'px/explosion-gold-48', size: Math.min(size, 60) };                                    // duel
   }
   if (msg.spell === 'gambler_card') return CARD_ANIMS[msg.card] ? { anim: CARD_ANIMS[msg.card], size } : null;

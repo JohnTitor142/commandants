@@ -43,7 +43,7 @@ export async function loadVfxLayer() {
       s.texture = tex;
       s.anchor.set(a.px / a.w, a.py / a.h);
       s.position.set(p.x, p.y);
-      s.scale.set(p.scale);
+      s.scale.set(p.scale, p.scale * (p.sy ?? 1));   // sy : étirement vertical (zone de visée posée au sol)
       s.alpha = p.alpha;
       s.visible = true;
     },

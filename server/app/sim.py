@@ -97,6 +97,7 @@ SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # mort
 LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
+WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.42, 0.37, 0.18, 0.03])
 
@@ -212,7 +213,8 @@ FIRST_PAUSE = 20.0             # s avant la vague 1 (le temps de s'installer)
 WAVE_PAUSE = 15.0              # s entre deux vagues
 HEAL_R = 140.0                  # rayon de soin d'un chaman (px)
 HEAL_EVERY = 5                  # le soin est appliqué tous les 5 pas (0,25 s)
-SPECIAL_FIRST = {SHAMAN: 3, SPITTER: 2, TROLL: 6}      # première vague où ces monstres apparaissent
+SPECIAL_FIRST = {SHAMAN: 3, SPITTER: 2, TROLL: 6, WARG: 3, SPIDER: 4}   # première vague où ces monstres apparaissent
+BEAST_SHARE = {WARG: 0.04, SPIDER: 0.06}   # loups et araignées : part de la taille de base de la vague (wave_plan)
 FLIER_FIRST = 6                 # première vague avec des volants (17/12 : avant, dès la 1re et des vagues de volants)
 FLIER_SHARE = (0.02, 0.04)      # part des volants dans une vague : 2 % à la vague FLIER_FIRST, 4 % à la vague 20
 BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
@@ -584,10 +586,12 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
 
 def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
     """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (BOSS_WAVES),
-    puis chamans (soignent), cracheurs (tirent de loin) et trolls (coup de zone), dont le nombre croît avec la vague.
-    Les types apparaissent à partir de SPECIAL_FIRST."""
+    puis chamans (soignent), cracheurs (tirent de loin), trolls (coup de zone), loups et araignées (BEAST_SHARE de la
+    taille de base de la vague), dont le nombre croît avec la vague. Premières vagues : SPECIAL_FIRST."""
     out = list(BOSS_WAVES.get(n, ()))
-    counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2}
+    base = WAVE_BASE + WAVE_GROWTH * (n - 1)
+    counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2,
+              WARG: BEAST_SHARE[WARG] * base, SPIDER: BEAST_SHARE[SPIDER] * base}
     for kind, first in SPECIAL_FIRST.items():
         if n >= first:
             out += [kind] * max(0, int(round(counts[kind] * difficulty)))

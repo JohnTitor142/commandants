@@ -163,7 +163,21 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   pendant la pause (bandeau « surtout par le nord-ouest », barre du haut, anneau rouge sur la mini-carte). Tests
   `tests/test_focus.py`. Carte de l'utilisateur `grand-classic` réduite de moitié (8 000 x 8 000, secteurs face au nord).
   Diag IA graine 1 sur grand-classic : défaite vague 6 -> vague 10 atteinte à 40 min (QG 37 PV), or gagné des flancs
-  ~2 000 -> 14 000 à 19 000. PAS vu dans le navigateur : l'annonce et l'anneau de la mini-carte.
+  ~2 000 -> 14 000 à 19 000. Vu dans le navigateur (17/12, nuit) : annonce « surtout par l'ouest » et anneau rouge.
+- BÊTES SAUVAGES ET EFFETS CODEX (17/12, nuit, choisis par l'utilisateur sur planches d'aperçu) :
+  RAT = vrai rat (PunyMonsters de Shade, CC0, `BeastRat.png` ; la gelée reste pour la gelée mère, `KINDS[50]`).
+  LOUP (type 49, id `warg` : `wolf` = chevaucheurs orques) et ARAIGNÉE (50) : monstres spéciaux de `wave_special`,
+  dès les vagues 3 / 4, `BEAST_SHARE` 4 % / 6 % de la taille de base de la vague ; loup rapide (125), araignée fragile
+  qui mord fort. PunyMonsters : 12 colonnes (0-1 repos, 2-5 marche, 6-9 bond, 10 éclair, 11 grimace), PAS de mort :
+  `fall`. Tests `tests/test_beasts.py`. Client : `MONSTER_KINDS` (impacts.js) sert aussi à la mini-carte (le
+  bestiaire 13-18 y était dessiné comme des soldats). EFFETS : 18 effets de pixel-vfx-codex (MIT, 888wing) cuits par
+  `tools/build_vfxcodex.mjs <clone>` en vue 2.5D -> `cdx-*.png`, entrées `cdx/*` (frappe céleste, tourbillon,
+  téléportation, onde du Taiko, compétences de troupe, régénération, soin, cartes du tarot, impacts des mages /
+  grenades / obus / gel / acide, retour du héros, relève, mort de boss, niveau, victoire) ; ZONE DE VISÉE animée
+  (`vfx.aimSprite`, cercle rouge étiré x 2 en hauteur car dessiné en 3/4). 19 effets pixelfx remplacés retirés
+  (`build_pixelfx.mjs`) : mémoire vidéo des effets ~60 Mo. Licence : `client/public/vfx/LICENSE-pixel-vfx-codex.txt`.
+  Vu dans le navigateur (Carrefour, zoom 0,4 à 3) : les 18 effets posés à la main, la zone de visée, rats / loups /
+  araignées dans la mêlée (loups et araignées affichés en changeant le type côté client : les vraies vagues 3-4 pas vues).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

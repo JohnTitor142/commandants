@@ -41,7 +41,7 @@ export function abilityFamily(a) {
   if ((a.speed ?? 1) > 1) return 'gallop';
   return 'horn';
 }
-const FAMILY_ANIM = { arcane: 'pfx/arcane', power: 'pfx/power', shield: 'pfx/shield', gallop: 'pfx/dust', horn: 'pfx/blessing' };
+const FAMILY_ANIM = { arcane: 'cdx/surge', power: 'cdx/aura', shield: 'cdx/barrier', gallop: 'cdx/aura', horn: 'pfx/blessing' };
 // Taille de l'animation selon la largeur du régiment (px de carte) : la bulle couvre le régiment, la colonne dorée
 // et l'éclat restent plus petits (ils montent au-dessus du milieu).
 const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 0.6 };
@@ -54,15 +54,16 @@ export function abilityFx(a, width) {
 
 // Événements détectés par le client (game, mines, morts) : animation, taille (px de carte) et son.
 export const EVENTS = {
-  regen: { anim: 'pfx/regen', size: 70, cue: 'regen' },           // cri de ralliement : un régiment commence à régénérer
-  levelUp: { anim: 'pfx/level_up', size: 260, cue: 'levelup' },   // un héros monte de niveau
+  regen: { anim: 'cdx/verdant', size: 70, cue: 'regen' },           // cri de ralliement : un régiment commence à régénérer
+  levelUp: { anim: 'cdx/relic', size: 200, cue: 'levelup' },   // un héros monte de niveau
   heroDeath: { anim: 'pfx/soul', size: 70, cue: 'soul' },         // un héros tombe : son âme s'élève
-  heroBack: { anim: 'pfx/respawn', size: 90, cue: 'respawn' },    // il réapparaît près du QG
-  bossDeath: { anim: 'pfx/boss_death', size: 260, cue: 'bossdeath' },
+  heroBack: { anim: 'cdx/bloom', size: 90, cue: 'respawn' },    // il réapparaît près du QG
+  bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },
   mineDown: { anim: 'pfx/mine_down', size: 170, cue: 'collapse' },
   victory: { anim: 'pfx/firework', size: 220, cue: 'firework' },
+  relic: { anim: 'cdx/relic', size: 320, cue: 'levelup' },       // victoire : le reliquaire descend sur le QG
   defeat: { anim: 'pfx/defeat', size: 420, cue: 'defeat' },
 };
 

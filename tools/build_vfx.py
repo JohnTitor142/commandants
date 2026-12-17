@@ -44,7 +44,7 @@ def main(src: Path, out: Path) -> None:
             "frames": [[f["x"], f["y"], f["duration_ms"]] for f in m["frames"]]}
     old = out / "index.json"          # garde les effets pixelfx (tools/build_pixelfx.mjs)
     if old.exists():
-        index.update({k: v for k, v in json.loads(old.read_text(encoding="utf-8")).items() if k.startswith("pfx/")})
+        index.update({k: v for k, v in json.loads(old.read_text(encoding="utf-8")).items() if k.startswith(("pfx/", "cdx/"))})
     old.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
     print(len(index), "animations ->", out)
 

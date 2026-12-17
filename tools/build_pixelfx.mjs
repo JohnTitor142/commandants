@@ -24,36 +24,20 @@ const BLUE = ['#06142a', '#0c2650', '#163e80', '#2a64b8', '#4a92e8', '#86c0ff', 
 // (palette = rampe du sombre au clair) ; la fenêtre commence peu avant le coup : le client pose l'effet au moment
 // de l'impact (délai du sort compris) ; half : feuille à demi-résolution (petits impacts, qui s'affichent petits :
 // 4 fois moins de mémoire vidéo) ; fade : fondu de sortie sur les `fade` dernières secondes de la fenêtre.
+// 17/12/2026 : les effets remplacés par pixel-vfx-codex (tools/build_vfxcodex.mjs) ont été retirés de cette liste
+// (frappe, soin, foudre, grenade, obus, téléportation, acide, relève, tourbillon, régénération, onde, mana,
+// compétences de troupe, niveau, retour et mort de boss) : moins de mémoire vidéo.
 export const PICKS = {
-  smite:       { id: 'holy/smite', from: 0.55, to: 2.2, fps: 20 },
   rally:       { id: 'holy/heal-aoe', from: 0.2, to: 2.2, fps: 15, opts: { palette: GOLD } },
   feathers:    { id: 'holy/feather-burst', from: 0, to: 2.4, fps: 15 },
-  heal:        { id: 'holy/heal-aoe', from: 0.2, to: 2.2, fps: 15 },
-  lightning:   { id: 'lightning/lightning-strike', from: 0.6, to: 2.3, fps: 20 },
-  grenade:     { id: 'explosions/grenade', from: 1.75, to: 3.2, fps: 20, half: true },
-  shell:       { id: 'explosions/small-explosion', from: 0, to: 2.6, fps: 20, half: true },
-  blink_out:   { id: 'arcane/blink-out', from: 0.1, to: 1.4, fps: 20 },    // Bond : le héros se dissout au départ…
-  blink_in:    { id: 'arcane/blink-in', from: 0.25, to: 1.3, fps: 20 },    // … et se reforme à l'arrivée
-  acid:        { id: 'nature/acid-splash', from: 0.25, to: 2.3, fps: 15, half: true },
   // relève des morts : la silhouette qui sort du cercle s'efface (fade) et laisse voir le soldat relevé
-  raise:       { id: 'spawn/summon-rise', from: 0.3, to: 2.7, fps: 12, half: true, fade: 0.7, opts: { palette: NECRO } },
   // sorts des héros
-  whirl:       { id: 'melee/spin-slash', from: 0, to: 0.8, fps: 16 },                                    // Tourbillon
-  regen:       { id: 'holy/heal', from: 0.1, to: 1.7, fps: 12, half: true, opts: { palette: GREEN } },    // Cri : régénération
-  slam:        { id: 'impacts/ground-slam', from: 0, to: 2.0, fps: 12, half: true, fade: 0.6 },          // onde du Taiko
   coins:       { id: 'pickups/collect-burst', from: 0, to: 1.2, fps: 15, half: true, opts: { palette: GOLD } },
-  mana:        { id: 'pickups/collect-burst', from: 0, to: 1.2, fps: 15, half: true, opts: { palette: BLUE } },
   // compétences de troupe (une par famille d'effet : défense, attaque, vitesse, moral, arcanes)
-  shield:      { id: 'holy/divine-shield', from: 0, to: 1.4, fps: 12, half: true, fade: 0.5, opts: { palette: BLUE } },
   power:       { id: 'impacts/crit-hit', from: 0, to: 0.75, fps: 16, half: true },
-  dust:        { id: 'impacts/heavy-landing', from: 0.05, to: 1.2, fps: 12, half: true },
   blessing:    { id: 'holy/blessing', from: 0, to: 1.6, fps: 12, half: true, fade: 0.6 },
-  arcane:      { id: 'arcane/mana-burst', from: 0.1, to: 1.6, fps: 15, half: true },
   // événements : héros (niveau, mort, retour), gros monstres, mines, fin de partie
-  level_up:    { id: 'ui/level-up', from: 0.15, to: 2.9, fps: 12, fade: 0.5, opts: { text: 'NIVEAU !' } },
   soul:        { id: 'spawn/soul-rise', from: 0.2, to: 3.0, fps: 12, half: true },
-  respawn:     { id: 'spawn/respawn-beam', from: 0.2, to: 2.2, fps: 15, half: true },
-  boss_death:  { id: 'shadow/dark-explosion', from: 0, to: 3.2, fps: 12, half: true, fade: 0.6 },
   big_death:   { id: 'explosions/dirt-explosion', from: 0, to: 2.4, fps: 12, half: true, fade: 0.6 },
   mine_down:   { id: 'explosions/barrel-explosion', from: 0.85, to: 4.0, fps: 12, half: true, fade: 0.6 },
   firework:    { id: 'explosions/firework-burst', from: 0.2, to: 2.8, fps: 12, half: true },

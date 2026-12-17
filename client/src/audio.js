@@ -24,8 +24,8 @@ const MUSIC_URL = '/music/tactical-march.mp3';
 const gainOf = (v) => v * v;
 // Sons enregistrés (CC0, voir public/sfx/CREDITS.md) : famille -> nombre de variantes (/sfx/<famille><n>.mp3)
 const SFX = { bow: 4, whiz: 4, swing: 3, clash: 8, spell: 2, human: 8, slime: 6, beast: 6, ogre: 5 };
-// Voix de mort de chaque type d'unité (0-3 soldats, 4 gelée, 5 gobelin, 6 orc, 7 dragonnet, 8-11 soldats) : famille, hauteur
-const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['slime', 1], ['beast', 1.25],
+// Voix de mort de chaque type d'unité (0-3 soldats, 4 rat, 5 gobelin, 6 orc, 7 dragonnet, 8-11 soldats) : famille, hauteur
+const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['beast', 1.9], ['beast', 1.25],
   ['ogre', 0.92], ['beast', 1.7], ['human', 1], ['human', 0.85], ['human', 0.85], ['human', 0.85],
   ['human', 0.8], ['beast', 1.1], ['ogre', 0.75], ['beast', 1.3], ['slime', 0.6], ['slime', 1.2],
   ['ogre', 0.65],
@@ -34,7 +34,8 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['s
   ['ogre', 0.9], ['beast', 1.1], ['ogre', 1.0], ['ogre', 0.65], ['ogre', 1.1],
   ['beast', 1.6], ['beast', 1.5], ['beast', 0.9], ['ogre', 0.8], ['human', 0.7],     // 34-38 : morts-vivants
   ['human', 1], ['human', 1.05], ['human', 0.9], ['beast', 0.8], ['human', 0.9],     // 39-43 : empire
-  ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15]];   // 44-48 : steppes   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
+  ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15],    // 44-48 : steppes
+  ['beast', 1.05], ['slime', 1.6]];                                                     // 49-50 : loup, araignée   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 
 // Sons d'ÉVÉNEMENT (gamefx.js CUES) : une recette par nom, jouée par Sound.cue. Chaque recette reçoit le moteur `s`, la

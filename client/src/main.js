@@ -168,7 +168,7 @@ let aiming = null;        // numéro du sort en visée, ou null
 const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
-const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (pfx/raise) autour d'un soldat relevé
+const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (cdx/bloom) autour d'un soldat relevé
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 // Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
 const pendingHits = [];   // { at, x, y, r, monsters }
@@ -582,7 +582,7 @@ const net = connect({
     else if (msg.t === 'prompt') showPrompt(msg);
     else if (msg.t === 'raise') {         // relève des morts (sim.py : _raise_dead) : un cercle par soldat relevé
       const t = performance.now() / 1000;
-      for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'pfx/raise', size: screenFloor(RAISE_SIZE, cam.z) });
+      for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
     else if (msg.t === 'fx') {
@@ -598,7 +598,7 @@ const net = connect({
       if (ground) {
         if (!cue) sound.spells(1, 0, 1);
         vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { ...ground, delay: msg.delay || 0 });
-        if (msg.spell === 'leap' && msg.from) vfx.spawn(vfxList, 'anim', msg.from[0], msg.from[1], performance.now() / 1000, { anim: 'pfx/blink_out', size: ground.size });
+        if (msg.spell === 'leap' && msg.from) vfx.spawn(vfxList, 'anim', msg.from[0], msg.from[1], performance.now() / 1000, { anim: 'cdx/puff', size: ground.size });
         if (msg.r > 0) {
           spellFx.push({ ...msg, t0: performance.now() });
           vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
@@ -1048,6 +1048,7 @@ function gameEvents(prev, g) {
       const a = (i / 7) * 2 * Math.PI;
       eventFx('victory', bx + Math.cos(a) * br * 1.6, by - br * 0.6 + Math.sin(a) * br * 0.8, { delay: i * 0.5, loud: 0.8 });
     }
+    if (g.phase === 'won') eventFx('relic', bx, by, { loud: 0.6 });
   }
 }
 
@@ -2008,8 +2009,10 @@ function updateSpellbar(now) {
   });
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }
+let aimT0 = null;          // début de la visée (ms) : l'animation de la zone repart de zéro à chaque visée
 function drawSpells(now) {
   const z = cam.z;
+  let aimAt = null;
   if (aiming !== null) {
     const sp = mine?.hero?.spells?.[aiming];
     const p = heroAt[me];
@@ -2018,14 +2021,19 @@ function drawSpells(now) {
       orders.circle(p[0], p[1], sp.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
       if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
-        orders.circle(x, y, sp.radius).fill({ color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.18 })
-          .stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
+        orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
+        aimAt = [x, y, sp.radius];
       }
     }
   }
   vfx.prune(vfxList, now / 1000);
   groundFx.clear();
   vfxSprites.begin();
+  if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol
+    if (aimT0 === null) aimT0 = now;
+    const p = vfx.aimSprite(aimAt[0], aimAt[1], aimAt[2], (now - aimT0) / 1000);
+    if (p) vfxSprites.sprite(p);
+  } else aimT0 = null;
   for (const fx of vfxList) {
     if (fx.follow !== undefined) {                          // aura : suit son régiment
       const r = state?.regById[fx.follow];

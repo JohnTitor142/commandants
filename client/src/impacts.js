@@ -4,7 +4,7 @@
 // (rien de calculé pour le jeu : c'est de l'affichage), et pose un effet au sol (zone, brûlure).
 
 /** Types de monstres (sim.py : role "monster") ; tout le reste est une troupe ou un héros. */
-export const MONSTER_KINDS = new Set([4, 5, 6, 7, 13, 14, 15, 16, 17, 18]);
+export const MONSTER_KINDS = new Set([4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 49, 50]);
 
 // Impact du tir de chaque type de tireur. hitR = rayon (px de carte) des unités qui clignotent ; anim = animation
 // (public/vfx/index.json) et size = sa largeur en px de carte ; zone = cercle coloré au sol (dégâts de zone, rayon
@@ -17,15 +17,15 @@ const ZONE_R = 30;
 export const IMPACTS = {
   2: ARROW, 19: ARROW, 21: ARROW, 40: ARROW, 44: ARROW, 45: ARROW, 31: ARROW,
   11: { ...BULLET, size: 16 }, 24: BULLET, 25: BULLET, 26: BULLET,
-  3: { hitR: ZONE_R, anim: 'px/hit-spark-arcane-32', size: 44, zone: 0x7dd3fc },                  // mages
-  22: { hitR: ZONE_R, anim: 'px/explosion-frost-48', size: 48, zone: 0xa5f3fc },                  // arcanistes elfes
+  3: { hitR: ZONE_R, anim: 'cdx/fireball', size: 56, zone: 0x7dd3fc },                           // mages
+  22: { hitR: ZONE_R, anim: 'cdx/shatter', size: 56, zone: 0xa5f3fc },                           // arcanistes elfes
   33: { hitR: ZONE_R, anim: 'px/explosion-fire-48-a', size: 48, zone: 0xf97316, scorch: 12 },     // chamans de guerre
-  38: { hitR: ZONE_R, anim: 'px/explosion-toxic-48', size: 48, zone: 0x84cc16 },                  // nécromanciens
+  38: { hitR: ZONE_R, anim: 'cdx/venom', size: 52, zone: 0x84cc16 },                             // nécromanciens
   48: { hitR: ZONE_R, anim: 'impacts/shockwave-ring', size: 56, zone: 0xe2e8f0 },                 // chamans du vent
-  27: { hitR: ZONE_R + 4, anim: 'pfx/grenade', size: 90, zone: 0xfb923c, scorch: 16, boom: 1 },   // grenades
-  28: { hitR: 16, anim: 'pfx/shell', size: 100, scorch: 20, boom: 2 },                // obus du char
+  27: { hitR: ZONE_R + 4, anim: 'cdx/fireball', size: 80, zone: 0xfb923c, scorch: 16, boom: 1 },  // grenades
+  28: { hitR: 16, anim: 'cdx/fireball', size: 100, scorch: 20, boom: 2 },                // obus du char
   41: { hitR: 14, anim: 'impacts/crit-hit', size: 36, scorch: 8 },                                // carreau de baliste
-  15: { hitR: 10, anim: 'pfx/acid', size: 30 },                                      // cracheur (vise les soldats)
+  15: { hitR: 10, anim: 'cdx/venom', size: 34 },                                      // cracheur (vise les soldats)
 };
 export const impactOf = (kind) => IMPACTS[kind] ?? ARROW;
 

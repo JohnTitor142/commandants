@@ -164,6 +164,11 @@ UNITS: tuple[UnitDef, ...] = (
             formations=CAVALRY),
     UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
             zone=True),
+    # 49-50 : bêtes sauvages de la horde (17/12/2026, sprites PunyMonsters, CC0). Monstres « spéciaux » lâchés au fil
+    # de la vague (sim.wave_special) : le LOUP court vite (premier au contact, il ronge les flancs avant le gros de
+    # la horde), l'ARAIGNÉE est fragile mais mord fort (à tuer avant qu'elle n'atteigne les rangs).
+    UnitDef("warg", "Loup", "monster", 125.0, 60.0, 8.0, 20.0, gold=3.0, base_dmg=3.0),
+    UnitDef("spider", "Araignée", "monster", 85.0, 35.0, 10.0, 18.0, gold=2.0, base_dmg=2.0),
 )
 
 NK = len(UNITS)

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EFFECTS, animFrame, fxAnim, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
+import { readFileSync } from 'node:fs';
+import { AIM_ANIM, EFFECTS, SPELL_ANIMS, aimSprite, animFrame, fxAnim, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
+import { IMPACTS } from '../src/impacts.js';
 
 test('rng : même graine, même suite, valeurs dans [0, 1[', () => {
   const a = rng(7), b = rng(7);
@@ -83,16 +85,37 @@ test('effets au sol des messages fx : sorts tus, zones nulles, dé et cartes du 
   assert.equal(fxAnim({ spell: 'gambler_tarot', r: 260 }), null);              // la mécanique envoie ses effets
   assert.equal(fxAnim({ spell: 'gambler_ultimate', r: 60 }), null);
   assert.equal(fxAnim({ spell: 'gambler_draw', r: 0 }), null);                  // la pioche ne marque rien au sol
-  assert.deepEqual(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: true }), { anim: 'pfx/heal', size: 440 });
+  assert.deepEqual(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: true }), { anim: 'cdx/sigil', size: 440 });
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: false }).anim, 'px/explosion-fire-64-a');
-  assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'pfx/lightning');
+  assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'cdx/thunder');
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 9, good: false }), null);
-  assert.equal(fxAnim({ spell: 'gambler_card', r: 260, card: 'Coupe' }).anim, 'pfx/heal');
+  assert.equal(fxAnim({ spell: 'gambler_card', r: 260, card: 'Coupe' }).anim, 'cdx/sigil');
   assert.equal(fxAnim({ spell: 'gambler_card', r: 0, card: 'Pièce' }).anim, 'pfx/coins');   // petit éclat sur le héros
-  assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'pfx/smite', size: 180 });
+  assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'cdx/thunder', size: 180 });
 });
 
 test('chaque sort a une animation, avec un repli', () => {
-  assert.equal(spellAnim('smite'), 'pfx/smite');
+  assert.equal(spellAnim('smite'), 'cdx/thunder');
   assert.equal(spellAnim('inconnu'), 'px/explosion-fire-48-a');
+});
+
+test('les animations des sorts, des impacts et de la visée existent dans public/vfx/index.json', () => {
+  const index = JSON.parse(readFileSync(new URL('../public/vfx/index.json', import.meta.url), 'utf8'));
+  const used = [...Object.values(SPELL_ANIMS), ...Object.values(IMPACTS).map((i) => i.anim).filter(Boolean), AIM_ANIM];
+  for (const id of used) assert.ok(index[id], id);
+});
+
+test('zone de visée : cercle animé en boucle, aussi large que le sort, étiré en hauteur (vue de dessus)', () => {
+  const index = JSON.parse(readFileSync(new URL('../public/vfx/index.json', import.meta.url), 'utf8'));
+  setCatalog(index);
+  const a = index[AIM_ANIM];
+  assert.equal(a.loop, true);
+  const p = aimSprite(100, 200, 90, 0);
+  assert.equal(p.id, AIM_ANIM);
+  assert.equal(p.scale * a.w, 180);                       // diamètre = 2 x rayon du sort
+  assert.equal(p.sy, 2);
+  const late = aimSprite(100, 200, 90, 1000);              // bien après la fin de la feuille : elle boucle
+  assert.ok(late && a.frames.some((f) => f[0] === late.fx && f[1] === late.fy));
+  setCatalog({});
+  assert.equal(aimSprite(0, 0, 50, 0), null);
 });

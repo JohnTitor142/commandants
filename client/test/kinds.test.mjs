@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BLOOD, KIND_NAMES, KIND_PLURAL, KIND_SCALE, FACTION_NAMES, SIGIL } from '../src/atlas.js';
 
 // Un type serveur de plus (server/app/content/units.py) = un nom, un pluriel, une échelle, un sigle et une tache ici.
-const SERVER_TYPES = 49;
+const SERVER_TYPES = 51;
 
 test('chaque type du serveur a un nom, un pluriel, une échelle, un sigle et une tache', () => {
   assert.equal(KIND_NAMES.length, SERVER_TYPES);
