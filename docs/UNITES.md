@@ -112,7 +112,9 @@ encore codées : elles demandent du développement dans `sim.py`.
 
 À coder pour que chaque faction ait vraiment son identité (rien de cela n'existe encore) :
 - **Orcs** : le moral monte à chaque mort infligée (rage) ; un régiment orc tient jusqu'au bout puis s'effondre d'un coup.
-- **Morts-vivants** : les cadavres de leurs soldats peuvent être relevés par les nécromanciens (recyclage).
+- **Morts-vivants** : FAIT le 17/12/2026 (`_raise_dead` dans sim.py, `tests/test_raise.py`) : un squelette, lancier
+  squelette, goule ou revenant tombé à moins de 420 px d'un régiment de nécromanciens en ligne de son commandant se relève
+  dans son régiment, à 50 % de ses PV (3 par régiment de nécromanciens toutes les 3 s, cadavre gardé 12 s). Valeurs à régler.
 - **Empire** : formation « tortue » (immunité aux tirs de face), bonus de moral des régiments alignés, prêtres soigneurs
   (il faut d'abord le soin de troupe).
 - **Steppes** : tir en mouvement réel (les archers à cheval tirent en reculant), bonus de flanc.

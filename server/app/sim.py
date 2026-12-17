@@ -113,6 +113,17 @@ MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat 
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
 MORALE_PER_DEATH = 6.0         # ~17 morts rapprochées sur 40 = déroute
 MORALE_REGEN = 1.0             # par seconde
+# RELÈVE DES MORTS (17/12/2026, identité des Légions des morts) : un soldat mort-vivant (RAISABLE) qui tombe garde
+# son cadavre CORPSE_TTL s ; un régiment de nécromanciens en ligne de son commandant, à moins de RAISE_R px, le relève :
+# il revient dans SON régiment (encore en ligne, avec une place libre) là où il est tombé, à RAISE_HP de ses PV.
+# Chaque régiment de nécromanciens relève au plus RAISE_N cadavres toutes les RAISE_EVERY s. Message `raise` (effet).
+RAISABLE = (SKELETON, BONESPEAR, GHOUL, REVENANT)
+RAISE_R = 420.0                 # px : les nécromanciens de départ sont à ~350 px des régiments de mêlée
+RAISE_EVERY = 3.0
+RAISE_N = 3
+RAISE_HP = 0.5
+CORPSE_TTL = 12.0
+CORPSE_MAX = 400               # cadavres gardés au plus (les plus anciens partent d'abord)
 # Moral « Total War » (étape 1d) : être attaqué de flanc ou de dos fait perdre du moral en continu (par monstre qui
 # frappe, par seconde) ; une déroute fait paniquer les voisins (une seule fois : la chaîne s'éteint d'elle-même) ;
 # près du QG le moral remonte plus vite. Une charge (mêlée qui arrive au contact après une course) frappe plus fort.
@@ -789,6 +800,8 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
+        self.corpses = np.zeros((0, 5))                      # relève des morts : x, y, régiment, type, âge (s)
+        self.raise_cd = np.zeros(MAX_REGS)                   # s avant qu'un régiment de nécromanciens relève encore
         self.private_out: list[tuple[int, dict]] = []        # messages pour UN commandant (notices, demandes)
         self.prompts: dict[int, dict] = {}                   # demandes en attente d'une réponse (duel de dés…)
         self.prompt_seq = 0
@@ -1408,6 +1421,7 @@ class World:
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
         self.reg_reserve[r] = False
         self.reg_todo[r] = []
+        self.corpses = self.corpses[self.corpses[:, 2] != r]   # sa place sera reprise : ses morts ne reviennent plus
         self.reg_state[r] = REG_EMPTY
         self.reg_alive[r] = self.reg_pool[r] = 0
         self.reg_moving[r] = False
@@ -1696,6 +1710,7 @@ class World:
                         * (REG_SIZE / self.reg_cap))        # un mort pèse la même part du régiment
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
+                self._keep_corpses(dead_s)
             self.kills += int((dead & (self.team == 1)).sum())
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
@@ -1934,6 +1949,52 @@ class World:
         heal[IS_BOSS[self.kind[mons]]] = 0.0
         top = self.ks[self.kind[mons], HP]
         self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
+
+    def _keep_corpses(self, dead_s: np.ndarray) -> None:
+        """Relève des morts : garde le cadavre des soldats morts-vivants qui viennent de tomber."""
+        c = dead_s[np.isin(self.kind[dead_s], RAISABLE) & (self.reg[dead_s] >= 0)]
+        if len(c):
+            new = np.column_stack([self.x[c], self.y[c], self.reg[c], self.kind[c], np.zeros(len(c))])
+            self.corpses = np.concatenate([self.corpses, new])[-CORPSE_MAX:]
+
+    def _raise_dead(self, dt: float) -> None:
+        """Relève des morts : chaque régiment de nécromanciens en ligne et prêt relève jusqu'à RAISE_N cadavres de son
+        commandant à moins de RAISE_R px (les plus anciens d'abord) ; ils rejoignent leur régiment où ils sont tombés.
+        (Au plus quelques régiments de nécromanciens : boucle Python sur eux, pas sur les unités.)"""
+        self.raise_cd = np.maximum(0.0, self.raise_cd - dt)
+        if not len(self.corpses):
+            return
+        self.corpses[:, 4] += dt
+        self.corpses = self.corpses[self.corpses[:, 4] < CORPSE_TTL]
+        ready = np.flatnonzero((self.reg_kind == NECROMANCER) & (self.reg_state == REG_LINE) & (self.reg_alive > 0)
+                               & (self.raise_cd <= 0))
+        pts = []
+        for n in ready:
+            c = self.corpses
+            if not len(c):
+                break
+            creg = c[:, 2].astype(np.int64)
+            near = np.flatnonzero((self.reg_owner[creg] == self.reg_owner[n]) & (self.reg_state[creg] == REG_LINE)
+                                  & (np.hypot(c[:, 0] - self.reg_cx[n], c[:, 1] - self.reg_cy[n]) < RAISE_R))
+            raised = []
+            for j in near[np.argsort(-c[near, 4], kind="stable")]:
+                r, k = int(creg[j]), int(c[j, 3])
+                if len(raised) >= RAISE_N:
+                    break
+                if self.reg_alive[r] + len(self.reg_todo[r]) >= self.reg_cap[r]:
+                    continue
+                i = self._spawn(0, k, float(c[j, 0]), float(c[j, 1]), reg=r, slot=int(self.reg_alive[r]))
+                if i < 0:
+                    break
+                self.hp[i] = self.ks[k, HP] * RAISE_HP
+                self.reg_alive[r] += 1
+                raised.append(j)
+                pts.append([round(float(c[j, 0])), round(float(c[j, 1]))])
+            if raised:
+                self.raise_cd[n] = RAISE_EVERY
+                self.corpses = np.delete(self.corpses, raised, axis=0)
+        if pts:
+            self.emit_fx({"t": "raise", "pts": pts})
 
     def _split_dead(self, dead: np.ndarray) -> None:
         """Monstres qui viennent de mourir et se divisent (Mère-Gelée) : leurs petits naissent sur place, sur le même
@@ -2696,6 +2757,7 @@ class World:
         for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line) & ~self.reg_hero):
             self._free_regiment(int(r))
         self._update_recruits()
+        self._raise_dead(dt)
         # Rassemblement : les recrues (ou les survivants reformés, ou les renforts d'un régiment en ligne) sortent une
         # par une et prennent leur place
         filling = np.array([bool(t) for t in self.reg_todo]) & (self.reg_state == REG_LINE)

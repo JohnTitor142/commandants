@@ -37,8 +37,9 @@ export async function loadVfxLayer() {
       const tex = frames.get(`${p.id}|${p.fx}|${p.fy}`);
       if (!a || !tex) return;
       let s = pool[used];
-      if (!s) { s = new Sprite(); s.blendMode = 'add'; pool.push(s); layer.addChild(s); }
+      if (!s) { s = new Sprite(); pool.push(s); layer.addChild(s); }
       used++;
+      s.blendMode = a.blend ?? 'add';      // packs CC0 : lueurs sur fond noir ; pixelfx : vraies couleurs (fumée)
       s.texture = tex;
       s.anchor.set(a.px / a.w, a.py / a.h);
       s.position.set(p.x, p.y);

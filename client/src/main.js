@@ -167,6 +167,7 @@ let aiming = null;        // numéro du sort en visée, ou null
 const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
+const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (pfx/raise) autour d'un soldat relevé
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 // Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
 const pendingHits = [];   // { at, x, y, r, monsters }
@@ -554,6 +555,10 @@ const net = connect({
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
     }
     else if (msg.t === 'prompt') showPrompt(msg);
+    else if (msg.t === 'raise') {         // relève des morts (sim.py : _raise_dead) : un cercle par soldat relevé
+      const t = performance.now() / 1000;
+      for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'pfx/raise', size: screenFloor(RAISE_SIZE, cam.z) });
+    }
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       spellFx.push({ ...msg, t0: performance.now() }); sound.spells(1, 0, 1);

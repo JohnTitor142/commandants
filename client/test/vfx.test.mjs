@@ -80,6 +80,6 @@ test('effet anim : durée du catalogue, taille voulue, coupure par dur = 0, inco
 });
 
 test('chaque sort a une animation, avec un repli', () => {
-  assert.equal(spellAnim('smite'), 'holy/holy-smite');
+  assert.equal(spellAnim('smite'), 'pfx/smite');
   assert.equal(spellAnim('inconnu'), 'px/explosion-fire-48-a');
 });

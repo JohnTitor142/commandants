@@ -22,10 +22,10 @@ export const IMPACTS = {
   33: { hitR: ZONE_R, anim: 'px/explosion-fire-48-a', size: 48, zone: 0xf97316, scorch: 12 },     // chamans de guerre
   38: { hitR: ZONE_R, anim: 'px/explosion-toxic-48', size: 48, zone: 0x84cc16 },                  // nécromanciens
   48: { hitR: ZONE_R, anim: 'impacts/shockwave-ring', size: 56, zone: 0xe2e8f0 },                 // chamans du vent
-  27: { hitR: ZONE_R + 4, anim: 'px/explosion-fire-48-a', size: 56, zone: 0xfb923c, scorch: 16, boom: 1 },   // grenades
-  28: { hitR: 16, anim: 'px/explosion-fire-64-a', size: 64, scorch: 20, boom: 2 },                // obus du char
+  27: { hitR: ZONE_R + 4, anim: 'pfx/grenade', size: 90, zone: 0xfb923c, scorch: 16, boom: 1 },   // grenades
+  28: { hitR: 16, anim: 'pfx/shell', size: 100, scorch: 20, boom: 2 },                // obus du char
   41: { hitR: 14, anim: 'impacts/crit-hit', size: 36, scorch: 8 },                                // carreau de baliste
-  15: { hitR: 10, anim: 'px/explosion-toxic-48', size: 22 },                                      // cracheur (vise les soldats)
+  15: { hitR: 10, anim: 'pfx/acid', size: 30 },                                      // cracheur (vise les soldats)
 };
 export const impactOf = (kind) => IMPACTS[kind] ?? ARROW;
 

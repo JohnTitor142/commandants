@@ -250,6 +250,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   troupe pose une aura qui suit le régiment tant que son effet dure (`buffAnim` dans troops.js : Fureur, attaque, défense,
   vitesse). Les ~10 000 autres fichiers du pack Foundry (variantes, ambiance, eau, glace, foudre...) restent à puiser.
   Vérifié : animations créées et dessinées sans erreur ; leur taille à l'écran (zoom de départ 0,17) reste à régler en jouant.
+  PIXELFX (17/12/2026) : effets de github.com/patch-gg/pixelfx (MIT, 244 effets écrits en code) CUITS en feuilles par
+  `tools/build_pixelfx.mjs <clone>` (liste `PICKS` : fenêtre de temps, cadence, palette, `half` = demi-résolution) ->
+  `public/vfx/pfx-*.png` + entrées `pfx/*` fusionnées dans index.json (`build_vfx.py` les garde), `blend: "normal"` (vraies
+  couleurs, fumée). Dessinés VUS DE CÔTÉ : garder ceux qui montent ou ont un anneau en ellipse. Branchés : sorts smite, rally,
+  taiko_morale, gambler_ultimate ; impacts grenade (27), obus (28), cracheur (15). 8 effets = 2,8 Mo, ~25 Mo de mémoire vidéo.
+  RELÈVE DES MORTS (17/12) : `_keep_corpses` / `_raise_dead` (sim.py, constantes `RAISE_*`, `CORPSE_*`) : un mort-vivant de
+  rang (`RAISABLE`) tombé à < `RAISE_R` 420 px d'un régiment de nécromanciens en ligne du même commandant revient dans SON
+  régiment, à 50 % de PV, là où il est tombé (3 par régiment de nécromanciens / 3 s, cadavre gardé 12 s) ; message commun
+  `{"t":"raise","pts":[[x,y]…]}` -> effet `pfx/raise` (summon-rise repeint en vert, fondu de sortie). Tests
+  `tests/test_raise.py` ; vu en vraie partie (relèves au front, cercles verts) ; coût négligeable (5,5 ms/pas avec ou sans).
+  `pfx/heal` cuit mais pas encore branché. Vérifié dans le navigateur (effets lancés à la main, zoom 1,2) ; PAS vu en vraie partie.
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type

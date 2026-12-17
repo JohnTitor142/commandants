@@ -42,7 +42,10 @@ def main(src: Path, out: Path) -> None:
         index["px/" + eid.split("/")[1]] = {
             "image": f"{name}.png", "w": w, "h": h, "px": w // 2, "py": h // 2, "loop": False,
             "frames": [[f["x"], f["y"], f["duration_ms"]] for f in m["frames"]]}
-    (out / "index.json").write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
+    old = out / "index.json"          # garde les effets pixelfx (tools/build_pixelfx.mjs)
+    if old.exists():
+        index.update({k: v for k, v in json.loads(old.read_text(encoding="utf-8")).items() if k.startswith("pfx/")})
+    old.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
     print(len(index), "animations ->", out)
 
 

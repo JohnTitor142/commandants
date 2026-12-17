@@ -40,13 +40,14 @@ export function animFrame(id, age) {
   return a.frames[a.frames.length - 1];
 }
 
-// Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu.
+// Quelle animation pour quel sort (message `fx` : `spell`) ; défaut = explosion de feu. `pfx/*` = effets pixelfx cuits
+// par tools/build_pixelfx.mjs (leur feuille est recadrée : `size` = largeur de ce qui est dessiné).
 export const SPELL_ANIMS = {
-  whirl: 'melee/spin-slash', rally: 'holy/holy-nova', leap: 'arcane/blink-dash', smite: 'holy/holy-smite',
-  taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'holy/holy-heal',
+  whirl: 'melee/spin-slash', rally: 'pfx/rally', leap: 'arcane/blink-dash', smite: 'pfx/smite',
+  taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'px/explosion-gold-48', taiko_morale: 'pfx/feathers',
   taiko_ultimate: 'impacts/shockwave-ring', taiko_shock: 'impacts/shockwave-ring',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
-  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'px/explosion-fire-64-a',
+  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'px/hit-spark-fire-24', gambler_ultimate: 'pfx/lightning',
 };
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 
