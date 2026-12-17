@@ -75,6 +75,9 @@ class ConstructMsg(_Msg):
     x: Annotated[float, Field(ge=0, le=20000)]
     y: Annotated[float, Field(ge=0, le=20000)]
     kind: Annotated[int, Field(ge=-1, le=254)] = -1
+    # palissade (étape C3) : tracé de (x, y) à (x2, y2), découpé en tronçons
+    x2: Annotated[float, Field(ge=0, le=20000)] | None = None
+    y2: Annotated[float, Field(ge=0, le=20000)] | None = None
 
 
 class ReinforceMsg(_Msg):

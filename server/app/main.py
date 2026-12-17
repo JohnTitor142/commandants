@@ -290,7 +290,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.mines_state()))
             elif isinstance(msg, ConstructMsg) and owner is not None:
-                world.construct(owner, msg.b, msg.x, msg.y, msg.kind)
+                if msg.x2 is not None and msg.y2 is not None:
+                    world.construct_wall(owner, msg.b, msg.x, msg.y, msg.x2, msg.y2)
+                else:
+                    world.construct(owner, msg.b, msg.x, msg.y, msg.kind)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.buildings_state()))
             elif isinstance(msg, ReinforceMsg) and owner is not None:

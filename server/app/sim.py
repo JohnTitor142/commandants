@@ -29,7 +29,9 @@ from .content.buildings import (
     BUILD_R,
     BUILDINGS,
     MAX_BUILDINGS,
+    PALISADE,
     TOWER,
+    WALL_MAX_SEGS,
 )
 from .content.formations import (
     COLUMN,
@@ -312,6 +314,8 @@ FLOW_BLUR = 3                  # lissages 3×3 de la direction (plus = nappe plu
 FLOW_EVERY = 10                # la carte de flux (cible = QG + soldats) est recalculée toutes les 0,5 s
 WALL_MARGIN = 2                # cases « chères » autour des obstacles (la horde ne longe plus les murs)
 WALL_COST = 3
+PALISADE_COST = 40             # coût d'une case de palissade pour la carte de flux (la horde cherche une ouverture)
+BLD_GRID_RING = 2              # bâtiments frappés : grille de CELL px, lue sur 5 x 5 cases autour de chaque monstre
 CROWD_PUSH = 60.0              # écartement par densité (soldats)
 CROWD_PUSH_MONSTER = 200.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
 CROWD_PUSH_MAX = 120.0         # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
@@ -908,6 +912,12 @@ class World:
         self.b_prog = np.zeros(MAX_BUILDINGS)
         self.b_stall = np.zeros(MAX_BUILDINGS, dtype=bool)
         self.b_shot_t = np.zeros(MAX_BUILDINGS)              # tours : temps depuis le dernier tir
+        self.b_ang = np.zeros(MAX_BUILDINGS)                 # palissades : orientation du tronçon (rad)
+        self.b_version = 0                                   # change à chaque bâtiment posé / détruit / terminé
+        self._bld_grid_v = -1                                # (grille des bâtiments frappés, refaite à chaque version)
+        self._wall_v = -1                                    # (mur des palissades et coût de flux, idem)
+        self.base_cost = self.cost
+        self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         for o in range(OWNERS):                              # une caserne terminée par type de l'armée de départ
             for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
                 x, y, _, _ = self.barracks[o * ROSTER_MAX + self._slot(o, k)]
@@ -1998,7 +2008,8 @@ class World:
         ny = np.clip(ny, 2, self.h - 2)
         flying = self.ks[kind[act], FLY] > 0
         # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
-        occ = self._occupancy()
+        self._update_walls()
+        occ = self._occupancy() | self.wall_occ             # palissades terminées (étape C3) : même mur
         ground_mon = (self.team[act] == 1) & ~flying
         ox0, oy0 = x[act], y[act]
 
@@ -2621,6 +2632,8 @@ class World:
         d = BUILDINGS[btype]
         self.b_type[b], self.b_owner[b], self.b_kind[b] = btype, owner, kind
         self.b_shot_t[b] = 0.0
+        self.b_ang[b] = 0.0
+        self.b_version += 1
         self.b_x[b], self.b_y[b] = x, y
         self.b_prog[b] = 1.0 if done else 0.0
         self.b_hp[b] = d.hp if done else d.hp * BUILD_HP_START
@@ -2674,7 +2687,10 @@ class World:
         gap = np.hypot(self.b_x[used] - x, self.b_y[used] - y)
         # Emplacement par défaut d'une caserne (anneau autour du QG, serré par construction) : seulement s'il est libre
         spot = d.per_kind and any(math.hypot(bx - x, by - y) < 1.0 for bx, by, _, _ in self.barracks)
-        if (gap < (1.0 if spot else rad + r + BUILD_GAP)).any():
+        # deux tronçons de palissade (ou une palissade contre un bâtiment) se touchent : pas d'écart exigé
+        wall = np.array([BUILDINGS[t].wall for t in self.b_type[used]], dtype=bool) | d.wall
+        need = np.where(wall, rad + r - 1.0, rad + r + BUILD_GAP)
+        if (gap < (1.0 if spot else need)).any():
             return "sur un autre bâtiment"
         for o in range(OWNERS):
             for k in range(ROSTER_MAX):
@@ -2692,6 +2708,32 @@ class World:
             return False
         return self._add_building(btype, owner, x, y, kind if BUILDINGS[btype].per_kind else -1) >= 0
 
+    def construct_wall(self, owner: int, btype: int, ax: float, ay: float, bx: float, by: float) -> int:
+        """Tracé d'une palissade de A à B : tronçons jointifs de 2 x radius px (au moins un, au plus WALL_MAX_SEGS),
+        posés un par un (chaque tronçon est vérifié par can_build ; ceux qui ne passent pas sont sautés : il reste une
+        ouverture). Renvoie le nombre de tronçons posés ; le joueur est prévenu des refus."""
+        if not (0 <= btype < len(BUILDINGS)) or not BUILDINGS[btype].wall:
+            return 1 if self.construct(owner, btype, ax, ay) else 0
+        d = BUILDINGS[btype]
+        length = math.hypot(bx - ax, by - ay)
+        n = max(1, min(WALL_MAX_SEGS, int(length // (2 * d.radius))))
+        ux, uy = ((bx - ax) / length, (by - ay) / length) if length > 1e-6 else (1.0, 0.0)
+        ang = math.atan2(uy, ux)
+        done, why = 0, None
+        for i in range(n):
+            x, y = ax + ux * d.radius * (2 * i + 1), ay + uy * d.radius * (2 * i + 1)
+            w = self.can_build(owner, btype, x, y)
+            if w:
+                why = why or w
+                continue
+            b = self._add_building(btype, owner, x, y)
+            if b >= 0:
+                self.b_ang[b] = ang
+                done += 1
+        if why and 0 <= owner < OWNERS:
+            self.notify(owner, f"{n - done} tronçon(s) sur {n} impossible(s) : {why}.")
+        return done
+
     def _update_buildings(self, dt: float) -> None:
         """Chantiers : chacun avance de dt / build_time et coûte cost x cela à son commandant ; sans assez d'or, il
         s'arrête (reprend dès qu'il y en a). Ses PV montent avec l'avancement. (Au plus quelques chantiers : boucle.)"""
@@ -2705,6 +2747,8 @@ class World:
                 continue
             self.gold[o] -= price
             self.b_prog[b] = 1.0 if self.b_prog[b] + step >= 1.0 - 1e-9 else self.b_prog[b] + step
+            if self.b_prog[b] >= 1.0:
+                self.b_version += 1                          # terminé : une palissade se met à bloquer
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
 
     def _update_towers(self, mons: np.ndarray, dt: float) -> None:
@@ -2753,23 +2797,73 @@ class World:
         return False
 
     def _building_targets(self, mons: np.ndarray, free: np.ndarray) -> np.ndarray:
-        """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : un bâtiment à moins de
-        son rayon + la portée du monstre ; -1 sinon. Les monstres sont d'abord filtrés par la distance au QG."""
+        """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : le plus proche à moins de son
+        rayon + la portée du monstre ; -1 sinon. Grille de CELL px (un bâtiment par case : deux bâtiments dans la même
+        case, l'un des deux seulement est vu ; c'est sans conséquence), lue sur (2 BLD_GRID_RING + 1)² cases."""
         out = np.full(len(mons), -1, dtype=np.int64)
-        blds = np.flatnonzero(self.b_type >= 0)
-        if not len(blds) or not len(mons) or not free.any():
+        if not len(mons) or not free.any() or not (self.b_type >= 0).any():
             return out
-        rad = np.array([BUILDINGS[t].radius for t in self.b_type[blds]])
-        far = float((np.hypot(self.b_x[blds] - self.bx, self.b_y[blds] - self.by) + rad).max()) + 200.0
+        if self._bld_grid_v != self.b_version:
+            self._bld_grid_v = self.b_version
+            blds = np.flatnonzero(self.b_type >= 0)
+            self._bld_rad = np.zeros(MAX_BUILDINGS)
+            self._bld_rad[blds] = [BUILDINGS[t].radius for t in self.b_type[blds]]
+            pad = BLD_GRID_RING
+            self._bld_rows = self.rows + 2 * pad
+            self._bld_table = np.full((self.cols + 2 * pad) * self._bld_rows, -1, dtype=np.int64)
+            cx = np.clip((self.b_x[blds] // CELL).astype(np.int64), 0, self.cols - 1) + pad
+            cy = np.clip((self.b_y[blds] // CELL).astype(np.int64), 0, self.rows - 1) + pad
+            self._bld_table[cx * self._bld_rows + cy] = blds
+            far = np.hypot(self.b_x[blds] - self.bx, self.b_y[blds] - self.by) + self._bld_rad[blds]
+            self._bld_far = float(far.max()) + 200.0
         mx, my = self.x[mons], self.y[mons]
-        cand = np.flatnonzero(free & (np.hypot(mx - self.bx, my - self.by) < far))
+        cand = np.flatnonzero(free & (np.hypot(mx - self.bx, my - self.by) < self._bld_far))
         if not len(cand):
             return out
+        px, py = mx[cand], my[cand]
         reach = self.ks[self.kind[mons[cand]], REACH]
-        for b, r in zip(blds, rad, strict=True):
-            near = np.hypot(mx[cand] - self.b_x[b], my[cand] - self.b_y[b]) < r + reach
-            out[cand[near & (out[cand] < 0)]] = b
+        pad, rows = BLD_GRID_RING, self._bld_rows
+        base = ((np.clip((px // CELL).astype(np.int64), 0, self.cols - 1) + pad) * rows
+                + np.clip((py // CELL).astype(np.int64), 0, self.rows - 1) + pad)
+        best = np.full(len(cand), -1, dtype=np.int64)
+        best_d = np.full(len(cand), np.inf)
+        for ox in range(-pad, pad + 1):
+            for oy in range(-pad, pad + 1):
+                b = self._bld_table[base + ox * rows + oy]
+                ok = b >= 0
+                if not ok.any():
+                    continue
+                bb = np.maximum(b, 0)
+                dist = np.hypot(px - self.b_x[bb], py - self.b_y[bb]) - self._bld_rad[bb]
+                ok &= (dist < reach) & (dist < best_d)
+                best = np.where(ok, b, best)
+                best_d = np.where(ok, dist, best_d)
+        out[cand] = best
         return out
+
+    def _update_walls(self) -> None:
+        """Palissades TERMINÉES : mur pour les monstres au sol (disque de BLOCK_R par tronçon dans la grille
+        d'occupation, comme un soldat qui tient la ligne) et cases chères pour la carte de flux (PALISADE_COST).
+        Refait seulement quand un bâtiment change (b_version)."""
+        if self._wall_v == self.b_version:
+            return
+        self._wall_v = self.b_version
+        walls = np.flatnonzero((self.b_type == PALISADE) & (self.b_prog >= 1.0))
+        self.wall_occ[:] = False
+        cost = self.base_cost.copy()
+        if len(walls):
+            base = _occ_index(self.b_x[walls], self.b_y[walls], self.orows)
+            for off in self.disc_flat:
+                self.wall_occ[base + off] = True
+            # cases de flux touchées par un tronçon (centre et deux bouts)
+            r = BUILDINGS[PALISADE].radius
+            for k in (-1.0, 0.0, 1.0):
+                cx = np.clip(((self.b_x[walls] + np.cos(self.b_ang[walls]) * r * k) // CELL).astype(np.int64),
+                             0, self.cols - 1)
+                cy = np.clip(((self.b_y[walls] + np.sin(self.b_ang[walls]) * r * k) // CELL).astype(np.int64),
+                             0, self.rows - 1)
+                cost[cx, cy] = np.where(cost[cx, cy] > 0, PALISADE_COST, 0)
+        self.cost = cost
 
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
@@ -2779,19 +2873,21 @@ class World:
             o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
             what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
             self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
-            if o not in self.humans:
+            self.b_version += 1
+            if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
             self.notify(o, f"Votre {what} est détruite.")
 
     def buildings_state(self) -> dict:
         """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
-        type d'unité (-1), chantier arrêté (0 / 1)]."""
+        type d'unité (-1), chantier arrêté (0 / 1), orientation en degrés (palissade)]."""
         out = []
         for b in np.flatnonzero(self.b_type >= 0):
             d = BUILDINGS[int(self.b_type[b])]
             out.append([int(b), int(self.b_type[b]), int(self.b_owner[b]), round(float(self.b_x[b])),
                         round(float(self.b_y[b])), int(math.ceil(100 * max(0.0, self.b_hp[b]) / d.hp)),
-                        int(100 * self.b_prog[b]), int(self.b_kind[b]), int(self.b_stall[b])])
+                        int(100 * self.b_prog[b]), int(self.b_kind[b]), int(self.b_stall[b]),
+                        round(math.degrees(float(self.b_ang[b])))])
         return {"t": "buildings", "b": out}
 
     def _ai_barracks(self, owner: int) -> None:

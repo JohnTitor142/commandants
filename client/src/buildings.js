@@ -8,12 +8,14 @@
 
 export const BARRACKS = 0;
 export const TOWER = 1;
+export const PALISADE = 2;
+export const WALL_MAX_SEGS = 40;          // jumeau de content/buildings.py
 const MUSTER_CLEAR = 70;
 
 /** Lignes du message `buildings` en objets. */
 export function parseBuildings(rows) {
-  return (rows || []).map(([id, type, owner, x, y, hp, prog, kind, stall]) => ({
-    id, type, owner, x, y, hp, prog, kind, stall: !!stall, done: prog >= 100 }));
+  return (rows || []).map(([id, type, owner, x, y, hp, prog, kind, stall, ang = 0]) => ({
+    id, type, owner, x, y, hp, prog, kind, stall: !!stall, done: prog >= 100, ang: (ang * Math.PI) / 180 }));
 }
 
 /** Caserne de ce type chez ce commandant (terminée si `done`, sinon même en chantier), ou null. */
@@ -64,7 +66,8 @@ export function placeProblem(info, list, owner, type, x, y, kind = -1) {
   }
   for (const b of list) {
     const other = info.buildings[b.type]?.r ?? r;
-    if (Math.hypot(b.x - x, b.y - y) < other + r + info.build_gap) return 'sur un autre bâtiment';
+    const touch = def.wall || info.buildings[b.type]?.wall;        // palissades : jointives, sans écart
+    if (Math.hypot(b.x - x, b.y - y) < (touch ? other + r - 1 : other + r + info.build_gap)) return 'sur un autre bâtiment';
   }
   if ((info.musters || []).some(([mx, my]) => Math.hypot(mx - x, my - y) < MUSTER_CLEAR + r)) return "sur une place d'armes";
   return null;
@@ -78,8 +81,27 @@ export function buildingEvents(prev, next) {
   const out = [];
   for (const b of next) {
     const p = before.get(b.id);
-    if (p && p.type === b.type && !p.done && b.done) out.push({ ev: 'built', x: b.x, y: b.y, owner: b.owner });
+    if (p && p.type === b.type && !p.done && b.done) out.push({ ev: 'built', x: b.x, y: b.y, owner: b.owner, type: b.type });
   }
-  for (const p of prev) if (!now.has(p.id)) out.push({ ev: 'down', x: p.x, y: p.y, owner: p.owner });
+  for (const p of prev) if (!now.has(p.id)) out.push({ ev: 'down', x: p.x, y: p.y, owner: p.owner, type: p.type });
   return out;
+}
+
+/** Tronçons d'une palissade tracée de A à B (jumeau de World.construct_wall) : centres espacés de 2 r, au moins un. */
+export function wallPlan(ax, ay, bx, by, r) {
+  const len = Math.hypot(bx - ax, by - ay);
+  const n = Math.max(1, Math.min(WALL_MAX_SEGS, Math.floor(len / (2 * r))));
+  const [ux, uy] = len > 1e-6 ? [(bx - ax) / len, (by - ay) / len] : [1, 0];
+  return Array.from({ length: n }, (_, i) => ({ x: ax + ux * r * (2 * i + 1), y: ay + uy * r * (2 * i + 1), ang: Math.atan2(uy, ux) }));
+}
+
+/** Aperçu d'un tracé : chaque tronçon avec la raison de son refus (null = posé), les précédents comptant comme posés. */
+export function wallPreview(info, list, owner, type, ax, ay, bx, by) {
+  const plan = wallPlan(ax, ay, bx, by, info.buildings[type].r);
+  const seen = [...list];
+  return plan.map((p) => {
+    const why = placeProblem(info, seen, owner, type, p.x, p.y);
+    if (!why) seen.push({ id: -1, type, owner, x: p.x, y: p.y, done: false });
+    return { ...p, why };
+  });
 }

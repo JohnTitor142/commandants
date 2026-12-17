@@ -145,8 +145,9 @@ export function buildDecor(D, h, groundLayer, layer) {
 
 /** Sprite d'un bâtiment (étapes C1, C2) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;
  * tour de garde haute avec un fanion à la couleur du commandant. Ancré au centre de l'emprise (au sol). */
-export function buildingSprite(D, type, owner, kind) {
+export function buildingSprite(D, type, owner, kind, ang = 0) {
   const c = new Container();
+  if (type === 2) return palisadeSprite(owner, ang);
   if (type === 1) {
     const s = new Sprite(D.tallTower);
     s.anchor.set(0.5, 0.85);
@@ -167,5 +168,25 @@ export function buildingSprite(D, type, owner, kind) {
     label.position.set(0, 4);           // sur la porte
     c.addChild(label);
   }
+  return c;
+}
+
+/** Tronçon de palissade (étape C3) : 4 pieux taillés en pointe, debout (vue de 3/4), alignés selon le tracé, liés par
+ * une traverse ; le pieu du milieu porte une bande à la couleur du commandant. Dessiné en aplats, pas de lissage. */
+function palisadeSprite(owner, ang) {
+  const g = new Graphics();
+  const ux = Math.cos(ang);
+  const uy = Math.sin(ang) * 0.6;                   // vue de 3/4 : la profondeur est écrasée
+  const stakes = [-12, -4, 4, 12].map((s) => [ux * s, uy * s]).sort((a, b) => a[1] - b[1]);   // du fond vers l'avant
+  g.moveTo(stakes[0][0], stakes[0][1] - 10).lineTo(stakes[3][0], stakes[3][1] - 10)
+    .stroke({ width: 3, color: '#5b3a1e' });
+  stakes.forEach(([x, y], i) => {
+    g.poly([x - 3, y, x + 3, y, x + 3, y - 18, x, y - 23, x - 3, y - 18]).fill(i % 2 ? '#8a5a2b' : '#a06a35')
+      .stroke({ width: 1, color: '#2b1a0c' });
+  });
+  const [mx, my] = stakes[1];
+  g.rect(mx - 3, my - 14, 6, 3).fill(OWNER_COLORS[owner] ?? '#ffffff');
+  const c = new Container();
+  c.addChild(g);
   return c;
 }

@@ -215,6 +215,15 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   couleur du commandant (`decor.buildingSprite`), bouton « Tour n/6 » dans la liste du château, cercle de portée pendant le
   placement. Vérifié dans le navigateur : deux tours bâties, tirs reçus des deux. Vu aussi : à la vague 2 (nord, joueur seul),
   les 4 casernes du joueur détruites (recrutement coupé) : équilibre à revoir.
+- PALISSADES C3 (17/12/2026) : `BuildingDef.wall` ; Palissade (20 or, 4 s, 600 PV par tronçon de 32 px, 200 par commandant).
+  `World.construct_wall(owner, b, ax, ay, bx, by)` (message `construct` + `x2`, `y2`) découpe le tracé en tronçons jointifs
+  (`WALL_MAX_SEGS` 40, orientation `b_ang`, 10e valeur du message `buildings` en degrés) ; `can_build` n'exige pas d'écart entre
+  palissades. `_update_walls` (refait quand `b_version` change) : tronçons TERMINÉS dans `wall_occ` (OU-é avec la grille
+  d'occupation des soldats dans le mouvement : les monstres au sol les longent) et `PALISADE_COST` dans `self.cost` (carte de
+  flux, cartes sans chemins). Volants et soldats passent. `_building_targets` lit une grille de 32 px (5 x 5 cases).
+  `MAX_BUILDINGS` 1 024. Client : `wallPlan` / `wallPreview` (buildings.js, testés), tracé au glisser (Maj = continuer),
+  tronçons vert / rouge + bulle, pieux dessinés (`palisadeSprite`, decor.js). Vérifié dans le navigateur : tracé, refus
+  partiels annoncés, pieux à l'écran. PAS vu : la horde contre une palissade en vraie partie.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

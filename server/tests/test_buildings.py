@@ -1,5 +1,6 @@
 """Bâtiments et chantiers (étape C1, 17/12/2026) : casernes de départ, placement, or au fil du chantier, recrutement lié
-à la caserne, bâtiments frappés et détruits par la horde, IA qui rebâtit. Tours (étape C2) : tir, butin, limite, IA."""
+à la caserne, bâtiments frappés et détruits par la horde, IA qui rebâtit. Tours (étape C2) : tir, butin, limite, IA.
+Palissades (étape C3) : tracé en tronçons, mur pour les monstres au sol, coût de flux, destruction."""
 import math
 
 import numpy as np
@@ -7,7 +8,7 @@ import pytest
 
 from app import sim
 from app.content import buildings as bld
-from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS, TOWER
+from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS, PALISADE, TOWER
 from app.models import ConstructMsg, client_msg
 
 DT = 1.0 / sim.TICK_RATE
@@ -40,7 +41,7 @@ def _run(w, secs):
 
 def test_content_is_valid():
     assert bld.validate() == []
-    assert [b["id"] for b in bld.info()] == ["barracks", "tower"]
+    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade"]
 
 
 def test_each_commander_starts_with_a_finished_barracks_per_starting_type(world):
@@ -218,3 +219,79 @@ def test_rich_ai_builds_towers():
     _run(w, 30.0)
     n = [int(((w.b_type == TOWER) & (w.b_owner == o)).sum()) for o in range(sim.OWNERS)]
     assert n == [sim.AI_TOWERS] * sim.OWNERS
+
+
+# ------------------------------------------------------------------------------------------ palissades (étape C3)
+PAL = BUILDINGS[PALISADE]
+
+
+def _wall(w, owner=0, dist=760.0, half=320.0, done=True):
+    """Palissade en travers du secteur, à `dist` px du QG : (tronçons, centre, direction vers l'extérieur)."""
+    cx, cy = _spot(w, owner, dist)
+    ux, uy = (cx - w.bx) / math.hypot(cx - w.bx, cy - w.by), (cy - w.by) / math.hypot(cx - w.bx, cy - w.by)
+    w.gold[owner] = 1e6
+    n = w.construct_wall(owner, PALISADE, cx + uy * half, cy - ux * half, cx - uy * half, cy + ux * half)
+    segs = np.flatnonzero((w.b_type == PALISADE) & (w.b_owner == owner))
+    if done:
+        w.b_prog[segs] = 1.0
+        w.b_hp[segs] = PAL.hp
+        w.b_version += 1
+    return n, segs, (cx, cy), (ux, uy)
+
+
+def test_wall_is_cut_into_touching_segments(world):
+    w = world
+    w.gold[0] = 1e6
+    n, segs, (cx, cy), _ = _wall(w, done=False)
+    assert n == len(segs) == round(640 / (2 * PAL.radius))
+    xs, ys = w.b_x[segs], w.b_y[segs]
+    gaps = np.hypot(np.diff(xs), np.diff(ys))
+    assert np.allclose(gaps, 2 * PAL.radius)                       # jointifs
+    assert np.allclose(w.b_ang[segs], w.b_ang[segs[0]])
+    gold0 = float(w.gold[0])
+    _run(w, PAL.build_time + 0.2)
+    assert (w.b_prog[segs] >= 1.0).all()
+    assert gold0 - w.gold[0] == pytest.approx(PAL.cost * n, rel=0.01)   # payé au fil du chantier
+    assert w.construct_wall(0, PALISADE, 40, w.h - 40, 400, w.h - 40) == 0   # loin du QG : refusé
+
+
+def test_finished_wall_stops_ground_monsters_but_not_fliers(world):
+    w = world
+    n, segs, (cx, cy), (ux, uy) = _wall(w)
+    side = lambda u: (w.x[u] - cx) * ux + (w.y[u] - cy) * uy    # noqa: E731 (> 0 : dehors)
+    orc = w._spawn(1, sim.ORC, cx + ux * 120, cy + uy * 120)
+    w.hp[orc] = 1e9
+    bat = w._spawn(1, sim.BAT, cx + ux * 120, cy + uy * 120)
+    _run(w, 8.0)
+    assert side(orc) > 0                                           # toujours dehors (il longe, cherche une ouverture)
+    assert side(bat) < 0                                           # le volant passe par-dessus
+
+
+def test_a_monster_against_the_wall_hits_it(world):
+    w = world
+    n, segs, (cx, cy), (ux, uy) = _wall(w)
+    mid = segs[len(segs) // 2]
+    orc = w._spawn(1, sim.ORC, w.b_x[mid] + ux * 20, w.b_y[mid] + uy * 20)
+    mons = np.array([orc])
+    assert w._building_targets(mons, np.array([True]))[0] == mid
+    hp0 = float(w.b_hp[mid])
+    w._hit_buildings(np.array([mid]), mons, 1.0)
+    assert w.b_hp[mid] < hp0
+
+
+def test_wall_raises_the_flow_cost_and_stops_blocking_once_destroyed(world):
+    w = world
+    n, segs, (cx, cy), (ux, uy) = _wall(w)
+    w._update_walls()
+    assert w.cost[int(cx // sim.CELL), int(cy // sim.CELL)] == sim.PALISADE_COST
+    assert w.wall_occ.any()
+    w.b_hp[segs] = 0.0
+    w._hit_buildings(np.full(0, -1, dtype=np.int64), np.zeros(0, dtype=np.int64), DT)
+    assert not (w.b_type == PALISADE).any()
+    w._update_walls()
+    assert not w.wall_occ.any() and (w.cost == w.base_cost).all()
+
+
+def test_construct_message_accepts_a_wall():
+    m = client_msg.validate_python({"t": "construct", "b": PALISADE, "x": 10, "y": 20, "x2": 300, "y2": 40})
+    assert isinstance(m, ConstructMsg) and m.x2 == 300 and m.y2 == 40

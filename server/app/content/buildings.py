@@ -11,7 +11,10 @@ Types (le numéro = la position dans BUILDINGS : il circule dans les messages, n
   recrues sortent de sa porte. Chaque commandant commence avec une caserne terminée par type de son armée de départ.
 - TOUR (étape C2) : tire seule sur le monstre le plus proche à portée (volants compris), toutes les `period` s ;
   au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
-(Palissades et atelier : étapes C3 et C4.)
+- PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
+  les monstres AU SOL (les volants passent), qui la longent ou la frappent ; la carte de flux la rend chère (la horde
+  cherche une ouverture). Les soldats la traversent (pas encore de portes).
+(Atelier : étape C4.)
 """
 from __future__ import annotations
 
@@ -21,7 +24,8 @@ BUILD_R = 900.0          # px : rayon de construction autour du centre du QG
 BUILD_NEAR = 350.0       # px : ... ou autour d'un de ses bâtiments terminés (on étend la base de proche en proche)
 BUILD_GAP = 10.0         # px : écart minimal entre deux bâtiments (bord à bord)
 BUILD_HP_START = 0.1     # part des PV d'un chantier qui vient d'être posé (le reste vient avec l'avancement)
-MAX_BUILDINGS = 96       # places de bâtiments (tous commandants)
+MAX_BUILDINGS = 1024     # places de bâtiments (tous commandants ; une palissade = un bâtiment par tronçon)
+WALL_MAX_SEGS = 40       # tronçons au plus par tracé de palissade
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,7 @@ class BuildingDef:
     reach: float = 0.0       # px : portée de tir depuis le centre (0 = ne tire pas)
     damage: float = 0.0      # dégâts d'un tir
     period: float = 0.0      # s entre deux tirs
+    wall: bool = False       # palissade : arrête les monstres au sol, se pose en tronçons jointifs
 
 
 BUILDINGS: tuple[BuildingDef, ...] = (
@@ -47,17 +52,22 @@ BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("tower", "Tour", 300.0, 25.0, 1500.0, 24.0,
                 "Tire seule sur le monstre le plus proche (volants compris), plus loin que les archers.",
                 limit=6, reach=320.0, damage=66.0, period=1.2),
+    # Premier jet (17/12) : 20 or et 4 s par tronçon de 32 px ; 600 PV (un orc ~44 dps la perce en ~14 s seul)
+    BuildingDef("palisade", "Palissade", 20.0, 4.0, 600.0, 16.0,
+                "Pieux jointifs tracés au glisser : arrêtent les monstres au sol, qui cherchent à les contourner.",
+                limit=200, wall=True),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
 TOWER = BUILDING_INDEX["tower"]
+PALISADE = BUILDING_INDEX["palisade"]
 
 
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
              "desc": b.desc, "per_kind": b.per_kind, "limit": b.limit, "reach": b.reach,
-             "dps": round(b.damage / b.period, 1) if b.period else 0} for b in BUILDINGS]
+             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall} for b in BUILDINGS]
 
 
 def validate() -> list[str]:

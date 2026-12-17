@@ -166,5 +166,13 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   perdre ses casernes coupe tout recrutement : à équilibrer (PV des casernes, monstres qui les visent moins).
 - **C3 Murs / palissades** : tracé au glisser comme une ligne de régiment, segments ; grille `blocked` + carte de flux
   recalculée (cartes sans chemins) ; sur une carte à chemins, interdits sur le couloir, mais l'aggro doit les contourner.
+  **FAIT (17/12)** : Palissade = 20 or et 4 s par TRONÇON de 32 px (un bâtiment chacun, 600 PV, 200 par commandant),
+  tracé de 40 tronçons au plus (`World.construct_wall`, message `construct` avec `x2`, `y2` ; les tronçons refusés sont
+  sautés et le joueur est prévenu). Terminée, elle entre dans la grille d'occupation des monstres au sol (`wall_occ`, même
+  mur qu'une ligne de soldats : ils la longent) et rend ses cases chères dans la carte de flux (`PALISADE_COST` 40 : la
+  horde cherche une ouverture, sinon force le passage) ; les volants passent ; les SOLDATS la traversent (pas de portes).
+  `MAX_BUILDINGS` 96 -> 1 024 ; bâtiments frappés lus dans une grille de 32 px (`_building_targets`, 5 x 5 cases autour du
+  monstre) au lieu d'une boucle par bâtiment. Coût mesuré : < 0,05 ms par pas avec 82 tronçons et 2 000 monstres.
+  Pas fait : portes, IA qui bâtit des palissades, sprite tiré d'un pack (pieux dessinés en aplats).
 - **C4 Atelier et recherches** : `content/research.py` (ex. armures +10 % PV d'un type, forge +10 % dégâts, débloquer un
   5e type…), effets par le résolveur de multiplicateurs (`u_atk`, `u_taken`).

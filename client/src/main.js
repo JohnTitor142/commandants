@@ -32,7 +32,7 @@ import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloo
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, loadDecor } from './decor.js';
-import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem } from './buildings.js';
+import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
@@ -190,7 +190,7 @@ let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (mess
 let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
-let placing = null;       // bâtiment en cours de placement : { type, kind } (fantôme qui suit la souris)
+let placing = null;       // bâtiment en cours de placement : { type, kind, from? } (fantôme ; palissade : from = début du tracé)
 const bldSprites = new Map();   // place du bâtiment -> { c: Container, key } (sprites dans la couche du décor)
 let placeGhost = null;    // fantôme du placement (sprite de caserne translucide)
 let game = null;          // état de la partie (message « game ») : phase, vague, PV du QG, bilan
@@ -209,11 +209,11 @@ function drawMap(h) {
 function syncBuildings() {
   const seen = new Set();
   for (const b of buildings) {
-    const key = `${b.type}:${b.owner}:${b.kind}`;
+    const key = `${b.type}:${b.owner}:${b.kind}:${b.ang}`;
     let e = bldSprites.get(b.id);
     if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
     if (!e) {
-      e = { c: buildingSprite(decorTex, b.type, b.owner, b.kind), key };
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.kind, b.ang), key };
       decor.addChild(e.c);
       bldSprites.set(b.id, e);
     }
@@ -362,6 +362,10 @@ let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
 let order = null;         // { ax, ay, bx, by } en coordonnées monde
 app.canvas.addEventListener('pointerdown', (e) => {
   if (placing && e.button !== 1) {                 // placement d'un bâtiment : clic gauche = poser, clic droit = annuler
+    if (e.button === 0 && info.buildings[placing.type]?.wall) {   // palissade : on trace en glissant, posée au relâcher
+      placing.from = toWorld(e.clientX, e.clientY);
+      return;
+    }
     if (e.button === 0) {
       const [x, y] = toWorld(e.clientX, e.clientY);
       net.send({ t: 'construct', b: placing.type, x: Math.round(x), y: Math.round(y), kind: placing.kind });
@@ -392,6 +396,15 @@ window.addEventListener('pointermove', (e) => {
   if (order) [order.bx, order.by] = toWorld(e.clientX, e.clientY);
 });
 window.addEventListener('pointerup', (e) => {
+  if (e.button === 0 && placing?.from) {           // fin du tracé d'une palissade
+    const [ax, ay] = placing.from;
+    const [bx, by] = toWorld(e.clientX, e.clientY);
+    net.send({ t: 'construct', b: placing.type, x: Math.round(ax), y: Math.round(ay), x2: Math.round(bx), y2: Math.round(by) });
+    const again = e.shiftKey ? { type: placing.type, kind: -1 } : null;   // Maj : on continue à tracer
+    stopPlacing();
+    if (again) startPlacing(again.type, again.kind);
+    return;
+  }
   if (e.button === 1) pan = null;
   if (e.button === 0 && box) {
     finishSelection(box);
@@ -659,7 +672,8 @@ const net = connect({
     else if (msg.t === 'buildings') {
       const next = parseBuildings(msg.b);
       if (game && game.phase !== 'lobby') {
-        for (const { ev, x, y, owner } of buildingEvents(buildings, next)) {
+        for (const { ev, x, y, owner, type } of buildingEvents(buildings, next)) {
+          if (info.buildings?.[type]?.wall) continue;            // (pas d'effet par tronçon de palissade)
           eventFx(ev === 'built' ? 'mineUp' : 'mineDown', x, y, { loud: owner === me ? 1.4 : 0.8 });
         }
       }
@@ -1034,7 +1048,7 @@ function renderBuildList() {
   el.innerHTML = '<span class="small">Construire (or prélevé au fil du chantier) :</span>'
     + kinds.map((k) => `<button data-kind="${k}" data-b="0" title="${escape(def.desc)} (${def.time} s)">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
     + others.map(({ d, i, n }) => `<button data-b="${i}" ${d.limit && n >= d.limit ? 'disabled' : ''} title="${escape(d.desc)} (${d.time} s`
-      + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}</button>`).join('');
+      + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}${d.wall ? ' / tronçon' : ''}</button>`).join('');
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
     () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
 }
@@ -1529,8 +1543,9 @@ function drawBuildings(lw) {
     if (b.owner === me && b.done) marks.circle(b.x, b.y, info.build_near).stroke({ width: lw, color: '#e8d27a', alpha: 0.25 });
   }
   const [x, y] = toWorld(mouse.x, mouse.y);
-  const why = placeProblem(info, buildings, me, placing.type, x, y, placing.kind);
   const def = info.buildings[placing.type];
+  if (def.wall) { drawWallPreview(def, x, y, lw); return; }
+  const why = placeProblem(info, buildings, me, placing.type, x, y, placing.kind);
   const r = def.r;
   if (def.reach) marks.circle(x, y, def.reach).stroke({ width: lw * 1.5, color: '#ffffff', alpha: 0.45 });
   marks.circle(x, y, r + 6).fill({ color: why ? '#ef4444' : '#4ade80', alpha: 0.3 })
@@ -1552,6 +1567,27 @@ function drawBuildings(lw) {
     tip.style.left = `${mouse.x + 16}px`;
     tip.style.top = `${mouse.y + 16}px`;
   }
+}
+
+// Palissade : avant le clic, un tronçon sous la souris ; pendant le glisser, tous les tronçons du tracé (vert = posé,
+// rouge = refusé, avec la première raison dans la bulle)
+function drawWallPreview(def, x, y, lw) {
+  const [ax, ay] = placing.from ?? [x, y];
+  const segs = wallPreview(info, buildings, me, placing.type, ax, ay, x, y);
+  for (const p of segs) {
+    marks.circle(p.x, p.y, def.r).fill({ color: p.why ? '#ef4444' : '#4ade80', alpha: 0.35 })
+      .stroke({ width: lw * 1.5, color: p.why ? '#ef4444' : '#4ade80' });
+  }
+  const ok = segs.filter((p) => !p.why).length;
+  const bad = segs.find((p) => p.why);
+  const tip = document.getElementById('place-tip');
+  if (!tip) return;
+  tip.hidden = false;
+  tip.className = ok ? '' : 'bad';
+  tip.textContent = !placing.from ? `${def.name} : cliquez et glissez pour tracer · ${def.cost} or le tronçon · clic droit : annuler`
+    : `${ok} tronçon(s), ${ok * def.cost} or${bad ? ` · ${segs.length - ok} refusé(s) : ${bad.why}` : ''} · Maj : continuer`;
+  tip.style.left = `${mouse.x + 16}px`;
+  tip.style.top = `${mouse.y + 16}px`;
 }
 
 function resetBattlefield() {
