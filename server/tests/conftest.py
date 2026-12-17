@@ -16,3 +16,4 @@ os.environ.setdefault("MONSTER_SPEED_MULT", "1.0")   # idem pour les vitesses (r
 os.environ.setdefault("TROOP_SPEED_MULT", "1.0")
 os.environ.setdefault("AI_GOLD_MULT", "1.0")
 os.environ.setdefault("AI_HP_MULT", "1.0")
+os.environ.setdefault("BASE_INCOME", "0")        # revenu de base (17/12) : les tests comptent l'or au plus près

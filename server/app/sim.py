@@ -186,6 +186,10 @@ AI_GOLD_MULT = float(os.environ.get("AI_GOLD_MULT", 1.0))
 # toucher à la difficulté des humains ni des monstres. Variable AI_HP_MULT (1 = aucun bonus).
 AI_HP_MULT = float(os.environ.get("AI_HP_MULT", 1.0))
 START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
+# Revenu de base (17/12/2026) : or par seconde versé à chaque commandant pendant la partie (pause et vagues), en plus
+# des monstres tués et des mines. Sans lui, un flanc peu attaqué gagnait ~1 or/s et ne pouvait plus racheter ses
+# régiments perdus (tools.diag). Variable BASE_INCOME (0 dans les tests de mécanique).
+BASE_INCOME = float(os.environ.get("BASE_INCOME", 2.0))
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
 BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
@@ -212,6 +216,9 @@ SPECIAL_FIRST = {SHAMAN: 3, SPITTER: 2, TROLL: 6}      # première vague où ces
 FLIER_FIRST = 6                 # première vague avec des volants (17/12 : avant, dès la 1re et des vagues de volants)
 FLIER_SHARE = (0.02, 0.04)      # part des volants dans une vague : 2 % à la vague FLIER_FIRST, 4 % à la vague 20
 BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
+WAVE_FOCUS = 0.65              # part des bouffées d'une vague qui sortent de son arrivée PRINCIPALE (17/12/2026) :
+                               # chaque vague attaque surtout un côté, jamais le même deux fois de suite, annoncé
+                               # pendant la pause qui la précède (game.focus) : les joueurs déplacent leurs troupes
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie (sans salon seulement : au salon, les
                                # joueurs choisissent : « Rejouer » ou « Retour au salon »)
@@ -698,6 +705,9 @@ class World:
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
         self.wave_weights = MONSTER_WEIGHTS
         self.wave_queue: list[int] = []   # monstres spéciaux de la vague (boss en tête) pas encore lâchés
+        self.focus = -1                   # arrivée principale de la vague en cours (-1 = aucune : horde sans fin)
+        self.next_focus = -1              # … et celle de la prochaine vague, annoncée pendant la pause
+        self.focus_rng = np.random.default_rng(self.s.seed + 7919)   # tirages à part : le reste ne change pas
         self.base_hp = BASE_HP
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
@@ -879,6 +889,7 @@ class World:
         # régiment à 0 vivant (ni emprise ni drapeau)
         sold = np.flatnonzero(self.alive & (self.team == 0))
         self.reg_alive = np.bincount(self.reg[sold], minlength=n_reg).astype(np.int64)
+        self._pick_focus()                                     # côté attaqué en priorité par la vague 1
 
     # ------------------------------------------------------------------ outils
     def _set_home(self, regs) -> None:
@@ -1500,6 +1511,8 @@ class World:
         # Par paquets : une « bouffée » de la horde sort d'un des points d'arrivée de la carte (classique : les trois
         # couloirs du bord droit)
         si = int(self.rng.integers(0, len(self.map.spawns)))
+        if self.focus >= 0 and self.focus_rng.random() < WAVE_FOCUS:   # la vague attaque surtout un côté
+            si = self.focus
         sx, sy, sdx, sdy = self.map.spawns[si]
         starts = self.spawn_paths[si]
         if starts:   # chacun prend un des chemins qui partent de cette arrivée, à son propre écart latéral
@@ -1943,7 +1956,11 @@ class World:
                 np.add.at(self.depot, (self.reg_owner[self.reg[s_in]], self.kind[s_in]), 1)
                 self.alive[s_in] = False
 
-        # --- 7. Revenu des mines (or par seconde, au propriétaire)
+        # --- 7. Revenu de base (tous les commandants) et des mines (or par seconde, au propriétaire)
+        if BASE_INCOME and self.phase in (PHASE_PAUSE, PHASE_WAVE):
+            inc = BASE_INCOME * dt * self._gold_mult()
+            self.gold += inc
+            self.gold_earned += inc
         built = self.mine_owner >= 0
         if built.any():
             own = self.mine_owner[built]
@@ -2143,6 +2160,7 @@ class World:
                 _, self.wave_left, self.wave_weights = wave_plan(self.wave, self.s.difficulty)
                 self.wave_queue = wave_special(self.wave, self.s.difficulty) if self.s.waves else []
                 self.phase, self.wave_tail = PHASE_WAVE, 0.0
+                self.focus = self.next_focus
             return
         if self.wave_left == 0:
             self.wave_tail += dt
@@ -2162,7 +2180,33 @@ class World:
                 self._finish(won=True)
             else:
                 self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE
+                self._pick_focus()
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
+
+    def _pick_focus(self) -> None:
+        """Arrivée principale de la PROCHAINE vague : au hasard, jamais la même que la vague qui vient de passer (s'il
+        y a plusieurs arrivées). Seulement en partie à vagues."""
+        n = len(self.map.spawns)
+        if not self.s.waves or n == 0:
+            self.next_focus = -1
+            return
+        if n == 1:
+            self.next_focus = 0
+            return
+        prev = self.focus if self.focus >= 0 else self.next_focus
+        pick = int(self.focus_rng.integers(0, n - 1 if prev >= 0 else n))
+        self.next_focus = pick + (prev >= 0 and pick >= prev)
+
+    def focus_state(self) -> dict | None:
+        """Côté attaqué en priorité (vague en cours, ou prochaine vague pendant la pause) : arrivée, position et
+        direction vue du QG (« nord-ouest »…). None hors vagues."""
+        i = self.focus if self.phase == PHASE_WAVE else self.next_focus if self.phase == PHASE_PAUSE else -1
+        if i < 0:
+            return None
+        sx, sy = self.map.spawns[i][:2]
+        a = math.atan2(sy - self.by, sx - self.bx)              # y vers le bas : +pi/2 = sud
+        names = ("l'est", "le sud-est", "le sud", "le sud-ouest", "l'ouest", "le nord-ouest", "le nord", "le nord-est")
+        return {"spawn": i, "x": sx, "y": sy, "dir": names[round(a / (math.pi / 4)) % 8]}
 
     def _finish(self, won: bool) -> None:
         """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
@@ -2219,7 +2263,7 @@ class World:
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
-                "bosses": self.bosses_state()}
+                "bosses": self.bosses_state(), "focus": self.focus_state()}
 
     def bosses_state(self) -> list:
         """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""

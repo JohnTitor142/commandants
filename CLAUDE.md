@@ -155,6 +155,15 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   dès qu'on est assis (`applyPendingMap` dans main.js). Vérifié dans le navigateur (local, sans compte : message de
   connexion ; `?map=carrefour` choisi au salon). Diag IA graine 1 : classique vague 6 -> 11 ; Grand carrefour : vague 4
   (percée d'orcs, plus aucune chauve-souris).
+- ÉCONOMIE ET CÔTÉS (17/12, nuit) : diag = les flancs ne rachetaient pas faute d'or (pas un bug de décision : ~60 or/min,
+  et l'IA ne bâtit une mine que si rien n'est vacant, et jamais au-delà de 900 px). REVENU DE BASE `BASE_INCOME` 2 or/s
+  à chaque commandant pendant pause et vagues (x `ai_gold` pour une IA ; 0 dans les tests, conftest). CÔTÉ PRINCIPAL :
+  chaque vague tire une arrivée (`next_focus`, jamais la même deux fois de suite, `focus_rng` à part pour ne rien
+  changer aux autres tirages) d'où sortent `WAVE_FOCUS` 65 % des bouffées ; `game.focus` = {spawn, x, y, dir} annoncé
+  pendant la pause (bandeau « surtout par le nord-ouest », barre du haut, anneau rouge sur la mini-carte). Tests
+  `tests/test_focus.py`. Carte de l'utilisateur `grand-classic` réduite de moitié (8 000 x 8 000, secteurs face au nord).
+  Diag IA graine 1 sur grand-classic : défaite vague 6 -> vague 10 atteinte à 40 min (QG 37 PV), or gagné des flancs
+  ~2 000 -> 14 000 à 19 000. PAS vu dans le navigateur : l'annonce et l'anneau de la mini-carte.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

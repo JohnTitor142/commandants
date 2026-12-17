@@ -15,6 +15,7 @@ export class Minimap {
     this.bg = null;
     this.info = null;
     this.last = 0;
+    this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
 
   /** Nouvelle carte (message hello) : fond dessiné une fois. */
@@ -136,6 +137,14 @@ export class Minimap {
       ctx.lineTo(x * k - 4, y * k);
       ctx.fill();
     });
+    // Côté attaqué en priorité par la vague (ou la prochaine, pendant la pause)
+    if (this.focus) {
+      ctx.strokeStyle = `rgba(255, 70, 50, ${0.55 + 0.45 * Math.sin(now / 160)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.focus[0] * k, this.focus[1] * k, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     // Cadre de la vue
     const [x0, y0, x1, y1] = view;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';

@@ -1066,6 +1066,7 @@ function startBuffFx(g) {
 function updateGame() {
   if (!game) return;
   const g = game;
+  minimap.focus = g.focus && (g.phase === 'wave' || g.phase === 'pause') ? [g.focus.x, g.focus.y] : null;
   gameSounds(g);
   startBuffFx(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
@@ -1075,7 +1076,7 @@ function updateGame() {
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
   const what = g.phase === 'lobby' ? '<b>Salon</b> · la partie n\'a pas commencé'
-    : g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres`
+    : g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres${g.focus ? `, surtout par ${g.focus.dir}` : ''}`
     : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
       : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
@@ -1089,7 +1090,7 @@ function updateGame() {
   } else if (g.phase === 'pause') {
     const [name, count] = g.next;
     html = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
-      ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;
+      ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.focus ? `, surtout par <b>${g.focus.dir}</b>` : ''}${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;
   } else if (g.phase === 'won' || g.phase === 'lost') {
     html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
       ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
