@@ -546,6 +546,16 @@ window.addEventListener('blur', () => pressed.clear());
 
 // --- Réseau et mesures
 const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now() };
+// Carte demandée par l'éditeur (lien « Jouer sur cette carte » : /?map=<id>) : choisie au salon dès qu'on y est assis,
+// une seule fois ; si une partie est en cours, elle attend le prochain salon.
+let pendingMap = new URLSearchParams(location.search).get('map');
+function applyPendingMap() {
+  if (!pendingMap || me === null || game?.phase !== 'lobby' || !info?.maps) return;
+  const cur = game.map ?? info.map?.id;
+  if (pendingMap !== cur && info.maps.some((m) => m.id === pendingMap)) net.send({ t: 'map', map: pendingMap });
+  pendingMap = null;
+  history.replaceState(null, '', location.pathname);
+}
 const net = connect({
   onHello: setup,
   onMessage(msg) {
@@ -559,6 +569,7 @@ const net = connect({
       buildEco();
       if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
+      applyPendingMap();
     }
     else if (msg.t === 'me') {
       mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
@@ -609,6 +620,7 @@ const net = connect({
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
       if (game && msg.games === game.games) gameEvents(game, msg);
       game = msg; updateGame();
+      applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
     else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour

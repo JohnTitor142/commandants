@@ -51,7 +51,7 @@ def test_wave_special_plan():
     assert wave_special(3).count(SHAMAN) == 1 and SPITTER in wave_special(3) and TROLL not in wave_special(3)
     assert wave_special(5)[0] == MOTHER                               # le boss sort en premier
     assert wave_special(10)[0] == WARLORD and wave_special(20).count(WARLORD) == 2
-    assert wave_special(9) == []                                      # volants : pas de spéciaux (ni boss)
+    assert SHAMAN in wave_special(9) and TROLL in wave_special(9)    # plus de vague de volants sans spéciaux
     assert wave_special(8).count(TROLL) == 2
     assert wave_special(8, 2.0).count(TROLL) == 4                     # la difficulté multiplie
 

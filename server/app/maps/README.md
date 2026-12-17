@@ -2,7 +2,8 @@
 
 Une carte = **un fichier JSON** dans ce dossier. Le nom du fichier (sans `.json`, en minuscules, chiffres, `-` ou `_`)
 est son identifiant. Toute carte valide apparaît d'elle-même dans le **salon** (boutons « Carte : … ») ; au serveur,
-la variable d'environnement `MAP` choisit celle du démarrage (défaut : `classique`).
+la variable d'environnement `MAP` choisit celle du démarrage (défaut : `grand-carrefour`). `classique.json` ne sert plus
+qu'aux tests (ses coordonnées sont les constantes de sim.py) : jamais proposée au salon ni dans l'éditeur.
 
 ## Le plus simple : l'éditeur
 Guide pas à pas : [docs/GUIDE_CARTES.md](../../../docs/GUIDE_CARTES.md).
@@ -11,9 +12,10 @@ Page **/editor.html** du jeu (lien « Créer une carte… » dans le salon). On 
 gisements et les arrivées de la horde à la souris ; le serveur vérifie la carte en direct (erreurs en rouge,
 avertissements en orange : place d'un commandant dans un obstacle, arrivée sans chemin jusqu'au QG) et affiche où se
 tient chaque commandant (ligne de départ, casernes, héros).
-- **Serveur local** (`start-windows.bat`, ou `MAP_EDITOR_SAVE=1`) : bouton « Enregistrer sur le serveur » ; la carte
-  est écrite ici et apparaît aussitôt dans le salon.
-- **En ligne** : « Télécharger le JSON », puis mettre le fichier dans ce dossier et le pousser (git) pour le déployer.
+- « Enregistrer » puis « ▶ Jouer sur cette carte » : la carte est jouable tout de suite (le jeu la choisit au salon).
+  En ligne, il faut un compte (connexion dans l'éditeur) : la carte est gardée dans le dossier de données du serveur.
+  Serveur local (`start-windows.bat`, ou `MAP_EDITOR_SAVE=1`) : elle est écrite ici.
+- Pour la livrer avec le jeu : « Télécharger le JSON », mettre le fichier dans ce dossier et le pousser (git).
 
 ## Le terrain
 - Taille : champ `size` (défaut **4 800 x 3 200 px**), multiples de 160, de 2 400 x 1 600 à 16 000 x 16 000.
@@ -56,7 +58,7 @@ tient chaque commandant (ligne de départ, casernes, héros).
   - `fan` : 0 = tous les régiments regardent vers `facing`, 1 = chacun regarde droit devant lui.
 
 ## Méthode
-1. Copier `carrefour.json` (ou `classique.json`) sous un nouveau nom, changer `name` et `desc`.
+1. Copier `grand-carrefour.json` (ou `carrefour.json`) sous un nouveau nom, changer `name` et `desc`.
 2. Placer le QG, puis les arrivées de la horde face aux secteurs, puis les obstacles et les gisements.
 3. Vérifier : `cd server` puis `.venv\Scripts\python.exe -m pytest tests/test_maps.py` (chaque carte est validée :
    un message en français dit ce qui ne va pas) ; puis une partie IA complète :

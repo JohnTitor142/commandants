@@ -29,7 +29,9 @@ SIZE_STEP = 160                   # largeur et hauteur : multiples de 160 px (le
 MIN_W, MIN_H, MAX_SIZE = 2400, 1600, 16000
 OWNERS = 4
 MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
-DEFAULT_MAP = "classique"
+DEFAULT_MAP = "grand-carrefour"   # carte de départ du serveur (variable MAP) et première du salon (17/12/2026)
+TEST_MAP = "classique"            # l'ancienne carte de base : gardée pour les tests (géométrie des constantes de
+                                  # sim.py), jamais proposée au salon ni dans l'éditeur, jamais remplaçable
 PATH_SNAP = 800.0                 # px : un chemin « part » d'une arrivée si son 1er point est à moins de cela
 PATH_W_MIN, PATH_W_MAX, PATH_W_DEF = 40, 1600, 240     # px : largeur du couloir d'un chemin
 MAX_PATHS, MAX_PATH_POINTS = 32, 64
@@ -284,12 +286,13 @@ def path_for(map_id: str) -> Path:
 
 
 def hidden() -> set[str]:
-    """Cartes cachées du salon (variable HIDDEN_MAPS, séparées par des virgules) : elles restent chargeables."""
-    return {i.strip() for i in os.environ.get("HIDDEN_MAPS", "").split(",") if i.strip()}
+    """Cartes cachées du salon : la carte des tests, plus la variable HIDDEN_MAPS (séparées par des virgules). Elles
+    restent chargeables."""
+    return {TEST_MAP} | {i.strip() for i in os.environ.get("HIDDEN_MAPS", "").split(",") if i.strip()}
 
 
 def available() -> list[str]:
-    """Identifiants des cartes jouables : dépôt puis envoyées (classique d'abord, sauf si cachée)."""
+    """Identifiants des cartes jouables : dépôt puis envoyées (la carte par défaut d'abord, sauf si cachée)."""
     ids = {p.stem for p in MAPS_DIR.glob("*.json")} | {p.stem for p in user_dir().glob("*.json")}
     return sorted(ids - hidden(), key=lambda i: (i != DEFAULT_MAP, i))
 
@@ -334,14 +337,15 @@ def delete_user_map(map_id: str, account: int) -> None:
 
 
 def catalog() -> list[dict]:
-    """Cartes jouables (id, nom, description) pour le salon ; une carte invalide est ignorée (voir les tests)."""
+    """Cartes jouables (id, nom, description, taille, `builtin` = carte du dépôt) pour le salon et l'éditeur ; une carte
+    invalide est ignorée (voir les tests)."""
     out = []
     for i in available():
         try:
-            out.append(load(i).info())
+            out.append({**load(i).info(), "builtin": (MAPS_DIR / f"{i}.json").is_file()})
         except ValueError:
             continue
     return out
 
 
-CLASSIC = load(DEFAULT_MAP)
+CLASSIC = load(TEST_MAP)

@@ -27,10 +27,13 @@ from app.sim import (
 
 
 def test_every_map_file_is_valid():
-    assert available()[0] == "classique" and "carrefour" in available()
+    # 17/12 : Grand carrefour = carte par défaut ; la classique ne sert plus qu'aux tests (jamais proposée)
+    assert available()[0] == "grand-carrefour" and "carrefour" in available() and "classique" not in available()
     for m in available():
         assert validate(load(m)) == [], m
     assert [c["id"] for c in catalog()] == available()
+    assert all(c["builtin"] for c in catalog())                    # cartes du dépôt (pas envoyées)
+    assert load("classique").id == "classique"                    # toujours chargeable (tests, MAP=classique)
 
 
 def test_the_classic_map_keeps_its_historic_values():
@@ -108,7 +111,7 @@ def test_a_seated_player_switches_map_in_the_lobby():
     assert w.map.id == "carrefour" and w.bx == 2400 and w.phase == PHASE_LOBBY
     assert w.humans == {o: "Alice"} and w.faction[o] == "nains"
     assert w.static_info()["map"]["id"] == "carrefour" and w.game_state()["map"] == "carrefour"
-    assert {m["id"] for m in w.static_info()["maps"]} >= {"classique", "carrefour"}
+    assert {m["id"] for m in w.static_info()["maps"]} >= {"grand-carrefour", "carrefour"}
     w.restart()
     assert w.map.id == "carrefour"                                # la partie suivante reste sur cette carte
     w.phase = PHASE_PAUSE
@@ -143,7 +146,7 @@ def test_editor_api_checks_lists_and_saves_only_when_allowed(tmp_path, monkeypat
     from app.content import maps
     good = json.loads(path_for("carrefour").read_text(encoding="utf-8"))
     with TestClient(main.app) as client:
-        assert {m["id"] for m in client.get("/api/maps").json()["maps"]} >= {"classique", "carrefour"}
+        assert {m["id"] for m in client.get("/api/maps").json()["maps"]} >= {"grand-carrefour", "carrefour"}
         assert client.get("/api/maps/carrefour").json()["base"] == [2400, 1600]
         assert client.get("/api/maps/inconnue").status_code == 404
         assert client.get("/api/maps/A..B").status_code == 400
@@ -207,7 +210,8 @@ def test_a_logged_in_player_uploads_a_map_without_redeploy(tmp_path, monkeypatch
         assert client.put("/api/maps/carrefour", json=good, headers=alice).status_code == 400   # carte du jeu
         assert client.put("/api/maps/ma-carte", json=good, headers=alice).json()["ok"]
         assert (tmp_path / "maps" / "ma-carte.json").is_file()
-        assert "ma-carte" in {m["id"] for m in client.get("/api/maps").json()["maps"]}
+        mine = {m["id"]: m for m in client.get("/api/maps").json()["maps"]}["ma-carte"]
+        assert not mine["builtin"]                                               # carte envoyée
         assert client.get("/api/maps/ma-carte").json()["base"] == good["base"]
         assert load("ma-carte").id == "ma-carte"                                # jouable par le salon
         assert client.put("/api/maps/ma-carte", json=good, headers=bob).status_code == 400      # pas la sienne
@@ -219,6 +223,6 @@ def test_a_logged_in_player_uploads_a_map_without_redeploy(tmp_path, monkeypatch
 
 def test_hidden_maps_leave_the_lobby_but_stay_loadable(monkeypatch):
     from app.content.maps import catalog
-    monkeypatch.setenv("HIDDEN_MAPS", "classique")
-    assert "classique" not in {m["id"] for m in catalog()}
-    assert load("classique").id == "classique"
+    monkeypatch.setenv("HIDDEN_MAPS", "carrefour")
+    assert "carrefour" not in {m["id"] for m in catalog()}
+    assert load("carrefour").id == "carrefour"

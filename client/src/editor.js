@@ -1,6 +1,9 @@
 // Éditeur de cartes (editor.html) : on dessine la carte à la souris, le serveur la vérifie en direct
-// (POST /api/maps/check : erreurs, avertissements et places des commandants), puis on télécharge le fichier JSON
-// (à mettre dans server/app/maps/) ou, sur un serveur local lancé avec MAP_EDITOR_SAVE=1, on l'enregistre directement.
+// (POST /api/maps/check : erreurs, avertissements et places des commandants), puis « Enregistrer » : en ligne, la
+// carte est gardée sur le serveur au nom du compte connecté (connexion dans l'éditeur même), jouable tout de suite ;
+// sur un serveur local lancé avec MAP_EDITOR_SAVE=1, elle est écrite dans server/app/maps/. Le lien « Jouer sur cette
+// carte » ouvre le jeu avec ?map=<id> : au salon, le jeu la choisit tout seul (main.js, pendingMap).
+import { authToken, mountAccount } from './account.js';
 import { OWNER_COLORS } from './atlas.js';
 import {
   BASE_R, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts, placeItem,
@@ -32,6 +35,7 @@ let check = { ok: true, errors: [], warnings: [], places: [] };
 let checkSeq = 0;
 let canSave = false;
 let localSave = false;
+let catalogMaps = [];                  // cartes du serveur (id, nom, builtin = carte du jeu, non remplaçable en ligne)
 let lastGold = 3;
 let lastWidth = PATH_W;                // largeur du dernier chemin réglé (reprise pour le suivant)
 let trace = null;                      // chemin en cours de tracé : liste de points
@@ -561,7 +565,12 @@ $('open').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!id || (undo.length && !confirm('Abandonner la carte en cours ?'))) return;
   const r = await fetch(`/api/maps/${id}`);
-  if (r.ok) setMap(fromJSON(await r.text()), id);
+  if (!r.ok) return;
+  // En ligne, une carte du jeu ne se remplace pas : on part d'une copie, sous un autre nom (modifiable)
+  const builtin = !localSave && catalogMaps.find((m) => m.id === id)?.builtin;
+  setMap(fromJSON(await r.text()), builtin ? `${id.slice(0, 26)}-perso` : id);
+  $('saved').textContent = builtin
+    ? `Carte du jeu : votre version sera enregistrée sous « ${fileId} » (champ Fichier).` : '';
 });
 
 $('load-file').addEventListener('click', () => $('file').click());
@@ -588,17 +597,25 @@ $('download').addEventListener('click', () => {
 
 $('save').addEventListener('click', async () => {
   const id = mapId(fileId);
-  const token = localStorage.getItem('commandants.auth');      // jeton du compte (même origine que le jeu)
+  const token = authToken();                                   // jeton du compte (même origine que le jeu)
+  if (!localSave && !token) {
+    $('saved').textContent = 'Connectez-vous (ou créez un compte) ci-dessous, puis « Enregistrer ».';
+    $('account-box').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const r = await fetch(`/api/maps/${id}`, { method: 'PUT', headers, body: toJSON(map) });
   const data = await r.json().catch(() => ({}));
-  const where = localSave ? `server/app/maps/${id}.json` : `le serveur (carte « ${id} »)`;
-  $('saved').textContent = r.ok
-    ? `Enregistrée sous ${where} : elle est au choix dans le salon, sans redéploiement.`
-    : r.status === 401 ? 'Connectez-vous à votre compte dans le jeu (menu) pour envoyer une carte.'
+  if (r.ok) {
+    const where = localSave ? `server/app/maps/${id}.json` : `le serveur (« ${id} »)`;
+    $('saved').innerHTML = `Enregistrée sur ${escape(where)}. <a href="/?map=${encodeURIComponent(id)}" target="_blank">`
+      + '▶ Jouer sur cette carte</a> (au salon, le jeu la choisit pour vous).';
+    loadCatalog();
+  } else {
+    $('saved').textContent = r.status === 401 ? 'Connexion expirée : reconnectez-vous ci-dessous.'
       : `Échec : ${data.detail ?? r.status}`;
-  if (r.ok) loadCatalog();
+  }
 });
 
 async function loadCatalog() {
@@ -606,7 +623,9 @@ async function loadCatalog() {
     const data = await (await fetch('/api/maps')).json();
     canSave = data.can_save || data.can_upload;
     localSave = data.can_save;
+    catalogMaps = data.maps;
     $('save').hidden = !canSave;
+    $('account-box').hidden = localSave || !canSave;          // serveur local : pas besoin de compte
     $('open').innerHTML = '<option value="">Ouvrir une carte…</option>'
       + data.maps.map((m) => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('');
   } catch {
@@ -620,4 +639,5 @@ syncForm();
 fit();
 changed();
 loadCatalog();
+mountAccount($('account'), { onAuth: () => { $('saved').textContent = ''; } });
 window.__editor = { get map() { return map; }, get check() { return check; } };

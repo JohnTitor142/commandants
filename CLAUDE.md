@@ -134,6 +134,27 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   long des bords ; une ligne mince (1 rang) cède quand un soldat meurt ; le centre (commandants 1 et 2) prend
   l'essentiel de la pression et s'effondre vers 80-90 s au banc ; une mine lointaine tombe en quelques secondes sans escorte (voulu, à équilibrer).
 - **Plan détaillé des étapes suivantes, questions ouvertes et passage de relais : [docs/ROADMAP.md](docs/ROADMAP.md).**
+- **Dernier passage de relais (17/12, effets spéciaux, sons, lisibilité) : [docs/HANDOVER_EFFETS.md](docs/HANDOVER_EFFETS.md).**
+- DIAGNOSTIC ET DUELS (17/12, soir) : `python -m tools.diag` (partie IA, CSV par commandant toutes les 5 s dans
+  `server/data/diag/`, bilan par vague : déroutes par cause, anéantis, fuites par type via `World.leak_kinds`, temps où
+  l'IA voulait racheter mais était bloquée par le plafond / l'or) et `python -m tools.duel` (un régiment contre un paquet
+  de monstres de même valeur en or, sans IA ni héros ; matrice type x monstre, CSV dans `server/data/duel/`). Les deux
+  tournent en priorité basse. Constat : la défaite de l'IA vient des CHAUVES-SOURIS seules (vague de volants) et de la
+  pauvreté des flancs, jamais du plafond ni de la panique (détail : docs/PLAN.md § 2).
+- SUITES DU DIAGNOSTIC (17/12, soir, décidé avec l'utilisateur) :
+  VOLANTS = HARCÈLEMENT de l'arrière, plus la force de frappe : plus de vague de volants, aucun avant la vague 6
+  (`FLIER_FIRST`), puis 2 à 4 % d'une vague (`FLIER_SHARE`), jamais dans une nuée ; chauve-souris 150 PV, 10 dps,
+  8 or, 4 PV de QG (avant 30 / 5 / 2 / 2) ; elles visent le régiment de TIREURS en ligne le plus proche
+  (`World._flier_goals`), à défaut le régiment le plus proche, à défaut le QG. Client : sprite x 1,2.
+  MONSTRES COINCÉS : la poussée de foule d'un monstre due aux SOLDATS est plafonnée à `SOLDIER_REPEL` (0,8) x sa
+  vitesse (celle due aux autres monstres reste entière) : un traînard seul devant un régiment dense n'est plus tenu hors
+  de portée (duels : plus aucun « C », équilibre proche d'avant).
+  CARTES : `maps.DEFAULT_MAP` = `grand-carrefour` ; `maps.TEST_MAP` = `classique`, toujours cachée (`hidden()`),
+  irremplaçable ; `catalog()` donne `builtin`. Éditeur : « Enregistrer » principal, connexion au compte dans l'éditeur,
+  copie `<id>-perso` d'une carte du jeu, lien « ▶ Jouer sur cette carte » = `/?map=<id>` que le jeu applique au salon
+  dès qu'on est assis (`applyPendingMap` dans main.js). Vérifié dans le navigateur (local, sans compte : message de
+  connexion ; `?map=carrefour` choisi au salon). Diag IA graine 1 : classique vague 6 -> 11 ; Grand carrefour : vague 4
+  (percée d'orcs, plus aucune chauve-souris).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -343,7 +364,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   chargé et validé par `content/maps.py` (`MapDef` : QG, obstacles, gisements, arrivées de la horde `spawns`, secteurs
   `facing/arc/ellipse/fan`). Toute la géométrie de sim.py (ligne de départ, casernes, place d'armes, réserves, garde,
   héros, arrivées) passe par `self.map` / `self.bx, self.by` ; les constantes `BASE_X`, `OBSTACLES`, `DEPOSITS` = carte
-  classique (tests). Taille par carte (voir GRANDES CARTES). Cartes : `classique` (défaut, env `MAP`), `carrefour` (QG au centre, horde
+  classique (tests). Taille par carte (voir GRANDES CARTES). Cartes : `grand-carrefour` (défaut depuis le 17/12, env `MAP`), `classique` (TESTS seulement, jamais proposée), `carrefour` (QG au centre, horde
   des 4 côtés : XP des héros équilibrée, niveaux [11, 14, 11, 11] à la vague 10 contre [5, 14, 16, 2] en classique).
   Salon : message `map {map}` -> `World.set_map` (joueur assis, salon seulement) relance la partie sur cette carte et
   renvoie `hello` à tous ; `hello.maps` = catalogue. Banc : `tools.bench --map <nom>`.

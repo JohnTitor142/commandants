@@ -18,7 +18,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
-from .content.maps import DEFAULT_MAP, catalog, delete_user_map, find, parse, path_for, save_user_map
+from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find, parse, path_for, save_user_map
 from .models import (
     AbilityMsg,
     AuthMsg,
@@ -62,7 +62,7 @@ def settings_from_env() -> Settings:
     return Settings(monsters=int(os.environ.get("MONSTERS", 4000)), waves=int(os.environ.get("WAVES", 20)),
                     difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
                     lobby=os.environ.get("LOBBY", "1") != "0",   # LOBBY=0 : pas de salon avant les parties
-                    map=os.environ.get("MAP", "classique"))       # carte de départ (app/maps/<MAP>.json)
+                    map=os.environ.get("MAP", DEFAULT_MAP))       # carte de départ (app/maps/<MAP>.json)
 
 
 world = World(settings_from_env())
@@ -452,8 +452,8 @@ def check_map(data: dict) -> dict:
 def save_map(map_id: str, data: dict, authorization: str | None = Header(default=None)) -> dict:
     """Serveur local (MAP_EDITOR_SAVE=1) : écrit dans app/maps/. Ailleurs : un joueur CONNECTÉ envoie sa carte, gardée
     dans le dossier de données (volume Docker) : jouable tout de suite, sans redéploiement."""
-    if map_id == DEFAULT_MAP:
-        raise HTTPException(400, "la carte classique ne se remplace pas : choisissez un autre nom")
+    if map_id == TEST_MAP:
+        raise HTTPException(400, "la carte classique (celle des tests) ne se remplace pas : choisissez un autre nom")
     try:
         if _can_save():
             path = path_for(map_id)

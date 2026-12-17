@@ -46,10 +46,16 @@
     <div id="status" class="status"></div>
 
     <div class="row">
-      <button id="download" class="primary">Télécharger le JSON</button>
-      <button id="save" hidden>Envoyer / enregistrer sur le serveur</button>
+      <button id="save" class="primary" hidden>Enregistrer</button>
+      <button id="download">Télécharger le JSON</button>
     </div>
     <p id="saved" class="small"></p>
+    <div id="account-box" hidden>
+      <h2>Compte</h2>
+      <p class="small">Il faut un compte pour enregistrer une carte sur le serveur (elle est à vous : vous seul pouvez la
+        remplacer).</p>
+      <div id="account"></div>
+    </div>
     <p class="small"><a href="/" target="_blank">Ouvrir le jeu</a> · format : server/app/maps/README.md</p>
   </aside>
   <main id="stage"><canvas id="view"></canvas><div id="coords" class="small"></div></main>

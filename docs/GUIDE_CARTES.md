@@ -6,11 +6,10 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 
 ## 1. Ouvrir l'éditeur
 - **En local** (conseillé) : lancer `start-windows.bat`, puis ouvrir http://localhost:5174/editor.html. On peut aussi
-  passer par le lien « Créer une carte… » sous le choix de carte du salon. En local, le bouton « Enregistrer sur le
-  serveur » écrit le fichier directement dans `server/app/maps/` (variable `MAP_EDITOR_SAVE=1`, déjà mise par le
-  script).
-- **En ligne** : https://commandants.212.227.181.202.sslip.io/editor.html. Il n'y a pas d'enregistrement direct :
-  on télécharge le fichier JSON (voir l'étape 5).
+  passer par le lien « Créer une carte… » sous le choix de carte du salon. En local, « Enregistrer » écrit le fichier
+  directement dans `server/app/maps/` (variable `MAP_EDITOR_SAVE=1`, déjà mise par le script).
+- **En ligne** : https://commandants.212.227.181.202.sslip.io/editor.html (ou « Créer une carte… » au salon).
+  « Enregistrer » garde la carte sur le serveur, à votre compte (connexion dans l'éditeur même) : voir l'étape 5.
 
 ## 2. Ce que montre l'écran
 - **Le terrain** fait 4 800 x 3 200 px par défaut ; sa taille se règle dans la rubrique « Carte » (Largeur, Hauteur :
@@ -88,10 +87,15 @@ enregistrer ensuite sous un autre nom : la Classique ne peut pas être remplacé
 JSON téléchargé plus tôt.
 
 ## 5. Enregistrer et jouer
-- **En local** : « Enregistrer sur le serveur ». Le fichier est écrit dans `server/app/maps/<nom>.json`. Dans le jeu
-  (http://localhost:5174), la carte est au choix dans le salon : « Carte : … ».
-- **En ligne ou pour la garder** : « Télécharger le JSON », copier le fichier dans `server/app/maps/`, puis le
-  pousser :
+- **« Enregistrer »**, puis le lien **« ▶ Jouer sur cette carte »** : le jeu s'ouvre et, au salon, choisit la carte
+  tout seul. Rien d'autre à faire.
+  - En ligne, il faut un compte (bloc « Compte » de l'éditeur : se connecter ou en créer un). La carte est gardée sur
+    le serveur (volume de données, 40 cartes au plus) ; vous seul pouvez la remplacer en réenregistrant sous le même
+    nom (champ « Fichier »). Une carte du jeu (Grand carrefour…) ne se remplace pas : en l'ouvrant, l'éditeur propose
+    d'enregistrer votre version sous `<nom>-perso`.
+  - En local, le fichier est écrit dans `server/app/maps/<nom>.json` (il fait alors partie du dépôt).
+- **Pour l'ajouter au jeu pour de bon** (carte du dépôt, livrée à chaque déploiement) : « Télécharger le JSON »,
+  copier le fichier dans `server/app/maps/`, puis le pousser :
   ```
   git add server/app/maps/<nom>.json
   git commit -m "Nouvelle carte : <nom>"
@@ -101,7 +105,7 @@ JSON téléchargé plus tôt.
   Quelques minutes plus tard, la carte est dans le salon du jeu en ligne.
 
 ## 6. L'essayer pour de vrai
-- **Jouer** : dans le salon, choisir la carte puis « Prêt ! ». Les sièges libres sont joués par l'IA.
+- **Jouer** : dans le salon, choisir la carte puis « Commencer la partie ». Les sièges libres sont joués par l'IA.
 - **Mesurer** (partie complète jouée par l'IA, sans affichage, en quelques minutes) :
   ```
   cd server

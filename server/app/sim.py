@@ -98,7 +98,7 @@ LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empi
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
-MONSTER_WEIGHTS = np.array([0.40, 0.35, 0.15, 0.10])
+MONSTER_WEIGHTS = np.array([0.42, 0.37, 0.18, 0.03])
 
 # Régiments
 OWNERS = 4
@@ -209,6 +209,8 @@ WAVE_PAUSE = 15.0              # s entre deux vagues
 HEAL_R = 140.0                  # rayon de soin d'un chaman (px)
 HEAL_EVERY = 5                  # le soin est appliqué tous les 5 pas (0,25 s)
 SPECIAL_FIRST = {SHAMAN: 3, SPITTER: 2, TROLL: 6}      # première vague où ces monstres apparaissent
+FLIER_FIRST = 6                 # première vague avec des volants (17/12 : avant, dès la 1re et des vagues de volants)
+FLIER_SHARE = (0.02, 0.04)      # part des volants dans une vague : 2 % à la vague FLIER_FIRST, 4 % à la vague 20
 BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
 WAVE_TIMEOUT = 90.0            # s après le dernier monstre lâché : la pause démarre même s'il reste des traînards
 END_PAUSE = 20.0               # s d'écran de fin avant la nouvelle partie (sans salon seulement : au salon, les
@@ -259,6 +261,7 @@ WALL_COST = 3
 CROWD_PUSH = 60.0              # écartement par densité (soldats)
 CROWD_PUSH_MONSTER = 200.0     # écartement par densité (monstres : plus fort, pour une nappe et non des files)
 CROWD_PUSH_MAX = 120.0         # px/s : plafond de la poussée (un pas reste plus court que l'épaisseur de la ligne)
+SOLDIER_REPEL = 0.8            # les soldats repoussent un monstre au plus à 0,8 x sa vitesse : il finit par arriver
 MAX_UNIT_SPEED = 150.0         # px/s : vitesse totale max (marche + poussée), sous la limite du protocole
 SWAY = 0.45                    # rad : chaque monstre oscille autour du flux (décalage latéral propre)
 # Chemins tracés à la main (cartes avec `paths`, voir content/maps.py) : plus de carte de flux recalculée en partie
@@ -555,26 +558,28 @@ def _barracks(m: MapDef = CLASSIC) -> list[tuple[float, float, int, int]]:
 def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     """Vague n (1..) : (nom, nombre de monstres, proportions rat / gobelin / orc / chauve-souris).
 
-    Les proportions glissent de « rats et gobelins » vers « orcs et volants » au fil des vagues ; toutes les 5 vagues
-    une NUÉE (rats, 1,5 fois plus nombreux) ; les vagues 4, 9, 14, 19 sont des vagues de VOLANTS."""
+    Les proportions glissent de « rats et gobelins » vers les orcs au fil des vagues ; toutes les 5 vagues une NUÉE
+    (rats, 1,5 fois plus nombreux). Les VOLANTS (harcèlement de l'arrière) n'arrivent qu'à partir de FLIER_FIRST, en
+    petit nombre (FLIER_SHARE), jamais dans une nuée."""
     u = min(1.0, (n - 1) / 19)
-    w = np.array([0.45, 0.40, 0.10, 0.05]) * (1 - u) + np.array([0.30, 0.30, 0.25, 0.15]) * u
+    ground = np.array([0.45, 0.40, 0.10]) * (1 - u) + np.array([0.35, 0.35, 0.30]) * u
     count = WAVE_BASE + WAVE_GROWTH * (n - 1)
     name = "Vague"
+    fly = 0.0
+    if n >= FLIER_FIRST:
+        v = min(1.0, (n - FLIER_FIRST) / max(1, WAVES - FLIER_FIRST))
+        fly = FLIER_SHARE[0] + (FLIER_SHARE[1] - FLIER_SHARE[0]) * v
     if n % 5 == 0:
-        name, count, w = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05, 0.0])
-    elif n % 5 == 4:
-        name, w = "Volants", np.array([0.30, 0.25, 0.10, 0.35])
-    return name, int(round(count * difficulty)), w / w.sum()
+        name, count, ground, fly = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05]), 0.0
+    w = np.append(ground / ground.sum() * (1 - fly), fly)
+    return name, int(round(count * difficulty)), w
 
 
 def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
     """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (BOSS_WAVES),
     puis chamans (soignent), cracheurs (tirent de loin) et trolls (coup de zone), dont le nombre croît avec la vague.
-    Les types apparaissent à partir de SPECIAL_FIRST ; les vagues de volants (n % 5 == 4) n'en ont pas."""
+    Les types apparaissent à partir de SPECIAL_FIRST."""
     out = list(BOSS_WAVES.get(n, ()))
-    if n % 5 == 4:
-        return out
     counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2}
     for kind, first in SPECIAL_FIRST.items():
         if n >= first:
@@ -674,10 +679,12 @@ class World:
         self.ocols, self.orows = self.w // OCELL, self.h // OCELL
         self.disc_flat = _disc_flat(self.orows)
         self._dens = np.zeros((self.dcols + 2) * (self.drows + 2))   # densité de foule (voir step, 5.)
+        self._dens_m = np.zeros_like(self._dens)                     # … des monstres seuls
         self.pos_scale = min(POS_SCALE, 65535 // max(self.w, self.h))
         self.rng = np.random.default_rng(self.s.seed)
         self.tick = 0
         self.leaks = 0                  # monstres arrivés au QG
+        self.leak_kinds = np.zeros(NK, dtype=np.int64)   # … par type (diagnostic : tools/diag.py)
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
         self.kills = 0
         self.owner_kills = np.zeros(OWNERS)  # monstres tués par commandant (part de chaque tueur ; profil des joueurs)
@@ -1758,8 +1765,11 @@ class World:
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
         fx, fy = fx * cs - fy * sn, fx * sn + fy * cs
-        dx = np.where(fly, self.bx - mx, fx)
-        dy = np.where(fly, self.by - my, fy)
+        gx_, gy_ = np.full(len(mons), self.bx), np.full(len(mons), self.by)
+        if fly.any():                                      # volants : droit sur les tireurs de l'arrière (harcèlement)
+            gx_[fly], gy_[fly] = self._flier_goals(mx[fly], my[fly])
+        dx = np.where(fly, gx_ - mx, fx)
+        dy = np.where(fly, gy_ - my, fy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -1840,14 +1850,17 @@ class World:
         # taille de la carte (grille gardée d'un pas à l'autre et remise à zéro case par case)
         rows = drows + 2
         flat = (dcx + 1) * rows + dcy + 1
-        dens = self._dens
-        np.add.at(dens, flat, 1.0)
-        gx = np.where(dcx == 0, dens[flat + rows] - dens[flat],
-                      np.where(dcx == dcols - 1, dens[flat] - dens[flat - rows],
-                               (dens[flat + rows] - dens[flat - rows]) / 2))
-        gy = np.where(dcy == 0, dens[flat + 1] - dens[flat],
-                      np.where(dcy == drows - 1, dens[flat] - dens[flat - 1], (dens[flat + 1] - dens[flat - 1]) / 2))
-        dens[flat] = 0.0
+
+        def slope(dens, f, cx, cy):
+            np.add.at(dens, f, 1.0)
+            gx = np.where(cx == 0, dens[f + rows] - dens[f],
+                          np.where(cx == dcols - 1, dens[f] - dens[f - rows], (dens[f + rows] - dens[f - rows]) / 2))
+            gy = np.where(cy == 0, dens[f + 1] - dens[f],
+                          np.where(cy == drows - 1, dens[f] - dens[f - 1], (dens[f + 1] - dens[f - 1]) / 2))
+            dens[f] = 0.0
+            return gx, gy
+
+        gx, gy = slope(self._dens, flat, dcx, dcy)
         coef = np.where(self.team[act] == 1, CROWD_PUSH_MONSTER, CROWD_PUSH)
         push_x = -gx * coef
         push_y = -gy * coef
@@ -1856,6 +1869,18 @@ class World:
         cap = np.minimum(1.0, CROWD_PUSH_MAX / (pn + 1e-9))
         push_x *= cap
         push_y *= cap
+        # Monstres : la part de la poussée due aux SOLDATS est plafonnée sous leur vitesse de marche (x SOLDIER_REPEL),
+        # celle due aux autres monstres reste entière (la nappe). Sinon un monstre isolé devant un régiment dense était
+        # repoussé plus vite qu'il ne marche et restait coincé hors de portée (une vague attendait WAVE_TIMEOUT).
+        mon = np.flatnonzero(self.team[act] == 1)
+        if len(mon):
+            mgx, mgy = slope(self._dens_m, flat[mon], dcx[mon], dcy[mon])      # pente de la densité des monstres
+            px, py = -mgx * CROWD_PUSH_MONSTER, -mgy * CROWD_PUSH_MONSTER
+            k = np.minimum(1.0, CROWD_PUSH_MAX / (np.hypot(px, py) + 1e-9))
+            sx, sy = -(gx[mon] - mgx) * CROWD_PUSH_MONSTER, -(gy[mon] - mgy) * CROWD_PUSH_MONSTER   # part des soldats
+            ks = np.minimum(1.0, SOLDIER_REPEL * self.ks[kind[act[mon]], SPEED] / (np.hypot(sx, sy) + 1e-9))
+            push_x[mon] = px * k + sx * ks
+            push_y[mon] = py * k + sy * ks
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
@@ -1908,6 +1933,7 @@ class World:
         if len(at_base):
             m_in = at_base[self.team[at_base] == 1]
             self.leaks += len(m_in)
+            np.add.at(self.leak_kinds, self.kind[m_in], 1)
             self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[m_in]].sum()))
             self.alive[m_in] = False
             s_in = at_base[self.team[at_base] == 0]
@@ -1934,6 +1960,18 @@ class World:
 
         ms = (time.perf_counter() - t0) * 1000.0
         self.sim_ms = ms if self.tick == 1 else self.sim_ms * 0.95 + ms * 0.05
+
+    def _flier_goals(self, fx: np.ndarray, fy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """But de chaque volant : le régiment de TIREURS en ligne le plus proche (ils harcèlent l'arrière) ; à défaut le
+        régiment en ligne le plus proche ; à défaut le QG. (Au plus 64 régiments : matrice volants x régiments.)"""
+        regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero)
+        if not len(regs):
+            return np.full(len(fx), self.bx), np.full(len(fx), self.by)
+        ranged = regs[self.ks[self.reg_kind[regs], REACH] >= 60]
+        pick = ranged if len(ranged) else regs
+        d = np.hypot(fx[:, None] - self.reg_cx[pick][None, :], fy[:, None] - self.reg_cy[pick][None, :])
+        best = pick[np.argmin(d, axis=1)]
+        return self.reg_cx[best], self.reg_cy[best]
 
     def _monster_specials(self, hit: np.ndarray, target: np.ndarray, dmg: np.ndarray, dt: float) -> None:
         """Particularités des monstres qui frappent un soldat ce pas (`hit` : les monstres, `target` : leurs cibles) :

@@ -83,7 +83,10 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("rat", "Rat", "monster", 95.0, 18.0, 4.0, 18.0, gold=1.0, base_dmg=1.0),           # nombreux, fragiles
     UnitDef("goblin", "Gobelin", "monster", 75.0, 45.0, 7.0, 20.0, gold=2.0, base_dmg=2.0),
     UnitDef("orc", "Orc", "monster", 55.0, 180.0, 16.0, 26.0, gold=5.0, base_dmg=5.0),          # costaud
-    UnitDef("bat", "Chauve-souris", "monster", 90.0, 30.0, 5.0, 18.0, fly=True, gold=2.0, base_dmg=2.0),
+    # Volant de HARCÈLEMENT (17/12) : peu nombreux (dès la vague 6), résistants, ils survolent la ligne pour s'en
+    # prendre aux TIREURS de l'arrière ; ils ne sont plus la force de frappe contre le QG (ils n'y vont que s'il n'y a
+    # plus aucun soldat en ligne). Avant : 30 PV, 5 dps, 2 or, 2 PV de QG, jusqu'à 35 % d'une vague.
+    UnitDef("bat", "Chauve-souris", "monster", 90.0, 150.0, 10.0, 18.0, fly=True, gold=8.0, base_dmg=4.0),
     # 8 : Royaume (étape 4a) ; 9-11 : Nains
     UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 58.0, cost=350.0,
             charge=5.0, size=15, formations=CAVALRY),  # rapide, charge dévastatrice, moyen ensuite

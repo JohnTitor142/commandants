@@ -27,7 +27,7 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Gelé
   'Brutes', 'Chevaucheurs de loups', 'Lanceurs de javelots', 'Ogres', 'Chamans de guerre',
   'Squelettes', 'Lanciers squelettes', 'Goules', 'Revenants', 'Nécromanciens', 'Légionnaires', 'Archers auxiliaires', 'Balistes',
   'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent'];
-export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 0.85, 1.05, 1.55, 1.55, 1.5, 3.4,
+export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
   1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
   1.25, 1.15, 1.25, 2.2, 1.25,

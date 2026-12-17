@@ -47,6 +47,42 @@ Hypothèses à confirmer ou écarter :
 4. **Les vagues sont simplement trop fortes** (PV x3,5, dégâts x2,75) : voulu, puisque l'IA seule ne doit pas gagner,
    mais la défaite devrait alors venir progressivement, pas d'un coup.
 
+### Résultat du 17/12 (soir) : `python -m tools.diag`, graines 1 et 2, tout Royaume, horde 2 000
+
+`tools/diag.py` existe : CSV toutes les 5 s par commandant (`server/data/diag/`), bilan par vague et par commandant,
+priorité basse (~1 à 2 min de calcul par partie). Constats :
+
+| | graine 1 | graine 2 |
+|---|---|---|
+| Défaite | vague 6 (900 s) | vague 4 (436 s ; QG 300 -> 0 en 83 s) |
+| PV du QG perdus | 300 / 300 par des CHAUVES-SOURIS | 304 / 300 par des CHAUVES-SOURIS |
+| Fuites de monstres au sol | 0 | 0 |
+| Temps bloqué par le plafond | 0 s | 0 s |
+| Déroutes pertes / flanc / panique | 107 / 0 / 0 | 46 / 0 / 2 |
+| Or gagné cdt 0 / 1 / 2 / 3 | 1 539 / 9 317 / 6 436 / 2 425 | 843 / 3 667 / 3 433 / 194 |
+
+1. **Plafond : écarté.** Jamais atteint.
+2. **L'IA ne dépense pas : confirmé, mais sur les FLANCS et par pauvreté.** Les commandants 0 et 3 restent bloqués
+   par l'or toute la partie (« bloqué or » = 100 % du temps), avec un or maximum de 300 = l'or de départ. Ils achètent
+   la réserve de lanciers (200), il leur reste 100, et la réserve d'archers (250) ne vient jamais : le flanc ne tue
+   presque rien (194 or gagnés en 7 min). Tant qu'un poste est vacant, `_update_ai` ne construit PAS de mine
+   (`if self.vacant[owner] or pending: continue`) alors qu'une mine à l'abri (250 or, +1,5/s) serait remboursée en
+   moins de 3 min. Spirale : moins de régiments -> moins de tués -> moins d'or. Graine 1 : le commandant 0 reste 300 s
+   avec 1 régiment, 111 or et 10 survivants au dépôt (il en faut 20 pour reformer).
+3. **Panique, flanc : écartés.** Les déroutes viennent toutes des pertes.
+4. **Les vagues sont trop fortes, mais d'une seule façon : les VOLANTS.** La défaite vient d'un coup, à la vague de
+   volants (4 : 35 % de chauves-souris, ~700 sur 2 000). Seuls archers et mages les touchent, et la garde du QG
+   anti-volants n'est achetée que si l'IA a >= 1 050 or et rien à remplacer : jamais.
+
+Duels (`tools/duel.py`, Royaume, paquets de 120 or de monstres, réglage de partie) : contre 24 orcs, 8 trolls ou
+40 cracheurs, TOUS les types de régiment se débandent (40 à 47 % de pertes) ; contre 60 chauves-souris, la mêlée se
+débande en ~10 s. Les rats et gobelins sont battus. Défaut vu en passant : un monstre peut rester COINCÉ contre la ligne,
+hors de portée, sans jamais attaquer (résultat « C » des duels) : une vague peut alors attendre `WAVE_TIMEOUT`.
+
+Décidé et fait le même soir (voir CLAUDE.md, SUITES DU DIAGNOSTIC) : volants rares, tardifs, résistants, qui
+harcèlent les tireurs ; monstres coincés corrigés ; Grand carrefour carte par défaut (la classique ne sert plus qu'aux
+tests). L'économie de l'IA n'est pas une priorité pour l'utilisateur.
+
 ## 3. Identités de faction (accord du 16/12) — ordre conseillé
 
 Chaque mécanique = une règle vectorisée dans sim.py + un test + un duel (§ 4) pour la mesurer.
@@ -63,7 +99,7 @@ Chaque mécanique = une règle vectorisée dans sim.py + un test + un duel (§ 4
 
 ## 4. Tests d'équilibrage légers (sans saturer le PC)
 
-- **Niveau 1, duels** (`tools/duel.py`, quelques secondes chacun) : un régiment contre N monstres d'un type, terrain
+- **Niveau 1, duels** (`tools/duel.py`, FAIT le 17/12 : ~2 s par duel, `--faction all`, `--reps`, `--neutral`) : un régiment contre N monstres d'un type, terrain
   plat, sans IA ni carte de flux de toute la carte. On mesure le temps pour tuer, les pertes, la déroute ou non, et l'or
   dépensé par monstre tué. Matrice type de troupe x type de monstre, une faction à la fois, résultat en CSV. Ça suffit
   à comparer les factions entre elles et à voir l'effet d'une identité.

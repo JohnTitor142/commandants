@@ -282,6 +282,7 @@ def test_without_soldiers_the_horde_reaches_the_base():
     for _ in range(60 * TICK_RATE):
         w.step(DT)
     assert w.leaks > 100
+    assert w.leak_kinds.sum() == w.leaks          # fuites comptées aussi par type (tools/diag.py)
 
 
 def test_monster_goes_for_the_nearest_soldiers_not_the_base():
@@ -628,10 +629,13 @@ def test_ai_builds_a_sheltered_mine_once_its_posts_are_filled():
 def test_waves_grow_and_change_composition():
     from app.sim import wave_plan
     sizes = [wave_plan(n)[1] for n in range(1, 21)]
-    plain = [sizes[n - 1] for n in range(1, 21) if n % 5 not in (0, 4)]
+    plain = [sizes[n - 1] for n in range(1, 21) if n % 5 != 0]
     assert plain == sorted(plain) and plain[0] < plain[-1]          # la difficulté croît
     assert wave_plan(5)[0] == "Nuée" and wave_plan(5)[2][0] > 0.8    # nuée de rats
-    assert wave_plan(4)[0] == "Volants" and wave_plan(4)[2][3] >= 0.3
+    # Volants (17/12) : aucun avant la vague 6, puis quelques-uns seulement (harcèlement, pas une vague entière)
+    fly = [wave_plan(n)[2][3] for n in range(1, 21)]
+    assert fly[:5] == [0.0] * 5 and all(0 < f <= 0.05 for n, f in enumerate(fly, 1) if n >= 6 and n % 5)
+    assert {wave_plan(n)[0] for n in range(1, 21)} == {"Vague", "Nuée"}
     assert wave_plan(3, difficulty=2.0)[1] == 2 * wave_plan(3)[1]
     for n in range(1, 21):
         assert wave_plan(n)[2].sum() == pytest.approx(1.0)
@@ -693,9 +697,9 @@ def test_a_straggler_cannot_stall_the_game():
     assert w.phase == "pause"
 
 
-def test_bats_fly_over_the_crowd_to_the_hq():
-    """Une chauve-souris qui arrive sur une ligne n'est pas bloquée par la poussée de la foule ; si elle descend
-    mordre un soldat, la mêlée peut la frapper (elle n'est jamais intouchable)."""
+def test_bats_fly_over_the_crowd_to_the_backline():
+    """Une chauve-souris qui arrive sur une ligne n'est pas bloquée par la poussée de la foule (elle la survole vers les
+    tireurs de l'arrière) ; si elle descend mordre un soldat, la mêlée peut la frapper (jamais intouchable)."""
     from app.sim import BAT
     w = World(Settings(monsters=0, waves=0))
     r = int(np.flatnonzero(w.reg_kind == 0)[0])                      # épéistes de la ligne de mêlée
@@ -707,6 +711,28 @@ def test_bats_fly_over_the_crowd_to_the_hq():
         w.step(DT)
     bats = w.alive & (w.kind == BAT)                                 # (sa place a pu être reprise par une recrue)
     assert not (bats & (w.x > x0 - 300)).any()                       # elle a passé la ligne ou elle est morte
+
+
+def test_bats_hunt_the_nearest_archers_not_the_hq():
+    """Volants (17/12) : ils visent le régiment de TIREURS en ligne le plus proche ; le QG seulement s'il ne reste
+    aucun soldat en ligne."""
+    from app.sim import BAT, REACH
+    w = World(Settings(monsters=0, waves=0))
+    bx, by = 2000.0, 600.0                                            # au nord-est, au-dessus de la ligne de mêlée
+    ranged = np.flatnonzero((w.reg_state == REG_LINE) & (w.ks[w.reg_kind, REACH] >= 60) & ~w.reg_hero)
+    r = int(ranged[np.argmin(np.hypot(w.reg_cx[ranged] - bx, w.reg_cy[ranged] - by))])   # tireurs les plus proches
+    melee = np.flatnonzero((w.reg_state == REG_LINE) & (w.ks[w.reg_kind, REACH] < 60) & ~w.reg_hero)
+    assert np.hypot(w.reg_cx[melee] - bx, w.reg_cy[melee] - by).min() < np.hypot(w.reg_cx[r] - bx, w.reg_cy[r] - by)
+    b = w._spawn(1, BAT, bx, by)
+    d0 = np.hypot(w.x[b] - w.reg_cx[r], w.y[b] - w.reg_cy[r])
+    for _ in range(4 * TICK_RATE):
+        w.step(DT)
+    assert w.alive[b] and np.hypot(w.x[b] - w.reg_cx[r], w.y[b] - w.reg_cy[r]) < d0 - 250
+    gx, gy = w._flier_goals(np.array([bx]), np.array([by]))
+    assert (gx[0], gy[0]) == (w.reg_cx[r], w.reg_cy[r])               # pas la mêlée, pourtant plus proche
+    _only_regiments(w, [])
+    gx, gy = w._flier_goals(np.array([3000.0]), np.array([900.0]))
+    assert (gx[0], gy[0]) == (w.bx, w.by)                             # plus personne en ligne : le QG
 
 
 # ---------------------------------------------------------------- étape 1e-2 : renforts, IA qui dépense
