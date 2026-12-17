@@ -80,6 +80,12 @@ class ConstructMsg(_Msg):
     y2: Annotated[float, Field(ge=0, le=20000)] | None = None
 
 
+class ResearchMsg(_Msg):
+    """Lancer une recherche de l'atelier (étape C4) : numéro dans hello.research ; -1 = abandonner celle en cours."""
+    t: Literal["research"]
+    r: Annotated[int, Field(ge=-1, le=63)]
+
+
 class ReinforceMsg(_Msg):
     """Compléter les régiments choisis avec des recrues de leur caserne (payant)."""
     t: Literal["reinforce"]
@@ -175,7 +181,7 @@ class Keybinds(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
-          | AuthMsg
+          | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

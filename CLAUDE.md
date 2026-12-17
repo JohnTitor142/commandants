@@ -224,6 +224,19 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   `MAX_BUILDINGS` 1 024. Client : `wallPlan` / `wallPreview` (buildings.js, testés), tracé au glisser (Maj = continuer),
   tronçons vert / rouge + bulle, pieux dessinés (`palisadeSprite`, decor.js). Vérifié dans le navigateur : tracé, refus
   partiels annoncés, pieux à l'écran. PAS vu : la horde contre une palissade en vraie partie.
+- ATELIER ET RECHERCHES C4 (18/12/2026) : Atelier (400 or, 40 s, 2 000 PV, un par commandant, `BuildingDef.research`) ;
+  `content/research.py` (`ResearchDef` : coût, durée, effet `stat` x `mult` sur un `group` de types, prérequis ; numéro =
+  position, protocole). Effets : `atk` / `taken` (groupes `all`, `melee` = mêlée + tanks, `ranged` = tireurs sans zone,
+  `zone` = tireurs à dégâts de zone ; `sim.RES_GROUPS`), `bld`, `tower`, `mine`. Une recherche à la fois, payée au fil de
+  l'avancement (`World.research(owner, i)`, -1 = abandonner ; `can_research` donne la raison d'un refus ; `_update_research`
+  après les chantiers : arrêt faute d'or = 1, sans atelier terminé = 2, avancement gardé). Tables `res_atk` / `res_taken`
+  [commandant, type], `res_bld`, `res_tower`, `res_mine` lues dans `step` (dégâts, zone, tours, bâtiments frappés, mines) ;
+  à 1 tant qu'aucune recherche n'est faite. Message `{"t":"research","r"}`, `me.research` {cur, prog %, stall, done, shop},
+  `hello.research`. IA : `_ai_research` (atelier derrière le QG dès `AI_WORKSHOP_AT`, recherches dès `AI_RESEARCH_AT` dans
+  l'ordre `AI_RESEARCH`). Client : `src/research.js` (pur, testé), liste « Recherches » dans la boîte du château (défilante),
+  atelier = bâtisse de `Barracks.png` + marteau. Tests `tests/test_research.py`, `client/test/research.test.mjs`. Vérifié dans
+  le navigateur (Grand carrefour, 1280 x 800) : atelier posé puis terminé, Maçonnerie lancée, avancée et finie (message du
+  fil), prérequis grisés, arrêt faute d'or affiché. PAS vu : l'effet des recherches ressenti en partie, l'abandon par le bouton.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

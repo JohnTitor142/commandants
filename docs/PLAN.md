@@ -176,3 +176,15 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   Pas fait : portes, IA qui bâtit des palissades, sprite tiré d'un pack (pieux dessinés en aplats).
 - **C4 Atelier et recherches** : `content/research.py` (ex. armures +10 % PV d'un type, forge +10 % dégâts, débloquer un
   5e type…), effets par le résolveur de multiplicateurs (`u_atk`, `u_taken`).
+  **FAIT (18/12)** : Atelier = 400 or, 40 s, 2 000 PV, un par commandant (`BuildingDef.research`). `content/research.py` :
+  10 recherches (premiers jets) — Forge / Acier trempé (mêlée et tanks +10 % chacune), Empennage / Arcs composites (tireurs
+  sans dégâts de zone +10 %), Grimoires (tireurs de zone +15 %), Cottes de mailles / Armures de plates (dégâts reçus x 0,9
+  chacune), Maçonnerie (bâtiments : dégâts reçus x 2/3), Balistique (tours +25 %), Prospection (mines +20 %) ; prérequis
+  (`requires`). UNE recherche à la fois, payée au fil de l'avancement (arrêtée sans or, en attente sans atelier terminé,
+  avancement gardé ; abandon = or perdu). Effets = tables par commandant (`World.res_atk` / `res_taken` [commandant, type],
+  `res_bld`, `res_tower`, `res_mine`), refaites à chaque recherche finie (`_research_tables`) et lues dans le calcul des
+  dégâts — PAS par `u_atk` / `u_taken`, que les compétences de troupe réécrivent. Message `{"t":"research","r"}` (-1 =
+  abandonner), `me.research`, `hello.research`. IA riche : atelier derrière le QG (>= AI_RICH + 400, après ses tours), puis
+  recherches dans l'ordre `AI_RESEARCH` (défense d'abord). Client : liste « Recherches » dans la boîte du château (qui
+  défile : elle dépassait déjà la barre du bas avec la liste « Construire »), bouton en cours = barre d'avancement (orange
+  si arrêtée), clic = abandonner (confirmation). Pas fait : débloquer un type d'unité, recherches propres à une faction.

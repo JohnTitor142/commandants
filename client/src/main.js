@@ -33,6 +33,7 @@ import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './control
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
+import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
@@ -973,7 +974,8 @@ function buildEco() {
     <div id="hq-box" class="ctx" hidden>
       <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
       <span class="small" id="depot"></span>
-      <div id="build-list" class="build-list"></div></div>
+      <div id="build-list" class="build-list"></div>
+      <div id="research-list" class="build-list research"></div></div>
     <div id="dep-box" class="ctx" hidden>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
       <span class="small" id="dep"></span></div>`;
@@ -1014,6 +1016,7 @@ function updateEco() {
     ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${(n > 1 ? KIND_PLURAL : KIND_NAMES)[k].toLowerCase()}` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
   renderBuildList();
+  renderResearch();
   // Mines : les miennes (revenu) et le gisement choisi
   const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
   const income = owned.reduce((a, [, d]) => a + info.deposits[d][2], 0);
@@ -1051,6 +1054,33 @@ function renderBuildList() {
       + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}${d.wall ? ' / tronçon' : ''}</button>`).join('');
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
     () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
+}
+
+// Château choisi : « Recherches » de l'atelier (étape C4) : une à la fois, payée au fil de l'avancement
+function renderResearch() {
+  const el = document.getElementById('research-list');
+  if (!el || !info?.research || !mine?.research) return;
+  const st = mine.research;
+  const sig = researchSig(st);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const rows = researchRows(info.research, st);
+  const head = st.shop ? 'Recherches (or prélevé au fil de la recherche) :'
+    : 'Recherches : bâtissez un atelier' + (st.cur >= 0 ? ` (« ${escape(info.research[st.cur].name)} » attend)` : '');
+  el.innerHTML = `<span class="small">${head}</span>` + (st.shop ? rows : []).map((r) => {   // sans atelier : la phrase seule
+    const tip = escape(`${r.desc} (${r.time} s)${r.why ? ` — ${r.why}` : ''}`);
+    if (r.status === 'done') return `<button class="done" disabled title="${tip}">✓ ${escape(r.name)}</button>`;
+    if (r.status === 'cur') {
+      return `<button class="cur${r.stall ? ' stall' : ''}" data-cancel title="${tip} — cliquer pour abandonner (l’or dépensé est perdu)"`
+        + ` style="--p:${r.prog}%">${escape(r.name)} · ${r.prog} %${r.stall ? ` · ${r.stall}` : ''}</button>`;
+    }
+    return `<button data-r="${r.i}" ${r.status === 'locked' ? 'disabled' : ''} title="${tip}">${escape(r.name)} · ${r.cost}</button>`;
+  }).join('');
+  el.querySelectorAll('button[data-r]').forEach((b) => b.addEventListener('click',
+    () => net.send({ t: 'research', r: Number(b.dataset.r) })));
+  el.querySelector('button[data-cancel]')?.addEventListener('click', () => {
+    if (confirm('Abandonner cette recherche ? L’or déjà dépensé est perdu.')) net.send({ t: 'research', r: -1 });
+  });
 }
 
 // Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;

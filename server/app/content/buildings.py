@@ -14,7 +14,8 @@ Types (le numéro = la position dans BUILDINGS : il circule dans les messages, n
 - PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
   les monstres AU SOL (les volants passent), qui la longent ou la frappent ; la carte de flux la rend chère (la horde
   cherche une ouverture). Les soldats la traversent (pas encore de portes).
-(Atelier : étape C4.)
+- ATELIER (étape C4) : un seul par commandant ; terminé, il ouvre les RECHERCHES (content/research.py), une à la fois,
+  payées au fil de l'avancement comme un chantier.
 """
 from __future__ import annotations
 
@@ -43,6 +44,8 @@ class BuildingDef:
     damage: float = 0.0      # dégâts d'un tir
     period: float = 0.0      # s entre deux tirs
     wall: bool = False       # palissade : arrête les monstres au sol, se pose en tronçons jointifs
+    research: bool = False   # atelier : ouvre les recherches
+    fem: bool = True         # nom féminin (« Votre tour est détruite. »)
 
 
 BUILDINGS: tuple[BuildingDef, ...] = (
@@ -56,18 +59,24 @@ BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("palisade", "Palissade", 20.0, 4.0, 600.0, 16.0,
                 "Pieux jointifs tracés au glisser : arrêtent les monstres au sol, qui cherchent à les contourner.",
                 limit=200, wall=True),
+    # Premier jet (18/12) : plus solide qu'une caserne, c'est un investissement
+    BuildingDef("workshop", "Atelier", 400.0, 40.0, 2000.0, 30.0,
+                "Ouvre les recherches (forge, armures, maçonnerie…), une à la fois, payées au fil de l'avancement.",
+                limit=1, research=True, fem=False),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
 TOWER = BUILDING_INDEX["tower"]
 PALISADE = BUILDING_INDEX["palisade"]
+WORKSHOP = BUILDING_INDEX["workshop"]
 
 
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
              "desc": b.desc, "per_kind": b.per_kind, "limit": b.limit, "reach": b.reach,
-             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall} for b in BUILDINGS]
+             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research}
+            for b in BUILDINGS]
 
 
 def validate() -> list[str]:

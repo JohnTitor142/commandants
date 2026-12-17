@@ -40,6 +40,7 @@ from .models import (
     PromptAnswerMsg,
     RecruitMsg,
     ReinforceMsg,
+    ResearchMsg,
     SessionMsg,
     TalentMsg,
     client_msg,
@@ -296,6 +297,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     world.construct(owner, msg.b, msg.x, msg.y, msg.kind)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.buildings_state()))
+            elif isinstance(msg, ResearchMsg) and owner is not None:
+                world.research(owner, msg.r)
+                await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, ReinforceMsg) and owner is not None:
                 world.reinforce(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))

@@ -293,6 +293,15 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 /* Construction (étape C1) : liste « Construire » du château, bulle sous la souris pendant le placement */
 #actions .build-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 #actions .build-list button { font-size: 13px; padding: 5px 9px; }
+/* Château : Reformer + Construire + Recherches dépassent la barre du bas (150 px) : la boîte défile */
+#actions #hq-box { max-height: calc(var(--bottom-h) - 42px); overflow-y: auto; padding-right: 4px; flex-wrap: nowrap; }
+#actions .research button { font-size: 12px; padding: 3px 7px; }
+/* Recherches (étape C4) : faite = verte, en cours = barre d'avancement dans le bouton (orange si arrêtée) */
+#actions .research button.done { color: #86efac; border-color: #166534; opacity: 1; }
+#actions .research button.cur { background: linear-gradient(90deg, rgba(234, 179, 8, 0.45) var(--p), transparent var(--p));
+  border-color: var(--gold); }
+#actions .research button.cur.stall { background: linear-gradient(90deg, rgba(249, 115, 22, 0.5) var(--p), transparent var(--p));
+  border-color: #f97316; }
 #place-tip { position: fixed; z-index: 50; pointer-events: none; padding: 3px 8px; font-size: 13px; color: #f5ecd8;
   background: rgba(8, 7, 5, 0.85); border: 1px solid #4ade80; border-radius: 3px; }
 #place-tip.bad { border-color: #ef4444; color: #fecaca; }

@@ -41,7 +41,7 @@ def _run(w, secs):
 
 def test_content_is_valid():
     assert bld.validate() == []
-    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade"]
+    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade", "workshop"]
 
 
 def test_each_commander_starts_with_a_finished_barracks_per_starting_type(world):

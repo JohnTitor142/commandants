@@ -32,6 +32,7 @@ from .content.buildings import (
     PALISADE,
     TOWER,
     WALL_MAX_SEGS,
+    WORKSHOP,
 )
 from .content.formations import (
     COLUMN,
@@ -53,6 +54,8 @@ from .content.formations import extent as form_extent
 from .content.heroes import DEFAULT_HERO, HEROES
 from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
 from .content.maps import load as load_map
+from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
+from .content.research import info as research_info
 from .content.spells import Damage, Dash, Play, Rally, SpellDef
 from .content.stats import Stat
 from .content.units import (
@@ -98,6 +101,11 @@ from .content.units import (
     tuned_stats,
 )
 from .hero import Hero
+
+# Recherches (étape C4) : types d'unités de chaque groupe (content/research.py ; jamais les monstres ni le héros)
+_ROLES = np.array([u.role for u in UNITS])
+RES_GROUPS = {"all": np.isin(_ROLES, ("melee", "tank", "ranged")), "melee": np.isin(_ROLES, ("melee", "tank")),
+              "ranged": (_ROLES == "ranged") & ~ZONE, "zone": (_ROLES == "ranged") & ZONE}
 
 TICK_RATE = 20                 # pas de simulation par seconde
 SNAPSHOT_EVERY = 2             # un snapshot réseau tous les 2 ticks = 10 par seconde
@@ -287,6 +295,8 @@ AI_RICH = 800.0                # ... sauf si elle a au moins cet or : elle va al
 AI_MINE_RANGE_RICH = 1400.0
 AI_TOWERS = 2                  # tours qu'une IA riche bâtit devant son secteur (étape C2), après garde et mines
 TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - place du bâtiment (jamais une unité)
+AI_WORKSHOP_AT = AI_RICH + 400.0   # or à partir duquel une IA bâtit son atelier (étape C4), après ses tours
+AI_RESEARCH_AT = AI_RICH       # ... et à partir duquel elle lance une recherche (ordre : research.AI_RESEARCH)
 AI_GUARDS = 2                  # régiments d'archers de la garde du QG qu'une IA riche achète (contre les volants)
 GUARD_R = BASE_R + 160         # px : demi-cercle de la garde, derrière le QG (côté opposé à la horde)
 AI_REINFORCE_AT = 8            # l'IA complète un régiment à qui il manque au moins 8 soldats
@@ -917,6 +927,13 @@ class World:
         self._bld_grid_v = -1                                # (grille des bâtiments frappés, refaite à chaque version)
         self._wall_v = -1                                    # (mur des palissades et coût de flux, idem)
         self.base_cost = self.cost
+        # Recherches (étape C4) : faites, en cours (-1 = aucune), avancement (0 à 1), arrêt (0 avance, 1 faute d'or,
+        # 2 sans atelier terminé) ; tables d'effets refaites à chaque recherche finie (_research_tables)
+        self.res_done = np.zeros((OWNERS, len(RESEARCH)), dtype=bool)
+        self.res_cur = np.full(OWNERS, -1, dtype=np.int64)
+        self.res_prog = np.zeros(OWNERS)
+        self.res_stall = np.zeros(OWNERS, dtype=np.int64)
+        self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         for o in range(OWNERS):                              # une caserne terminée par type de l'armée de départ
             for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
@@ -1803,6 +1820,8 @@ class World:
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, 1.0 + (KIND_CHARGE[kind[atk]] - 1.0) * FORM_CHARGE[a_form],
                          1.0)
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
+        if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
+            boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
@@ -1814,7 +1833,10 @@ class World:
             rows = self.h // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
             t = s_target[mag]
             cell = (x[t] // SPLASH_CELL).astype(np.int64) * rows + (y[t] // SPLASH_CELL).astype(np.int64)
-            zone = np.bincount(cell, weights=self.ks[kind[mag], DPS] * (SPLASH * dt),
+            zw = self.ks[kind[mag], DPS] * (SPLASH * dt)
+            if self._res_atk_on:
+                zw = zw * self.res_atk[self.reg_owner[self.reg[mag]], kind[mag]]
+            zone = np.bincount(cell, weights=zw,
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
@@ -1822,10 +1844,13 @@ class World:
         spelled = np.flatnonzero(self.spell_by >= 0)       # dégâts des sorts (étape H4), lancés depuis le pas dernier
         if len(spelled):
             dmg += self.spell_dmg
-        self.hp -= dmg * self.u_taken                     # u_taken : armure d'un héros (1 pour les autres)
+        taken = self.u_taken                              # u_taken : armure d'un héros (1 pour les autres)
         if self.s.ai_hp != 1.0:                           # bonus de PV des commandants IA (soldats seulement)
             fac = np.array([1.0 if o in self.humans else 1.0 / self.s.ai_hp for o in range(OWNERS)])
-            self.hp += dmg * self.u_taken * np.where(self.team == 0, 1.0 - fac[self.reg_owner[self.reg]], 0.0)
+            taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
+        if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
+            taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
+        self.hp -= dmg * taken
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         if (m_bld >= 0).any():
@@ -2061,11 +2086,12 @@ class World:
         built = self.mine_owner >= 0
         if built.any():
             own = self.mine_owner[built]
-            inc = self.dep[built, 2] * dt * self._gold_mult()[own]
+            inc = self.dep[built, 2] * dt * self._gold_mult()[own] * self.res_mine[own]   # prospection (C4)
             np.add.at(self.gold, own, inc)
             np.add.at(self.gold_earned, own, inc)
 
         self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
+        self._update_research(dt)                           # recherches de l'atelier (étape C4), idem
 
         # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
         n_mons = int((self.alive & (self.team == 1)).sum())
@@ -2779,7 +2805,7 @@ class World:
         if not fire.any():
             return
         towers, tgt = towers[fire], cand[best[fire]]
-        dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]])
+        dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         np.add.at(self.spell_dmg, tgt, dmg)
         self.spell_by[tgt] = self.b_owner[towers]
         self.b_shot_t[towers] = 0.0
@@ -2795,6 +2821,115 @@ class World:
                 if self.can_build(owner, TOWER, x, y) is None:
                     return self._add_building(TOWER, owner, x, y) >= 0
         return False
+
+    # --- Atelier et recherches (étape C4, content/research.py)
+    def has_workshop(self, owner: int) -> bool:
+        """Ce commandant a-t-il un atelier TERMINÉ (les recherches avancent) ?"""
+        return bool(((self.b_type == WORKSHOP) & (self.b_owner == owner) & (self.b_prog >= 1.0)).any())
+
+    def _research_tables(self) -> None:
+        """Multiplicateurs de chaque commandant, refaits à partir des recherches finies : dégâts infligés et reçus
+        par type d'unité (res_atk, res_taken : [commandant, type]), dégâts reçus par ses bâtiments, de ses tours,
+        revenu de ses mines. Deux recherches du même effet se multiplient."""
+        self.res_atk = np.ones((OWNERS, len(UNITS)))
+        self.res_taken = np.ones((OWNERS, len(UNITS)))
+        self.res_bld = np.ones(OWNERS)
+        self.res_tower = np.ones(OWNERS)
+        self.res_mine = np.ones(OWNERS)
+        for o, i in zip(*np.nonzero(self.res_done), strict=True):
+            r = RESEARCH[i]
+            if r.stat in ("atk", "taken"):
+                (self.res_atk if r.stat == "atk" else self.res_taken)[o, RES_GROUPS[r.group]] *= r.mult
+            else:
+                {"bld": self.res_bld, "tower": self.res_tower, "mine": self.res_mine}[r.stat][o] *= r.mult
+        self._res_atk_on = bool((self.res_atk != 1.0).any())     # (rien à multiplier tant qu'aucune n'est faite)
+        self._res_taken_on = bool((self.res_taken != 1.0).any())
+
+    def can_research(self, owner: int, i: int) -> str | None:
+        """Raison pour laquelle ce commandant ne peut PAS lancer la recherche `i` (None = permis)."""
+        if not (0 <= owner < OWNERS and 0 <= i < len(RESEARCH)):
+            return "recherche inconnue"
+        if self.res_done[owner, i]:
+            return "elle est déjà faite"
+        if self.res_cur[owner] >= 0:
+            return "une recherche est déjà en cours" if self.res_cur[owner] != i else "elle est déjà en cours"
+        if REQUIRES[i] >= 0 and not self.res_done[owner, REQUIRES[i]]:
+            return f"il faut d'abord « {RESEARCH[REQUIRES[i]].name} »"
+        if not self.has_workshop(owner):
+            return "il faut un atelier terminé"
+        return None
+
+    def research(self, owner: int, i: int) -> bool:
+        """Lancer la recherche `i` (payée au fil de l'avancement), ou -1 = abandonner celle en cours (l'or déjà
+        dépensé est perdu). La raison d'un refus est envoyée au joueur."""
+        if i == -1 and 0 <= owner < OWNERS:
+            if self.res_cur[owner] < 0:
+                return False
+            self.res_cur[owner], self.res_prog[owner], self.res_stall[owner] = -1, 0.0, 0
+            return True
+        why = self.can_research(owner, i)
+        if why:
+            if 0 <= owner < OWNERS:
+                self.notify(owner, f"Recherche impossible : {why}.")
+            return False
+        self.res_cur[owner], self.res_prog[owner], self.res_stall[owner] = i, 0.0, 0
+        return True
+
+    def _update_research(self, dt: float) -> None:
+        """Recherches en cours : comme un chantier, chacune avance de dt / time et coûte cost x cela ; sans or elle
+        s'arrête, sans atelier terminé (détruit) elle attend ; l'avancement est gardé. (4 commandants au plus.)"""
+        for o in np.flatnonzero(self.res_cur >= 0):
+            i = int(self.res_cur[o])
+            r = RESEARCH[i]
+            if not self.has_workshop(int(o)):
+                self.res_stall[o] = 2
+                continue
+            step = min(dt / r.time, 1.0 - float(self.res_prog[o]))
+            price = r.cost * step
+            if self.gold[o] < price:
+                self.res_stall[o] = 1
+                continue
+            self.res_stall[o] = 0
+            self.gold[o] -= price
+            self.res_prog[o] += step
+            if self.res_prog[o] >= 1.0 - 1e-9:
+                self.res_done[o, i] = True
+                self.res_cur[o], self.res_prog[o] = -1, 0.0
+                self._research_tables()
+                if int(o) in self.humans:
+                    self.notify(int(o), f"Recherche terminée : {r.name}.")
+
+    def research_state(self, owner: int) -> dict:
+        """Recherches de ce commandant (dans `me`) : en cours (-1), avancement en %, arrêt (0 / 1 or / 2 atelier),
+        faites (numéros), atelier terminé."""
+        return {"cur": int(self.res_cur[owner]), "prog": int(100 * self.res_prog[owner]),
+                "stall": int(self.res_stall[owner]), "done": [int(i) for i in np.flatnonzero(self.res_done[owner])],
+                "shop": self.has_workshop(owner)}
+
+    def _ai_workshop(self, owner: int) -> bool:
+        """IA riche : un atelier DERRIÈRE le QG, à l'abri, du côté de son secteur (premier emplacement permis)."""
+        _, _, face = hero_spawn(owner, self.map)
+        for dist in (300.0, 380.0, 460.0, 560.0):
+            for da in (0.5, -0.5, 0.9, -0.9, 0.0):
+                x = self.bx + math.cos(face + math.pi + da) * dist
+                y = self.by + math.sin(face + math.pi + da) * dist
+                if self.can_build(owner, WORKSHOP, x, y) is None:
+                    return self._add_building(WORKSHOP, owner, x, y) >= 0
+        return False
+
+    def _ai_research(self, owner: int) -> None:
+        """IA : son atelier (assez riche), puis ses recherches dans l'ordre de research.AI_RESEARCH."""
+        shop = (self.b_type == WORKSHOP) & (self.b_owner == owner)
+        if not shop.any():
+            if self.gold[owner] >= AI_WORKSHOP_AT:
+                self._ai_workshop(owner)
+            return
+        if self.res_cur[owner] >= 0 or self.gold[owner] < AI_RESEARCH_AT:
+            return
+        for rid in AI_RESEARCH:
+            if self.can_research(owner, RESEARCH_INDEX[rid]) is None:
+                self.research(owner, RESEARCH_INDEX[rid])
+                return
 
     def _building_targets(self, mons: np.ndarray, free: np.ndarray) -> np.ndarray:
         """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : le plus proche à moins de son
@@ -2868,7 +3003,8 @@ class World:
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
         att = m_bld >= 0
-        self.b_hp -= np.bincount(m_bld[att], weights=self.ks[self.kind[mons[att]], DPS] * dt, minlength=MAX_BUILDINGS)
+        hit = self.ks[self.kind[mons[att]], DPS] * dt * self.res_bld[self.b_owner[m_bld[att]]]   # maçonnerie (C4)
+        self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
             what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
@@ -2876,7 +3012,7 @@ class World:
             self.b_version += 1
             if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
-            self.notify(o, f"Votre {what} est détruite.")
+            self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}.")
 
     def buildings_state(self) -> dict:
         """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
@@ -3086,7 +3222,8 @@ class World:
                 "blocked": [k for k in dict.fromkeys(self.queue[owner])
                             if self.mustering[owner, k] < 0 and self.barracks_of(owner, k) >= 0],
                 "waiting": [k for k in dict.fromkeys(self.queue[owner]) if self.barracks_of(owner, k) < 0],
-                "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner)}
+                "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
+                "research": self.research_state(owner)}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
         self.reg_tx[r], self.reg_ty[r] = tx, ty
@@ -3206,6 +3343,8 @@ class World:
             towers = int(((self.b_type == TOWER) & (self.b_owner == owner)).sum())
             if towers < AI_TOWERS and self.gold[owner] >= AI_RICH + BUILDINGS[TOWER].cost:
                 self._ai_tower(owner)
+            # ... puis l'atelier et ses recherches (étape C4)
+            self._ai_research(owner)
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0) & (self.reg_kite_t > KITE_HOLD)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
@@ -3429,7 +3568,8 @@ class World:
                 "spacing": SPACING,
                 "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
                                "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête
-                "buildings": bld.info(), "build_r": BUILD_R, "build_near": BUILD_NEAR, "build_gap": BUILD_GAP,
+                "buildings": bld.info(), "research": research_info(), "build_r": BUILD_R, "build_near": BUILD_NEAR,
+                "build_gap": BUILD_GAP,
                 "musters": [[round(v) for v in _muster(o, k, self.map)[:2]] for o in range(OWNERS)
                             for k in range(ROSTER_MAX)],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,

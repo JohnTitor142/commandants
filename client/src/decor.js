@@ -60,6 +60,7 @@ export async function loadDecor() {
     tower: sub(tex.Tower, 0, 64, T, 32),
     tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
     barracks: owned('Barracks', 'RedBarracks', T, T),
+    workshop: owned('Barracks', 'RedBarracks', 3 * T, T),   // atelier (étape C4) : bâtisse à grande ouverture
     shed: owned('Resources', 'RedResources', 0, 32),
     ore: sub(tex.Resources, 0, 64),
     rocks: [0, 1].flatMap((r) => [0, 1, 2].map((c) => sub(tex.Rocks, c * T, r * T))),
@@ -143,11 +144,21 @@ export function buildDecor(D, h, groundLayer, layer) {
   return mines;
 }
 
-/** Sprite d'un bâtiment (étapes C1, C2) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;
- * tour de garde haute avec un fanion à la couleur du commandant. Ancré au centre de l'emprise (au sol). */
+/** Sprite d'un bâtiment (étapes C1 à C4) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;
+ * tour de garde haute avec un fanion à la couleur du commandant ; palissade ; atelier marqué d'un marteau. Ancré au centre de l'emprise (au sol). */
 export function buildingSprite(D, type, owner, kind, ang = 0) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
+  if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
+    const s = new Sprite(D.workshop[owner] ?? D.workshop[0]);
+    s.anchor.set(0.5);
+    s.scale.set(3.6);
+    const label = new Text({ text: '⚒', style: labelStyle('#f5ecd8', 18) });
+    label.anchor.set(0.5);
+    label.position.set(0, -14);
+    c.addChild(s, label);
+    return c;
+  }
   if (type === 1) {
     const s = new Sprite(D.tallTower);
     s.anchor.set(0.5, 0.85);
