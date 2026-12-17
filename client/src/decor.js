@@ -124,15 +124,7 @@ export function buildDecor(D, h, groundLayer, layer) {
   const [bx, by] = h.base;
   for (const [dx, dy] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) put(layer, D.tower, bx + dx, by + dy + 20, 2.6, 0.75);
   put(layer, D.keep, bx, by, 4.4);
-  // Casernes au toit du commandant, initiale du type dessous
-  for (const [x, y, owner, kind] of h.barracks || []) {
-    put(layer, D.barracks[owner], x, y, 3.4);
-    const label = new Text({ text: KIND_NAMES[kind][0], style: labelStyle('#f5ecd8', 18) });
-    label.anchor.set(0.5);
-    label.position.set(x, y + 4);         // sur la porte : les casernes sont serrées, pas de place dessous
-    label.zIndex = 1e6;
-    layer.addChild(label);
-  }
+  // (les casernes sont des BÂTIMENTS depuis l'étape C1 : buildingSprite, posés par main.js au fil du message buildings)
   // Gisements : filon d'or ; la mine (hangar au toit du propriétaire) s'affiche quand elle est construite
   const mines = [];
   for (const [x, y, g] of h.deposits || []) {
@@ -148,4 +140,20 @@ export function buildDecor(D, h, groundLayer, layer) {
     layer.addChild(label);
   }
   return mines;
+}
+
+/** Sprite d'un bâtiment (étape C1) : caserne au toit de son commandant, initiale du type d'unité sur la porte. */
+export function buildingSprite(D, type, owner, kind) {
+  const c = new Container();
+  const s = new Sprite(D.barracks[owner] ?? D.barracks[0]);
+  s.anchor.set(0.5);
+  s.scale.set(3.4);
+  c.addChild(s);
+  if (kind >= 0 && KIND_NAMES[kind]) {
+    const label = new Text({ text: KIND_NAMES[kind][0], style: labelStyle('#f5ecd8', 18) });
+    label.anchor.set(0.5);
+    label.position.set(0, 4);           // sur la porte
+    c.addChild(label);
+  }
+  return c;
 }

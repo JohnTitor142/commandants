@@ -38,6 +38,7 @@ def test_ws_sends_hello_then_keyframe_then_deltas():
         assert hello["deposits"] and hello["mine_cost"] > 0
         assert ws.receive_json()["t"] == "players"
         assert ws.receive_json()["t"] == "mines"
+        assert ws.receive_json()["t"] == "buildings"
         game = ws.receive_json()
         assert game["t"] == "game" and game["hq"] > 0 and game["waves"] == 20 and game["events"] == []
         first = ws.receive_bytes()

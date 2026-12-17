@@ -31,7 +31,8 @@ import * as vfx from './vfx.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
-import { buildDecor, loadDecor } from './decor.js';
+import { buildDecor, buildingSprite, loadDecor } from './decor.js';
+import { barracksOf, buildingEvents, missingBarracks, parseBuildings, placeProblem } from './buildings.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
@@ -188,6 +189,10 @@ const localFeed = [];     // messages du fil propres à ce joueur : { html, unti
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
+let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
+let placing = null;       // bâtiment en cours de placement : { type, kind } (fantôme qui suit la souris)
+const bldSprites = new Map();   // place du bâtiment -> { c: Container, key } (sprites dans la couche du décor)
+let placeGhost = null;    // fantôme du placement (sprite de caserne translucide)
 let game = null;          // état de la partie (message « game ») : phase, vague, PV du QG, bilan
 
 function drawMap(h) {
@@ -195,7 +200,43 @@ function drawMap(h) {
   // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
   // chemins, obstacles, place du QG et gisements : posés en cases pixel art par buildDecor (decor.js, terrain.js)
   mineSprites = buildDecor(decorTex, h, grassLayer, decor);
+  bldSprites.clear();                       // (buildDecor a vidé la couche du décor)
+  placeGhost = null;
+  syncBuildings();
 }
+
+// --- Bâtiments (étape C1) : un sprite par bâtiment, refait quand son type / commandant / type d'unité change
+function syncBuildings() {
+  const seen = new Set();
+  for (const b of buildings) {
+    const key = `${b.type}:${b.owner}:${b.kind}`;
+    let e = bldSprites.get(b.id);
+    if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
+    if (!e) {
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.kind), key };
+      decor.addChild(e.c);
+      bldSprites.set(b.id, e);
+    }
+    e.c.position.set(b.x, b.y);
+    e.c.zIndex = b.y;
+    e.c.alpha = b.done ? 1 : 0.45 + 0.4 * (b.prog / 100);
+    seen.add(b.id);
+  }
+  for (const [id, e] of bldSprites) if (!seen.has(id)) { e.c.destroy({ children: true }); bldSprites.delete(id); }
+}
+function startPlacing(type, kind) {
+  stopPlacing();
+  placing = { type, kind };
+  pickedHq = false;
+  updateEco();
+}
+function stopPlacing() {
+  placing = null;
+  if (placeGhost) { placeGhost.destroy({ children: true }); placeGhost = null; }   // refait au prochain placement
+  const tip = document.getElementById('place-tip');
+  if (tip) tip.hidden = true;
+}
+
 
 function setup(h) {
   info = h;
@@ -320,6 +361,14 @@ let pan = null;
 let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
 let order = null;         // { ax, ay, bx, by } en coordonnées monde
 app.canvas.addEventListener('pointerdown', (e) => {
+  if (placing && e.button !== 1) {                 // placement d'un bâtiment : clic gauche = poser, clic droit = annuler
+    if (e.button === 0) {
+      const [x, y] = toWorld(e.clientX, e.clientY);
+      net.send({ t: 'construct', b: placing.type, x: Math.round(x), y: Math.round(y), kind: placing.kind });
+    }
+    stopPlacing();
+    return;
+  }
   if (aiming) {                                   // visée d'un sort : clic gauche = lancer, clic droit = annuler
     if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
     if (e.button !== 1) { aiming = null; return; }
@@ -492,6 +541,7 @@ const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (aiming !== null && menuEl.hidden) { aiming = null; return; }
+    if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
     else if (selected.size || order) { selected.clear(); order = null; }
@@ -605,6 +655,17 @@ const net = connect({
         }
       }
       if (DAMAGE_SPELLS.has(msg.spell)) spellImpact(msg, performance.now() / 1000);
+    }
+    else if (msg.t === 'buildings') {
+      const next = parseBuildings(msg.b);
+      if (game && game.phase !== 'lobby') {
+        for (const { ev, x, y, owner } of buildingEvents(buildings, next)) {
+          eventFx(ev === 'built' ? 'mineUp' : 'mineDown', x, y, { loud: owner === me ? 1.4 : 0.8 });
+        }
+      }
+      buildings = next;
+      syncBuildings();
+      updateEco();
     }
     else if (msg.t === 'mines') {
       if (info?.deposits && game && game.phase !== 'lobby') {
@@ -897,7 +958,8 @@ function buildEco() {
   actionsEl.innerHTML = `
     <div id="hq-box" class="ctx" hidden>
       <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
-      <span class="small" id="depot"></span></div>
+      <span class="small" id="depot"></span>
+      <div id="build-list" class="build-list"></div></div>
     <div id="dep-box" class="ctx" hidden>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
       <span class="small" id="dep"></span></div>`;
@@ -918,19 +980,26 @@ function updateEco() {
   document.getElementById('gold').textContent = mine.gold;
   for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
     const k = Number(b.dataset.kind);
-    b.disabled = mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
+    const hall = barracksOf(buildings, me, k, false);
+    b.classList.toggle('nobarracks', !hall);
+    b.title = hall ? `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`
+      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)')
+      : `Pas de caserne de ${KIND_PLURAL[k].toLowerCase()} : cliquez le château pour en bâtir une`;
+    b.disabled = !hall || mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
     const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
     b.querySelector('.q').textContent = n ? `×${n}` : '';
   }
   const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_PLURAL[k]} : encore ${n}` : null)).filter(Boolean);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
-  const blocked = mine.blocked.length ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
+  const blocked = (mine.blocked.length ? ' · place d’armes occupée : déplacez le régiment qui y est' : '')
+    + (mine.waiting?.length ? ` · attendent leur caserne : ${mine.waiting.map((k) => KIND_PLURAL[k].toLowerCase()).join(', ')}` : '');
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
   const total = mine.depot.reduce((a, b) => a + b, 0);
   document.getElementById('form').disabled = !total || mine.forming >= 0;
   document.getElementById('depot').textContent = total
     ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${(n > 1 ? KIND_PLURAL : KIND_NAMES)[k].toLowerCase()}` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
+  renderBuildList();
   // Mines : les miennes (revenu) et le gisement choisi
   const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
   const income = owned.reduce((a, [, d]) => a + info.deposits[d][2], 0);
@@ -950,6 +1019,21 @@ function updateEco() {
   }
 }
 const fmt = (v) => String(v).replace('.', ',');
+// Château choisi : « Construire » une caserne pour chaque type de sa faction qui n'en a pas (étape C1)
+function renderBuildList() {
+  const el = document.getElementById('build-list');
+  if (!el || !info?.buildings) return;
+  const def = info.buildings[0];
+  const roster = info.factions?.[factions[me] || myFaction] || [];
+  const kinds = missingBarracks(roster, buildings, me);
+  const sig = kinds.join() + (mine.gold >= def.cost);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.innerHTML = kinds.length ? `<span class="small">Construire (or prélevé au fil du chantier, ${def.time} s) :</span>`
+    + kinds.map((k) => `<button data-kind="${k}" title="${escape(def.desc)}">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
+    : '<span class="small">Toutes vos casernes sont bâties.</span>';
+  el.querySelectorAll('button[data-kind]').forEach((b) => b.addEventListener('click', () => startPlacing(0, Number(b.dataset.kind))));
+}
 
 // Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;
 // un régiment MIXTE (type 255) compte toujours 40
@@ -1346,6 +1430,7 @@ function drawMarks(t, alpha = 1) {
     if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
   });
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
+  drawBuildings(lw);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
     const mine = reg.owner === me;
@@ -1418,6 +1503,50 @@ function setupCorpses(h) {
 
 /** Nouvelle partie (le serveur garde son compteur de pas, `state.tick` ne recule donc pas) : on efface tout ce que le
  * client avait gardé de la précédente : cadavres, tirs en vol, sorts, effets, sélection. */
+// Bâtiments : barre d'avancement (chantier, orange s'il est arrêté faute d'or) ou de PV (abîmé) ; placement en cours :
+// zone constructible et fantôme vert / rouge sous la souris
+function drawBuildings(lw) {
+  for (const b of buildings) {
+    const r = info.buildings?.[b.type]?.r ?? 30;
+    const w = 2 * r;
+    const y = b.y + r + 6;
+    if (!b.done) {
+      marks.rect(b.x - r, y, w, 6).fill('#111111');
+      marks.rect(b.x - r, y, (w * b.prog) / 100, 6).fill(b.stall ? '#f59e0b' : '#e8d27a');
+    } else if (b.hp < 100) {
+      marks.rect(b.x - r, y, w, 6).fill('#111111');
+      marks.rect(b.x - r, y, (w * b.hp) / 100, 6).fill(b.hp > 50 ? '#4ade80' : b.hp > 25 ? '#facc15' : '#ef4444');
+    }
+  }
+  if (!placing || me === null || mouse.x < 0) return;
+  const [bx, by] = info.base;
+  marks.circle(bx, by, info.build_r).stroke({ width: lw * 1.5, color: '#e8d27a', alpha: 0.5 });
+  for (const b of buildings) {
+    if (b.owner === me && b.done) marks.circle(b.x, b.y, info.build_near).stroke({ width: lw, color: '#e8d27a', alpha: 0.25 });
+  }
+  const [x, y] = toWorld(mouse.x, mouse.y);
+  const why = placeProblem(info, buildings, me, placing.type, x, y, placing.kind);
+  const r = info.buildings[placing.type].r;
+  marks.circle(x, y, r + 6).fill({ color: why ? '#ef4444' : '#4ade80', alpha: 0.3 })
+    .stroke({ width: lw * 2, color: why ? '#ef4444' : '#4ade80' });
+  if (!placeGhost) {
+    placeGhost = buildingSprite(decorTex, placing.type, me, placing.kind);
+    decor.addChild(placeGhost);
+  }
+  placeGhost.visible = true;
+  placeGhost.alpha = 0.55;
+  placeGhost.position.set(x, y);
+  placeGhost.zIndex = y;
+  const tip = document.getElementById('place-tip');
+  if (tip) {
+    tip.hidden = false;
+    tip.textContent = why ? `Impossible : ${why}` : `Caserne : ${KIND_PLURAL[placing.kind] ?? ''} · clic : bâtir · clic droit : annuler`;
+    tip.className = why ? 'bad' : '';
+    tip.style.left = `${mouse.x + 16}px`;
+    tip.style.top = `${mouse.y + 16}px`;
+  }
+}
+
 function resetBattlefield() {
   clearCorpses();
   flying.length = 0;

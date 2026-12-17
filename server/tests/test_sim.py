@@ -956,10 +956,12 @@ def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
 
 
 def test_knights_muster_on_the_reform_square_and_wait_if_it_is_busy():
-    from app.sim import KNIGHT, _muster
+    from app.sim import BARRACKS, KNIGHT, _muster
     w = World(Settings(monsters=0))
     w.gold[0] = 2000
     w.depot[0, 0] = 30
+    x, y, _, _ = w.barracks[w._slot(0, KNIGHT)]
+    w._add_building(BARRACKS, 0, x, y, KNIGHT, done=True)         # (pas de cavaliers dans l'armée de départ)
     assert w.form(0)                                              # des survivants occupent la place de reformation
     assert w.recruit(0, KNIGHT)
     w.step(DT)

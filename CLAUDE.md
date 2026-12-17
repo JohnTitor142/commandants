@@ -192,6 +192,22 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche physique G. Cartes de faction du salon
   (`FACTION_HINT`) décrivent les identités. Pas fait : IA qui passe en tortue, prêtres soigneurs, retour visuel de la rage.
 
+- CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
+  l'instant la CASERNE seule, une par type d'unité : `per_kind`) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
+  350 (autour d'un de ses bâtiments terminés), `BUILD_GAP`, `MAX_BUILDINGS` 96. sim.py : tableaux `b_type` (-1 = libre),
+  `b_owner`, `b_kind`, `b_x`, `b_y`, `b_hp`, `b_prog`, `b_stall` ; `can_build` (raison du refus, en français), `construct`
+  (message `{"t":"construct","b","x","y","kind"}`), `_update_buildings` (or prélevé au fil du chantier : arrêté faute d'or,
+  PV qui montent avec l'avancement depuis 10 %), monstres libres qui frappent un bâtiment à portée (`_building_targets`,
+  `_hit_buildings`, comme les mines), état commun `buildings_state` toutes les 0,5 s. Casernes de l'ARMÉE DE DÉPART bâties
+  d'office à l'anneau d'avant ; recruter / compléter exige la caserne du type (une recrue attend la fin du chantier :
+  `me.waiting`) ; IA : `_ai_barracks` rebâtit ce qui lui manque. `hello` : `buildings`, `build_r`, `build_near`, `build_gap`,
+  `musters` (remplace `barracks`). Client : `src/buildings.js` (pur, testé : `placeProblem` = jumeau approché de
+  `can_build`), `decor.buildingSprite` ; clic sur le château = liste « Construire » (types sans caserne), fantôme vert / rouge
+  + bulle (raison du refus) + cercles de la zone constructible, clic = poser, clic droit / Échap = annuler ; barres
+  d'avancement (orange si arrêté) et de PV ; carte de recrutement grisée sans caserne. Tests : `tests/test_buildings.py`,
+  `client/test/buildings.test.mjs`. Vérifié dans le navigateur (Royaume : caserne de cavaliers posée, chantier qui avance,
+  or prélevé). PAS vu : destruction d'une caserne en partie, rebâtir à la main après destruction.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

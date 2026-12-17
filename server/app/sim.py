@@ -20,6 +20,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 import tcod.path
 
+from .content import buildings as bld
+from .content.buildings import BARRACKS, BUILD_GAP, BUILD_HP_START, BUILD_NEAR, BUILD_R, BUILDINGS, MAX_BUILDINGS
 from .content.formations import (
     COLUMN,
     FORM_ATTACK,
@@ -79,6 +81,7 @@ from .content.units import (
     SPLIT_COUNT,
     SPLIT_KIND,
     TROOP_SPEED_MULT,
+    UNITS,
     XP_BY_KIND,
     ZONE,
     tuned_stats,
@@ -882,7 +885,21 @@ class World:
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
-        self.barracks = _barracks(self.map)
+        self.barracks = _barracks(self.map)                  # emplacements par défaut des casernes (départ, IA)
+        # Bâtiments (étape C1, content/buildings.py) : type (-1 = place libre), commandant, type d'unité (caserne),
+        # position, PV, avancement du chantier (0 à 1 ; 1 = terminé), chantier arrêté faute d'or
+        self.b_type = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
+        self.b_owner = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
+        self.b_kind = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
+        self.b_x = np.zeros(MAX_BUILDINGS)
+        self.b_y = np.zeros(MAX_BUILDINGS)
+        self.b_hp = np.zeros(MAX_BUILDINGS)
+        self.b_prog = np.zeros(MAX_BUILDINGS)
+        self.b_stall = np.zeros(MAX_BUILDINGS, dtype=bool)
+        for o in range(OWNERS):                              # une caserne terminée par type de l'armée de départ
+            for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
+                x, y, _, _ = self.barracks[o * ROSTER_MAX + self._slot(o, k)]
+                self._add_building(BARRACKS, o, x, y, k, done=True)
         # Mines : une par gisement au plus ; propriétaire (-1 = gisement libre) et points de vie
         self.dep = np.array(self.map.deposits, dtype=np.float64).reshape(-1, 3)
         self.mine_owner = np.full(len(self.dep), -1, dtype=np.int64)
@@ -1746,6 +1763,7 @@ class World:
             near = (m_target < 0) & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
                                      < MINE_R + self.ks[kind[mons], REACH])
             m_mine[near] = d
+        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0))   # ... ou un bâtiment (étape C1)
 
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
@@ -1787,6 +1805,8 @@ class World:
             self.hp += dmg * self.u_taken * np.where(self.team == 0, 1.0 - fac[self.reg_owner[self.reg]], 0.0)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
+        if (m_bld >= 0).any():
+            self._hit_buildings(m_bld, mons, dt)
         dead = a & (self.hp <= 0)
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
@@ -1842,14 +1862,21 @@ class World:
         if len(self.dep):                                  # (une carte peut n'avoir aucun gisement)
             at_mine = np.where(self.mine_owner[np.maximum(at_mine, 0)] >= 0, at_mine, -1)   # mine debout
         fighting |= at_mine >= 0
+        mb_full = np.full(CAP, -1, dtype=np.int64)
+        mb_full[mons0] = m_bld
+        at_bld = mb_full[mons]
+        at_bld = np.where(self.b_type[np.maximum(at_bld, 0)] >= 0, at_bld, -1)          # bâtiment encore debout
+        fighting |= at_bld >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
         self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
         dep = self.dep if len(self.dep) else np.zeros((1, 3))
         tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
-                      np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx))
+                      np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
+                               np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx)))
         ty = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 1],
-                      np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
+                      np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
+                               np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy)))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
@@ -2013,6 +2040,8 @@ class World:
             inc = self.dep[built, 2] * dt * self._gold_mult()[own]
             np.add.at(self.gold, own, inc)
             np.add.at(self.gold_earned, own, inc)
+
+        self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
 
         # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
         n_mons = int((self.alive & (self.team == 1)).sum())
@@ -2569,6 +2598,157 @@ class World:
         for owner in np.flatnonzero(xp > 0):
             self.grant_xp(int(owner), float(xp[owner]))
 
+    # ------------------------------------------------------------------ bâtiments (étape C1, content/buildings.py)
+    def _add_building(self, btype: int, owner: int, x: float, y: float, kind: int = -1, done: bool = False) -> int:
+        """Occupe une place de bâtiment (chantier neuf, ou bâtiment terminé si `done`) ; -1 si plus de place."""
+        free = np.flatnonzero(self.b_type < 0)
+        if not len(free):
+            return -1
+        b = int(free[0])
+        d = BUILDINGS[btype]
+        self.b_type[b], self.b_owner[b], self.b_kind[b] = btype, owner, kind
+        self.b_x[b], self.b_y[b] = x, y
+        self.b_prog[b] = 1.0 if done else 0.0
+        self.b_hp[b] = d.hp if done else d.hp * BUILD_HP_START
+        self.b_stall[b] = False
+        return b
+
+    def barracks_of(self, owner: int, kind: int, done: bool = True) -> int:
+        """Caserne de ce type chez ce commandant (terminée si `done`, sinon même en chantier) ; -1 s'il n'en a pas."""
+        b = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
+                           & ((self.b_prog >= 1.0) | (not done)))
+        return int(b[0]) if len(b) else -1
+
+    def can_build(self, owner: int, btype: int, x: float, y: float, kind: int = -1) -> str | None:
+        """Raison pour laquelle ce commandant ne peut PAS bâtir ici (None = permis). Règles : content/buildings.py."""
+        if not (0 <= owner < OWNERS and 0 <= btype < len(BUILDINGS)):
+            return "bâtiment inconnu"
+        d = BUILDINGS[btype]
+        if d.per_kind:
+            if kind not in FACTIONS[self.faction[owner]]["roster"]:
+                return "type d'unité étranger à votre faction"
+            if self.barracks_of(owner, kind, done=False) >= 0:
+                return "vous avez déjà une caserne de ce type"
+        if not (self.b_type < 0).any():
+            return "plus de place pour un bâtiment"
+        r = d.radius
+        if not (r <= x <= self.w - r and r <= y <= self.h - r):
+            return "hors de la carte"
+        hq = math.hypot(x - self.bx, y - self.by)
+        if hq < BASE_R + r + BUILD_GAP:
+            return "trop près du château"
+        mine = (self.b_owner == owner) & (self.b_type >= 0) & (self.b_prog >= 1.0)
+        if hq > BUILD_R and not (np.hypot(self.b_x[mine] - x, self.b_y[mine] - y) <= BUILD_NEAR).any():
+            return "trop loin du QG et de vos bâtiments"
+        for a in np.linspace(0, 2 * math.pi, 8, endpoint=False):
+            for k in (0.0, 1.0):
+                px, py = x + math.cos(a) * r * k, y + math.sin(a) * r * k
+                if self.blocked[int(px // CELL), int(py // CELL)]:
+                    return "sur un obstacle"
+        for pts, width in self.map.paths:
+            for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:], strict=True):
+                vx, vy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy + 1e-9)))
+                if math.hypot(x - ax - t * vx, y - ay - t * vy) < width / 2 + r:
+                    return "sur un chemin de la horde"
+        if len(self.dep) and (np.hypot(self.dep[:, 0] - x, self.dep[:, 1] - y) < MINE_R + r + BUILD_GAP).any():
+            return "sur un gisement"
+        used = self.b_type >= 0
+        rad = np.array([BUILDINGS[t].radius for t in self.b_type[used]])
+        gap = np.hypot(self.b_x[used] - x, self.b_y[used] - y)
+        # Emplacement par défaut d'une caserne (anneau autour du QG, serré par construction) : seulement s'il est libre
+        spot = d.per_kind and any(math.hypot(bx - x, by - y) < 1.0 for bx, by, _, _ in self.barracks)
+        if (gap < (1.0 if spot else rad + r + BUILD_GAP)).any():
+            return "sur un autre bâtiment"
+        for o in range(OWNERS):
+            for k in range(ROSTER_MAX):
+                mx, my, _ = _muster(o, k, self.map)
+                if math.hypot(mx - x, my - y) < MUSTER_CLEAR + r:
+                    return "sur une place d'armes"
+        return None
+
+    def construct(self, owner: int, btype: int, x: float, y: float, kind: int = -1) -> bool:
+        """Poser un chantier (payé au fil de la construction) ; la raison d'un refus est envoyée au joueur."""
+        why = self.can_build(owner, btype, x, y, kind)
+        if why:
+            if 0 <= owner < OWNERS:
+                self.notify(owner, f"Construction impossible : {why}.")
+            return False
+        return self._add_building(btype, owner, x, y, kind if BUILDINGS[btype].per_kind else -1) >= 0
+
+    def _update_buildings(self, dt: float) -> None:
+        """Chantiers : chacun avance de dt / build_time et coûte cost x cela à son commandant ; sans assez d'or, il
+        s'arrête (reprend dès qu'il y en a). Ses PV montent avec l'avancement. (Au plus quelques chantiers : boucle.)"""
+        for b in np.flatnonzero((self.b_type >= 0) & (self.b_prog < 1.0)):
+            d = BUILDINGS[int(self.b_type[b])]
+            o = int(self.b_owner[b])
+            step = min(dt / d.build_time, 1.0 - float(self.b_prog[b]))
+            price = d.cost * step
+            self.b_stall[b] = bool(self.gold[o] < price)
+            if self.b_stall[b]:
+                continue
+            self.gold[o] -= price
+            self.b_prog[b] = 1.0 if self.b_prog[b] + step >= 1.0 - 1e-9 else self.b_prog[b] + step
+            self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
+
+    def _building_targets(self, mons: np.ndarray, free: np.ndarray) -> np.ndarray:
+        """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : un bâtiment à moins de
+        son rayon + la portée du monstre ; -1 sinon. Les monstres sont d'abord filtrés par la distance au QG."""
+        out = np.full(len(mons), -1, dtype=np.int64)
+        blds = np.flatnonzero(self.b_type >= 0)
+        if not len(blds) or not len(mons) or not free.any():
+            return out
+        rad = np.array([BUILDINGS[t].radius for t in self.b_type[blds]])
+        far = float((np.hypot(self.b_x[blds] - self.bx, self.b_y[blds] - self.by) + rad).max()) + 200.0
+        mx, my = self.x[mons], self.y[mons]
+        cand = np.flatnonzero(free & (np.hypot(mx - self.bx, my - self.by) < far))
+        if not len(cand):
+            return out
+        reach = self.ks[self.kind[mons[cand]], REACH]
+        for b, r in zip(blds, rad, strict=True):
+            near = np.hypot(mx[cand] - self.b_x[b], my[cand] - self.b_y[b]) < r + reach
+            out[cand[near & (out[cand] < 0)]] = b
+        return out
+
+    def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
+        """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
+        att = m_bld >= 0
+        self.b_hp -= np.bincount(m_bld[att], weights=self.ks[self.kind[mons[att]], DPS] * dt, minlength=MAX_BUILDINGS)
+        for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
+            o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
+            what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
+            self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
+            if o not in self.humans:
+                continue
+            self.notify(o, f"Votre {what} est détruite.")
+
+    def buildings_state(self) -> dict:
+        """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
+        type d'unité (-1), chantier arrêté (0 / 1)]."""
+        out = []
+        for b in np.flatnonzero(self.b_type >= 0):
+            d = BUILDINGS[int(self.b_type[b])]
+            out.append([int(b), int(self.b_type[b]), int(self.b_owner[b]), round(float(self.b_x[b])),
+                        round(float(self.b_y[b])), int(math.ceil(100 * max(0.0, self.b_hp[b]) / d.hp)),
+                        int(100 * self.b_prog[b]), int(self.b_kind[b]), int(self.b_stall[b])])
+        return {"t": "buildings", "b": out}
+
+    def _ai_barracks(self, owner: int) -> None:
+        """IA : rebâtit les casernes qui lui manquent pour les types qu'elle veut recruter (postes vacants, garde du QG,
+        armée de départ), à leur emplacement par défaut autour du QG (ou à un autre emplacement libre de son
+        secteur)."""
+        f = FACTIONS[self.faction[owner]]
+        want = [self._roster_kind(owner, p[4]) for p in self.vacant[owner]] + list(f["start"]) + [f["guard"]]
+        for k in dict.fromkeys(want):
+            if self.barracks_of(owner, k, done=False) >= 0:
+                continue
+            # son emplacement par défaut, sinon un autre emplacement libre de son secteur
+            slots = [self._slot(owner, k)] + list(range(ROSTER_MAX))
+            for x, y, _, _ in (self.barracks[owner * ROSTER_MAX + i] for i in slots):
+                if self.can_build(owner, BARRACKS, x, y, k) is None:
+                    self._add_building(BARRACKS, owner, x, y, k)
+                    break
+
     def build_mine(self, owner: int, dep: int) -> bool:
         """Construire une mine sur le gisement `dep` (payée tout de suite, en service aussitôt). Refusé si le
         gisement est déjà pris ou sans assez d'or."""
@@ -2606,14 +2786,14 @@ class World:
                 continue
             missing = int(self.reg_cap[r]) - int(self.reg_alive[r]) - len(self.reg_todo[r])
             k = int(self.reg_kind[r])
+            b = self.barracks_of(owner, k)
             unit = REG_COST[k] / self.reg_cap[r]
             n = min(missing, int(self.gold[owner] // unit))
-            if n <= 0:
+            if n <= 0 or b < 0:                               # sans caserne de ce type, pas de renfort
                 continue
             self.gold[owner] -= n * unit
             if not self.reg_todo[r]:
-                bx, by, _, _ = self.barracks[owner * ROSTER_MAX + self._slot(owner, k)]
-                self.reg_door[r] = (bx, by)
+                self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
                 self.reg_interval[r] = BARRACKS_SPAWN
                 self.reg_timer[r] = 0.0
             self.reg_todo[r] += [k] * n
@@ -2652,6 +2832,8 @@ class World:
         à sa faction."""
         if not (0 <= owner < OWNERS and 0 <= kind < NK and kind in FACTIONS[self.faction[owner]]["roster"]):
             return False
+        if self.barracks_of(owner, kind, done=False) < 0:   # il faut une caserne de ce type (au moins en chantier)
+            return False
         used = self._used_regs(owner)
         if (len(self.queue[owner]) >= QUEUE_MAX or used + len(self.queue[owner]) >= MAX_REGS_PER_OWNER
                 or self.gold[owner] < REG_COST[kind]):
@@ -2667,8 +2849,11 @@ class World:
             for kind in list(q):
                 if self.mustering[owner, kind] >= 0:
                     continue
+                b = self.barracks_of(owner, kind)
+                if b < 0:
+                    continue                                 # caserne en chantier, ou détruite : la file attend
                 slot = self._slot(owner, kind)
-                bx, by, _, _ = self.barracks[owner * ROSTER_MAX + slot]
+                bx, by = float(self.b_x[b]), float(self.b_y[b])
                 mx, my, face = _muster(owner, slot, self.map)
                 used = self.reg_state != REG_EMPTY
                 if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
@@ -2741,7 +2926,9 @@ class World:
                 "depot": self.depot[owner].tolist(),
                 "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
-                "blocked": [k for k in dict.fromkeys(self.queue[owner]) if self.mustering[owner, k] < 0],
+                "blocked": [k for k in dict.fromkeys(self.queue[owner])
+                            if self.mustering[owner, k] < 0 and self.barracks_of(owner, k) >= 0],
+                "waiting": [k for k in dict.fromkeys(self.queue[owner]) if self.barracks_of(owner, k) < 0],
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner)}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
@@ -2820,6 +3007,7 @@ class World:
                 continue
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
+            self._ai_barracks(owner)
             posts = self.vacant[owner]
             if posts:
                 kind = self._roster_kind(owner, posts[0][4])
@@ -3079,7 +3267,9 @@ class World:
                 "spacing": SPACING,
                 "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
                                "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête
-                "barracks": [[round(x), round(y), o, k] for x, y, o, k in self.barracks],
+                "buildings": bld.info(), "build_r": BUILD_R, "build_near": BUILD_NEAR, "build_gap": BUILD_GAP,
+                "musters": [[round(v) for v in _muster(o, k, self.map)[:2]] for o in range(OWNERS)
+                            for k in range(ROSTER_MAX)],
                 "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,

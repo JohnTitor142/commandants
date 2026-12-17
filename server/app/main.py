@@ -24,6 +24,7 @@ from .models import (
     AuthMsg,
     BuildMsg,
     CastMsg,
+    ConstructMsg,
     Credentials,
     FactionMsg,
     FormationMsg,
@@ -137,7 +138,8 @@ async def game_loop() -> None:
             if owners:
                 await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
             mines, game = dumps(world.mines_state()), dumps(world.game_state())   # communs à tous (spectateurs compris)
-            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (mines, game)])
+            blds = dumps(world.buildings_state())
+            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (mines, blds, game)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -176,6 +178,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     await ws.send_text(dumps(world.static_info()))
     await ws.send_text(dumps(players_msg()))
     await ws.send_text(dumps(world.mines_state()))
+    await ws.send_text(dumps(world.buildings_state()))
     await ws.send_text(dumps(world.game_state()))
     need_key.add(ws)
     connections.add(ws)
@@ -286,6 +289,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 world.build_mine(owner, msg.dep)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.mines_state()))
+            elif isinstance(msg, ConstructMsg) and owner is not None:
+                world.construct(owner, msg.b, msg.x, msg.y, msg.kind)
+                await ws.send_text(dumps(world.player_state(owner)))
+                await ws.send_text(dumps(world.buildings_state()))
             elif isinstance(msg, ReinforceMsg) and owner is not None:
                 world.reinforce(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))

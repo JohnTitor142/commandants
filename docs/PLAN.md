@@ -151,6 +151,11 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   état commun `buildings` toutes les 0,5 s. IA : rebâtit les casernes perdues. Client : clic sur le château = menu
   « Construire », fantôme vert / rouge qui suit la souris, barre d'avancement et de PV ; sprites MiniWorld déjà là
   (`Barracks.png`, `RedBarracks.png`, `Tower.png`, `Keep.png`).
+  **FAIT (17/12)** : message `{"t":"construct","b","x","y","kind"}` (et non `build`, déjà pris par les mines). Une caserne
+  par type de l'ARMÉE DE DÉPART est bâtie au départ (à l'anneau d'avant) ; les autres types de la faction (cavaliers du
+  Royaume, balistes et cataphractaires de l'Empire…) demandent de bâtir leur caserne. Les emplacements de l'anneau restent
+  constructibles même serrés (l'IA y rebâtit). Coût mesuré : ~0,2 ms par pas (profilage) ; le banc varie de 10 à 15 ms
+  d'un passage à l'autre sur ce PC, avec ou sans.
 - **C2 Tours** : tir des bâtiments (cible la plus proche à portée, tirs visibles par le bloc de tirs existant).
 - **C3 Murs / palissades** : tracé au glisser comme une ligne de régiment, segments ; grille `blocked` + carte de flux
   recalculée (cartes sans chemins) ; sur une carte à chemins, interdits sur le couloir, mais l'aggro doit les contourner.

@@ -67,6 +67,16 @@ class BuildMsg(_Msg):
     dep: Annotated[int, Field(ge=0, le=63)]
 
 
+class ConstructMsg(_Msg):
+    """Poser un chantier (étape C1) : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ; `kind` = type
+    d'unité d'une caserne. Le placement est vérifié par sim.World.can_build."""
+    t: Literal["construct"]
+    b: Annotated[int, Field(ge=0, le=15)]
+    x: Annotated[float, Field(ge=0, le=20000)]
+    y: Annotated[float, Field(ge=0, le=20000)]
+    kind: Annotated[int, Field(ge=-1, le=254)] = -1
+
+
 class ReinforceMsg(_Msg):
     """Compléter les régiments choisis avec des recrues de leur caserne (payant)."""
     t: Literal["reinforce"]
@@ -161,7 +171,8 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ReinforceMsg | AuthMsg
+AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
+          | AuthMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
