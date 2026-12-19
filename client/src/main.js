@@ -35,7 +35,7 @@ import { buildDecor, buildingSprite, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
-import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
+import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { lastQueued } from './recruit.js';
@@ -387,7 +387,16 @@ app.canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
     if (e.button !== 1) { aiming = null; return; }
   }
-  if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
+  if (e.button === 1) {
+    pan = { x: e.clientX, y: e.clientY };
+    e.preventDefault();
+    // Curseur verrouillé pendant le glisser : il ne sort plus sur l'autre écran (Échap relâche). Repli : capture du pointeur.
+    try {
+      const lock = app.canvas.requestPointerLock?.();
+      lock?.catch?.(() => {});
+    } catch { /* refusé : on garde le pan normal */ }
+    try { app.canvas.setPointerCapture(e.pointerId); } catch { /* pas grave */ }
+  }
   else if (e.button === 0) {
     box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey, same: e.ctrlKey };
   }
@@ -396,10 +405,14 @@ app.canvas.addEventListener('pointerdown', (e) => {
     order = { ax: x, ay: y, bx: x, by: y };
   }
 });
+document.addEventListener('pointerlockchange', () => {   // Échap (ou perte du focus) relâche le curseur : fin du pan
+  if (document.pointerLockElement !== app.canvas) pan = null;
+});
 window.addEventListener('pointermove', (e) => {
   if (pan) {
-    cam.x += e.clientX - pan.x;
-    cam.y += e.clientY - pan.y;
+    const { dx, dy } = panDelta(e, pan, document.pointerLockElement === app.canvas);
+    cam.x += dx;
+    cam.y += dy;
     pan = { x: e.clientX, y: e.clientY };
   }
   if (box) { box.x1 = e.clientX; box.y1 = e.clientY; }
@@ -415,7 +428,10 @@ window.addEventListener('pointerup', (e) => {
     if (again) startPlacing(again.type, again.kind);
     return;
   }
-  if (e.button === 1) pan = null;
+  if (e.button === 1) {
+    pan = null;
+    if (document.pointerLockElement === app.canvas) document.exitPointerLock();
+  }
   if (e.button === 0 && box) {
     finishSelection(box);
     box = null;

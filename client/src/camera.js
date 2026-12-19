@@ -44,3 +44,10 @@ export const miniToWorld = (mx, my, mw, mh, mapW, mapH) =>
 /** Rectangle du monde visible [x0, y0, x1, y1] (zone entre les barres). */
 export const viewRect = (cam, screenW, screenH, top = 0, bottom = 0) =>
   [-cam.x / cam.z, (top - cam.y) / cam.z, (screenW - cam.x) / cam.z, (screenH - bottom - cam.y) / cam.z];
+
+/** Déplacement de la caméra pendant le glisser molette : verrouillé (Pointer Lock), le curseur ne bouge plus et seul
+ *  `movementX/Y` compte ; sinon, différence avec la dernière position `last` {x, y}. */
+export function panDelta(ev, last, locked) {
+  if (locked) return { dx: ev.movementX || 0, dy: ev.movementY || 0 };
+  return { dx: ev.clientX - last.x, dy: ev.clientY - last.y };
+}
