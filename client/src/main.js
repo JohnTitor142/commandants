@@ -39,6 +39,7 @@ import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, view
 import { Minimap } from './minimap.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { lastQueued } from './recruit.js';
+import { bldSummary, buildingAt } from './bldpanel.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
@@ -198,6 +199,7 @@ let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
+let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
 let placing = null;       // bâtiment en cours de placement : { type, kind, from? } (fantôme ; palissade : from = début du tracé)
@@ -487,8 +489,10 @@ function finishSelection(b) {
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
   pickedHq = false;
+  pickedBld = null;
   if (small && !ids.length) {
-    const d = (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
+    pickedBld = buildingAt(buildings, me, x1, y1, info.buildings)?.id ?? null;
+    const d = pickedBld !== null ? -1 : (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
     if (d >= 0) pickedDep = d;
     else if (info.base && Math.hypot(info.base[0] - x1, info.base[1] - y1) < info.base[2] + 30) pickedHq = true;
   }
@@ -1036,19 +1040,39 @@ function buildEco() {
   actionsEl.innerHTML = `
     <div id="dep-box" class="ctx" hidden>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
-      <span class="small" id="dep"></span></div>`;
+      <span class="small" id="dep"></span></div>
+    <div id="bld-box" class="ctx" hidden></div>`;
+  document.getElementById('bld-box').addEventListener('click', (e) => {
+    const act = e.target.closest('button[data-act]')?.dataset.act;
+    const b = buildings.find((x) => x.id === pickedBld);
+    if (!act || !b || b.kind < 0) return;
+    if (act === 'recruit') net.send({ t: 'recruit', kind: b.kind });
+    else if (act === 'cancel') {
+      const i = lastQueued(mine.queue, b.kind);
+      if (i >= 0) net.send({ t: 'cancel_recruit', i });
+    }
+  });
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   updateEco();
 }
 function updateEco() {
   if (me === null || !mine || !info) return;
   // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
-  const ctx = pickedDep !== null ? 'dep' : null;
+  const pb = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
+  if (pickedBld !== null && !pb) pickedBld = null;               // détruit ou disparu
+  const ctx = pickedDep !== null ? 'dep' : pb ? 'bld' : null;
+  if (pb) {
+    const sm = bldSummary(pb, info.buildings[pb.type], mine, info, (k) => KIND_PLURAL[k]);
+    document.getElementById('bld-box').innerHTML = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('')
+      + sm.buttons.map((bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`).join('');
+    document.getElementById('ctx-title').textContent = sm.title;
+  }
   document.getElementById('abil').hidden = ctx !== null;
   renderFormations();
   actionsEl.hidden = ctx === null;
   document.getElementById('dep-box').hidden = ctx !== 'dep';
-  document.getElementById('ctx-title').textContent = ctx === 'dep' ? 'Mine' : 'Ordres';
+  document.getElementById('bld-box').hidden = ctx !== 'bld';
+  if (ctx !== 'bld') document.getElementById('ctx-title').textContent = ctx === 'dep' ? 'Mine' : 'Ordres';
   document.getElementById('gold').textContent = mine.gold;
   for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
     const k = Number(b.dataset.kind);
@@ -1449,7 +1473,7 @@ function selectedRegs() {
 function renderFormations() {
   const el = document.getElementById('forms');
   if (!el) return;
-  const castleOrMine = pickedDep !== null;         // le panneau montre alors le château ou la mine
+  const castleOrMine = pickedDep !== null || pickedBld !== null;         // le panneau montre alors le château ou la mine
   const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
   const keys = [1, 2, 3, 4, 5].map((n) => binds[`formation${n}`]?.[0]);
   const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();
@@ -1546,6 +1570,8 @@ function drawMarks(t, alpha = 1) {
     if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
   });
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
+  const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
+  if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
   drawBuildings(lw);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -2386,7 +2412,7 @@ function drawGambler(now) {
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
-  window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
+  window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
     selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

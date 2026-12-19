@@ -327,3 +327,5 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .reform { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .reform button { padding: 2px 10px; font-size: 12px; }
 #build-panel .research .small { grid-column: 1 / -1; }
+#actions #bld-box { gap: 5px; }
+#actions #bld-box button { font-size: 13px; padding: 5px 10px; }

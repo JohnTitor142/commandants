@@ -289,4 +289,5 @@ Chaque étape : `pytest`, `ruff`, `npm test`, `npm run build`, puis navigateur (
 - C, 1er morceau FAIT : panneau « Bâtir » permanent dans la barre du bas (onglets Bâtir / Recherches, cartes avec raison du
   grisé), « Reformer » permanent sous les casernes ; plus besoin de cliquer le château. Barre portée à 166 px.
 - C, 2e morceau FAIT : raccourcis de construction (B tour, Maj+B palissade, Y atelier, Maj+Y caserne manquante ; réglables).
-  RESTE : panneau du bâtiment cliqué (file, progression), repli à 800 px de large.
+- C, 3e morceau FAIT : clic sur un de mes bâtiments = son panneau (PV, chantier, file de la caserne avec Recruter / Annuler, recherche de l'atelier), `src/bldpanel.js`.
+  RESTE : repli à 800 px de large.
