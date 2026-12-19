@@ -481,6 +481,16 @@ function finishSelection(b) {
   renderSelection();
 }
 
+// Panneau « Bâtir » : onglets et bouton « Reformer » (permanents, plus besoin de cliquer le château)
+document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+for (const t of document.querySelectorAll('#tabs button')) {
+  t.addEventListener('click', () => {
+    for (const o of document.querySelectorAll('#tabs button')) o.classList.toggle('on', o === t);
+    document.getElementById('build-list').hidden = t.dataset.tab !== 'build';
+    document.getElementById('research-list').hidden = t.dataset.tab !== 'research';
+  });
+}
+
 // Son : le navigateur n'en autorise qu'après une action de l'utilisateur
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => sound.unlock());
 const soundEl = document.getElementById('snd');
@@ -1006,28 +1016,21 @@ function buildEco() {
     recruitEl.append(b);
   }
   actionsEl.innerHTML = `
-    <div id="hq-box" class="ctx" hidden>
-      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
-      <span class="small" id="depot"></span>
-      <div id="build-list" class="build-list"></div>
-      <div id="research-list" class="build-list research"></div></div>
     <div id="dep-box" class="ctx" hidden>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
       <span class="small" id="dep"></span></div>`;
-  document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   updateEco();
 }
 function updateEco() {
   if (me === null || !mine || !info) return;
   // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
-  const ctx = pickedHq ? 'hq' : pickedDep !== null ? 'dep' : null;
+  const ctx = pickedDep !== null ? 'dep' : null;
   document.getElementById('abil').hidden = ctx !== null;
   renderFormations();
   actionsEl.hidden = ctx === null;
-  document.getElementById('hq-box').hidden = ctx !== 'hq';
   document.getElementById('dep-box').hidden = ctx !== 'dep';
-  document.getElementById('ctx-title').textContent = ctx === 'hq' ? 'Château' : ctx === 'dep' ? 'Mine' : 'Ordres';
+  document.getElementById('ctx-title').textContent = ctx === 'dep' ? 'Mine' : 'Ordres';
   document.getElementById('gold').textContent = mine.gold;
   for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
     const k = Number(b.dataset.kind);
@@ -1074,19 +1077,31 @@ const fmt = (v) => String(v).replace('.', ',');
 // Château choisi : « Construire » une caserne pour chaque type de sa faction qui n'en a pas (étape C1)
 function renderBuildList() {
   const el = document.getElementById('build-list');
-  if (!el || !info?.buildings) return;
-  const def = info.buildings[0];
+  if (!el || !info?.buildings || me === null) return;
   const roster = info.factions?.[factions[me] || myFaction] || [];
   const kinds = missingBarracks(roster, buildings, me);
-  // autres bâtiments (tour…) : un bouton chacun, grisé à la limite
-  const others = info.buildings.map((d, i) => ({ d, i, n: countOf(buildings, me, i) })).filter(({ d }) => !d.per_kind);
-  const sig = kinds.join() + others.map(({ n }) => n).join();
+  const items = [];   // { cat, label, cost, b, kind, why, tip }
+  const gold = mine?.gold ?? 0;
+  const def = info.buildings[0];
+  for (const k of kinds) {
+    items.push({ cat: 'Casernes', label: KIND_PLURAL[k], cost: def.cost, b: 0, kind: k, why: gold < def.cost ? 'pas assez d’or' : '',
+      tip: `${def.desc} (${def.time} s)` });
+  }
+  info.buildings.forEach((d, i) => {
+    if (d.per_kind) return;
+    const n = countOf(buildings, me, i);
+    const why = d.limit && n >= d.limit ? 'limite atteinte' : gold < d.cost ? 'pas assez d’or' : '';
+    items.push({ cat: d.wall || d.dps ? 'Défense' : 'Économie et atelier', label: `${d.name}${d.limit ? ` ${n}/${d.limit}` : ''}`,
+      cost: `${d.cost}${d.wall ? '/tronçon' : ''}`, b: i, kind: -1, why,
+      tip: `${d.desc} (${d.time} s${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})` });
+  });
+  const sig = JSON.stringify(items.map((x) => [x.label, x.cost, x.why]));
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
-  el.innerHTML = '<span class="small">Construire (or prélevé au fil du chantier) :</span>'
-    + kinds.map((k) => `<button data-kind="${k}" data-b="0" title="${escape(def.desc)} (${def.time} s)">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
-    + others.map(({ d, i, n }) => `<button data-b="${i}" ${d.limit && n >= d.limit ? 'disabled' : ''} title="${escape(d.desc)} (${d.time} s`
-      + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}${d.wall ? ' / tronçon' : ''}</button>`).join('');
+  el.innerHTML = items.map((x) => {
+    return `<button data-b="${x.b}" ${x.kind >= 0 ? `data-kind="${x.kind}"` : ''} ${x.why ? 'disabled' : ''}`
+      + ` title="${escape(`${x.cat} : ` + x.tip + (x.why ? ` — ${x.why}` : ''))}">${escape(x.label)}<b>${x.cost}</b>${x.why ? `<em>${x.why}</em>` : ''}</button>`;
+  }).join('') || '<span class="small">Tout est déjà bâti.</span>';
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
     () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
 }
@@ -1416,7 +1431,7 @@ function selectedRegs() {
 function renderFormations() {
   const el = document.getElementById('forms');
   if (!el) return;
-  const castleOrMine = pickedHq || pickedDep !== null;         // le panneau montre alors le château ou la mine
+  const castleOrMine = pickedDep !== null;         // le panneau montre alors le château ou la mine
   const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
   const keys = [1, 2, 3, 4, 5].map((n) => binds[`formation${n}`]?.[0]);
   const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();

@@ -279,3 +279,13 @@ Chaque étape : `pytest`, `ruff`, `npm test`, `npm run build`, puis navigateur (
    (comportement SC2), donc seules les troupes visibles. Ctrl+clic inchangé (tous les régiments du type sur la carte).
    À confirmer si l'utilisateur voulait toute la carte.
 5. **C : maquette HUD d'abord**, validée avant le code.
+
+### Avancement (19/12, session de code)
+- A + B FAITS (serveur) : file remboursée à la destruction de la caserne, `cancel_recruit` (clic droit sur la carte du type,
+  client), sortie au plus proche emplacement libre (`World._free_muster`), remboursement si plus de place. Tests dans
+  `test_buildings.py` / `test_sim.py`. Banc avant / après : 6,75 -> 6,11 ms/pas (pas de régression).
+- E FAIT : Pointer Lock pendant le glisser molette + repli capture (`camera.panDelta`). Multi-écrans PAS validé par un humain.
+- D FAIT : double-clic sur un régiment = mêmes types visibles à l'écran (`selection.sameKindInView`).
+- C, 1er morceau FAIT : panneau « Bâtir » permanent dans la barre du bas (onglets Bâtir / Recherches, cartes avec raison du
+  grisé), « Reformer » permanent sous les casernes ; plus besoin de cliquer le château. Barre portée à 166 px.
+  RESTE : panneau du bâtiment cliqué (file, progression), raccourcis style SC2 pour construire, repli à 800 px de large.
