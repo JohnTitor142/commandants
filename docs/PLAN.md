@@ -267,9 +267,15 @@ Décision à confirmer : curseur masqué pendant le glisser (Pointer Lock) ou se
 4. C : maquette validée, puis code en trois morceaux (barre et grille, panneau de bâtiment, raccourcis).
 Chaque étape : `pytest`, `ruff`, `npm test`, `npm run build`, puis navigateur (captures à deux échelles), puis l'utilisateur.
 
-### Questions à trancher avant de coder
-1. A : rembourser la file d'une caserne détruite (recommandé) ?
-2. B : sortie au plus proche emplacement libre (recommandé), sans attente ?
-3. E : curseur masqué pendant le glisser (Pointer Lock, recommandé) ou seulement capturé ?
-4. D : double-clic = même type à l'écran, Ctrl+clic = tous sur la carte (inchangé) ?
-5. C : maquette HUD d'abord (recommandé), ou directement le code ?
+### Décisions (19/12, réponses de l'utilisateur)
+1. **A : rembourser la file** d'une caserne détruite. AJOUT : clic DROIT sur une recrue en file (ou sur sa case dans la
+   file de la caserne) = annuler UNE recrue de cette file, remboursée ; la file décroît d'un. Clic droit sur une case de
+   caserne sans file = rien. Test : annulation remboursée, file décrémentée, pas d'annulation d'une recrue déjà sortie.
+2. **B : sortie au plus proche emplacement libre**, sans attente (décidé).
+3. **E : curseur** : l'utilisateur n'a pas bien compris la question et s'en remet à mon choix. Choix retenu : Pointer Lock
+   pendant le glisser molette (curseur masqué pendant le pan, Échap le relâche), avec repli sur la capture de pointeur si le
+   navigateur refuse. À confirmer en jouant sur les deux écrans.
+4. **D : double-clic sur une troupe = sélectionner toutes les troupes SIMILAIRES** (même type). Interprété comme à l'écran
+   (comportement SC2), donc seules les troupes visibles. Ctrl+clic inchangé (tous les régiments du type sur la carte).
+   À confirmer si l'utilisateur voulait toute la carte.
+5. **C : maquette HUD d'abord**, validée avant le code.
