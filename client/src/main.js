@@ -12,7 +12,7 @@ import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
-import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
+import { activeKind, cycle, DOUBLE_TAP, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
@@ -442,6 +442,7 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
+let lastClick = { id: -1, t: 0 };   // pour le double-clic sur un régiment
 function finishSelection(b) {
   if (me === null || !state) return;
   const sp = info.spacing;
@@ -457,6 +458,15 @@ function finishSelection(b) {
     ids = sameKind(state.regs, kind, me);
     activeSub = kind;
   }
+  // Double-clic sur un régiment (< 350 ms, même régiment) : ses semblables visibles à l'écran
+  const now = performance.now();
+  if (small && ids.length && !b.same && lastClick.id === ids[0] && now - lastClick.t <= DOUBLE_TAP) {
+    const kind = state.regById[ids[0]].kind;
+    const [vt, vb] = bars();
+    ids = sameKindInView(state.regs, kind, me, viewRect(cam, app.screen.width, app.screen.height, vt, vb));
+    activeSub = kind;
+    lastClick = { id: -1, t: 0 };
+  } else lastClick = { id: small && ids.length ? ids[0] : -1, t: now };
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
   pickedHq = false;
