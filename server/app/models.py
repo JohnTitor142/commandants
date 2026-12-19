@@ -41,6 +41,12 @@ class RecruitMsg(_Msg):
     kind: Annotated[int, Field(ge=0, le=255)]  # World.recruit vérifie qu'il est dans les casernes de sa faction
 
 
+class CancelRecruitMsg(_Msg):
+    """Annuler la recrue n° `i` de sa file (clic droit) : remboursée, la file diminue d'une."""
+    t: Literal["cancel_recruit"]
+    i: Annotated[int, Field(ge=0, le=15)]
+
+
 class AbilityMsg(_Msg):
     """Compétence de troupe (touches Z X C V du sous-groupe actif) lancée par les régiments choisis."""
     t: Literal["ability"]
@@ -180,8 +186,8 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
-          | AuthMsg | ResearchMsg
+AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg | BuildMsg
+          | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

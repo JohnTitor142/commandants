@@ -3010,6 +3010,13 @@ class World:
             what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
             self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
             self.b_version += 1
+            if t == BARRACKS and k >= 0 and self.barracks_of(o, k, done=False) < 0:
+                n = self.queue[o].count(k)                    # ses recrues payées et pas encore sorties : remboursées
+                if n:
+                    self.queue[o] = [q for q in self.queue[o] if q != k]
+                    self.gold[o] += n * REG_COST[k]
+                    if o in self.humans:
+                        self.notify(o, f"{n} recrue(s) en file remboursée(s) ({n * int(REG_COST[k])} or).")
             if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
             self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}.")
@@ -3135,6 +3142,36 @@ class World:
         self.queue[owner].append(kind)
         return True
 
+    def cancel_recruit(self, owner: int, i: int) -> bool:
+        """Annuler la recrue n° `i` de la file (clic droit) : remboursée, la file diminue d'une. Une recrue déjà sortie
+        de sa caserne n'est plus dans la file : rien à annuler."""
+        if not (0 <= owner < OWNERS and 0 <= i < len(self.queue[owner])):
+            return False
+        self.gold[owner] += REG_COST[self.queue[owner].pop(i)]
+        return True
+
+    def _free_muster(self, owner: int, slot: int) -> tuple[float, float, float] | None:
+        """Emplacement de sortie le plus proche de celui de `slot` où aucun régiment n'a son centre à < MUSTER_CLEAR :
+        l'emplacement prévu d'abord, puis l'anneau de la place d'armes de part et d'autre, puis la couronne extérieure.
+        Les points dans un obstacle sont écartés. None s'il n'y a plus de place du tout."""
+        used = self.reg_state != REG_EMPTY
+        cx, cy = self.reg_cx[used], self.reg_cy[used]
+        mx, my, face = _muster(owner, slot, self.map)
+        cands = [(mx, my)]
+        r0 = math.hypot(mx - self.bx, my - self.by)
+        a0 = math.atan2(my - self.by, mx - self.bx)
+        for ring in (0.0, 90.0, -90.0, 180.0):
+            for k in range(1, 16):
+                for sgn in (1, -1):
+                    a = a0 + sgn * k * MUSTER_CLEAR * 1.1 / max(r0 + ring, 1.0)
+                    cands.append((self.bx + (r0 + ring) * math.cos(a), self.by + (r0 + ring) * math.sin(a)))
+        for x, y in cands:
+            if not (0 <= x < self.w and 0 <= y < self.h) or self.blocked[int(x // CELL), int(y // CELL)]:
+                continue
+            if not len(cx) or not (np.hypot(cx - x, cy - y) < MUSTER_CLEAR).any():
+                return x, y, face
+        return None
+
     def _update_recruits(self) -> None:
         """Chaque caserne libre prend le premier régiment de la file qui la concerne et commence à le faire sortir."""
         for owner in range(OWNERS):
@@ -3147,13 +3184,16 @@ class World:
                     continue                                 # caserne en chantier, ou détruite : la file attend
                 slot = self._slot(owner, kind)
                 bx, by = float(self.b_x[b]), float(self.b_y[b])
-                mx, my, face = _muster(owner, slot, self.map)
-                used = self.reg_state != REG_EMPTY
-                if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
-                    continue                                 # emplacement occupé : on attend qu'il se dégage
+                spot = self._free_muster(owner, slot)
+                if spot is None:                             # plus aucune place : recrue remboursée, jamais bloquée
+                    q.remove(kind)
+                    self.gold[owner] += REG_COST[kind]
+                    self.notify(owner, "Plus de place pour sortir la recrue : remboursée.")
+                    continue
+                mx, my, face = spot
                 r = self._new_regiment(owner, kind, mx, my, face)
                 if r < 0:
-                    break
+                    continue                                 # plus de place de régiment : on réessaie au pas suivant
                 self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
                 self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
                 self.reg_interval[r] = BARRACKS_SPAWN

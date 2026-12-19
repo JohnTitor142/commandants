@@ -23,6 +23,7 @@ from .models import (
     AbilityMsg,
     AuthMsg,
     BuildMsg,
+    CancelRecruitMsg,
     CastMsg,
     ConstructMsg,
     Credentials,
@@ -285,6 +286,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await broadcast_players()
             elif isinstance(msg, RecruitMsg) and owner is not None:
                 world.recruit(owner, msg.kind)
+                await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, CancelRecruitMsg) and owner is not None:
+                world.cancel_recruit(owner, msg.i)
                 await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, BuildMsg) and owner is not None:
                 world.build_mine(owner, msg.dep)

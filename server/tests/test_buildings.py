@@ -295,3 +295,45 @@ def test_wall_raises_the_flow_cost_and_stops_blocking_once_destroyed(world):
 def test_construct_message_accepts_a_wall():
     m = client_msg.validate_python({"t": "construct", "b": PALISADE, "x": 10, "y": 20, "x2": 300, "y2": 40})
     assert isinstance(m, ConstructMsg) and m.x2 == 300 and m.y2 == 40
+
+
+def test_destroyed_barracks_refunds_its_queue(world):
+    w = world
+    w.gold[0] = 1000
+    assert w.recruit(0, sim.SWORD) and w.recruit(0, sim.SWORD)
+    gold = float(w.gold[0])
+    b = w.barracks_of(0, sim.SWORD)
+    w.b_hp[b] = 0.0
+    w._hit_buildings(np.array([], dtype=np.int64), np.array([], dtype=np.int64), DT)
+    assert w.queue[0] == []
+    assert w.gold[0] == pytest.approx(gold + 2 * sim.REG_COST[sim.SWORD])
+
+
+def test_cancel_recruit_refunds_one_and_shrinks_the_queue(world):
+    w = world
+    w.gold[0] = 1000
+    assert w.recruit(0, sim.SWORD) and w.recruit(0, sim.SWORD)
+    gold = float(w.gold[0])
+    assert w.cancel_recruit(0, 0)
+    assert w.queue[0] == [sim.SWORD]
+    assert w.gold[0] == pytest.approx(gold + sim.REG_COST[sim.SWORD])
+    assert not w.cancel_recruit(0, 5) and not w.cancel_recruit(0, -1)   # rien à annuler
+
+
+def test_recruit_always_appears_even_if_its_spot_is_taken(world):
+    w = world
+    w.gold[0] = 1000
+    slot = w._slot(0, sim.SWORD)
+    mx, my, face = sim._muster(0, slot, w.map)
+    r0 = w._new_regiment(0, sim.SWORD, mx, my, face)               # un régiment qui reste planté sur la place d'armes
+    assert r0 >= 0
+    assert w.recruit(0, sim.SWORD)
+    _run(w, 0.5)
+    assert w.queue[0] == []                                        # la recrue est sortie, sans attendre
+    r = w.mustering[0, sim.SWORD]
+    assert r >= 0 and r != r0
+    assert math.hypot(w.reg_cx[r] - w.reg_cx[r0], w.reg_cy[r] - w.reg_cy[r0]) >= sim.MUSTER_CLEAR
+
+
+def test_cancel_recruit_message():
+    assert client_msg.validate_python({"t": "cancel_recruit", "i": 0}).i == 0
