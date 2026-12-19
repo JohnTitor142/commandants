@@ -38,10 +38,19 @@ import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
+import { lastQueued } from './recruit.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
 const recruitEl = document.getElementById('recruit');
+// Clic droit sur une carte de recrutement = annuler la dernière recrue de ce type en file (remboursée)
+recruitEl.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest('button[data-kind]');
+  if (!b) return;
+  e.preventDefault();
+  const i = mine ? lastQueued(mine.queue, Number(b.dataset.kind)) : -1;
+  if (i >= 0) net.send({ t: 'cancel_recruit', i });
+});
 const actionsEl = document.getElementById('actions');
 const menuEl = document.getElementById('menu');
 const statsEl = document.getElementById('stats');
@@ -999,7 +1008,7 @@ function updateEco() {
     const hall = barracksOf(buildings, me, k, false);
     b.classList.toggle('nobarracks', !hall);
     b.title = hall ? `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`
-      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)')
+      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)') + ' · clic droit : annuler une recrue en file'
       : `Pas de caserne de ${KIND_PLURAL[k].toLowerCase()} : cliquez le château pour en bâtir une`;
     b.disabled = !hall || mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
     const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
