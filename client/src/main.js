@@ -240,6 +240,23 @@ function startPlacing(type, kind) {
   pickedHq = false;
   updateEco();
 }
+/** Raccourcis de construction : lance le placement s'il est permis (même règle que les boutons grisés du panneau). */
+function buildHotkey(act) {
+  const defs = info.buildings;
+  const roster = info.factions?.[factions[me] || myFaction] || [];
+  let b = -1;
+  let kind = -1;
+  if (act === 'buildBarracks') {
+    kind = missingBarracks(roster, buildings, me)[0] ?? -1;
+    b = kind >= 0 ? 0 : -1;
+  } else {
+    b = defs.findIndex((d) => !d.per_kind && (act === 'buildWall' ? d.wall : act === 'buildTower' ? d.dps && !d.wall
+      : act === 'buildWorkshop' ? !d.wall && !d.dps : false));
+  }
+  const d = defs[b];
+  if (!d || (mine?.gold ?? 0) < d.cost || (d.limit && countOf(buildings, me, b) >= d.limit)) return;
+  startPlacing(b, kind);
+}
 function stopPlacing() {
   placing = null;
   if (placeGhost) { placeGhost.destroy({ children: true }); placeGhost = null; }   // refait au prochain placement
@@ -627,7 +644,8 @@ window.addEventListener('keydown', (e) => {
     renderSelection();
   } else if (act === 'taiko1' || act === 'taiko2') {
     if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
-  } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
+  } else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
+  else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
   else if (act === 'selectAll' && state && me !== null) {

@@ -38,6 +38,12 @@ export const ACTIONS = [
   // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE
   ...['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'].map((label, i) => ({ id: `formation${i + 1}`,
     label: `Formation : ${label}`, keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'][i]] })),
+  // Construction (HUD) : bâtiments sans passer par la souris. B = tour, Maj+B = palissade, Y = atelier, Maj+Y = la
+  // prochaine caserne manquante (places physiques, comme la grille ZXCV).
+  { id: 'buildTower', label: 'Bâtir : tour', keys: ['KeyB'] },
+  { id: 'buildWall', label: 'Bâtir : palissade', keys: ['Shift+KeyB'] },
+  { id: 'buildWorkshop', label: 'Bâtir : atelier', keys: ['KeyY'] },
+  { id: 'buildBarracks', label: 'Bâtir : prochaine caserne manquante', keys: ['Shift+KeyY'] },
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),
