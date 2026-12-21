@@ -248,6 +248,14 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   le fil, touche Retour arrière (`alertJump`, réglable) = la caméra va sur la dernière alerte. Vu dans le navigateur (vraie horde :
   « ⚠ Lanciers attaqués », touche) ; PAS écouté par un humain, cercle de la mini-carte non regardé de près.
 
+- ORDRES CLASSIQUES (21/12/2026) : `World.order_stop(owner, regs, hold)` (message `{"t":"stop","regs","hold"}`) : « Arrêter » =
+  le régiment s'immobilise sur place (marche et file abandonnées), « Tenir position » (`reg_hold`) = en plus, plus de recul
+  parthe (`_update_kite`) jusqu'au prochain ordre. FILE D'ORDRES : `{"t":"line",…,"queue":true}` (Maj + clic droit, mini-carte
+  comprise) -> `order_line(..., queue=True)` : un régiment en marche garde son objectif et le nouveau va dans `reg_queue`
+  (`MAX_QUEUE` 8 ; pris par `_march` à l'arrivée) ; un régiment arrêté obéit tout de suite ; un ordre sans Maj vide la file.
+  Client : boutons « Arrêter » / « Tenir » dans l'en-tête « Ordres » (`#halts`), touches Maj+S / Maj+H (actions `orderStop`,
+  `orderHold`). Tests `tests/test_orders.py`. PAS vu dans le navigateur ; PAS fait : aperçu (fantômes) des ordres en file.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

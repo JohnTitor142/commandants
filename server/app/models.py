@@ -33,6 +33,14 @@ class LineMsg(_Msg):
     ay: Coord
     bx: Coord
     by: Coord
+    queue: bool = False              # Maj + clic droit : à la suite des ordres en cours au lieu de les remplacer
+
+
+class StopMsg(_Msg):
+    """Ordres d'arrêt : `stop` = s'immobiliser sur place, `hold` = tenir position (ne plus reculer de soi-même)."""
+    t: Literal["stop"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    hold: bool = False
 
 
 class RecruitMsg(_Msg):
@@ -186,7 +194,7 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg | BuildMsg
+AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg | BuildMsg
           | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)

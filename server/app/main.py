@@ -43,6 +43,7 @@ from .models import (
     ReinforceMsg,
     ResearchMsg,
     SessionMsg,
+    StopMsg,
     TalentMsg,
     client_msg,
 )
@@ -240,7 +241,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 bind_account(owner, msg.token)
                 await broadcast_players()
             elif isinstance(msg, LineMsg) and owner is not None:
-                world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by)
+                world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by, msg.queue)
+            elif isinstance(msg, StopMsg) and owner is not None:
+                world.order_stop(owner, msg.regs, msg.hold)
             elif isinstance(msg, AbilityMsg) and owner is not None:
                 if world.use_ability(owner, msg.regs, msg.slot):
                     await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite

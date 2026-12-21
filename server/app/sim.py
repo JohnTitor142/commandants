@@ -147,6 +147,7 @@ FILES = 10                     # soldats par rang
 SPACING = 16.0
 REG_LINE, REG_ROUT, REG_REFORM, REG_EMPTY = 0, 1, 2, 3   # REG_EMPTY : place libre (régiment disparu / pas créé)
 MAX_REGS = 64                  # places de régiments (les ids tiennent sur un octet)
+MAX_QUEUE = 8                  # ordres de marche en file d'attente par régiment (Maj + clic droit)
 MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats max, le reste de CAP est pour les monstres
 MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
@@ -873,6 +874,9 @@ class World:
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
+        self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
+        # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
+        self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
         self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
         self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
         # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
@@ -1028,6 +1032,8 @@ class World:
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
         self.reg_disc[r], self.reg_kite_t[r] = 0, np.inf
+        self.reg_hold[r] = False
+        self.reg_queue[r] = []
         self._set_home([r])
         return r
 
@@ -1058,6 +1064,8 @@ class World:
         self.reg_alive[r], self.reg_pool[r] = 1, 0
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_hold[r] = False
+        self.reg_queue[r] = []
         self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
@@ -1452,6 +1460,7 @@ class World:
         self.reg_state[r] = REG_REFORM
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_queue[r] = []
         self.hero_respawn[owner] = hero_respawn_delay(self.wave)
         self.hero_flee[owner] = False
         if (mech := self.heroes[owner].mechanic) is not None:
@@ -1564,6 +1573,8 @@ class World:
         self.reg_alive[r] = self.reg_pool[r] = 0
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_queue[r] = []
+        self.reg_hold[r] = False
         self.reg_cover[r] = -1
         self.reg_cover[self.reg_cover == r] = -1
 
@@ -1683,7 +1694,55 @@ class World:
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
 
-    def order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float) -> list[int]:
+    def order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float,
+                   queue: bool = False) -> list[int]:
+        """Ordre de ligne (voir `_order_line`). `queue` (Maj + clic droit) : les régiments déjà en marche gardent leur
+        objectif, le nouveau s'ajoute à leur file (MAX_QUEUE), pris à l'arrivée ; les autres obéissent de suite."""
+        n_reg = len(self.reg_state)
+        held = {}
+        if queue:
+            full = {r for r in regs if 0 <= r < n_reg and len(self.reg_queue[r]) >= MAX_QUEUE}
+            regs = [r for r in regs if r not in full]           # file pleine : l'ordre en trop est ignoré
+            for r in dict.fromkeys(regs):
+                if (0 <= r < n_reg and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
+                        and self.reg_moving[r]):
+                    held[r] = (float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
+                               int(self.reg_tfiles[r]), list(self.reg_path[r]), float(self.reg_best[r]))
+        done = self._order_line(owner, regs, ax, ay, bx, by)
+        for r in done:
+            self.reg_hold[r] = False
+            if r in held:                              # le nouvel objectif va en file, l'ancien est rétabli
+                self.reg_queue[r].append((float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
+                                          int(self.reg_tfiles[r])))
+                (self.reg_tx[r], self.reg_ty[r], self.reg_tface[r], self.reg_tfiles[r],
+                 self.reg_path[r], self.reg_best[r]) = held[r]
+                self.reg_moving[r] = True
+            else:
+                self.reg_queue[r] = []
+        return done
+
+    def order_stop(self, owner: int, regs: list[int], hold: bool = False) -> list[int]:
+        """« Arrêter » : les régiments en ligne s'immobilisent là où ils sont (marche et file d'ordres abandonnées,
+        orientation et largeur gardées). `hold` = « Tenir position » : en plus, ils ne reculent plus d'eux-mêmes
+        (tir parthe des steppes) jusqu'au prochain ordre. Renvoie les régiments obéissants."""
+        done = []
+        for r in dict.fromkeys(regs):
+            if not (0 <= r < len(self.reg_state)) or self.reg_owner[r] != owner or self.reg_state[r] != REG_LINE:
+                continue
+            self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
+            self.reg_tface[r], self.reg_tfiles[r] = self.reg_face[r], self.reg_files[r]
+            self.reg_moving[r] = False
+            self.reg_path[r] = []
+            self.reg_queue[r] = []
+            self.reg_wait[r], self.reg_best[r], self.reg_ghost[r] = 0.0, np.inf, False
+            self.reg_hold[r] = hold
+            done.append(r)
+        if done:
+            self._set_home(done)
+            self.reg_cover[done] = -1
+        return done
+
+    def _order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float) -> list[int]:
         """Ordre « à la Total War » : le segment A -> B trace le PREMIER RANG de la ligne voulue.
 
         Les régiments choisis se partagent le segment de gauche à droite (dans l'ordre où ils sont déjà, pour qu'ils
@@ -2309,6 +2368,7 @@ class World:
         de tirer. Jamais plus loin que KITE_MAX de la position ordonnée, ni dans un obstacle ou le QG."""
         self.reg_kite_t += dt
         k = np.flatnonzero(KITE[self.reg_kind] & ~self.reg_mixed & (self.reg_state == REG_LINE) & ~self.reg_moving
+                           & ~self.reg_hold
                            & (self.reg_alive > 0) & ~self.reg_hero)
         if not len(k):
             return
@@ -3445,6 +3505,9 @@ class World:
             self.reg_moving[r] = False
             self.reg_wait[r] = 0.0
             self.reg_ghost[r] = False
+            if self.reg_queue[r]:                            # ordre suivant de la file (Maj + clic droit)
+                nx, ny, nf, nfiles = self.reg_queue[r].pop(0)
+                self._send(r, nx, ny, nf, nfiles)
             return
         gx, gy = path[0] if path else (tx, ty)
         # Progrès : si l'on ne se rapproche plus du but depuis STUCK_WAIT secondes (attente ou contournement qui

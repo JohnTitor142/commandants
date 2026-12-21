@@ -402,7 +402,7 @@ minimapEl.addEventListener('pointerdown', (e) => {
     const [top, bottom] = bars();
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
   } else if (e.button === 2 && selected.size && me !== null) {
-    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy });   // = clic droit : avancer
+    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
   }
 });
 minimapEl.addEventListener('pointermove', (e) => {
@@ -484,7 +484,7 @@ window.addEventListener('pointerup', (e) => {
     box = null;
   }
   if (e.button === 2 && order) {
-    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by });
+    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by, queue: e.shiftKey });
     order = null;
   }
 });
@@ -681,6 +681,7 @@ window.addEventListener('keydown', (e) => {
   else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
+  else if (act === 'orderStop' || act === 'orderHold') sendHalt(act === 'orderHold');
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
@@ -1500,6 +1501,7 @@ function selectedRegs() {
   return [...selected].map((i) => state?.regById[i]).filter((r) => r && r.owner === me);
 }
 function renderFormations() {
+  renderHalts();
   const el = document.getElementById('forms');
   if (!el) return;
   const castleOrMine = pickedDep !== null || pickedBld !== null;         // le panneau montre alors le château ou la mine
@@ -1513,6 +1515,28 @@ function renderFormations() {
   el.innerHTML = choices.map((c, i) => (c.allowed ? `<button data-form="${c.form}" class="${c.current ? 'on' : ''}"
     title="${c.label} : ${escape(info?.formations?.descs?.[c.form] ?? '')}"><kbd>${keys[i] ? keyLabel(keys[i], layout) : '—'}</kbd>${c.label}</button>` : '')).join('');
   el.querySelectorAll('button[data-form]').forEach((b) => b.addEventListener('click', () => setFormation(Number(b.dataset.form))));
+}
+// Ordres classiques : « Arrêter » (s'immobiliser sur place) et « Tenir position » (en plus : ne plus reculer de soi-même).
+// Maj + clic droit (file d'ordres) : voir `order` plus bas.
+function sendHalt(hold) {
+  const regs = selectedRegs().map((r) => r.id);
+  if (me === null || !regs.length) return;
+  net.send({ t: 'stop', regs, hold });
+}
+function renderHalts() {
+  const el = document.getElementById('halts');
+  if (!el) return;
+  const show = me !== null && pickedDep === null && pickedBld === null && selectedRegs().length > 0;
+  const keys = ['orderStop', 'orderHold'].map((a) => binds[a]?.[0]);
+  const sig = `${show}${keys.join()}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.hidden = !show;
+  const k = (i) => (keys[i] ? keyLabel(keys[i], layout) : '—');
+  el.innerHTML = show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
+    <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
+    <kbd>${k(1)}</kbd>Tenir</button>` : '';
+  el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => sendHalt(b.dataset.hold === '1')));
 }
 function setFormation(form) {
   const regs = selectedRegs().filter((r) => !r.hero).map((r) => r.id);

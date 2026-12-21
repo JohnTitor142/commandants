@@ -30,7 +30,7 @@ pytest 561 OK, ruff propre, `npm test` 163 OK, build OK, e2e 6/6. Bench 60 s gra
 3. Pour relancer le diagnostic vague 2 : carte et côté (secteur nord ? Grand carrefour ?) où il jouait.
 
 ## Pistes suivantes
-- Ordres classiques : arrêter, tenir position, file d'ordres avec Maj.
+- ~~Ordres classiques~~ FAIT le 21/12 (voir CLAUDE.md § ORDRES CLASSIQUES) ; reste : fantômes des ordres en file, test e2e.
 - Diagnostic vague 2 sur plusieurs graines (`python -m tools.diag`) une fois carte et côté connus.
 - Validation humaine dès que l'utilisateur a son PC (liste ci-dessus).
 
