@@ -102,7 +102,10 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   vagues (à jouer), le coût par pas avec ~3 000 monstres, la jouabilité humaine à 4 000 monstres.
   CHARGE (13/12, `CAP` 4 096 -> 8 192, `MONSTERS` 2 000 -> 4 000 en ligne ; `Settings` reste à 2 000 pour les tests) : banc horde sans fin, PC
   calme : 4 000 monstres = 4 557 unités, 11 ms/pas (p95 18), 100 Ko/s compressé par client ; 6 000 = 6 155 unités, 13 ms (p95 20), 135 Ko/s.
-  Affichage navigateur au-delà de 2 900 unités non mesuré.
+  Affichage navigateur au-delà de 2 900 unités : mesuré le 21/12 SANS GPU (Chromium sans écran, rendu logiciel, serveur et navigateur sur la
+  même machine partagée) : serveur seul (bench) 4 000 monstres = 4 515 unités, 8,2 ms/pas (p95 15), 97 Ko/s compressé ; 6 000 = 5 955 unités, 9,5 ms/pas, 132 Ko/s.
+  Coût JavaScript par image (mise à jour + envoi du rendu) à 1 280 x 800 : 720 unités 8-9 ms (p95 11-14) -> ~4 700 unités 12-14 ms (p95 18-19, un pic à 45).
+  Budget 16,7 ms à 60 i/s : tient en moyenne, pas en p95 sur cette machine ; images/s réelles AVEC GPU toujours non mesurées.
 - PARAMÈTRES DE PARTIE (15/12/2026) : réglés au salon (volet « Paramètres de partie » sous le choix de carte, `client/src/params.js`,
   réglages rapides Détendu / Normal / Difficile) ; message `{"t":"params","values":{…}}` -> `World.set_params` (salon, joueur assis,
   bornes `PARAM_LIMITS`, relance la partie), valeurs et bornes dans `hello.params`. Champs de `Settings` : `monster_hp`, `monster_dps`,
