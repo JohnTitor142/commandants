@@ -1,3 +1,4 @@
+import { pingPhase } from './alerts.js';
 // Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
 // 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
@@ -56,7 +57,7 @@ export class Minimap {
   }
 
   /** Redessine si le dernier dessin date de plus de `every` ms. view = [x0, y0, x1, y1] (monde). */
-  draw(now, state, mines, me, view, every = 120) {
+  draw(now, state, mines, me, view, every = 120, pings = []) {
     if (!this.bg || now - this.last < every) return;
     this.last = now;
     const { ctx, canvas, info } = this;
@@ -143,6 +144,16 @@ export class Minimap {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(this.focus[0] * k, this.focus[1] * k, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Alertes (on m'attaque) : cercles rouges qui s'étendent, plus gros et plus vifs si c'est grave
+    for (const pg of pings) {
+      const ph = pingPhase(pg, now);
+      if (!ph) continue;
+      ctx.strokeStyle = `rgba(255, ${pg.loud ? 60 : 160}, 40, ${ph.alpha})`;
+      ctx.lineWidth = pg.loud ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(pg.x * k, pg.y * k, 4 + ph.r * (pg.loud ? 16 : 11), 0, Math.PI * 2);
       ctx.stroke();
     }
     // Cadre de la vue

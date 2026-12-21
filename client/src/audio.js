@@ -653,6 +653,19 @@ class Sound {
     this.tone(lp, t + 0.35, 185, 110, 0.7, 0.4, 'sawtooth', 0.02);
   }
 
+  /** Alerte « on m'attaque » : deux bips ; grave (bâtiment ou mine détruits, QG touché) = trois bips plus bas. */
+  alert(loud) {
+    const dest = this.out(0.55);
+    if (!dest) return;
+    const t = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    lp.connect(dest);
+    const f = loud ? 330 : 520;
+    for (let i = 0; i < (loud ? 3 : 2); i++) this.tone(lp, t + i * 0.16, f, f * 0.96, 0.11, 0.3, 'square', 0.004);
+  }
+
   /** Vague repoussée : deux notes montantes. */
   waveCleared() {
     const dest = this.out(0.5);

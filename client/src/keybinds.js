@@ -38,6 +38,8 @@ export const ACTIONS = [
   // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE
   ...['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'].map((label, i) => ({ id: `formation${i + 1}`,
     label: `Formation : ${label}`, keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'][i]] })),
+  // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
+  { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
   // Construction (HUD) : bâtiments sans passer par la souris. B = tour, Maj+B = palissade, Y = atelier, Maj+Y = la
   // prochaine caserne manquante (places physiques, comme la grille ZXCV).
   { id: 'buildTower', label: 'Bâtir : tour', keys: ['KeyB'] },

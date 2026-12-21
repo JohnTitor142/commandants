@@ -241,6 +241,13 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   le navigateur (Grand carrefour, 1280 x 800) : atelier posé puis terminé, Maçonnerie lancée, avancée et finie (message du
   fil), prérequis grisés, arrêt faute d'or affiché. PAS vu : l'effet des recherches ressenti en partie, l'abandon par le bouton.
 
+- ALERTES (21/12/2026, client seul) : `src/alerts.js` (pur, testé : `test/alerts.test.mjs`) détecte « on m'attaque » par DIFFÉRENCES entre deux
+  états (aucun message serveur) : régiment qui perd des soldats, bâtiment (palissades exclues) qui perd >= 3 % de PV ou disparaît,
+  mine touchée / perdue, QG touché. Limitées : 10 s par catégorie et par coin de 700 px (graves : 3 s). Effets : cercle rouge qui
+  s'étend sur la mini-carte 3,5 s (`minimap.draw(..., pings)`), bip (`Sound.alert`, 2 bips ; grave = 3 plus bas), ligne « ⚠ … » dans
+  le fil, touche Retour arrière (`alertJump`, réglable) = la caméra va sur la dernière alerte. Vu dans le navigateur (vraie horde :
+  « ⚠ Lanciers attaqués », touche) ; PAS écouté par un humain, cercle de la mini-carte non regardé de près.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

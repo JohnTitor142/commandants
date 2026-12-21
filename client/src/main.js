@@ -38,6 +38,7 @@ import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
+import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued } from './recruit.js';
 import { bldSummary, buildingAt } from './bldpanel.js';
 
@@ -199,6 +200,32 @@ let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
+const alerts = new AlertTracker();   // « on m'attaque » (différences d'états, voir alerts.js)
+let pings = [];                      // cercles de la mini-carte : { x, y, loud, t }
+let lastAlert = null;                // { x, y } de la dernière alerte (touche « dernière alerte »)
+let alertAt = 0;
+function alertTick(now) {
+  if (me === null || !state?.synced || !info || now - alertAt < 250) return;
+  alertAt = now;
+  const snap = {
+    owner: me,
+    buildings: buildings.map((b) => ({ id: b.id, owner: b.owner, type: b.type, x: b.x, y: b.y, hp: b.hp, done: b.done,
+      wall: !!info.buildings?.[b.type]?.wall })),
+    regs: state.regs.map((r) => ({ id: r.id, owner: r.owner, kind: r.kind, cx: r.cx, cy: r.cy, alive: r.alive })),
+    mines, deposits: info.deposits, hq: info.base && game ? { x: info.base[0], y: info.base[1], hp: game.hq } : null,
+  };
+  for (const a of alerts.update(now, snap)) {
+    pings.push({ x: a.x, y: a.y, loud: a.loud, t: now });
+    lastAlert = { x: a.x, y: a.y };
+    sound.alert(a.loud);
+    const name = a.cat === 'regiment' ? KIND_PLURAL[a.what] : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'mine' ? 'Mine' : 'Château';
+    if (a.cat === 'building' && a.destroyed) continue;          // le serveur le dit déjà (« Votre … est détruit »)
+    const text = a.cat === 'regiment' ? `${name} attaqués` : a.cat === 'hq' ? 'Le château est attaqué !'
+      : a.cat === 'mine' ? (a.destroyed ? 'Une de vos mines est détruite' : 'Une de vos mines est attaquée') : `${name} attaqué`;
+    localFeed.push({ html: `<span class="lvl">⚠ ${escape(text)}</span>`, until: now + 6000 });
+  }
+  pings = pings.filter((p) => now - p.t < PING_MS);
+}
 let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
@@ -269,6 +296,7 @@ function stopPlacing() {
 
 function setup(h) {
   info = h;
+  alerts.reset();
   state = new WorldState(h.cap);
   playback = new Playback(state, h.tick_rate, 0.2);
   for (const s of sprites) s.destroy();
@@ -643,6 +671,7 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
   else if (act === 'talents') showTalents(talentsEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
+  else if (act === 'alertJump') { if (lastAlert) centerOn(cam, lastAlert.x, lastAlert.y, app.screen.width, app.screen.height, ...bars()); }
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
     renderSelection();
@@ -1970,7 +1999,8 @@ function frame(ticker) {
     cam.y -= dy * edgeStep;
   }
   if (info) clampCamera(cam, app.screen.width, app.screen.height, top, bottom, info.w, info.h);
-  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom));
+  alertTick(now);
+  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom), 120, pings);
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   updateHud(now);
