@@ -329,3 +329,25 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 #build-panel .research .small { grid-column: 1 / -1; }
 #actions #bld-box { gap: 5px; }
 #actions #bld-box button { font-size: 13px; padding: 5px 10px; }
+
+/* ---- Fenêtres étroites (< 1150 px, jusqu'à 800 px) : barre du bas compacte, rien ne déborde */
+@media (max-width: 1150px) {
+  #bottombar { grid-template-columns: 124px minmax(96px, 0.7fr) minmax(150px, 1fr) minmax(170px, 1fr) minmax(150px, 170px); }
+  #bottombar section { padding: 6px 7px; }
+  #bottombar h3 { font-size: 10px; letter-spacing: 0.08em; margin-bottom: 4px; }
+  #minimap-panel { padding: 2px !important; }
+  #minimap { width: 118px; height: 78px; }
+  .card { width: 56px; height: 78px; padding: 3px; font-size: 10px; }
+  .card canvas { width: 30px; height: 30px; }
+  #recruit { gap: 4px; }
+  #abil { gap: 4px; }
+  #abil .slot { width: 36px; height: 78px; font-size: 9px; }
+  #build-panel .build-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 3px; }
+  #build-panel .build-grid button { font-size: 10px; min-height: 36px; }
+  #tabs button { font-size: 10px; padding: 1px 5px; letter-spacing: 0.04em; }
+  #hud { font-size: 11px; }
+  .reform button { padding: 2px 6px; font-size: 11px; }
+  #actions-panel h3 { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  #forms { margin-left: 2px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
+  #players { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+}
