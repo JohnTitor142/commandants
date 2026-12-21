@@ -802,7 +802,14 @@ const net = connect({
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
-    else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
+    else if (msg.t === 'profile') {
+      account.setProfile(msg.profile);
+      const g = msg.profile?.gain;
+      if (g) {                                             // bilan de compte en fin de partie
+        const up = g.levels > 0 ? ` : niveau ${msg.profile.level} atteint !` : '';
+        localFeed.push({ html: `<span class="lvl">Compte : +${g.xp} XP${up}</span>`, until: performance.now() + 15000 });
+      }
+    }   // fin de partie : profil à jour
     else if (msg.t === 'players') {
       const before = me !== null ? factions[me] : null;
       players = msg.names;

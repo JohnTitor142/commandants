@@ -291,3 +291,37 @@ Chaque étape : `pytest`, `ruff`, `npm test`, `npm run build`, puis navigateur (
 - C, 2e morceau FAIT : raccourcis de construction (B tour, Maj+B palissade, Y atelier, Maj+Y caserne manquante ; réglables).
 - C, 3e morceau FAIT : clic sur un de mes bâtiments = son panneau (PV, chantier, file de la caserne avec Recruter / Annuler, recherche de l'atelier), `src/bldpanel.js`.
 - C, 4e morceau FAIT : repli sous 1150 px (media query : colonnes et cartes réduites, plus de débordement jusqu'à 800 px). Plan 19/12 : TERMINÉ.
+
+## 7. Progression méta, 100 vagues et boss (décisions du 21/12/2026, à coder par étapes)
+
+Décidé avec l'utilisateur après la question « qu'est-ce qui manque pour que ce soit amusant ? » :
+
+### M1. Niveau global du compte — FAIT (21/12)
+`server/app/progression.py` (pur, `tests/test_progression.py`) : chaque vague TENUE rapporte `10 + 3n + n²/4` XP de compte
+(vague 1 : 13 ; 5 : 31 ; 20 : 170 ; 100 : 2 810), donc la prime CROÎT avec la vague ; partie gagnée +25 %. Niveau = f(XP
+totale) : `80 x (niveau-1)^1,7` pour l'atteindre, 100 niveaux (une partie jusqu'à la vague 20 ~ niveau 6 ; jusqu'à 40 ~ 15).
+Colonne `xp` (migrée au démarrage), profil `level / xp / xp_level / xp_next`, `gain` {xp, levels} envoyé en fin de partie
+(fil « Compte : +N XP »), barre d'XP dans le panneau de compte. Rien n'est encore VERROUILLÉ par le niveau.
+
+### M2. Verrous par niveau — À FAIRE, bloqué par le contenu
+Verrouiller des civilisations et des HÉROS derrière des niveaux. L'utilisateur veut beaucoup de héros très ORIGINAUX
+(aujourd'hui 3 : Socle, Taiko, Gambler) et y réfléchit : il faudra une liste de héros (idées dans docs/heroes/idees.md)
+avant de choisir les paliers. Aussi des « atouts » de départ à débloquer (nécessaires pour tenir jusqu'à la vague 100).
+
+### V1. Parties jusqu'à la vague 100 — À FAIRE
+Nombre de vagues réglable (aujourd'hui `WAVES` = 20) ; un MINI-BOSS toutes les 3 vagues, un BOSS toutes les 9, un BOSS FINAL
+marquant à la vague 100. Difficulté croissante calibrée pour que la fin exige un haut niveau de compte (atouts). Les
+statistiques des monstres et des boss croissent avec la vague (courbe à définir, mesurée avec `tools.bench` / `tools.diag`).
+
+### V2. Boss à spécialités — À FAIRE (conception d'abord)
+Chaque boss a sa spécialité et ses ATTAQUES AU SOL avec INDICATEUR de zone (cercle / cône / ligne qui se remplit : on esquive
+ou on se prépare à encaisser). Cela demande : des attaques de zone programmées côté serveur (délai, forme, dégâts), un message
+d'avertissement vers les clients, le dessin des indicateurs. Le bestiaire actuel (6 boss / spéciaux, `BOSS_WAVES` 5/10/15/20)
+est à remplacer par un catalogue plus grand ; à inventer avec l'utilisateur (un boss = un thème + 2 à 3 attaques).
+
+### C. Entraide (angle proposé)
+Aujourd'hui chaque commandant a son or, ses casernes, ses régiments : on peut jouer chacun dans son coin. Pistes (à choisir) :
+1. les attaques de boss imposent de se coordonner (marque sur un commandant, zone à encaisser par un tank pendant que les autres
+   frappent) : c'est le meilleur levier et il vient avec V2 ;
+2. don d'or entre commandants ;
+3. des capacités de faction qui aident les ALLIÉS (soin, aura de discipline étendue aux régiments voisins des autres).

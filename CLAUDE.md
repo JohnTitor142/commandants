@@ -256,6 +256,13 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Client : boutons « Arrêter » / « Tenir » dans l'en-tête « Ordres » (`#halts`), touches Maj+S / Maj+H (actions `orderStop`,
   `orderHold`). Tests `tests/test_orders.py`. PAS vu dans le navigateur ; PAS fait : aperçu (fantômes) des ordres en file.
 
+- NIVEAU DE COMPTE (21/12/2026, docs/PLAN.md § 7) : `app/progression.py` (pur) : chaque vague tenue rapporte `10 + 3n + n²/4` XP de
+  compte (CRESCENDO : plus on va loin, plus ça rapporte), partie gagnée +25 % ; niveau = `80 x (n-1)^1,7` XP, 100 niveaux.
+  Colonne `xp` (migration au démarrage), profil `level / xp / xp_level / xp_next`, `gain` à la fin de la partie ; client : barre
+  d'XP dans le panneau de compte, ligne « Compte : +N XP » dans le fil. RIEN n'est encore verrouillé par le niveau (héros et
+  factions à inventer d'abord). Prévu : parties jusqu'à la vague 100, mini-boss toutes les 3 vagues, boss toutes les 9, boss
+  final, attaques de boss avec indicateurs de zone (PLAN § 7).
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

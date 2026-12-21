@@ -252,6 +252,10 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #account .err { color: #fca5a5; }
 #account .stats { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 6px 0 8px; }
 #account .stats b { text-align: right; }
+#account .level { margin: 6px 0 2px; display: flex; align-items: center; gap: 8px; }
+#account .xpbar { flex: 1; height: 8px; background: rgba(255,255,255,0.15); border-radius: 4px; overflow: hidden; }
+#account .xpbar i { display: block; height: 100%; background: var(--gold); }
+#account .level small { color: #c9c0ae; }
 
 /* ---- Banc d'essai (bench.html) */
 .bench-bar { position: fixed; top: 12px; left: 12px; padding: 10px 14px; background: rgba(12, 12, 10, 0.85);
