@@ -24,7 +24,7 @@ pytest 561 OK, ruff propre, `npm test` 163 OK, build OK, e2e 6/6. Bench 60 s gra
 - Job CI `e2e` jamais exécuté sur GitHub (YAML validé seulement).
 - **Casernes détruites en vague 2 : NON reproduites** (0 perdue sur graine 1). Obstruction de file confirmée puis corrigée (101 s / 302 s -> 0 s). Remboursement prouvé par tests unitaires seulement.
 
-## Points à trancher avec l'utilisateur
+## Points à trancher avec l'utilisateur (1 et 2 tranchés le 21/12 : e2e GARDÉ dans `deploy` ; double-clic = à l'écran)
 1. `deploy` dépend désormais de `[server, client, e2e]` dans `.github/workflows/ci.yml` : un e2e instable bloquerait Coolify. Garder ou retirer ?
 2. Double-clic : « à l'écran » (fait) ou « toute la carte » ?
 3. Pour relancer le diagnostic vague 2 : carte et côté (secteur nord ? Grand carrefour ?) où il jouait.
