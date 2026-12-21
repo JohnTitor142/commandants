@@ -1,0 +1,9 @@
+{
+  "name": "commandants-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Test de bout en bout : vrai serveur + vrai client dans Chromium (npm test).",
+  "scripts": { "test": "node --test --test-timeout=240000 smoke.test.mjs" },
+  "devDependencies": { "playwright": "^1.50.0" }
+}

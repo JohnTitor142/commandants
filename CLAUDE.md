@@ -627,6 +627,8 @@ cd server
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\python.exe -m tools.bench --seconds 120 [--monsters 3000]
 
+cd e2e             :: test de bout en bout (vrai serveur + vrai client + Chromium) : npm ci, npx playwright install chromium, npm test
+
 cd client
 npm run dev        :: http://localhost:5174 (bench : /bench.html?engine=pixi&n=5000)
 npm test
