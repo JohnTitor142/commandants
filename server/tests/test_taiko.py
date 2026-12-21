@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.content import spells, talents
 from app.content.heroes import DEFAULT_HERO, HEROES, TAIKO
-from app.content.heroes.taiko import EARLY, GRACE, LEAD, PLAN, taiko_chart
+from app.content.heroes.taiko import DURATION, EARLY, GRACE, MAX_NOTES, PLAN, lead_of, taiko_chart
 from app.models import client_msg
 from app.sim import ORC, PHASE_LOBBY, RAT, REG_LINE, Settings, World
 from tests.test_hero import DT, hero_unit, put_hero, quiet, run
@@ -32,7 +32,7 @@ def play(w: World, slot: int) -> dict:
 def at_note(w: World, k: int) -> None:
     """Fait avancer le temps jusqu'à l'instant de la k-ième note (0 = la première) de la partie en cours."""
     m = w.heroes[0].mechanic
-    target = LEAD + m.times[k]
+    target = m.lead + m.times[k]
     while m.elapsed < target:
         w.step(DT)
 
@@ -46,17 +46,19 @@ def test_every_hero_of_the_registry_is_valid():
         assert (h.mechanic is not None) == any(isinstance(e, spells.Play) for s in h.spells for e in s.effects)
 
 
-def test_the_chart_is_deterministic_and_matches_the_client_vectors():
-    # mêmes vecteurs dans client/test/taiko.test.mjs : si l'un change, l'autre doit changer
-    c = taiko_chart(12345, 18.0, 0.25, 55)
-    assert len(c) == 50
-    assert c[:8] == [(0.0, 0), (0.25, 0), (0.5, 0), (0.75, 0), (1.5, 1), (2.0, 0), (2.25, 0), (2.5, 1)]
-    assert c[-3:] == [(16.75, 0), (17.0, 1), (17.5, 0)]
-    c = taiko_chart(4000000007, 14.0, 0.125, 55)
-    assert len(c) == 67 and c[:3] == [(0.0, 1), (0.375, 0), (0.5, 0)] and c[-1] == (13.875, 1)
-    assert taiko_chart(5, 18.0, 0.25, 55) == taiko_chart(5, 18.0, 0.25, 55) != taiko_chart(6, 18.0, 0.25, 55)
-    times = [t for t, _ in taiko_chart(99, 14.0, 0.125, 55)]
-    assert times == sorted(set(times)) and all(b - a >= 0.125 - 1e-9 for a, b in zip(times, times[1:], strict=False))
+def test_every_chart_is_short_on_the_beat_and_playable():
+    for mode, (bpm, beats) in PLAN.items():
+        assert beats * 60 / bpm == pytest.approx(DURATION)           # 5 s pour tous les modes
+        assert lead_of(mode) == pytest.approx(4 * 60 / bpm)          # 4 temps de décompte
+        for variant in (0, 1):
+            c = taiko_chart(mode, variant)
+            times = [t for t, _ in c]
+            assert 5 <= len(c) <= MAX_NOTES and times[0] == 0 and times[-1] < DURATION
+            half = 60 / bpm / 2
+            assert all(abs(t / half - round(t / half)) < 0.01 for t in times)      # sur les demi-temps
+            assert all(b - a >= half - 2e-3 for a, b in zip(times, times[1:], strict=False))
+            assert all(k in (0, 1) for _, k in c)
+    assert taiko_chart("gold", 0) == taiko_chart("gold", 2) != taiko_chart("gold", 1)
 
 
 def test_choosing_a_hero_in_the_lobby_and_only_there():
@@ -86,11 +88,11 @@ def test_joining_with_a_hero_picks_it():
 def test_a_taiko_spell_opens_a_session_and_the_state_is_sent_to_the_owner():
     w = taiko_world()
     st = play(w, GOLD)
-    assert st["mode"] == "gold" and st["sid"] == 1 and st["lead"] == LEAD
-    assert (st["unit"], st["density"], st["duration"]) == PLAN["gold"]
-    assert st["notes"] == len(taiko_chart(st["seed"], st["duration"], st["unit"], st["density"]))
+    assert st["mode"] == "gold" and st["sid"] == 1 and st["lead"] == lead_of("gold")
+    assert (st["bpm"], st["beats"], st["duration"]) == (*PLAN["gold"], DURATION)
+    assert st["notes"] == len(st["chart"]) <= MAX_NOTES
     me = w.player_state(0)["hero"]["mech"]
-    assert me["kind"] == "taiko" and me["seed"] == st["seed"]
+    assert me["kind"] == "taiko" and me["chart"] == st["chart"]
     assert w.player_state(1)["hero"]["mech"] is None             # un héros sans mécanique : rien
     w.cast(0, GOLD)                                              # en recharge : refusé, la partie continue
     assert w.heroes[0].mechanic.sid == 1
@@ -103,12 +105,12 @@ def test_gold_mode_pays_for_good_notes_and_a_streak_pays_more():
     at_note(w, 3)                                                # 4 premières notes arrivées
     g0 = w.gold[0]
     assert w.hero_input(0, {"sid": sid, "n": 4, "p": 0, "c": 0})
-    assert w.gold[0] - g0 == pytest.approx(4 * 1.0)             # 4 « bonnes » sans série : 1 or le point
+    assert w.gold[0] - g0 == pytest.approx(4 * 4.0)             # 4 « bonnes » sans série : 4 or le point
     assert w.hero_input(0, {"sid": sid, "n": 0, "p": 0, "c": 0}) and m.n == 4
     at_note(w, 7)
     g1 = w.gold[0]
     w.hero_input(0, {"sid": sid, "n": 4, "p": 4, "c": 8})        # 4 parfaites avec une série de 8 (plafonnée à n = 8)
-    assert w.gold[0] - g1 == pytest.approx(4 * 1.5 * (1 + 8 / 40))
+    assert w.gold[0] - g1 == pytest.approx(4 * 4.0 * 1.5 * 2.0)
 
 
 def test_the_server_caps_a_cheating_client():
@@ -118,13 +120,13 @@ def test_the_server_caps_a_cheating_client():
     g0 = w.gold[0]
     w.hero_input(0, {"sid": sid, "n": 500, "p": 500, "c": 500})  # avant la première note : rien n'est dû
     assert m.n == 0 and w.gold[0] == g0
-    at_note(w, 9)
+    at_note(w, 5)
     w.hero_input(0, {"sid": sid, "n": 99, "p": 99, "c": 99})
-    assert m.n <= len([t for t in m.times if t <= m.elapsed - LEAD + EARLY]) and m.perfect == m.n
-    assert w.gold[0] - g0 <= 10 * 1.5 * 2.0 + 1e-6               # au plus 10 notes parfaites en série maximale
+    assert m.n <= len([t for t in m.times if t <= m.elapsed - m.lead + EARLY]) and m.perfect == m.n
+    assert w.gold[0] - g0 <= 8 * 4.0 * 1.5 * 2.0 + 1e-6          # au plus 8 notes parfaites en série maximale
     w.hero_input(0, {"sid": sid + 1, "n": 1, "p": 0, "c": 0})    # mauvaise partie : refusé
     assert not w.hero_input(0, {"sid": sid + 1, "n": 1, "p": 0, "c": 0})
-    run(w, 25)                                                   # tout le temps de jouer, puis la partie se ferme
+    run(w, 12)                                                   # tout le temps de jouer, puis la partie se ferme
     assert m.mode is None and m.last["sid"] == sid and m.last["total"] == st["notes"]
     n = m.n
     assert not w.hero_input(0, {"sid": sid, "n": 1, "p": 0, "c": 0}) and m.n == n
@@ -151,15 +153,15 @@ def test_morale_mode_rallies_nearby_regiments_only():
     w.reg_morale[reg] = 20.0
     w.reg_cx[reg], w.reg_cy[reg] = 2500, 1600                    # à 100 px du héros
     st = play(w, MORALE)
-    at_note(w, 7)
-    w.hero_input(0, {"sid": st["sid"], "n": 8, "p": 0, "c": 0})
+    at_note(w, 3)
+    w.hero_input(0, {"sid": st["sid"], "n": 4, "p": 0, "c": 0})
     assert w.reg_morale[reg] > 20.0
     far = next(r for r in range(len(w.reg_state)) if w.reg_state[r] == REG_LINE and not w.reg_hero[r] and r != reg)
     w.reg_cx[far], w.reg_cy[far], w.reg_morale[far] = 3500, 1600, 20.0
-    at_note(w, 15)
+    at_note(w, 7)
     w.reg_morale[far] = 20.0
     near = w.reg_morale[reg]
-    w.hero_input(0, {"sid": st["sid"], "n": 8, "p": 0, "c": 0})
+    w.hero_input(0, {"sid": st["sid"], "n": 4, "p": 0, "c": 0})
     assert w.reg_morale[far] == 20.0 and w.reg_morale[reg] > near
 
 
@@ -170,7 +172,7 @@ def test_ultimate_needs_level_6_and_a_near_perfect_run_unleashes_the_shockwave()
     st = play(w, ULT)
     sid, m = st["sid"], w.heroes[0].mechanic
     total = len(m.times)
-    assert (st["unit"], st["duration"]) == (0.125, 14.0) and total > 55
+    assert (st["bpm"], st["duration"]) == (144, 5.0) and total == 8
     for k in range(total):                                       # toutes parfaites
         at_note(w, k)
         w.hero_input(0, {"sid": sid, "n": 1, "p": 1, "c": k + 1})
@@ -191,7 +193,7 @@ def test_ultimate_without_enough_perfects_has_no_shockwave():
         at_note(w, k)
         w.hero_input(0, {"sid": st["sid"], "n": 1, "p": 1 if k % 2 else 0, "c": 1})
     run(w, GRACE + 1)
-    assert m.last["shock"] is False and 0 < m.last["perfect"] < 0.9 * m.last["total"]
+    assert m.last["shock"] is False and 0 < m.last["perfect"] < 0.85 * m.last["total"]
 
 
 def test_dying_ends_the_session_and_a_new_cast_replaces_the_current_one():
@@ -219,7 +221,7 @@ def test_talents_raise_the_power_of_a_mode():
     at_note(w, 3)
     g0 = w.gold[0]
     w.hero_input(0, {"sid": st["sid"], "n": 4, "p": 0, "c": 0})
-    assert w.gold[0] - g0 == pytest.approx(4 * (1.0 + 0.02 * (w.heroes[0].level - 1)) * 1.36)
+    assert w.gold[0] - g0 == pytest.approx(4 * (4.0 + 0.08 * (w.heroes[0].level - 1)) * 1.36)
 
 
 def test_messages_hero_and_hero_input_are_validated():

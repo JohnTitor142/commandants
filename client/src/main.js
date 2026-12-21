@@ -9,6 +9,7 @@ import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
+import { backing, melodyNote } from './heroes/taikomusic.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
@@ -676,7 +677,10 @@ window.addEventListener('keydown', (e) => {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
     renderSelection();
   } else if (act === 'taiko1' || act === 'taiko2') {
-    if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
+    if (!e.repeat) {
+      const grade = taiko.press(act === 'taiko1' ? 0 : 1, performance.now());
+      sound.drum(act === 'taiko1' ? 0 : 1, grade, grade && grade !== 'miss' ? melodyNote(taiko.mode, taiko.lastIdx) : null);
+    }
   } else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
   else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
@@ -734,7 +738,9 @@ const net = connect({
     }
     else if (msg.t === 'me') {
       mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
-      taiko.sync(msg.hero?.mech, mineAt);
+      if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
+        sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
+      } else if (!taiko.active && sound.songBus) sound.taikoStop();
       market.update(msg.hero?.mech, msg.gold);
     }
     else if (msg.t === 'notice') {

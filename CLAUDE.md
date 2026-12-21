@@ -562,15 +562,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`World.set_hero` : salon ou pause avant la vague 1 ; `hero_pick` gardé par `restart()` ; siège libéré au salon =
   retour au socle ; les IA gardent le socle), `players.heroes`, `hello.heroes` (nom, rôle, description, sorts) et
   `hello.talents` pour tout le registre. Message générique `{"t":"hero_input","data":{…entiers…}}` (`World.hero_input`).
-  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (18 s, touches J =
+  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (touches J =
   don / K = ka réglables, actions `taiko1`/`taiko2`) : « Roulement de guerre » (1 projectile par 2 points de jeu sur le
   monstre le plus proche < 520 px), « Tambour des marchands » (or), « Chant de cadence » (moral des régiments à
-  < 320 px), « Grand Taiko » (niveau 6, 14 s, partition 2x plus dense : les 3 effets x1,5 + onde de choc de 450 px si
-  >= 90 % de parfaits). Un parfait vaut 1,5 ; la série multiplie jusqu'à x2 (40 notes). Partition = `taiko_chart(graine,
-  durée, case, densité)`, refaite à l'identique par `client/src/heroes/taiko.js` (vecteurs de test communs). Le CLIENT
-  juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p, c}` toutes les ~450 ms ; le SERVEUR plafonne (jamais plus
-  de notes que la partition n'en a déjà à jouer, parfaites <= notes, série <= notes) et applique. Valeurs de BASE
-  (premiers jets à régler en jouant) : tir 40 +3/niveau, or 1,0 +0,02/niveau par point, moral 0,5 +0,01/niveau.
+  < 320 px), « Grand Taiko » (niveau 6 : les 3 effets x1,5 + onde de choc de 450 px si >= 85 % de parfaits). REFAIT le
+  21/12 : une partie dure 5 s et a 8 notes au plus, toutes sur les demi-temps d'un tempo (96 bpm x 8 temps ; ultime 144 bpm
+  x 12 temps), précédées de 4 temps de décompte (`lead_of(mode)`). Le SERVEUR choisit la partition (`taiko_chart(mode,
+  variante)`, `CHARTS`, 2 variantes par mode) et l'ENVOIE (`me.hero.mech.chart`, plus de graine ni de jumeau client). Le
+  CLIENT joue une vraie musique synthétisée sur ces temps (`client/src/heroes/taikomusic.js`, pur, testé : décompte, kick,
+  caisse claire, charleston, basse, accords par mode ; `Sound.taikoSong`, programmée d'un coup sur l'horloge audio) ;
+  frapper juste joue la note de MÉLODIE de la note (`melodyNote`), repères de temps qui défilent sur la voie. Un parfait
+  vaut 1,5 ; la série multiplie jusqu'à x2 (8 notes). Le CLIENT juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p,
+  c}` toutes les ~450 ms ; le SERVEUR plafonne et applique. Valeurs de BASE x4 par rapport à l'ancienne partie de 18 s
+  (40 notes) pour garder la même force : tir 160 +12/niveau, or 4 +0,08/niveau, moral 2 +0,04/niveau (à régler en jouant ;
+  recharges des sorts inchangées, 24 s : 5 s de jeu sur 24 s de recharge). Musique PAS écoutée par un humain.
   Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
   XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
 - ÉTAPE G GAMBLER (12/12/2026, `heroes/gambler.py`, autorité SERVEUR) : `Market` (3 monnaies fictives Orcoin / Gobelium /

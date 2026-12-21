@@ -1,26 +1,12 @@
-// Le Taiko (étape H6) : mini-jeu de rythme du héros Taiko. Logique PURE (testée sous Node : test/taiko.test.mjs) +
+// Le Taiko (étape H6) : mini-jeu de rythme du héros Taiko (5 s, 8 notes, sur une vraie musique : taikomusic.js). Logique PURE (testée sous Node : test/taiko.test.mjs) +
 // dessin sur un canvas 2D. Le client JUGE chaque note avec son horloge locale et envoie un résumé au serveur, qui
 // plafonne (server/app/content/heroes/taiko.py : même partition, mêmes constantes).
 
 export const GRACE = 1.5;          // s après la dernière note : le serveur accepte encore un résumé
 export const PERFECT = 0.05;       // s : écart maximal pour un « parfait »
 export const GOOD = 0.13;          // s : écart maximal pour un « bon » ; au-delà d'un côté = trop tôt (ignoré), de l'autre = raté
-export const APPROACH = 1.7;       // s : temps de défilement d'une note, de son apparition à la cible
+export const APPROACH = 1.7;       // s : temps de défilement d'une note, de son apparition à la cible (~2 temps)
 export const FLUSH_MS = 450;       // un résumé au plus toutes les 450 ms (le serveur accepte 30 messages/s)
-
-/** Partition : [{ t, kind }] (t en s depuis la 1re note, kind 0 = « don » / 1 = « ka »). Refait à l'identique ce que
- * calcule `taiko_chart` côté serveur (générateur congruentiel 32 bits) : mêmes vecteurs de test des deux côtés. */
-export function chart(seed, duration, unit, density) {
-  let s = seed >>> 0;
-  const out = [];
-  const cells = Math.floor(duration / unit + 1e-9);
-  for (let i = 0; i < cells; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    const r = s >>> 8;
-    if (i % 8 === 0 || r % 100 < density) out.push({ t: Math.round(i * unit * 1000) / 1000, kind: (r >>> 7) & 1 });
-  }
-  return out;
-}
 
 /** Une partie de tambour côté client. `mech` = `me.hero.mech` (message du serveur). */
 export class TaikoGame {
@@ -30,6 +16,9 @@ export class TaikoGame {
     this.sid = 0;
     this.active = false;
     this.mode = null;
+    this.bpm = 0;
+    this.beats = 0;
+    this.lastIdx = -1;        // numéro de la dernière note jouée (pour sa note de mélodie)
     this.notes = [];          // { t, kind, state: 0 attente | 1 bon | 2 parfait | 3 raté }
     this.t0 = 0;              // heure locale (ms) de la 1re note
     this.dur = 0;
@@ -49,7 +38,9 @@ export class TaikoGame {
       this.reset();
       this.sid = mech.sid;
       this.mode = mech.mode;
-      this.notes = chart(mech.seed, mech.duration, mech.unit, mech.density).map((n) => ({ ...n, state: 0 }));
+      this.notes = mech.chart.map(([t, kind]) => ({ t, kind, state: 0 }));   // la partition vient du serveur (8 notes, sur le tempo)
+      this.bpm = mech.bpm;
+      this.beats = mech.beats;
       this.t0 = at - mech.elapsed * 1000 + mech.lead * 1000;
       this.dur = mech.duration;
       this.active = true;
@@ -67,6 +58,7 @@ export class TaikoGame {
     const i = this.notes.findIndex((n) => n.state === 0 && this.noteMs(n) >= now - GOOD * 1000);
     if (i < 0) return null;
     const n = this.notes[i];
+    this.lastIdx = i;
     const dt = Math.abs(this.noteMs(n) - now) / 1000;
     if (this.noteMs(n) - now > GOOD * 1000) return null;               // trop tôt : on n'a pas encore le droit
     if (n.kind !== kind) { this._miss(n, now); return 'miss'; }       // mauvaise touche : la note est perdue
@@ -143,6 +135,14 @@ export function drawTaiko(ctx, w, h, g, now, labels = ['J', 'K']) {
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.stroke();
   ctx.globalAlpha = 1;
+  if (g.bpm) {                                                                       // temps de la musique : repères qui défilent
+    const beat = 60 / g.bpm;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    for (let k = -4; k <= g.beats; k++) {
+      const x = cx + ((g.t0 + k * beat * 1000 - now) / 1000) * speed;
+      if (x > cx - 2 && x < w - 12) ctx.fillRect(x - 1, cy - 30, k % 4 === 0 ? 3 : 2, 60);
+    }
+  }
   for (let i = g.notes.length - 1; i >= 0; i--) {                                    // les plus proches de la cible par-dessus
     const n = g.notes[i];
     const dt = (g.noteMs(n) - now) / 1000;
