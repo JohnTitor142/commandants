@@ -29,6 +29,7 @@ import { extent, formChoices, middle, slotPoints } from './formations.js';
 import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
+import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
@@ -183,6 +184,7 @@ const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (her
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (cdx/bloom) autour d'un soldat relevé
+const bossAoes = [];      // attaques de zone de boss annoncées (message « aoe » : bossaoe.js), tracées au sol qui se remplit
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 // Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
 const pendingHits = [];   // { at, x, y, r, monsters }
@@ -751,6 +753,11 @@ const net = connect({
       const t = performance.now() / 1000;
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
+    }
+    else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
+      bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
+      localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
+      sound.alert(true);
     }
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
@@ -1784,6 +1791,7 @@ function resetBattlefield() {
   clearCorpses();
   flying.length = 0;
   spellFx.length = 0;
+  bossAoes.length = 0;
   gamblerFx.length = 0;
   vfxList.length = 0;
   pendingHits.length = 0;
@@ -2388,6 +2396,27 @@ function updateSpellbar(now) {
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }
 let aimT0 = null;          // début de la visée (ms) : l'animation de la zone repart de zéro à chaque visée
+function drawBossAoes(now) {
+  const z = cam.z;
+  for (let i = bossAoes.length - 1; i >= 0; i--) {
+    const a = bossAoes[i];
+    if (bossaoe.expired(a, now)) { bossAoes.splice(i, 1); continue; }
+    const landed = bossaoe.progress(a, now) >= 1;
+    const pulse = 0.5 + 0.5 * Math.sin(now / (landed ? 40 : 110));
+    for (const p of bossaoe.primitives(a, now)) {
+      if (p.k === 'band') {                              // anneau qui se remplit : disque rempli, puis le centre est découpé
+        groundFx.circle(p.x, p.y, p.r1).fill({ color: landed ? 0xffffff : 0xff3b30, alpha: landed ? 0.55 : 0.22 + 0.16 * pulse });
+        groundFx.circle(p.x, p.y, p.r0).cut();
+        continue;
+      }
+      if (p.k === 'circle') groundFx.circle(p.x, p.y, p.r);
+      else groundFx.poly(p.pts);
+      if (p.outline) groundFx.stroke({ width: 2.5 / z, color: 0xff3b30, alpha: 0.9 });
+      else groundFx.fill({ color: landed ? 0xffffff : 0xff3b30, alpha: landed ? 0.55 : 0.22 + 0.16 * pulse });
+    }
+  }
+}
+
 function drawSpells(now) {
   const z = cam.z;
   let aimAt = null;
@@ -2406,6 +2435,7 @@ function drawSpells(now) {
   }
   vfx.prune(vfxList, now / 1000);
   groundFx.clear();
+  drawBossAoes(now);
   vfxSprites.begin();
   if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol
     if (aimT0 === null) aimT0 = now;
@@ -2480,6 +2510,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

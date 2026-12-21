@@ -313,7 +313,20 @@ Nombre de vagues réglable (aujourd'hui `WAVES` = 20) ; un MINI-BOSS toutes les 
 marquant à la vague 100. Difficulté croissante calibrée pour que la fin exige un haut niveau de compte (atouts). Les
 statistiques des monstres et des boss croissent avec la vague (courbe à définir, mesurée avec `tools.bench` / `tools.diag`).
 
-### V2. Boss à spécialités — À FAIRE (conception d'abord)
+### V2. Boss à spécialités — SOCLE FAIT (21/12), catalogue à faire
+FAIT : `content/bossattacks.py` (formes circle / ring / line / cone, `BossAttack`, `ATTACKS` par type, `inside`, `aim`,
+`damage_for` : part des PV max des soldats touchés, +3 % par vague, plafond 90 %, avertissement >= 2,5 s) ; `sim.py
+_update_bosses` : un boss à portée d'un soldat annonce l'attaque (message `{"t":"aoe",name,shape,x,y,p,dur}`), forme figée,
+chute `dur` s plus tard ; client `src/bossaoe.js` (pur, testé) + `drawBossAoes` (main.js : contour rouge, remplissage qui
+grandit, flash blanc à la chute, ligne « ⚠ nom ! » et bip). Branché sur la Mère-Gelée (Éclaboussure, cercle) et le Seigneur de
+guerre (Ruée = ligne, Onde de choc = anneau, centre sûr). Tests `tests/test_bossattacks.py`, `client/test/bossaoe.test.mjs`.
+PAS fait : la Ruée ne DÉPLACE pas encore le boss ; flaques persistantes ; marque qui suit un commandant (Colosse) ; cocon
+(Reine des nuées) ; phylactères ; nouveaux boss (types + sprites) ; mini-boss = lieutenants ; équilibrage (dégâts, cadences)
+jamais joué ; rendu de la ligne et du cône vu seulement en injectant des attaques à la main (Chromium sans GPU).
+Catalogue proposé (8 boss + L'Éclipse, vague 100) : voir la conversation du 21/12 ; ordre prévu : Mère-Gelée 9, Seigneur de guerre
+18, Colosse de pierre 27, Reine des nuées 36, Roi-liche 45, Dragon de cendre 54, Ver des sables 63, Prêtre du chaos 72.
+
+#### (conception initiale)
 Chaque boss a sa spécialité et ses ATTAQUES AU SOL avec INDICATEUR de zone (cercle / cône / ligne qui se remplit : on esquive
 ou on se prépare à encaisser). Cela demande : des attaques de zone programmées côté serveur (délai, forme, dégâts), un message
 d'avertissement vers les clients, le dessin des indicateurs. Le bestiaire actuel (6 boss / spéciaux, `BOSS_WAVES` 5/10/15/20)

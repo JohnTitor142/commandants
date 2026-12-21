@@ -21,6 +21,11 @@ import numpy as np
 import tcod.path
 
 from .content import buildings as bld
+from .content.bossattacks import ATTACKS as BOSS_ATTACKS
+from .content.bossattacks import FIRST_DELAY as BOSS_FIRST_DELAY
+from .content.bossattacks import aim as bossattack_aim
+from .content.bossattacks import damage_for as bossattack_damage
+from .content.bossattacks import inside as bossattack_inside
 from .content.buildings import (
     BARRACKS,
     BUILD_GAP,
@@ -889,6 +894,11 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
+        self.aoes: list[dict] = []                           # attaques de zone de boss annoncées, pas encore tombées
+        self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
+        self.aoe_hit = False
+        self.boss_cd: dict[int, float] = {}                  # unité de boss -> s avant sa prochaine attaque
+        self.boss_n: dict[int, int] = {}                     # unité de boss -> nombre d'attaques lancées (rotation)
         self.corpses = np.zeros((0, 5))                      # relève des morts : x, y, régiment, type, âge (s)
         self.raise_cd = np.zeros(MAX_REGS)                   # s avant qu'un régiment de nécromanciens relève encore
         self.private_out: list[tuple[int, dict]] = []        # messages pour UN commandant (notices, demandes)
@@ -1900,6 +1910,11 @@ class World:
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
+        self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
+        if self.aoe_hit:
+            dmg += self.aoe_dmg
+            self.aoe_dmg[:] = 0.0
+            self.aoe_hit = False
         spelled = np.flatnonzero(self.spell_by >= 0)       # dégâts des sorts (étape H4), lancés depuis le pas dernier
         if len(spelled):
             dmg += self.spell_dmg
@@ -2836,6 +2851,57 @@ class World:
             if self.b_prog[b] >= 1.0:
                 self.b_version += 1                          # terminé : une palissade se met à bloquer
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
+
+    def _update_bosses(self, dt: float) -> None:
+        """Attaques de zone des boss (content/bossattacks.py) : un boss vivant dont un soldat est à portée annonce sa
+        prochaine attaque (message `aoe` : le client trace la forme qui se remplit), figée à l'annonce ; `warn` secondes
+        plus tard elle blesse chaque soldat dedans (part de ses PV max, plus forte à chaque vague)."""
+        bosses = np.flatnonzero(self.alive & (self.team == 1) & IS_BOSS[self.kind])
+        if self.phase != PHASE_WAVE:
+            bosses = bosses[:0]                    # pas de nouvelle annonce hors vague (celles en cours tombent)
+        live = set(bosses.tolist())
+        for b in [k for k in self.boss_cd if k not in live]:
+            del self.boss_cd[b], self.boss_n[b]
+        sold = None
+        for b in bosses.tolist():
+            attacks = BOSS_ATTACKS.get(int(self.kind[b]))
+            if not attacks:
+                continue
+            cd = self.boss_cd.get(b, BOSS_FIRST_DELAY) - dt
+            if cd > 0:
+                self.boss_cd[b] = cd
+                continue
+            if sold is None:
+                sold = np.flatnonzero(self.alive & (self.team == 0))
+            n = self.boss_n.get(b, 0)
+            atk = attacks[n % len(attacks)]
+            if not len(sold):
+                self.boss_cd[b] = 0.0
+                continue
+            d = np.hypot(self.x[sold] - self.x[b], self.y[sold] - self.y[b])
+            i = int(np.argmin(d))
+            if d[i] > atk.reach:
+                self.boss_cd[b] = 0.0                       # rien à portée : on réessaie au pas suivant
+                continue
+            x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]),
+                                          float(self.x[sold[i]]), float(self.y[sold[i]]))
+            self.boss_cd[b], self.boss_n[b] = atk.cooldown, n + 1
+            self.aoes.append({"shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
+                              "dmg": bossattack_damage(atk.dmg, self.wave)})
+            self.emit_fx({"t": "aoe", "name": atk.name, "shape": atk.shape, "x": round(x), "y": round(y),
+                          "p": [round(v, 3) for v in params], "dur": atk.warn})
+        if not self.aoes:
+            return
+        for a in self.aoes:
+            a["left"] -= dt
+        due = [a for a in self.aoes if a["left"] <= 0]
+        self.aoes = [a for a in self.aoes if a["left"] > 0]
+        if due:
+            sold = np.flatnonzero(self.alive & (self.team == 0))
+            for a in due:
+                hit = sold[bossattack_inside(a["shape"], a["p"], a["x"], a["y"], self.x[sold], self.y[sold])]
+                self.aoe_dmg[hit] += a["dmg"] * self.ks[self.kind[hit], HP]
+                self.aoe_hit = True
 
     def _update_towers(self, mons: np.ndarray, dt: float) -> None:
         """Tours terminées (étape C2) : chacune tire toutes les `period` s sur le monstre vivant le plus proche à sa
