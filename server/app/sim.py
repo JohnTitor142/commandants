@@ -22,6 +22,7 @@ import tcod.path
 
 from .content import buildings as bld
 from .content.bossattacks import ATTACKS as BOSS_ATTACKS
+from .content.bossattacks import DASH_SPEED as BOSS_DASH_SPEED
 from .content.bossattacks import FIRST_DELAY as BOSS_FIRST_DELAY
 from .content.bossattacks import aim as bossattack_aim
 from .content.bossattacks import damage_for as bossattack_damage
@@ -898,6 +899,7 @@ class World:
         self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
         self.aoe_hit = False
         self.boss_cd: dict[int, float] = {}                  # unité de boss -> s avant sa prochaine attaque
+        self.boss_dash: dict[int, list] = {}                 # boss -> [cos, sin, px restants] d'une ruée en cours
         self.boss_n: dict[int, int] = {}                     # unité de boss -> nombre d'attaques lancées (rotation)
         self.corpses = np.zeros((0, 5))                      # relève des morts : x, y, régiment, type, âge (s)
         self.raise_cd = np.zeros(MAX_REGS)                   # s avant qu'un régiment de nécromanciens relève encore
@@ -2860,6 +2862,7 @@ class World:
         if self.phase != PHASE_WAVE:
             bosses = bosses[:0]                    # pas de nouvelle annonce hors vague (celles en cours tombent)
         live = set(bosses.tolist())
+        self._boss_dashes(dt)
         for b in [k for k in self.boss_cd if k not in live]:
             del self.boss_cd[b], self.boss_n[b]
         sold = None
@@ -2886,8 +2889,8 @@ class World:
             x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]),
                                           float(self.x[sold[i]]), float(self.y[sold[i]]))
             self.boss_cd[b], self.boss_n[b] = atk.cooldown, n + 1
-            self.aoes.append({"shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
-                              "dmg": bossattack_damage(atk.dmg, self.wave)})
+            self.aoes.append({"shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn, "boss": b,
+                              "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave)})
             self.emit_fx({"t": "aoe", "name": atk.name, "shape": atk.shape, "x": round(x), "y": round(y),
                           "p": [round(v, 3) for v in params], "dur": atk.warn})
         if not self.aoes:
@@ -2899,9 +2902,31 @@ class World:
         if due:
             sold = np.flatnonzero(self.alive & (self.team == 0))
             for a in due:
+                if a["dash"] and self.alive[a["boss"]] and self.team[a["boss"]] == 1:   # la ruée : il fonce
+                    self.boss_dash[a["boss"]] = [math.cos(a["p"][0]), math.sin(a["p"][0]), a["p"][1]]
                 hit = sold[bossattack_inside(a["shape"], a["p"], a["x"], a["y"], self.x[sold], self.y[sold])]
                 self.aoe_dmg[hit] += a["dmg"] * self.ks[self.kind[hit], HP]
                 self.aoe_hit = True
+
+    def _boss_dashes(self, dt: float) -> None:
+        """Ruées en cours : le boss avance en ligne droite à BOSS_DASH_SPEED jusqu'au bout de la ligne annoncée, mais
+        s'arrête devant un obstacle ou au bord de la carte."""
+        for b in list(self.boss_dash):
+            ux, uy, left = self.boss_dash[b]
+            if not self.alive[b]:
+                del self.boss_dash[b]
+                continue
+            step = min(left, BOSS_DASH_SPEED * dt)
+            nx, ny = float(self.x[b]) + ux * step, float(self.y[b]) + uy * step
+            cx, cy = int(nx // CELL), int(ny // CELL)
+            if not (0 <= cx < self.cols and 0 <= cy < self.rows) or self.blocked[cx, cy]:
+                del self.boss_dash[b]
+                continue
+            self.x[b], self.y[b] = nx, ny
+            if left - step <= 0.5:
+                del self.boss_dash[b]
+            else:
+                self.boss_dash[b][2] = left - step
 
     def _update_towers(self, mons: np.ndarray, dt: float) -> None:
         """Tours terminées (étape C2) : chacune tire toutes les `period` s sur le monstre vivant le plus proche à sa

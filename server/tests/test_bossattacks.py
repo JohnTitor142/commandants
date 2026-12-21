@@ -34,7 +34,7 @@ def _fight():
     w.step(DT)
     w.phase = PHASE_WAVE
     w.wave = 10
-    return w, w._spawn(1, WARLORD, 1500.0, 1500.0)
+    return w, w._spawn(1, WARLORD, 400.0, 400.0)
 
 
 def test_warlord_announces_then_hits_only_the_soldiers_in_the_zone():
@@ -42,7 +42,7 @@ def test_warlord_announces_then_hits_only_the_soldiers_in_the_zone():
     sold = np.flatnonzero(w.alive & (w.team == 0))
     # un soldat à portée, dans l'axe de la ruée, et un autre loin
     near, far = int(sold[0]), int(sold[1])
-    w.x[sold], w.y[sold] = 100.0, 100.0                          # tous les autres soldats : hors de portée
+    w.x[sold], w.y[sold] = 4500.0, 3000.0                          # tous les autres soldats : hors de portée
     w.x[near], w.y[near] = w.x[boss] + 200, w.y[boss]
     w.x[far], w.y[far] = w.x[boss] + 200, w.y[boss] + 700
     w.boss_cd[boss] = 0.0
@@ -65,6 +65,22 @@ def test_a_boss_without_soldier_in_reach_does_not_attack():
     w.boss_cd[boss] = 0.0
     w.fx_out.clear()
     sold = np.flatnonzero(w.alive & (w.team == 0))
-    w.x[sold], w.y[sold] = 100.0, 100.0
+    w.x[sold], w.y[sold] = 4500.0, 3000.0
     w.step(DT)
     assert not [f for f in w.fx_out if f.get("t") == "aoe"]
+
+
+def test_the_warlord_really_charges_along_the_announced_line():
+    w, boss = _fight()
+    sold = np.flatnonzero(w.alive & (w.team == 0))
+    w.x[sold], w.y[sold] = 4500.0, 3000.0
+    near = int(sold[0])
+    w.x[near], w.y[near] = w.x[boss] + 200, w.y[boss]
+    w.boss_cd[boss] = 0.0
+    w.step(DT)                                           # annonce : ligne vers l'est, 560 px
+    x0, y0 = float(w.x[boss]), float(w.y[boss])
+    for _ in range(round(3.4 * TICK_RATE)):
+        w.x[near], w.y[near] = w.x[boss] + 200, w.y[boss]
+        w.step(DT)
+    assert float(w.x[boss]) - x0 > 350 and abs(float(w.y[boss]) - y0) < 60     # il a foncé vers l'est
+    assert not w.boss_dash                               # et la ruée est finie

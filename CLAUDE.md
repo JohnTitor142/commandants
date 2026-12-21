@@ -260,8 +260,9 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   line / cone, délai `warn` >= 2,5 s, dégâts = part des PV max des soldats touchés, +3 % par vague, plafond 90 %, cadence, portée de
   déclenchement) et `ATTACKS` par type de boss ; `World._update_bosses` : un boss vivant avec un soldat à portée annonce l'attaque
   (message commun `{"t":"aoe"}` par `emit_fx`), forme FIGÉE à l'annonce, dégâts `warn` s plus tard via `aoe_dmg` (ajoutés avant les
-  armures). Client : `src/bossaoe.js` (pur) + `drawBossAoes`. Mère-Gelée : Éclaboussure ; Seigneur de guerre : Ruée (ligne), Onde de
-  choc (anneau). Pas encore : déplacement du boss, nouveaux boss, marques, mini-boss ; équilibrage non joué.
+  armures). Client : `src/bossaoe.js` (pur) + `drawBossAoes`. Mère-Gelée : Éclaboussure ; Seigneur de guerre : Ruée (ligne,
+  `dash=True` : à la chute le boss FONCE sur toute la ligne à `DASH_SPEED` 1 100 px/s, `_boss_dashes`, arrêté par un obstacle ou le
+  bord de la carte), Onde de choc (anneau). Pas encore : nouveaux boss, marques, mini-boss ; équilibrage non joué.
 - NIVEAU DE COMPTE (21/12/2026, docs/PLAN.md § 7) : `app/progression.py` (pur) : chaque vague tenue rapporte `10 + 3n + n²/4` XP de
   compte (CRESCENDO : plus on va loin, plus ça rapporte), partie gagnée +25 % ; niveau = `80 x (n-1)^1,7` XP, 100 niveaux.
   Colonne `xp` (migration au démarrage), profil `level / xp / xp_level / xp_next`, `gain` à la fin de la partie ; client : barre

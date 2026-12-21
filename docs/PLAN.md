@@ -320,7 +320,7 @@ _update_bosses` : un boss à portée d'un soldat annonce l'attaque (message `{"t
 chute `dur` s plus tard ; client `src/bossaoe.js` (pur, testé) + `drawBossAoes` (main.js : contour rouge, remplissage qui
 grandit, flash blanc à la chute, ligne « ⚠ nom ! » et bip). Branché sur la Mère-Gelée (Éclaboussure, cercle) et le Seigneur de
 guerre (Ruée = ligne, Onde de choc = anneau, centre sûr). Tests `tests/test_bossattacks.py`, `client/test/bossaoe.test.mjs`.
-PAS fait : la Ruée ne DÉPLACE pas encore le boss ; flaques persistantes ; marque qui suit un commandant (Colosse) ; cocon
+La Ruée (`dash`) fait FONCER le boss sur la ligne annoncée (arrêt devant un obstacle). PAS fait : flaques persistantes ; marque qui suit un commandant (Colosse) ; cocon
 (Reine des nuées) ; phylactères ; nouveaux boss (types + sprites) ; mini-boss = lieutenants ; équilibrage (dégâts, cadences)
 jamais joué ; rendu de la ligne et du cône vu seulement en injectant des attaques à la main (Chromium sans GPU).
 Catalogue proposé (8 boss + L'Éclipse, vague 100) : voir la conversation du 21/12 ; ordre prévu : Mère-Gelée 9, Seigneur de guerre

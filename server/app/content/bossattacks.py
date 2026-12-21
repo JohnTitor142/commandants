@@ -18,6 +18,7 @@ import numpy as np
 WARN_MIN = 2.5            # un régiment marche en bloc : jamais moins de 2,5 s d'avertissement
 DMG_CAP = 0.9             # un soldat touché perd au plus 90 % de ses PV max
 DMG_GROWTH = 0.03         # dégâts x (1 + 0,03 par vague après la première)
+DASH_SPEED = 1100.0       # px/s d'une ruée (une ligne de 560 px dure ~0,5 s)
 FIRST_DELAY = 6.0         # s entre l'arrivée d'un boss et sa première attaque
 
 
@@ -30,6 +31,7 @@ class BossAttack:
     dmg: float            # part des PV max de chaque soldat touché (vague 1)
     cooldown: float       # s avant la prochaine attaque de ce boss
     reach: float          # un soldat doit être à moins de `reach` px du boss pour qu'il attaque
+    dash: bool = False    # ligne seulement : à la chute, le boss FONCE sur toute la longueur
 
 
 def inside(shape: str, p: tuple, x: float, y: float, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
@@ -70,6 +72,6 @@ def aim(attack: BossAttack, bx: float, by: float, tx: float, ty: float) -> tuple
 # Attaques par identifiant de type (sim.MOTHER, sim.WARLORD) : on parcourt la liste dans l'ordre, en boucle.
 ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     16: (BossAttack("Éclaboussure", "circle", (170.0,), 2.5, 0.35, 8.0, 520.0),),                  # Mère-Gelée
-    18: (BossAttack("Ruée", "line", (560.0, 110.0), 2.5, 0.55, 7.0, 600.0),                         # Seigneur de guerre
+    18: (BossAttack("Ruée", "line", (560.0, 110.0), 2.5, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
          BossAttack("Onde de choc", "ring", (120.0, 340.0), 3.0, 0.45, 7.0, 340.0)),
 }
