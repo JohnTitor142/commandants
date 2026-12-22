@@ -669,7 +669,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   ORIGINAL (ni nom, ni apparence, ni objets de Nintendo). Sorts : `basile_ember` (graine : explosion de zone + 2 rebonds, talent `ricochet` =
   rebonds ; un rebond hors carte est perdu), `basile_frost` (cône, `freeze_units` ; talents taille / durée ; pas de dégâts), `basile_giant` (10 s : PV max
   et actuels x 2, puis rendus en proportion ; zones x 1,6, dégâts x 1,3), `basile_prism` (niv. 6, halo : dégâts au contact toutes les 0,5 s, 15 s ou
-  RÉSERVE `HALO_BUDGET` 12 000 + 1 200/niveau, comptée en PV vraiment retirés ; pas d'invulnérabilité). Messages `fx` : `basile_seed / burst /
+  RÉSERVE `HALO_BUDGET` 12 000 + 1 200/niveau, comptée en PV vraiment retirés ; INVULNÉRABLE tant qu'il brille : `u_safe`, `World.shield_hero`). Messages `fx` : `basile_seed / burst /
   frost_cone / grow / halo / halo_end`. Services ajoutés à sim.py : `monsters_in_cone`, `refresh_hero(owner, hp_mult)`, `hit_units` avec un montant
   par unité ; `freeze_units` (commun avec Boutefeu) renvoie les gelés ; un gelé n'attaque ni soldat, ni mine, ni bâtiment et le mur des soldats ne
   l'éjecte plus ; `_spawn_monsters` remet à zéro gel / ralenti / brûlure / recul (un nouveau monstre en héritait). Client :

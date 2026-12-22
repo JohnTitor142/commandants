@@ -95,5 +95,5 @@ sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
   - sort 1, Graine de braise : explose en zone puis rebondit 2 fois (talents : dégâts, rebonds)
   - sort 2, Souffle de givre : cône qui immobilise (talents : taille, durée) ; un boss est seulement ralenti
   - sort 3, Sève de géant : 10 s, PV max et actuels x 2, sorts 1 et 2 bien plus larges, dégâts x 1,3
-  - ultime, Halo prismatique : dégâts au contact, 15 s ou réserve épuisée (12 000 + 1 200 par niveau)
-- **Questions / doutes** : montant de la réserve, invulnérabilité pendant le halo (non pour l'instant)
+  - ultime, Halo prismatique : dégâts au contact, 15 s ou réserve épuisée (12 000 + 1 200 par niveau) ; invulnérable tant qu'il dure (décidé le 22/12)
+- **Questions / doutes** : montant de la réserve

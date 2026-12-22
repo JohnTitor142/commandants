@@ -935,6 +935,7 @@ class World:
         self.u_fly = np.zeros(CAP, dtype=bool)
         self.u_air = np.zeros(CAP, dtype=bool)
         self.u_mute = np.zeros(CAP, dtype=bool)
+        self.u_safe = np.zeros(CAP, dtype=bool)        # invulnérable (toujours visé et frappé)
         self.u_reach = np.zeros(CAP)
         # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
         self.slow = np.ones(CAP)
@@ -1428,6 +1429,11 @@ class World:
         self.vx[u] = self.vy[u] = 0.0
         self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
 
+    def shield_hero(self, owner: int, on: bool) -> None:
+        """Rend le héros invulnérable (`on`) ou de nouveau vulnérable. Les monstres le visent toujours."""
+        if (u := self.hero_unit(owner)) >= 0:
+            self.u_safe[u] = on
+
     def refresh_hero(self, owner: int, hp_mult: float = 1.0) -> None:
         """Un modificateur du héros vient de changer (sort temporaire) : statistiques recalculées et recopiées ; ses PV
         actuels sont multipliés par `hp_mult` (il reste au moins 1 PV : ce n'est pas une blessure)."""
@@ -1917,7 +1923,7 @@ class World:
         self.vx[i] = self.vy[i] = 0.0
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
-        self.u_fly[i] = self.u_air[i] = self.u_mute[i] = False
+        self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
@@ -1964,6 +1970,7 @@ class World:
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = self.ks[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
+        self.u_safe[free] = False
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
 
@@ -2276,7 +2283,7 @@ class World:
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
             taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
-        self.hp -= dmg * taken
+        self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         if (m_bld >= 0).any():

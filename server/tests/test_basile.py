@@ -283,6 +283,37 @@ def test_halo_only_pays_for_real_damage():
     assert not (w.alive & (w.team == 1)).any()
 
 
+def test_he_is_invulnerable_only_while_the_halo_shines():
+    w = world()
+    level(w, 6)
+    u = hero_unit(w, 0)
+    foes = [mob(w, X + 24, Y), mob(w, X - 24, Y)]
+    still_hp = float(w.hp[u])
+    w.cast(0, HALO)
+    run(w, 1.0)
+    assert (w.anim[foes] == 2).any()                          # ils le frappent bien
+    w.aoe_dmg[u] = 1e6                                        # attaque de zone d'un boss
+    w.hit_unit(1, u, 1e6)                                     # sort
+    run(w, 1.0)
+    assert w.alive[u] and w.hp[u] >= still_hp
+    w.heroes[0].mechanic.budget = 0.0                         # réserve vide : fin de l'invulnérabilité
+    run(w, 2 * DT)
+    assert not w.u_safe[u]
+    hp = float(w.hp[u])
+    run(w, 1.0)
+    assert w.hp[u] < hp
+
+
+def test_he_comes_back_vulnerable():
+    w = world()
+    level(w, 6)
+    w.cast(0, HALO)
+    kill_hero(w, 0)
+    run(w, 2 * DT)
+    w._place_hero(0)
+    assert not w.u_safe[hero_unit(w, 0)]
+
+
 def test_allies_are_never_hurt():
     w = world(clear=False)
     level(w, 6)

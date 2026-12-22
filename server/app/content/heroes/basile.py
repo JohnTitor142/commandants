@@ -10,8 +10,8 @@ Le SERVEUR décide de tout ; le client dessine les messages `fx` ci-dessous (cli
    (il garde la même part de vie : la sève ne tue ni ne soigne). Pendant ce temps, les sorts 1 et 2 touchent GIANT_ZONE
    fois plus loin et la graine fait GIANT_HIT fois plus de dégâts.
 4. Ultime, Halo prismatique (`basile_halo`, puis `basile_halo_end`) : blesse les monstres au contact pendant HALO_TIME
-   ou jusqu'à épuisement d'une RÉSERVE de dégâts. Seuls les PV vraiment perdus sont décomptés (rien de gâché sur un
-   rat presque mort) et les plus proches sont servis d'abord.
+   ou jusqu'à épuisement d'une RÉSERVE de dégâts ; il est INVULNÉRABLE tant que le halo brille. Seuls les PV vraiment
+   perdus sont décomptés (rien de gâché sur un rat presque mort) et les plus proches sont servis d'abord.
 """
 from __future__ import annotations
 
@@ -103,6 +103,7 @@ class BasileMechanic(HeroMechanic):
             self._fx(world, owner, "basile_grow", pos, 0, pos, dur=round(self.giant, 2))
         elif play.mode == "halo":
             self.halo, self.halo_acc = HALO_TIME, 0.0
+            world.shield_hero(owner, True)
             self.budget = self.budget_max = at(HALO_BUDGET, level) * play.power
             self.halo_r, self.halo_hit = sp.radius, at(HALO_HIT, level)
             self._fx(world, owner, "basile_halo", pos, 0, pos, dur=HALO_TIME, ring=round(sp.radius))
@@ -153,6 +154,7 @@ class BasileMechanic(HeroMechanic):
             self._dim(world, owner)
 
     def _dim(self, world, owner: int) -> None:
+        world.shield_hero(owner, False)
         spent = self.budget <= 1e-6
         self.halo = self.budget = 0.0
         pos = world.hero_position(owner)
@@ -188,8 +190,8 @@ BASILE_SPELLS = (
            "Grandit pendant 10 s : PV max et actuels doublés, graine et givre touchent bien plus large, et la graine "
            "fait 30 % de dégâts en plus.", "giant", mana=60, cooldown=35, radius=60),
     _spell("basile_prism", "Halo prismatique",
-           "S'entoure d'une lumière arc-en-ciel qui blesse les monstres au contact, pendant 15 s ou jusqu'à épuisement "
-           "de sa réserve de dégâts.", "halo", mana=110, cooldown=90, radius=60, level=6),
+           "S'entoure d'une lumière arc-en-ciel : invulnérable, il blesse les monstres au contact, pendant 15 s ou "
+           "jusqu'à épuisement de sa réserve de dégâts.", "halo", mana=110, cooldown=90, radius=60, level=6),
 )
 
 B, G, S = "Braise", "Givre", "Sève"
