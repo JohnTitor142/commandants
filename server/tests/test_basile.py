@@ -92,7 +92,7 @@ def test_a_seed_in_flight_still_explodes_when_he_dies_and_stays_on_the_map():
     w.cast(0, SEED, w.w - 5, Y)
     kill_hero(w, 0)
     run(w, 2)
-    assert len(fx(w, "basile_burst")) == 3 and all(f["x"] < w.w for f in fx(w, "basile_burst"))
+    assert [f["x"] for f in fx(w, "basile_burst")] == [w.w - 5]   # les rebonds hors de la carte sont perdus
 
 
 # ---- souffle de givre
@@ -144,7 +144,7 @@ def test_a_boss_is_slowed_not_frozen():
     w = world()
     boss = mob(w, X + 150, Y, MOTHER)
     w.cast(0, FROST, X + 50, Y)
-    assert w.frozen_t[boss] == 0 and w.slow[boss] == bs.FROST_BOSS
+    assert w.ice_t[boss] == 0 and w.slow[boss] == bs.FROST_BOSS
     assert fx(w, "basile_frost_cone")[0]["ids"] == []
 
 
@@ -156,11 +156,37 @@ def test_freeze_and_slow_do_not_extend_each_other():
     w.freeze_units(np.array([b]), 1, 0.5)
     w.slow_units(np.array([b]), 0.5, 5)
     run(w, 1.2)
-    assert w.frozen_t[a] == w.frozen_t[b] == 0 and w.slow[a] == w.slow[b] == 0.5
+    assert max(w.ice_t[a], w.ice_t[b]) <= 0 and w.slow[a] == w.slow[b] == 0.5
     c = w._spawn(1, ORC, 10, 10)
     w.freeze_units(np.array([c]), 9, 0.5)
     w.alive[c] = False
-    assert w._spawn(1, ORC, 10, 10) != c or w.frozen_t[c] == 0   # une unité neuve n'hérite pas du gel
+    assert w._spawn(1, ORC, 10, 10) != c or w.ice_t[c] == 0   # une unité neuve n'hérite pas du gel
+
+
+def test_the_line_does_not_push_a_frozen_monster():
+    """Un régiment avance à travers des monstres gelés : ils sont frappés sur place, sans glisser devant le mur."""
+    w = quiet()
+    w._update_ai = lambda: None
+    r = int(np.flatnonzero((w.reg_owner == 0) & (w.reg_kind == SWORD) & (w.reg_state == REG_LINE))[0])
+    cx, cy = float(w.reg_cx[r]), float(w.reg_cy[r])
+    foes = np.array([mob(w, cx + 60, cy + 20 * i) for i in range(-2, 3)])
+    w.freeze_units(foes, 6.0, 0.5)
+    at = w.x[foes].copy(), w.y[foes].copy()
+    w.order_line(0, [r], cx + 80, cy, cx + 80, cy)
+    run(w, 5.0)
+    assert (w.x[foes] == at[0]).all() and (w.y[foes] == at[1]).all() and (w.hp[foes] < 1e5).any()
+
+
+def test_a_new_monster_does_not_inherit_the_frost_of_a_dead_one():
+    w = world()
+    old = np.array([mob(w, X + 300 + i, Y) for i in range(5)])
+    w.freeze_units(old, 9.0, 0.5)
+    w.slow_units(old, 0.3, 9.0)
+    w.alive[old] = False
+    w._spawn_monsters(5)
+    new = np.flatnonzero(w.alive & (w.team == 1))
+    assert set(new) & set(old)
+    assert (w.ice_t[new] == 0).all() and (w.slow[new] == 1).all() and (w.slow_m[new] == 1).all()
 
 
 # ---- sève de géant
@@ -196,7 +222,7 @@ def test_giant_widens_the_two_first_spells():
     a, b = mob(w, X + 200, Y + wide - 5), mob(w, X + 330, Y)
     still(w, a, b)
     w.cast(0, FROST, X + 50, Y)
-    assert w.frozen_t[b] > 0                                  # 330 px : hors du cône ordinaire (240)
+    assert w.ice_t[b] > 0                                  # 330 px : hors du cône ordinaire (240)
     w.cast(0, SEED, X + 200, Y)
     run(w, 0.6)
     assert lost(w, a) == pytest.approx(bs.SEED_HIT[0] * bs.GIANT_HIT)

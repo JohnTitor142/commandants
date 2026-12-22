@@ -939,7 +939,8 @@ class World:
         # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
         self.slow = np.ones(CAP)
         self.slow_t = np.zeros(CAP)
-        self.frozen_t = np.zeros(CAP)                  # s d'immobilisation restantes (Basile) : ni marche ni attaque
+        self.slow_m = np.ones(CAP)                          # ralenti seul ; `slow` = 0 tant que l'unité est gelée
+        self.ice_t = np.zeros(CAP)
         self.burn_dps = np.zeros(CAP)
         self.burn_t = np.zeros(CAP)
         self.burn_by = np.zeros(CAP, dtype=np.int64)
@@ -1241,6 +1242,8 @@ class World:
         if u < 0 or not h.can_cast(slot) or (h.mechanic is not None and h.mechanic.blocks_cast()):
             return None
         sp = h.spells[slot]
+        if h.mechanic is not None and h.mechanic.refuses(sp):
+            return None
         hx, hy = float(self.x[u]), float(self.y[u])
         target, reach = h.target_of(sp)                         # la mécanique peut demander de viser (tarot)
         if target == "point":
@@ -1357,18 +1360,30 @@ class World:
 
     def slow_units(self, units: np.ndarray, mult: float, secs: float) -> None:
         """Ralentit ces unités (vitesse de marche ET d'attaque x `mult`) ; le plus fort et le plus long l'emportent."""
-        self.slow[units] = np.minimum(self.slow[units], mult)
+        self.slow_m[units] = np.minimum(self.slow_m[units], mult)
         self.slow_t[units] = np.maximum(self.slow_t[units], secs)
+        self.slow[units] = np.where(self.ice_t[units] > 0, 0.0, self.slow_m[units])
 
-    def freeze_units(self, units: np.ndarray, secs: float, boss: float) -> np.ndarray:
-        """Immobilise ces monstres : ni marche, ni attaque, ni poussée de la foule. Un boss est seulement ralenti
-        (x `boss`). Minuterie à part du ralenti : les deux effets ne se prolongent pas l'un l'autre. Renvoie les unités
-        vraiment immobilisées."""
-        big = IS_BOSS[self.kind[units]]
-        self.slow_units(units[big], boss, secs)
-        units = units[~big]
-        self.frozen_t[units] = np.maximum(self.frozen_t[units], secs)
+    def freeze_units(self, units: np.ndarray, secs: float, boss_slow: float) -> np.ndarray:
+        """Gèle ces unités sur place (ni marche, ni attaque, ni poussée de la foule) ; un boss est seulement ralenti.
+        Renvoie les unités vraiment gelées."""
+        boss = IS_BOSS[self.kind[units]]
+        self.slow_units(units[boss], boss_slow, secs)
+        units = units[~boss]
+        self.ice_t[units] = np.maximum(self.ice_t[units], secs)
+        self.slow[units] = 0.0
         return units
+
+    def clear_run(self, x: float, y: float, ang: float, dist: float, step: float) -> float:
+        """Distance libre (<= `dist`) en ligne droite avant un obstacle du terrain ou le bord de la carte."""
+        dx, dy, d = math.cos(ang), math.sin(ang), 0.0
+        while d < dist:
+            n = min(dist, d + step)
+            px, py = x + dx * n, y + dy * n
+            if not (2 <= px < self.w - 2 and 2 <= py < self.h - 2) or self.blocked[int(px // CELL), int(py // CELL)]:
+                break
+            d = n
+        return d
 
     def ignite_units(self, owner: int, units: np.ndarray, dps: float, secs: float) -> None:
         """Enflamme ces monstres : `dps` dégâts par seconde pendant `secs` (ne s'additionne pas)."""
@@ -1431,8 +1446,14 @@ class World:
         slowed = np.flatnonzero(self.slow_t > 0)
         if len(slowed):
             self.slow_t[slowed] -= dt
-            self.slow[slowed[self.slow_t[slowed] <= 0]] = 1.0
-        np.maximum(0.0, self.frozen_t - dt, out=self.frozen_t)
+            over = slowed[self.slow_t[slowed] <= 0]
+            self.slow_m[over] = 1.0
+            self.slow[over] = np.where(self.ice_t[over] > 0, 0.0, 1.0)
+        iced = np.flatnonzero(self.ice_t > 0)
+        if len(iced):
+            self.ice_t[iced] -= dt
+            over = iced[self.ice_t[iced] <= 0]
+            self.slow[over] = self.slow_m[over]            # dégelé, peut-être encore ralenti
 
     def _ruffle(self, sold: np.ndarray, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Un héros volant qui se déplace bouscule les soldats sous ses ailes : vitesse ajoutée à chacun (vers
@@ -1897,8 +1918,8 @@ class World:
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = False
-        self.u_reach[i] = self.slow_t[i] = self.frozen_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
-        self.slow[i] = 1.0
+        self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
+        self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
@@ -1928,6 +1949,9 @@ class World:
         else:
             self.m_seg[free] = -1
         self.m_angry[free] = 0.0
+        # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
+        self.slow[free] = self.slow_m[free] = 1.0
+        self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
@@ -2156,7 +2180,7 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
-        frozen = self.frozen_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
+        frozen = self.ice_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
         m_target[frozen] = -1
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
@@ -2321,7 +2345,7 @@ class World:
         fighting |= at_bld >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
-        self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.frozen_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
+        self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
         dep = self.dep if len(self.dep) else np.zeros((1, 3))
         tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
                       np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
@@ -2441,12 +2465,12 @@ class World:
 
         vx = self.vx[act] + push_x
         vy = self.vy[act] + push_y
+        iced = self.ice_t[act] > 0                         # gelé : la foule ne le déplace pas (une projection, si)
+        vx[iced] = vy[iced] = 0.0
         thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
         if thrown.any():
             vx[thrown], vy[thrown] = self.kb_vx[act[thrown]], self.kb_vy[act[thrown]]
             self.kb_t[act[thrown]] -= dt
-        stuck = self.frozen_t[act] > 0                     # immobilisé : même la foule ne le pousse pas
-        vx[stuck] = vy[stuck] = 0.0
         # Vitesse totale plafonnée : un snapshot (0,1 s) transmet au plus ±15,9 px par unité (127 / 8 px)
         vn = np.hypot(vx, vy)
         lim = np.minimum(1.0, MAX_UNIT_SPEED / (vn + 1e-9))
@@ -2469,7 +2493,7 @@ class World:
 
         # Qui est déjà « dans le mur » (un soldat a bougé sur lui) en est éjecté à reculons, à l'opposé du flux qui
         # le mène aux soldats : il ressort du côté d'où il vient, jamais de l'autre côté de la ligne.
-        inside = occ[_occ_index(ox0, oy0, self.orows)] & ground_mon
+        inside = occ[_occ_index(ox0, oy0, self.orows)] & ground_mon & ~iced   # (gelé : il reste)
         if inside.any():
             fx, fy = _sample(self.fdx, self.fdy, ox0[inside], oy0[inside])
             nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, self.w - 2)

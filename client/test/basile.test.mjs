@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aimShapes, BASILE_FX, BasileFx, cone, GIANT_SCALE, haloGauge, hue } from '../src/heroes/basilefx.js';
+import { aimFar, aimShapes, BASILE_FX, BasileFx, cone, GIANT_SCALE, haloGauge, hue } from '../src/heroes/basilefx.js';
 import { DELAY } from '../src/heroes/drakefx.js';
 import { SPELL_CUES } from '../src/gamefx.js';
 import { fxAnim, SPELL_ANIMS } from '../src/vfx.js';
@@ -9,19 +9,19 @@ import { SPELL_COLORS } from '../src/spells.js';
 const MECH = { kind: 'basile', zone: 1, bounces: 2, step: 1.7, half: 0.56, halo: 0, halo_left: 0 };
 const SEED = { spell: 'basile_seed', owner: 0, x: 300, y: 0, from: [100, 0], r: 0, hops: [[300, 0, 0.4], [420, 0, 0.8], [540, 0, 1.2]] };
 const FROST = { spell: 'basile_frost_cone', owner: 0, from: [0, 0], x: 240, y: 0, r: 240, half: 0.56, dur: 2.5, ids: [4, 9] };
-const ALIVE = Array(20).fill(1);
+const MAP = { w: 4800, h: 3200 };
 
 test('visée : un cercle par impact, un cône pour le givre, plus larges pendant la sève', () => {
   const ember = { id: 'basile_ember', radius: 70 }, frost = { id: 'basile_frost', radius: 240 };
-  const s = aimShapes(ember, MECH, 0, 0, 200, 0);
+  const s = aimShapes(ember, MECH, 0, 0, 200, 0, MAP);
   assert.deepEqual(s.map((c) => Math.round(c.x)), [200, 319, 438]);
-  assert.equal(aimShapes(ember, { ...MECH, zone: 1.6, bounces: 3 }, 0, 0, 200, 0).length, 4);
-  assert.equal(aimShapes(ember, { ...MECH, zone: 1.6 }, 0, 0, 200, 0)[0].r, 112);
-  const [c] = aimShapes(frost, MECH, 10, 10, 10, 50);
+  assert.equal(aimShapes(ember, { ...MECH, zone: 1.6, bounces: 3 }, 0, 0, 200, 0, MAP).length, 4);
+  assert.equal(aimShapes(ember, { ...MECH, zone: 1.6 }, 0, 0, 200, 0, MAP)[0].r, 112);
+  const [c] = aimShapes(frost, MECH, 10, 10, 10, 50, MAP);
   assert.deepEqual(c.pts.slice(0, 2), [10, 10]);
   assert.ok(Math.max(...c.pts.filter((_, i) => i % 2)) > 249);           // il pointe vers le bas, comme la souris
-  assert.equal(aimShapes({ id: 'smite', radius: 100 }, { kind: 'drake' }, 0, 0, 1, 1), null);
-  assert.equal(aimShapes(ember, null, 0, 0, 1, 1), null);
+  assert.equal(aimShapes({ id: 'smite', radius: 100 }, { kind: 'drake' }, 0, 0, 1, 1, MAP), null);
+  assert.equal(aimShapes(ember, null, 0, 0, 1, 1, MAP), null);
 });
 
 test('la graine suit ses rebonds et touche le sol à chaque impact', () => {
@@ -35,22 +35,39 @@ test('la graine suit ses rebonds et touche le sol à chaque impact', () => {
   assert.equal(fx.seedAt(f, 1.3), null);
   assert.equal(fx.air(10, []).length, 0);                                 // retard d'affichage
   assert.ok(fx.air(10 + DELAY + 0.2, []).length > 0);
-  fx.prune(12, ALIVE);
+  fx.prune(12, undefined);
   assert.equal(fx.list.length, 0);
 });
 
-test('givre : seules les unités annoncées sont teintées, jusqu\'à la fin ou leur mort', () => {
+test('givre : chaque gelé annoncé une fois, quand le souffle se voit', () => {
   const fx = new BasileFx();
   fx.add(FROST, 0);
-  assert.ok(fx.tint(4) && fx.tint(9));
-  assert.equal(fx.tint(5), 0);
-  const dead = [...ALIVE];
-  dead[9] = 0;
-  fx.prune(1, dead);
-  assert.ok(fx.tint(4));
-  assert.equal(fx.tint(9), 0);
-  fx.prune(2.5 + DELAY + 0.01, ALIVE);
-  assert.equal(fx.tint(4), 0);
+  assert.deepEqual(fx.freezes(0.1), []);
+  assert.deepEqual(fx.freezes(DELAY), [[4, 2.5], [9, 2.5]]);
+  assert.deepEqual(fx.freezes(0.3), []);
+});
+
+test('direction : point lointain sur le même axe, jamais hors de la carte', () => {
+  assert.deepEqual(aimFar(1000, 1000, 1010, 1000, 240, MAP), [1240, 1000]);
+  const [x, y] = aimFar(4700, 1000, 4760, 1060, 240, MAP);
+  assert.ok(x <= 4798 && Math.abs((x - 4700) - (y - 1000)) < 1e-9);
+  assert.deepEqual(aimFar(50, 50, 0, 50, 240, MAP), [1, 50]);
+});
+
+test('visée : pas de rebond hors de la carte', () => {
+  assert.equal(aimShapes({ id: 'basile_ember', radius: 70 }, MECH, 4500, 100, 4700, 100, MAP).length, 1);
+});
+
+test('reconnexion : le géant et le halo en cours reviennent, sans allonger ceux qui sont connus', () => {
+  const fx = new BasileFx();
+  const mech = { ...MECH, giant: 4, halo: 6, halo_r: 60 };
+  fx.sync(0, mech, 10);
+  assert.ok(fx.scale(0, 12) > 1.5 && fx.halo(0, 12).r === 60);
+  fx.sync(0, mech, 13);
+  fx.prune(14.7);
+  assert.equal(fx.scale(0, 14.7), 1);
+  fx.sync(1, { kind: 'drake' }, 0);
+  assert.equal(fx.grown[1], null);
 });
 
 test('géant : il grandit, tient, puis reprend sa taille ; la mort coupe tout', () => {

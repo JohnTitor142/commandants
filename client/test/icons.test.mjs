@@ -7,6 +7,7 @@ const IDS = ['bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 
   'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',
+  'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',
   'precision', 'blade_dance', 'rain', 'nova', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor'];
 
 test('chaque compétence et chaque sort a une icône 12 x 12 aux couleurs connues', () => {

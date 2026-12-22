@@ -81,8 +81,9 @@ class BasileMechanic(HeroMechanic):
             dmg = at(SEED_HIT, level) * play.power * (GIANT_HIT if self.giant > 0 else 1.0)
             hops, t = [], max(0.15, d / SEED_SPEED)
             for i in range(self.bounces + 1):
-                hx = min(max(x + ux * r * SEED_STEP * i, 0.0), world.w - 1.0)
-                hy = min(max(y + uy * r * SEED_STEP * i, 0.0), world.h - 1.0)
+                hx, hy = x + ux * r * SEED_STEP * i, y + uy * r * SEED_STEP * i
+                if i and not (0 <= hx < world.w and 0 <= hy < world.h):
+                    break                                     # sortie de la carte : perdue
                 self.bursts.append([t, hx, hy, r, dmg])
                 hops.append([round(hx), round(hy), round(t, 2)])
                 t += SEED_HOP_TIME
@@ -166,6 +167,7 @@ class BasileMechanic(HeroMechanic):
     def state_for_client(self) -> dict:
         return {"kind": "basile", "giant": round(self.giant, 2), "zone": self.zone, "bounces": self.bounces,
                 "step": SEED_STEP, "half": round(FROST_HALF, 3), "halo": round(self.halo, 2),
+                "halo_r": round(self.halo_r),
                 "halo_left": round(self.budget / self.budget_max, 3) if self.halo > 0 else 0.0}
 
 

@@ -34,17 +34,31 @@ export function cone(x, y, ang, r, half) {
 }
 
 /**
- * Aperçu pendant la visée, ou null (sort dessiné comme les autres). `mech` = me.hero.mech ; de (hx, hy) vers (x, y).
- * Jumeau de BasileMechanic.on_cast : mêmes impacts, même cône, élargis pendant la sève de géant.
+ * Point à envoyer pour un sort qui n'a besoin que d'une DIRECTION : le plus loin possible sur le rayon, sans sortir de la
+ * carte. Le serveur recalcule l'axe depuis SA position du héros (en avance sur l'affichage) : un point proche le
+ * fausserait, un point lointain non.
  */
-export function aimShapes(sp, mech, hx, hy, x, y) {
+export function aimFar(hx, hy, x, y, range, map) {
+  const d = Math.hypot(x - hx, y - hy);
+  const [ux, uy] = d > 1 ? [(x - hx) / d, (y - hy) / d] : [1, 0];
+  const room = (p, u, size) => (u > 0 ? (size - 2 - p) / u : u < 0 ? (1 - p) / u : Infinity);
+  const k = Math.max(0, Math.min(range, room(hx, ux, map.w), room(hy, uy, map.h)));
+  return [hx + ux * k, hy + uy * k];
+}
+
+/**
+ * Aperçu pendant la visée, ou null (sort dessiné comme les autres). `mech` = me.hero.mech ; de (hx, hy) vers (x, y).
+ * Jumeau de BasileMechanic.on_cast : mêmes impacts (aucun rebond hors de la carte `map`), même cône, élargis par la sève.
+ */
+export function aimShapes(sp, mech, hx, hy, x, y, map) {
   if (mech?.kind !== 'basile') return null;
   const d = Math.hypot(x - hx, y - hy);
   const [ux, uy] = d > 1 ? [(x - hx) / d, (y - hy) / d] : [1, 0];
   const r = sp.radius * mech.zone;
   if (sp.id === 'basile_ember') {
     return Array.from({ length: mech.bounces + 1 }, (_, i) => ({ k: 'ring', x: x + ux * r * mech.step * i, y: y + uy * r * mech.step * i, r,
-      color: 0xfb923c, a: 0.9 - 0.12 * i, w: 2, fill: 0.12 }));
+      color: 0xfb923c, a: Math.max(0.3, 0.9 - 0.12 * i), w: 2, fill: 0.12 }))
+      .filter((c, i) => !i || (c.x >= 0 && c.x < map.w && c.y >= 0 && c.y < map.h));
   }
   if (sp.id === 'basile_frost') return [{ k: 'poly', pts: cone(hx, hy, Math.atan2(uy, ux), r, mech.half), color: ICE, a: 0.9, w: 2, fill: 0.16 }];
   return null;
@@ -64,7 +78,6 @@ export class BasileFx {
     this.list = [];                          // graines et souffles en cours
     this.grown = [null, null, null, null];   // par commandant : { from, until } de la sève de géant
     this.halos = [null, null, null, null];   // … du halo : { from, until, r }
-    this.frozen = new Map();                 // unité immobilisée -> fin
   }
 
   /** Message `fx` reçu à l'instant `now` (s) : affiché avec le même retard que les unités (DELAY). */
@@ -73,16 +86,33 @@ export class BasileFx {
     if (msg.spell === 'basile_seed') this.list.push({ ...msg, t0, end: msg.hops.at(-1)[2] });
     else if (msg.spell === 'basile_frost_cone') {
       this.list.push({ ...msg, t0, end: FROST_WAVE + FROST_FADE, ang: Math.atan2(msg.y - msg.from[1], msg.x - msg.from[0]) });
-      for (const id of msg.ids) this.frozen.set(id, Math.max(this.frozen.get(id) ?? 0, t0 + msg.dur));
     } else if (msg.spell === 'basile_grow') this.grown[msg.owner] = { from: t0, until: t0 + msg.dur };
     else if (msg.spell === 'basile_halo') this.halos[msg.owner] = { from: t0, until: t0 + msg.dur, r: msg.ring };
     else if (msg.spell === 'basile_halo_end' && this.halos[msg.owner]) this.halos[msg.owner].until = Math.min(this.halos[msg.owner].until, t0);
   }
 
-  /** Oublie ce qui est fini, et les unités mortes (leur numéro resservira). */
-  prune(now, alive) {
-    this.list = this.list.filter((f) => now - f.t0 <= f.end);
-    for (const [id, end] of this.frozen) if (now > end || !alive[id]) this.frozen.delete(id);
+  /** Monstres dont le gel commence à l'instant `now` : [[unité, s]], une seule fois (blocs de glace : Frozen, boutefeufx.js). */
+  freezes(now) {
+    const out = [];
+    for (const f of this.list) {
+      if (f.spell !== 'basile_frost_cone' || f.done || now < f.t0) continue;
+      f.done = true;
+      const left = f.t0 + f.dur - now;
+      if (left > 0) for (const id of f.ids) out.push([id, left]);
+    }
+    return out;
+  }
+
+  /** Message `me` : après une reconnexion, le géant ou le halo en cours de MON Basile reprend (son message fx est passé). */
+  sync(owner, mech, now) {
+    if (mech?.kind !== 'basile') return;
+    if (mech.giant > 0 && !this.grown[owner]) this.grown[owner] = { from: now, until: now + mech.giant + DELAY };
+    if (mech.halo > 0 && !this.halos[owner]) this.halos[owner] = { from: now, until: now + mech.halo + DELAY, r: mech.halo_r };
+  }
+
+  /** Oublie ce qui est fini. */
+  prune(now) {
+    this.list = this.list.filter((f) => now - f.t0 <= f.end || (f.ids && !f.done));
     for (let o = 0; o < 4; o++) {
       if (this.grown[o] && now > this.grown[o].until + GROW) this.grown[o] = null;
       if (this.halos[o] && now > this.halos[o].until) this.halos[o] = null;
@@ -106,10 +136,7 @@ export class BasileFx {
   }
 
   /** Teinte du héros pendant le halo (arc-en-ciel clair, son image reste lisible), sinon 0. */
-  heroTint(owner, now) { return this.halo(owner, now) ? mix(hue(now * 0.9), 0xffffff, 0.45) : 0; }
-
-  /** Teinte d'un monstre immobilisé, sinon 0. */
-  tint(id) { return this.frozen.has(id) ? 0x7fd0ff : 0; }
+  heroTint(owner, now) { return this.halo(owner, now) ? mix(hue(now * 0.9), 0xffffff, 0.6) : 0; }
 
   /** AU SOL, sous les unités. `heroAt` : position affichée du héros de chaque commandant. */
   ground(now, heroAt) {

@@ -8,7 +8,8 @@
 /** Noms des sons d'événement : une recette chacun dans audio.js (CUE_RECIPES). */
 export const CUES = ['shield', 'power', 'gallop', 'horn', 'arcane', 'whoosh', 'blink', 'holy', 'thunder', 'coins',
   'chime', 'crit', 'slam', 'regen', 'levelup', 'soul', 'respawn', 'bossdeath', 'bigdeath', 'build', 'collapse',
-  'firework', 'defeat', 'card', 'raise', 'roar', 'fireball', 'wings', 'meteor'];
+  'firework', 'defeat', 'card', 'raise', 'roar', 'fireball', 'wings', 'meteor',
+  'fuse', 'keg', 'tumble', 'freeze', 'boom'];
 
 // Sort du héros (message fx, `spell`) -> son. Les sorts absents gardent le son générique des sorts.
 export const SPELL_CUES = {
@@ -17,6 +18,8 @@ export const SPELL_CUES = {
   gambler_duel: 'crit', gambler_ultimate: 'thunder',
   drake_trail: 'fireball', drake_cry: 'roar', drake_flight: 'wings', drake_land: 'slam', drake_breath: 'roar', drake_meteor: 'meteor',
   basile_seed: 'whoosh', basile_burst: 'fireball', basile_frost_cone: 'arcane', basile_grow: 'power', basile_halo: 'holy', basile_halo_end: 'chime',
+  boutefeu_drop: 'fuse', boutefeu_blast: 'keg', boutefeu_rush: 'tumble', boutefeu_flask: 'whoosh', boutefeu_ice: 'freeze',
+  boutefeu_charge: 'fuse', boutefeu_boom: 'boom',
 };
 
 /** Son d'un message fx (null = rien : le sort a son propre son ailleurs, ou aucun). */
