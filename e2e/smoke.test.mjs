@@ -113,6 +113,10 @@ test('4. clic sur ma caserne : son panneau permet de recruter et d\'annuler', as
   await page.mouse.click(640, 350);
   await page.waitForSelector('#bld-box button[data-act=recruit]:not([hidden])');
   assert.match(await text('#ctx-title'), /caserne/i);
+  // Le bouton ne doit pas être recréé quand rien ne change : un clic à cheval sur deux boutons serait perdu
+  await page.evaluate(() => { window.__btn = document.querySelector('#bld-box button[data-act=recruit]'); });
+  await page.waitForTimeout(1500);
+  assert.ok(await page.evaluate(() => window.__btn.isConnected), 'le panneau recrée ses boutons sans raison');
   await page.locator('#bld-box button[data-act=recruit]').click();
   await page.waitForFunction(() => /En file : 1/.test(document.getElementById('bld-box').innerText));
   await page.locator('#bld-box button[data-act=cancel]').click();

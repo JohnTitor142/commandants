@@ -1166,8 +1166,10 @@ function updateEco() {
   const ctx = pickedDep !== null ? 'dep' : pb ? 'bld' : null;
   if (pb) {
     const sm = bldSummary(pb, info.buildings[pb.type], mine, info, (k) => KIND_PLURAL[k]);
-    document.getElementById('bld-box').innerHTML = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('')
+    const box = document.getElementById('bld-box');
+    const html = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('')
       + sm.buttons.map((bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`).join('');
+    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }   // inchangé : un clic en cours aboutit
     document.getElementById('ctx-title').textContent = sm.title;
   }
   document.getElementById('abil').hidden = ctx !== null;
