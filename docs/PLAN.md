@@ -188,3 +188,158 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   recherches dans l'ordre `AI_RESEARCH` (défense d'abord). Client : liste « Recherches » dans la boîte du château (qui
   défile : elle dépassait déjà la barre du bas avec la liste « Construire »), bouton en cours = barre d'avancement (orange
   si arrêtée), clic = abandonner (confirmation). Pas fait : débloquer un type d'unité, recherches propres à une faction.
+
+## 6. Corrections de jouabilité et HUD de construction (19/12/2026) — PLAN, pas encore codé
+
+Demandé par l'utilisateur : 5 points. Ordre conseillé : d'abord ce qui casse le jeu (A, B), puis les contrôles (E, D),
+puis l'interface (C), qui demande une maquette validée avant tout code.
+
+### A. Casernes détruites en vague 2 (bug de jouabilité)
+Constat à la lecture du code (à reproduire d'abord, avec un test) :
+- `recruit` exige une caserne TERMINÉE du type (`barracks_of`, sim.py) : sans elle, plus aucune recrue.
+- Une recrue DÉJÀ PAYÉE reste dans `queue[owner]` tant qu'il n'y a pas de caserne (`_update_recruits` fait `continue`) :
+  l'or est perdu sans remboursement et la file reste bloquée jusqu'à la reconstruction.
+- Reconstruire coûte 150 or et 20 s : le joueur ne peut pas refaire sa file immédiatement.
+- Vague 2 venue du nord : la caserne est sur l'anneau d'avant, donc à portée des monstres au sol et des volants.
+Reproduction : test qui détruit une caserne avec 3 recrues en file (attendu : pas de perte d'or silencieuse) ; `tools.diag`
+pour compter les casernes perdues par vague sur la graine 1.
+Propositions (décision à confirmer) :
+1. **Rembourser la file** de la caserne détruite (message au joueur) — recommandé.
+2. Mieux protéger les casernes : PV plus hauts, ou monstres qui les visent moins (à mesurer avant).
+3. Reconstruction d'urgence : la caserne de départ se rebâtit à moindre coût (à discuter).
+
+### B. Obstruction qui bloque l'apparition des troupes (bug, à corriger sans condition)
+Cause probable (`_update_recruits`, sim.py ~3138) : une recrue ne sort que si son emplacement de sortie (`_muster`) est libre
+à 70 px de TOUT régiment (`MUSTER_CLEAR`). Un régiment qui attend ses ordres sur cet emplacement, un régiment en déroute ou
+un groupe de survivants bloque donc toute la file de ce type, indéfiniment. Autre cas : `_new_regiment` renvoie -1 quand les
+64 places sont prises, et le `break` bloque alors les autres types.
+Correction proposée — invariant : **une recrue payée sort toujours** :
+- emplacement occupé = la recrue sort au plus proche emplacement libre de l'anneau de la place d'armes (recherche par
+  angle), sinon derrière le QG, sans jamais attendre ;
+- `break` remplacé par `continue` ; plus de place du tout = message clair au joueur et remboursement (cas extrême) ;
+- état visible dans l'HUD (« sort à côté : emplacement occupé ») pour que le joueur comprenne.
+Tests : emplacement occupé par un régiment immobile -> la recrue apparaît dans les N secondes, à moins de X px de la
+caserne ; 64 places prises -> remboursement ; aucune recrue payée ne reste dans la file plus de N secondes sans sortir.
+
+### C. HUD façon StarCraft II (menus de construction)
+Problème : la construction est cachée derrière un clic sur le QG. Demandé : l'interface des classiques (StarCraft II).
+- **Barre du bas permanente, trois zones** : (1) sélection / portraits (existant) ; (2) grille de commandes (ordres,
+  formations, compétences, Reformer, Compléter) ; (3) **grille de construction** à onglets : Casernes / Défense (tours,
+  palissades) / Économie (mines) / Atelier (recherches). Ces onglets remplacent la liste « Construire » du château.
+- **Icônes, pas de liste** : une case par bâtiment, grisée quand c'est refusé, infobulle = coût, durée, et la RAISON du
+  refus (réutilise `can_build` côté serveur et `placeProblem` côté client).
+- **Clic sur une icône = mode placement** (fantôme vert / rouge, clic droit ou Échap = annuler), comme SC2.
+- **Clic sur un bâtiment construit = son panneau** : file de recrutement pour une caserne, progression pour l'atelier,
+  bouton Reformer pour le QG (aujourd'hui « Reformer » n'apparaît qu'en cliquant le château).
+- **Raccourcis SC2** : touche de catégorie puis touche de la case (B puis lettre), réglables dans `keybinds.js`
+  (mnémonique au clavier du joueur, comme le reste).
+- **Étape 0 : maquette** (page HTML de test, captures 1280 x 800 et 1920 x 1080) validée par l'utilisateur AVANT le code.
+  À 800 px de large, la barre du bas devient trop étroite : prévoir un repli (déjà vu au point « Ordres »).
+- Fichiers : `client/index.html` (zones), `main.js` (`renderBuild` vers la ligne 1039, panneau du château, `renderSelection`),
+  `style.css`, `buildings.js` (logique pure, testée), `keybinds.js`.
+Tests : `client/test/` pour la logique (raisons de refus, catégories, raccourcis) ; navigateur pour le rendu.
+
+### D. Double-clic = même type à l'écran (raccourci classique)
+- Double-clic sur un régiment (ou un soldat) sur le terrain = sélectionner TOUS mes régiments du même type dont des
+  soldats sont dans la vue (comme SC2). Le héros est à part : il n'est pris que s'il est lui-même double-cliqué.
+- Existant à GARDER : Ctrl+clic sur la carte = tous mes régiments du même type (sur toute la carte) ; double-clic sur
+  une carte du panneau = caméra (`hud dblclick`, main.js ~1251). Le double-clic sur le terrain ne doit pas la déclencher.
+- Logique pure dans `selection.js` : `sameTypeInView(regs, rect)`, testée (`test/selection.test.mjs`).
+- Décision à confirmer : Ctrl+double-clic = tous du type sur la carte, double-clic = à l'écran ?
+
+### E. Pan de caméra à la souris sur plusieurs écrans (bug)
+Constat : le glisser molette (main.js ~361-409) n'écoute que `pointermove` / `pointerup` sur `window`. Dès que le curseur
+passe sur un AUTRE écran, les événements s'arrêtent et `pointerup` n'arrive souvent pas : le pan reste collé ou s'arrête.
+De plus `pointerleave` met la souris à -1 (défilement au bord coupé).
+Correction proposée :
+1. `setPointerCapture` au début du pan : les événements continuent hors de la fenêtre jusqu'au relâchement.
+2. Option recommandée : **Pointer Lock** pendant le glisser (curseur masqué, déplacement relatif illimité, Échap relâche),
+   avec repli sur la capture si le navigateur le refuse.
+3. Le calcul du déplacement reste dans `camera.js` (pur, testé) ; l'événement est seulement branché autrement.
+Vérification : Playwright ne reproduit pas le multi-écran. On teste la logique (delta, relâchement) et c'est
+l'utilisateur qui valide sur ses deux écrans.
+Décision à confirmer : curseur masqué pendant le glisser (Pointer Lock) ou seulement capturé ?
+
+### Ordre et vérification
+1. Reproduire A et B (tests pytest + `tools.diag` graine 1, vague 2) ; corriger B et A côté serveur.
+2. Le serveur reste mesuré : `tools.bench` avant / après (pas de hausse sensible du temps par pas).
+3. E (pan), puis D (double-clic) : petits changements client, testés en Node.
+4. C : maquette validée, puis code en trois morceaux (barre et grille, panneau de bâtiment, raccourcis).
+Chaque étape : `pytest`, `ruff`, `npm test`, `npm run build`, puis navigateur (captures à deux échelles), puis l'utilisateur.
+
+### Décisions (19/12, réponses de l'utilisateur)
+1. **A : rembourser la file** d'une caserne détruite. AJOUT : clic DROIT sur une recrue en file (ou sur sa case dans la
+   file de la caserne) = annuler UNE recrue de cette file, remboursée ; la file décroît d'un. Clic droit sur une case de
+   caserne sans file = rien. Test : annulation remboursée, file décrémentée, pas d'annulation d'une recrue déjà sortie.
+2. **B : sortie au plus proche emplacement libre**, sans attente (décidé).
+3. **E : curseur** : l'utilisateur n'a pas bien compris la question et s'en remet à mon choix. Choix retenu : Pointer Lock
+   pendant le glisser molette (curseur masqué pendant le pan, Échap le relâche), avec repli sur la capture de pointeur si le
+   navigateur refuse. À confirmer en jouant sur les deux écrans.
+4. **D : double-clic sur une troupe = sélectionner toutes les troupes SIMILAIRES** (même type). Interprété comme à l'écran
+   (comportement SC2), donc seules les troupes visibles. Ctrl+clic inchangé (tous les régiments du type sur la carte).
+   À confirmer si l'utilisateur voulait toute la carte.
+5. **C : maquette HUD d'abord**, validée avant le code.
+
+### Avancement (19/12, session de code)
+- A + B FAITS (serveur) : file remboursée à la destruction de la caserne, `cancel_recruit` (clic droit sur la carte du type,
+  client), sortie au plus proche emplacement libre (`World._free_muster`), remboursement si plus de place. Tests dans
+  `test_buildings.py` / `test_sim.py`. Banc avant / après : 6,75 -> 6,11 ms/pas (pas de régression).
+- E FAIT : Pointer Lock pendant le glisser molette + repli capture (`camera.panDelta`). Multi-écrans PAS validé par un humain.
+- D FAIT : double-clic sur un régiment = mêmes types visibles à l'écran (`selection.sameKindInView`).
+- C, 1er morceau FAIT : panneau « Bâtir » permanent dans la barre du bas (onglets Bâtir / Recherches, cartes avec raison du
+  grisé), « Reformer » permanent sous les casernes ; plus besoin de cliquer le château. Barre portée à 166 px.
+- C, 2e morceau FAIT : raccourcis de construction (B tour, Maj+B palissade, Y atelier, Maj+Y caserne manquante ; réglables).
+- C, 3e morceau FAIT : clic sur un de mes bâtiments = son panneau (PV, chantier, file de la caserne avec Recruter / Annuler, recherche de l'atelier), `src/bldpanel.js`.
+- C, 4e morceau FAIT : repli sous 1150 px (media query : colonnes et cartes réduites, plus de débordement jusqu'à 800 px). Plan 19/12 : TERMINÉ.
+
+## 7. Progression méta, 100 vagues et boss (décisions du 21/12/2026, à coder par étapes)
+
+Décidé avec l'utilisateur après la question « qu'est-ce qui manque pour que ce soit amusant ? » :
+
+### M1. Niveau global du compte — FAIT (21/12)
+`server/app/progression.py` (pur, `tests/test_progression.py`) : chaque vague TENUE rapporte `10 + 3n + n²/4` XP de compte
+(vague 1 : 13 ; 5 : 31 ; 20 : 170 ; 100 : 2 810), donc la prime CROÎT avec la vague ; partie gagnée +25 %. Niveau = f(XP
+totale) : `80 x (niveau-1)^1,7` pour l'atteindre, 100 niveaux (une partie jusqu'à la vague 20 ~ niveau 6 ; jusqu'à 40 ~ 15).
+Colonne `xp` (migrée au démarrage), profil `level / xp / xp_level / xp_next`, `gain` {xp, levels} envoyé en fin de partie
+(fil « Compte : +N XP »), barre d'XP dans le panneau de compte. Rien n'est encore VERROUILLÉ par le niveau.
+
+### M2. Verrous par niveau — À FAIRE, bloqué par le contenu
+Verrouiller des civilisations et des HÉROS derrière des niveaux. L'utilisateur veut beaucoup de héros très ORIGINAUX
+(aujourd'hui 3 : Socle, Taiko, Gambler) et y réfléchit : il faudra une liste de héros (idées dans docs/heroes/idees.md)
+avant de choisir les paliers. Aussi des « atouts » de départ à débloquer (nécessaires pour tenir jusqu'à la vague 100).
+
+### V1. Parties jusqu'à la vague 100 — À FAIRE
+Nombre de vagues réglable (aujourd'hui `WAVES` = 20) ; un MINI-BOSS toutes les 3 vagues, un BOSS toutes les 9, un BOSS FINAL
+marquant à la vague 100. Difficulté croissante calibrée pour que la fin exige un haut niveau de compte (atouts). Les
+statistiques des monstres et des boss croissent avec la vague (courbe à définir, mesurée avec `tools.bench` / `tools.diag`).
+
+### V2. Boss à spécialités — SOCLE FAIT (21/12), catalogue à faire
+FAIT : `content/bossattacks.py` (formes circle / ring / line / cone, `BossAttack`, `ATTACKS` par type, `inside`, `aim`,
+`damage_for` : part des PV max des soldats touchés, +3 % par vague, plafond 90 %, avertissement >= 2,5 s) ; `sim.py
+_update_bosses` : un boss à portée d'un soldat annonce l'attaque (message `{"t":"aoe",name,shape,x,y,p,dur}`), forme figée,
+chute `dur` s plus tard ; client `src/bossaoe.js` (pur, testé) + `drawBossAoes` (main.js : contour rouge, remplissage qui
+grandit, flash blanc à la chute, ligne « ⚠ nom ! » et bip). Branché sur la Mère-Gelée (Éclaboussure, cercle) et le Seigneur de
+guerre (Ruée = ligne, Onde de choc = anneau, centre sûr). Tests `tests/test_bossattacks.py`, `client/test/bossaoe.test.mjs`.
+La Ruée (`dash`) fait FONCER le boss sur la ligne annoncée (arrêt devant un obstacle). MARQUE FAITE (21-22/12, sur le Seigneur de guerre en attendant le Colosse) et MESURÉE avec `tools.bossdodge` : la marque suit
+un régiment (200 px/s), qui ne peut donc pas la semer et doit l'ENCAISSER (Rempart / Mur de boucliers divisent la perte par 2),
+mais qui doit s'éloigner de ses voisins : voisin collé 20-27 % de pertes, 0 % si le marqué part. Constat qui a tout réglé :
+un régiment est LENT et LARGE (épéistes 45 px/s, 144 px de large), donc 2,5 s d'annonce ne suffisaient jamais (rester = esquiver) ;
+rayons et durées ont été revus en conséquence (voir CLAUDE.md). Cavalerie : esquive tout ; gardiens : jamais, ils encaissent.
+PAS fait : flaques persistantes ; cocon ;  cocon
+(Reine des nuées) ; phylactères ; nouveaux boss (types + sprites) ; mini-boss = lieutenants ; équilibrage (dégâts, cadences)
+jamais joué ; rendu de la ligne et du cône vu seulement en injectant des attaques à la main (Chromium sans GPU).
+Catalogue proposé (8 boss + L'Éclipse, vague 100) : voir la conversation du 21/12 ; ordre prévu : Mère-Gelée 9, Seigneur de guerre
+18, Colosse de pierre 27, Reine des nuées 36, Roi-liche 45, Dragon de cendre 54, Ver des sables 63, Prêtre du chaos 72.
+
+#### (conception initiale)
+Chaque boss a sa spécialité et ses ATTAQUES AU SOL avec INDICATEUR de zone (cercle / cône / ligne qui se remplit : on esquive
+ou on se prépare à encaisser). Cela demande : des attaques de zone programmées côté serveur (délai, forme, dégâts), un message
+d'avertissement vers les clients, le dessin des indicateurs. Le bestiaire actuel (6 boss / spéciaux, `BOSS_WAVES` 5/10/15/20)
+est à remplacer par un catalogue plus grand ; à inventer avec l'utilisateur (un boss = un thème + 2 à 3 attaques).
+
+### C. Entraide (angle proposé)
+Aujourd'hui chaque commandant a son or, ses casernes, ses régiments : on peut jouer chacun dans son coin. Pistes (à choisir) :
+1. les attaques de boss imposent de se coordonner (marque sur un commandant, zone à encaisser par un tank pendant que les autres
+   frappent) : c'est le meilleur levier et il vient avec V2 ;
+2. don d'or entre commandants ;
+3. des capacités de faction qui aident les ALLIÉS (soin, aura de discipline étendue aux régiments voisins des autres).

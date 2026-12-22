@@ -22,6 +22,9 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 - **Les 4 secteurs colorés** : chaque commandant (Bleu, Rouge, Vert, Jaune) défend sa part. Une fois la carte vérifiée,
   ses régiments de départ (rectangles), ses casernes (carrés) et son héros (rond cerclé de blanc) y sont dessinés.
 - **Les obstacles** : rectangles vert foncé (forêts, rochers), infranchissables. Ils canalisent la horde.
+- **Les plateaux** : terrain en hauteur bordé de falaises, où l'on ne monte que par les rampes. Les tireurs postés en
+  haut tirent 25 % plus loin et sont moins blessés par les tirs d'en bas ; les monstres touchés font le tour pour monter.
+  Bonne place : à côté d'un chemin de la horde (moins de 250 px), rampe tournée vers le QG.
 - **Les gisements d'or** : ronds jaunes avec l'or par seconde qu'y rapporte une mine.
 - **Les arrivées de la horde** : ronds rouges ☠. La zone rouge pâle autour est l'endroit où les monstres
   apparaissent, et le trait pointillé montre leur direction vers le QG (quand aucun chemin ne part de cette arrivée).
@@ -34,6 +37,7 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 | Déplacer | V | Glisser un élément. Un clic le sélectionne : ses valeurs s'affichent à gauche et se règlent au chiffre près |
 | QG | Q | Cliquer : le QG va à cet endroit (il n'y en a qu'un) |
 | Obstacle | O | Glisser pour tracer un rectangle |
+| Plateau | P | Glisser pour tracer un terrain en hauteur (320 px de côté au moins) ; ses rampes se règlent dans les propriétés |
 | Gisement | G | Cliquer. Une fois sélectionné, on règle l'or par seconde |
 | Arrivée horde | A | Cliquer. Près d'un bord, la bouffée s'étale le long de ce bord |
 | Chemin horde | C | Cliquer point par point, de l'arrivée vers le QG (le 1er point se colle à l'arrivée la plus proche). Double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Sélectionné : largeur du couloir. Avec Déplacer : glisser un point, ou le couloir pour tout déplacer ; clic droit sur un point : le retirer |
@@ -65,7 +69,7 @@ Tout se cale sur une grille de 20 px.
 6. **Tracer les chemins de la horde** (facultatif, conseillé sur une grande carte). Comment la horde s'en sert :
    - chaque monstre sorti d'une arrivée prend un des chemins qui partent d'elle (au hasard s'il y en a plusieurs :
      la horde se partage) et marche dans le couloir à un écart qui lui est propre (la largeur règle l'étalement) ;
-   - il ne quitte le couloir que pour attaquer un soldat ou une mine **à moins de 240 px** (et en vue), puis le
+   - il ne quitte le couloir que pour attaquer un soldat ou une mine **à moins de 360 px**, ou pour poursuivre un tireur qui l'a touché (il fait le tour s'il le faut), puis le
      reprend ; une mine loin du couloir n'est donc jamais attaquée ;
    - au bout du chemin, il va au QG par le plus court ; arrêtez donc le chemin un peu avant les lignes de défense ;
    - la horde ne contourne plus ce qui la gêne : un chemin qui traverse un obstacle bloque ses monstres
@@ -116,7 +120,7 @@ JSON téléchargé plus tôt.
   11, 11 ; Classique 5, 14, 16, 2.
 
 ## 7. Le format, pour écrire à la main
-Le détail de chaque champ est dans `server/app/maps/README.md` : `size`, `base`, `obstacles`, `deposits`, `spawns`,
+Le détail de chaque champ est dans `server/app/maps/README.md` : `size`, `base`, `obstacles`, `plateaus`, `deposits`, `spawns`,
 `paths`, `sectors`.
 
 ## Limites actuelles

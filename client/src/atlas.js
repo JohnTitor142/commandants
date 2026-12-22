@@ -50,7 +50,7 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
   34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
   44: 45, 45: 46, 46: 47, 47: 48, 48: 49,
-  49: 51, 50: 52 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
+  49: 51, 50: 52, 104: 54 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
@@ -234,6 +234,7 @@ const KINDS = [
   beast('BeastWolf'),     // KINDS[51] : loup (type 49)
   beast('BeastSpider'),   // KINDS[52] : araignée (type 50)
   mw('Boutefeu', 'BoutefeuAlt', 5, 8, 5, 4),   // KINDS[53] : héros Boutefeu (tools/build_boutefeu.py)
+  mw('Basile', 'BasileAlt', 5, 8, 5, 4),   // KINDS[54] : héros Basile (tools/build_basile.py)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -246,7 +247,7 @@ const PAINTS = {
 };
 /** Drake : planche à part (heroes/drakefx.js, cases de 80 px), chargée par loadTeamSheet ; pas d'image dans l'atlas. */
 export const DRAKE = 102;
-const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103 };
+const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103, basile: 104 };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */

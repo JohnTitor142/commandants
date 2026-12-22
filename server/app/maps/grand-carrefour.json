@@ -1,6 +1,6 @@
 {
   "name": "Grand carrefour",
-  "desc": "Le Carrefour en quatre fois plus grand : la horde marche longtemps avant d'arriver, les gisements sont loin.",
+  "desc": "Le Carrefour en quatre fois plus grand : la horde marche longtemps avant d'arriver, les gisements sont loin. Quatre plateaux dominent les routes.",
   "size": [9600, 6400],
   "base": [4800, 3200],
   "obstacles": [
@@ -36,6 +36,12 @@
     {"points": [[7880, 3200], [6900, 2900], [6000, 3200]], "width": 720},
     {"points": [[4800, 6340], [5300, 5500], [4800, 4400]], "width": 640},
     {"points": [[1720, 3200], [2700, 3500], [3600, 3200]], "width": 720}
+  ],
+  "plateaus": [
+    {"rect": [4992, 1216, 512, 448], "ramps": [{"side": "s", "at": 192, "width": 192}]},
+    {"rect": [6336, 3456, 448, 512], "ramps": [{"side": "o", "at": 192, "width": 192}]},
+    {"rect": [4096, 4736, 512, 448], "ramps": [{"side": "n", "at": 128, "width": 192}]},
+    {"rect": [2816, 2432, 448, 512], "ramps": [{"side": "e", "at": 128, "width": 192}]}
   ],
   "sectors": {"facing": 45, "arc": 360, "ellipse": false, "fan": 1.0}
 }

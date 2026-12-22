@@ -390,3 +390,25 @@ def test_death_restores_the_wings():
     kill_hero(w, 0)
     w.step(DT)
     assert mech(w).stamina == dk.WING_TIME
+
+
+# ---- plateaux
+@pytest.mark.parametrize("wing", [True, False])
+def test_it_flies_straight_over_a_plateau(monkeypatch, wing):
+    """Les falaises guident les troupes à pied vers la rampe ; le dragon, lui, passe tout droit au-dessus."""
+    from app import sim
+    from tests.test_plateaus import SPEC, parse
+
+    m = parse("essai", SPEC)                                  # plateau de 2 560 à 3 200, rampe à l'EST seulement
+    monkeypatch.setattr(sim, "load_map", lambda _id: m)
+    w = drake_world(2450, 1536)
+    if not wing:                                              # témoin : le même héros à pied doit faire le tour
+        w.heroes[0].defn = sim.HEROES["socle"]
+        w._apply_hero_stats(0)
+    r, u = int(w.hero_reg[0]), hero_unit(w, 0)
+    w.order_line(0, [r], 2880, 1536, 2880, 1536)
+    far = 0.0
+    for _ in range(int(9 / DT)):
+        w.step(DT)
+        far = max(far, abs(float(w.y[u]) - 1536))
+    assert (far < 3 and abs(w.x[u] - 2880) < 5) == wing

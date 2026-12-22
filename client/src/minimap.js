@@ -1,3 +1,5 @@
+import { pingPhase } from './alerts.js';
+import { CLIFF, rampRect } from './plateau.js';
 // Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
 // 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
@@ -45,6 +47,18 @@ export class Minimap {
       g.stroke();
     }
     for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
+    for (const p of info.plateaus || []) {               // plateaux : clair, falaises sombres, rampes ouvertes
+      const [x, y, pw, ph] = p.rect;
+      g.fillStyle = '#17190f';
+      g.fillRect(x * k, y * k, pw * k, ph * k);
+      g.fillStyle = '#56693b';
+      const e = Math.max(1, CLIFF * k);
+      g.fillRect(x * k + e, y * k + e, pw * k - 2 * e, ph * k - 2 * e);
+      for (const r of p.ramps) {
+        const [rx, ry, rw, rh] = rampRect(p, r);
+        g.fillRect(rx * k, ry * k, Math.max(1.5, rw * k), Math.max(1.5, rh * k));
+      }
+    }
     const [bx, by, br] = info.base;
     g.fillStyle = '#6b6257';
     g.beginPath();
@@ -56,7 +70,7 @@ export class Minimap {
   }
 
   /** Redessine si le dernier dessin date de plus de `every` ms. view = [x0, y0, x1, y1] (monde). */
-  draw(now, state, mines, me, view, every = 120) {
+  draw(now, state, mines, me, view, every = 120, pings = []) {
     if (!this.bg || now - this.last < every) return;
     this.last = now;
     const { ctx, canvas, info } = this;
@@ -143,6 +157,16 @@ export class Minimap {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(this.focus[0] * k, this.focus[1] * k, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Alertes (on m'attaque) : cercles rouges qui s'étendent, plus gros et plus vifs si c'est grave
+    for (const pg of pings) {
+      const ph = pingPhase(pg, now);
+      if (!ph) continue;
+      ctx.strokeStyle = `rgba(255, ${pg.loud ? 60 : 160}, 40, ${ph.alpha})`;
+      ctx.lineWidth = pg.loud ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(pg.x * k, pg.y * k, 4 + ph.r * (pg.loud ? 16 : 11), 0, Math.PI * 2);
       ctx.stroke();
     }
     // Cadre de la vue

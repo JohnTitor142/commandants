@@ -9,8 +9,8 @@ qui fait les trois à la fois, plus une onde de choc si elle est jouée (presque
 Qui juge quoi : le CLIENT juge chaque note (horloge locale : « parfait » / « bon » / raté) et envoie un résumé
 toutes les ~0,5 s ; le SERVEUR plafonne (il connaît la partition : il l'a fixée) et applique les effets. Un client
 truqué ne peut donc pas dépasser la partition ni sa cadence, au pire il joue « parfaitement » (acceptable :
-coopératif, pas de classement). La partition est calculée par `taiko_chart(graine, …)`, que
-client/src/heroes/taiko.js refait à l'identique (mêmes vecteurs de test des deux côtés).
+coopératif, pas de classement). Une partie = 5 s, 8 notes au plus, calées sur un tempo : le serveur choisit la
+partition (`taiko_chart`) et l'ENVOIE au client, qui joue une vraie musique (synthétisée) sur ces temps.
 
 Message client : `{"t": "hero_input", "data": {"sid": n° de partie, "n": notes jouées depuis le dernier envoi,
 "p": dont parfaites, "c": meilleure série en cours}}`.
@@ -25,33 +25,46 @@ from ..stats import Stat, Stats
 from ..talents import SpellBonus, StatBonus, TalentNode
 from .base import HeroDef
 
-LEAD = 2.0            # s entre le lancement du sort et la première note (de quoi se préparer)
 GRACE = 1.5           # s après la dernière note : le dernier résumé du client doit encore pouvoir arriver
 EARLY = 0.4           # s : une note jouée un peu avant son heure compte (jeu à l'avance, latence)
 SHOT_POINTS = 2.0     # points de jeu par projectile du mode « dégâts »
 SHOT_RANGE = 520.0    # px : portée des projectiles autour du héros
-SHOCK_PERFECT = 0.9   # part de notes parfaites exigée pour l'onde de choc de l'ultime
+SHOCK_PERFECT = 0.85  # part de notes parfaites exigée pour l'onde de choc de l'ultime (7 notes sur 8)
 MORALE_RADIUS = 320.0
+MAX_NOTES = 8         # une partition a 8 notes au plus
+COMBO_CAP = 8         # la série multiplie jusqu'à x2 avec 8 notes d'affilée (toute la partition)
 
-# mode -> (durée d'une case de la partition en s, densité en % de cases jouées, durée en s)
-PLAN = {"damage": (0.25, 55, 18.0), "gold": (0.25, 55, 18.0), "morale": (0.25, 55, 18.0),
-        "ultimate": (0.125, 55, 14.0)}
+# mode -> (tempo en battements par minute, nombre de battements). 5 s chacun : 96 bpm x 8 temps, 144 bpm x 12 temps.
+# La partie commence par 4 temps de décompte (`lead`), la musique du client est calée sur ces temps.
+PLAN = {"damage": (96, 8), "gold": (96, 8), "morale": (96, 8), "ultimate": (144, 12)}
+DURATION = 5.0
+# mode -> deux variantes de partition ; une note = (case en DEMI-temps depuis le début, 0 « don » / 1 « ka »)
+CHARTS = {
+    "damage": (((0, 0), (2, 0), (4, 1), (6, 0), (8, 0), (10, 1), (12, 0), (14, 1)),
+               ((0, 0), (3, 1), (4, 0), (6, 1), (8, 0), (11, 1), (12, 0), (14, 0))),
+    "gold": (((0, 0), (2, 1), (4, 0), (6, 1), (8, 0), (10, 1), (12, 0), (14, 1)),
+             ((0, 0), (2, 1), (3, 0), (6, 1), (8, 0), (10, 1), (11, 0), (14, 1))),
+    "morale": (((0, 0), (2, 0), (4, 0), (6, 1), (8, 0), (10, 0), (12, 1), (14, 0)),
+               ((0, 0), (2, 0), (4, 1), (8, 0), (10, 1), (12, 0), (13, 1), (14, 0))),
+    "ultimate": (((0, 0), (3, 1), (6, 0), (9, 1), (12, 0), (15, 1), (18, 0), (21, 1)),
+                 ((0, 0), (2, 1), (4, 0), (8, 1), (12, 0), (16, 1), (20, 0), (22, 1))),
+}
 # valeur d'UN point de jeu (base, gain par niveau du héros) avant multiplicateur de puissance et de série
-BASE = {"damage": (40.0, 3.0), "gold": (1.0, 0.02), "morale": (0.5, 0.01)}   # dégâts / projectile ; or ; moral
+BASE = {"damage": (160.0, 12.0), "gold": (4.0, 0.08), "morale": (2.0, 0.04)}   # dégâts / projectile ; or ; moral
 SHOCK = (500.0, 30.0)                   # dégâts de l'onde de choc (base, par niveau)
 
 
-def taiko_chart(seed: int, duration: float, unit: float, density: int) -> list[tuple[float, int]]:
-    """Partition : liste (instant en s depuis la première note, touche 0 = « don » / 1 = « ka »). Une case toutes les
-    `unit` s ; la 1re case de chaque mesure de 8 est toujours une note, les autres le sont avec `density` % de chance.
-    Générateur congruentiel 32 bits (refait à l'identique côté client avec Math.imul)."""
-    s = seed & 0xFFFFFFFF
-    out = []
-    for i in range(int(duration / unit + 1e-9)):
-        s = (s * 1664525 + 1013904223) & 0xFFFFFFFF
-        r = s >> 8
-        if i % 8 == 0 or r % 100 < density:
-            out.append((round(i * unit, 3), (r >> 7) & 1))
+def lead_of(mode: str) -> float:
+    """s entre le lancement du sort et la première note : 4 temps de décompte au tempo du mode."""
+    return 4 * 60.0 / PLAN[mode][0]
+
+
+def taiko_chart(mode: str, variant: int) -> list[tuple[float, int]]:
+    """Partition : liste (instant en s depuis la première note, touche 0 = « don » / 1 = « ka »), 8 notes au plus,
+    toutes sur les demi-temps du tempo du mode (le client les joue sur sa musique). Envoyée telle quelle au client."""
+    half = 60.0 / PLAN[mode][0] / 2
+    out = [(round(i * half, 3), k) for i, k in CHARTS[mode][variant % len(CHARTS[mode])]]
+    assert len(out) <= MAX_NOTES and out[-1][0] < DURATION
     return out
 
 
@@ -63,9 +76,10 @@ class TaikoMechanic(HeroMechanic):
         self.power = 1.0
         self.level = 1
         self.radius = 0.0
-        self.seed = 0
+        self.chart: list[tuple[float, int]] = []
+        self.lead = 0.0
         self.elapsed = 0.0
-        self.times: list[float] = []       # instants des notes (depuis LEAD)
+        self.times: list[float] = []       # instants des notes (depuis la fin du décompte)
         self.n = 0                         # notes acceptées dans cette partie
         self.perfect = 0
         self.pool = 0.0                    # points de jeu pas encore convertis en projectiles
@@ -78,18 +92,19 @@ class TaikoMechanic(HeroMechanic):
             return
         if self.mode is not None:
             self._finish(world, owner)
-        unit, density, duration = PLAN[play.mode]
         self.sid += 1
         self.mode, self.power, self.level, self.radius = play.mode, play.power, level, sp.radius
-        self.seed = (world.s.seed * 7919 + owner * 104729 + self.sid * 1299709) & 0xFFFFFFFF
-        self.times = [t for t, _ in taiko_chart(self.seed, duration, unit, density)]
+        variant = (world.s.seed * 7919 + owner * 104729 + self.sid * 1299709) % 2
+        self.chart = taiko_chart(play.mode, variant)
+        self.times = [t for t, _ in self.chart]
+        self.lead = lead_of(play.mode)
         self.elapsed, self.n, self.perfect, self.pool = 0.0, 0, 0, 0.0
 
     def on_tick(self, world, owner: int, dt: float, alive: bool) -> None:
         if self.mode is None:
             return
         self.elapsed += dt
-        if self.elapsed >= LEAD + PLAN[self.mode][2] + GRACE:
+        if self.elapsed >= self.lead + DURATION + GRACE:
             self._finish(world, owner)
 
     def on_death(self, world, owner: int) -> None:
@@ -100,7 +115,7 @@ class TaikoMechanic(HeroMechanic):
         if self.mode is None or data.get("sid") != self.sid:
             return False
         # Plafond : jamais plus de notes que la partition n'en contient AU MOMENT présent (+ EARLY)
-        due = bisect_right(self.times, self.elapsed - LEAD + EARLY)
+        due = bisect_right(self.times, self.elapsed - self.lead + EARLY)
         n = max(0, min(int(data.get("n", 0)), due - self.n))
         p = max(0, min(int(data.get("p", 0)), n))
         if not n:
@@ -112,10 +127,10 @@ class TaikoMechanic(HeroMechanic):
         return True
 
     def state_for_client(self) -> dict:
-        unit, density, duration = PLAN[self.mode] if self.mode else (0, 0, 0)
-        return {"kind": "taiko", "sid": self.sid, "mode": self.mode, "seed": self.seed, "unit": unit,
-                "density": density, "duration": duration, "lead": LEAD, "elapsed": round(self.elapsed, 2),
-                "notes": len(self.times), "hits": self.n, "last": self.last}
+        bpm, beats = PLAN[self.mode] if self.mode else (0, 0)
+        return {"kind": "taiko", "sid": self.sid, "mode": self.mode, "chart": [list(n) for n in self.chart],
+                "bpm": bpm, "beats": beats, "duration": DURATION, "lead": self.lead,
+                "elapsed": round(self.elapsed, 2), "notes": len(self.times), "hits": self.n, "last": self.last}
 
     # ---- effets
     def _value(self, mode: str) -> float:
@@ -124,7 +139,7 @@ class TaikoMechanic(HeroMechanic):
 
     def _apply(self, world, owner: int, n: int, p: int, combo: int) -> None:
         points = (n - p) + 1.5 * p                       # un « parfait » vaut 1,5
-        amount = points * (1.0 + min(combo, 40) / 40.0)   # série : jusqu'à x2
+        amount = points * (1.0 + min(combo, COMBO_CAP) / COMBO_CAP)   # série : jusqu'à x2
         modes = ("damage", "gold", "morale") if self.mode == "ultimate" else (self.mode,)
         pos = world.hero_position(owner)
         if "gold" in modes:
@@ -172,15 +187,15 @@ def _spell(id: str, name: str, desc: str, mode: str, mana: float, cooldown: floa
 
 TAIKO_SPELLS = (
     _spell("taiko_shot", "Roulement de guerre",
-           "Partition de 18 s : les bonnes notes tirent des projectiles sur les monstres proches.",
+           "5 s, 8 notes : les bonnes notes tirent des projectiles sur les monstres proches.",
            "damage", mana=40, cooldown=24, radius=45),
     _spell("taiko_gold", "Tambour des marchands",
-           "Partition de 18 s : les bonnes notes rapportent de l'or.", "gold", mana=30, cooldown=24, radius=45),
+           "5 s, 8 notes : les bonnes notes rapportent de l'or.", "gold", mana=30, cooldown=24, radius=45),
     _spell("taiko_morale", "Chant de cadence",
-           "Partition de 18 s : les bonnes notes redonnent du moral aux régiments proches.",
+           "5 s, 8 notes : les bonnes notes redonnent du moral aux régiments proches.",
            "morale", mana=40, cooldown=24, radius=MORALE_RADIUS),
     _spell("taiko_ultimate", "Grand Taiko",
-           "Partition très rapide : dégâts, or et moral en même temps, et une onde de choc géante si elle est quasi "
+           "5 s au tempo rapide : dégâts, or et moral en même temps, et une onde de choc géante si elle est quasi "
            "parfaite.", "ultimate", mana=120, cooldown=90, radius=450, level=6, power=1.5),
 )
 

@@ -4,6 +4,7 @@
 // y vers le bas comme à l'écran), sa largeur `files` (soldats par rang) et sa formation `form` (formations.js :
 // ligne, coin, colonne, carré) ; les rangs suivants sont derrière.
 import { extent, middle, outline } from './formations.js';
+import { offCliff } from './plateau.js';
 
 /** Contour de l'emprise au sol d'un régiment. Ligne, colonne, carré : [avant-gauche, avant-droit, arrière-droit,
  * arrière-gauche] ; coin : la pointe d'abord. */
@@ -84,7 +85,7 @@ export const HERO_BEHIND = 40;       // px : un héros envoyé avec des régimen
  * régiments EN LIGNE à moi ({ id, cx, cy, face, files, alive, form, hero }) ; `capOf(r)` = effectif complet.
  * Renvoie [{ id, cx, cy, face, files, alive, form, hero }] = position, orientation et largeur à l'arrivée.
  */
-export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40) {
+export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, plateaus = []) {
   const out = [];
   const troops = regs.filter((r) => !r.hero);
   let ux = bx - ax;
@@ -102,6 +103,7 @@ export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40) {
       const dy = hy - r.cy;
       face = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : r.face;
     }
+    [hx, hy] = offCliff(plateaus, hx, hy);
     out.push({ ...r, cx: hx, cy: hy, face });
   }
   if (!troops.length) return out;
@@ -131,7 +133,8 @@ export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40) {
     const files = length < 30 ? r.files
       : Math.min(Math.max(roundEven(w / spacing) + 1, 4), Math.max(4, capOf(r)));
     const mid = pos + w / 2;
-    out.push({ ...r, cx: ax + ux * mid, cy: ay + uy * mid, face, files });
+    const [cx, cy] = offCliff(plateaus, ax + ux * mid, ay + uy * mid);   // sur une falaise : au bord, en haut
+    out.push({ ...r, cx, cy, face, files });
     pos += w + LINE_GAP;
   }
   return out;

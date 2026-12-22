@@ -142,6 +142,22 @@ export const ICONS = {
     '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '.kwrrwwrrwk.', '.kwrrwwrrwk.', '.kwwwrrwwwk.',
     '..kwwwwwwk..', '..kwkwwkwk..', '...kkkkkk...', '............', '............', '............',
   ],
+  basile_ember: [
+    '............', '.oo.........', 'ooyo........', 'oywo...oo...', '.oo.n.oyyo..', '...n..oywo..',
+    '..n....oo.n.', '.n........n.', 'n..........n', '..........oo', '.........oyo', '..........oo',
+  ],
+  basile_frost: [
+    '..........c.', '.......c.ccc', '....c.ccc.c.', '...cwc.c..c.', '..ccwcc..ccc', 'wwcwwwcwc.c.',
+    'wwcwwwcwc.c.', '..ccwcc..ccc', '...cwc.c..c.', '....c.ccc.c.', '.......c.ccc', '..........c.',
+  ],
+  basile_giant: [
+    '.....gg.....', '....gggg....', '...gggggg...', '..gggwwggg..', '.....gg.....', '.....gg.....',
+    '..g..gg..g..', '..gg.gg.gg..', '...gggggg...', '.....gg.....', '....nnnn....', '...nnnnnn...',
+  ],
+  basile_prism: [
+    '....rrrr....', '..rroooorr..', '.rooyyyyoor.', '.ryyggggyyr.', 'royg.ww.gyor', 'rygb.ww.bgyr',
+    'rygb.ww.bgyr', 'royg.ww.gyor', '.ryyggggyyr.', '.rooyyyyoor.', '..rroooorr..', '....rrrr....',
+  ],
   drake_fire: [
     '............', '.......rr...', '..r...rooo..', '...r.rooyoo.', '.r..roowwyor', '..rrooywwyor',
     'rr..rooyyoor', '...r.roooor.', '..r...rrrr..', '.r..........', '............', '............',
@@ -186,6 +202,7 @@ export const TINTS = {
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',
+  basile_ember: '#7c2d12', basile_frost: '#155e75', basile_giant: '#365314', basile_prism: '#581c87',
   drake_fire: '#7c2d12', drake_roar: '#334155', drake_soar: '#155e75', drake_ultimate: '#7f1d1d',
   boutefeu_keg: '#7c2d12', boutefeu_roll: '#854d0e', boutefeu_frost: '#1e3a8a', boutefeu_ultimate: '#581c87',
 };

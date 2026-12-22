@@ -17,7 +17,8 @@ def db():
 
 def test_register_then_login(db):
     token, profile = db.register("  Jeanne   d'Arc ".replace("'", ""), "orléans1429")
-    assert profile == {"name": "Jeanne dArc", "games": 0, "wins": 0, "best_wave": 0, "kills": 0, "race": "humains"}
+    assert profile == {"name": "Jeanne dArc", "games": 0, "wins": 0, "best_wave": 0, "kills": 0, "race": "humains",
+                       "xp": 0, "level": 1, "xp_level": 0, "xp_next": 80}
     assert db.account_for(token) is not None
     token2, _ = db.login("jeanne darc", "orléans1429")               # pseudo insensible à la casse
     assert token2 != token and db.account_for(token2) == db.account_for(token)

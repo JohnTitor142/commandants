@@ -24,7 +24,7 @@ export const ACTIONS = [
   // Sorts du héros (étape H4) : lancés SANS le choisir, sur la rangée physique Q W E R (A Z E R en AZERTY)
   ...[1, 2, 3, 4].map((n) => ({ id: `spell${n}`, label: `Sort ${n} du héros`, keys: [['KeyQ', 'KeyW', 'KeyE', 'KeyR'][n - 1]] })),
   { id: 'talents', label: 'Arbre de talents du héros', keys: ['KeyT'], mnemonic: true },
-  { id: 'bestiary', label: 'Bestiaire', keys: ['KeyB'], mnemonic: true },
+  { id: 'bestiary', label: 'Bestiaire', keys: ['KeyI'], mnemonic: true },
   // Tambour du héros Taiko (étape H6) : deux touches, sur la rangée du milieu (J, K : mêmes places en AZERTY et QWERTY)
   { id: 'taiko1', label: 'Taiko : disque rouge (don)', keys: ['KeyJ'] },
   { id: 'taiko2', label: 'Taiko : disque bleu (ka)', keys: ['KeyK'] },
@@ -39,6 +39,17 @@ export const ACTIONS = [
   // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE
   ...['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'].map((label, i) => ({ id: `formation${i + 1}`,
     label: `Formation : ${label}`, keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'][i]] })),
+  // Ordres classiques (comme StarCraft : S = arrêter, H = tenir) : Maj + S / Maj + H, car S et H plain sont déjà pris
+  { id: 'orderStop', label: 'Ordre : arrêter', keys: ['Shift+KeyS'] },
+  { id: 'orderHold', label: 'Ordre : tenir position', keys: ['Shift+KeyH'] },
+  // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
+  { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
+  // Construction (HUD) : bâtiments sans passer par la souris. B = tour, Maj+B = palissade, Y = atelier, Maj+Y = la
+  // prochaine caserne manquante (places physiques, comme la grille ZXCV).
+  { id: 'buildTower', label: 'Bâtir : tour', keys: ['KeyB'] },
+  { id: 'buildWall', label: 'Bâtir : palissade', keys: ['Shift+KeyB'] },
+  { id: 'buildWorkshop', label: 'Bâtir : atelier', keys: ['KeyY'] },
+  { id: 'buildBarracks', label: 'Bâtir : prochaine caserne manquante', keys: ['Shift+KeyY'] },
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),

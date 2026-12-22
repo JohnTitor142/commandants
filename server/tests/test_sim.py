@@ -955,8 +955,8 @@ def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
     assert w._roster_kind(0, SWORD) == WARDEN                    # un poste IA d'épéistes : des gardiens à la place
 
 
-def test_knights_muster_on_the_reform_square_and_wait_if_it_is_busy():
-    from app.sim import BARRACKS, KNIGHT, _muster
+def test_knights_muster_beside_the_reform_square_if_it_is_busy():
+    from app.sim import BARRACKS, KNIGHT, MUSTER_CLEAR
     w = World(Settings(monsters=0))
     w.gold[0] = 2000
     w.depot[0, 0] = 30
@@ -965,11 +965,10 @@ def test_knights_muster_on_the_reform_square_and_wait_if_it_is_busy():
     assert w.form(0)                                              # des survivants occupent la place de reformation
     assert w.recruit(0, KNIGHT)
     w.step(DT)
-    assert w.mustering[0, KNIGHT] == -1                           # la 5e caserne attend que la place se libère
-    assert w.queue[0] == [KNIGHT]
-    mx, my, _ = _muster(0, 4)
+    r = int(w.mustering[0, KNIGHT])
+    assert r >= 0 and w.queue[0] == []                            # la recrue sort quand même, au plus proche libre
     f = int(w.forming[0])
-    assert math.hypot(w.reg_cx[f] - mx, w.reg_cy[f] - my) < 1
+    assert math.hypot(w.reg_cx[r] - w.reg_cx[f], w.reg_cy[r] - w.reg_cy[f]) >= MUSTER_CLEAR
 
 
 def test_a_player_gets_a_commander_of_the_faction_he_picked():

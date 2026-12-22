@@ -16,6 +16,8 @@ test('particularités tirées de la fiche', () => {
   assert.match(traits(orc, names)[0].text, /Arquebusiers \(dégâts × 2\), Lanciers \(dégâts × 1,5\)/);
   const t = traits(mother, names).map((x) => x.text).join('|');
   assert.match(t, /Boss/); assert.match(t, /70 px/); assert.match(t, /8 gelées mères/);
+  const dash = { name: 'Ruée', shape: 'line', warn: 4, dash: true, chase: false };
+  assert.match(traits({ ...rat, attacks: [dash] }, names)[0].text, /Ruée \(ligne, il fonce dessus ; 4 s/);
   assert.match(traits({ ...rat, heal: 0.06 }, names)[0].text, /6 %/);
 });
 
@@ -51,5 +53,5 @@ test('un conseil par monstre, et une touche sans conflit', () => {
   assert.equal(TIP_IDS.length, MONSTER_KINDS.size);
   assert.ok(ACTIONS.find((a) => a.id === 'bestiary'));
   const c = conflicts(resolve({}));
-  assert.ok(!(c.has?.('KeyB') ?? c.KeyB), 'KeyB libre');
+  assert.ok(!(c.has?.('KeyI') ?? c.KeyI), 'KeyI libre');
 });

@@ -1,4 +1,4 @@
-// Bestiaire (22/12/2026) : fiches des monstres, consultables à tout moment (touche B, bouton du haut, menu). Module PUR
+// Bestiaire (22/12/2026) : fiches des monstres, consultables à tout moment (touche I, bouton du haut, menu). Module PUR
 // (testé : test/bestiary.test.mjs). Les fiches viennent du serveur (`hello.bestiary`, stats réglées de la partie) ; un
 // monstre pas encore rencontré n'est qu'une silhouette. Rencontré = vu vivant sur le champ de bataille (`game.present`)
 // pendant qu'on tient un commandant. Compte : noté par le serveur ; invité : gardé dans ce navigateur.
@@ -37,6 +37,11 @@ const TIPS = {
   spider: 'Elle tombe vite mais mord fort : abattez-la avant le contact.',
 };
 
+const SHAPES = { circle: 'cercle', ring: 'anneau : restez au centre ou au large', line: 'ligne', cone: 'cône devant lui' };
+/** Attaque annoncée d'un boss, en clair : « Ruée (ligne, il fonce ; 4 s pour s’écarter) ». */
+const attackText = (a) => `${a.name} (${SHAPES[a.shape] ?? a.shape}${a.dash ? ', il fonce dessus' : ''}${
+  a.chase ? ' qui suit un régiment' : ''} ; ${num(a.warn)} s pour s’écarter)`;
+
 const num = (v) => String(v).replace('.', ',');
 
 /** Particularités d'un monstre, tirées de sa fiche : [{ icon, text }]. names = noms des types au pluriel. */
@@ -49,6 +54,7 @@ export function traits(s, names = []) {
   if (s.morale) out.push({ icon: '⚑', text: `Terrifiant : −${num(s.morale)} de moral par seconde au régiment qu’il frappe` });
   if (s.heal) out.push({ icon: '✚', text: `Soigne les monstres proches de ${num(Math.round(s.heal * 1000) / 10)} % de leurs PV par seconde` });
   if (s.splits) out.push({ icon: '❖', text: `À sa mort, se divise en ${s.splits[1]} ${(names[s.splits[0]] ?? 'monstres').toLowerCase()}` });
+  for (const a of s.attacks || []) out.push({ icon: '⚠', text: `Annoncée au sol : ${attackText(a)}` });
   if (s.weak?.length) {
     out.push({ icon: '⚔', weak: true, text: `Craint : ${[...s.weak].sort((a, b) => b[1] - a[1])
       .map(([k, m]) => `${names[k] ?? '?'} (dégâts × ${num(m)})`).join(', ')}` });

@@ -102,7 +102,10 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   vagues (à jouer), le coût par pas avec ~3 000 monstres, la jouabilité humaine à 4 000 monstres.
   CHARGE (13/12, `CAP` 4 096 -> 8 192, `MONSTERS` 2 000 -> 4 000 en ligne ; `Settings` reste à 2 000 pour les tests) : banc horde sans fin, PC
   calme : 4 000 monstres = 4 557 unités, 11 ms/pas (p95 18), 100 Ko/s compressé par client ; 6 000 = 6 155 unités, 13 ms (p95 20), 135 Ko/s.
-  Affichage navigateur au-delà de 2 900 unités non mesuré.
+  Affichage navigateur au-delà de 2 900 unités : mesuré le 21/12 SANS GPU (Chromium sans écran, rendu logiciel, serveur et navigateur sur la
+  même machine partagée) : serveur seul (bench) 4 000 monstres = 4 515 unités, 8,2 ms/pas (p95 15), 97 Ko/s compressé ; 6 000 = 5 955 unités, 9,5 ms/pas, 132 Ko/s.
+  Coût JavaScript par image (mise à jour + envoi du rendu) à 1 280 x 800 : 720 unités 8-9 ms (p95 11-14) -> ~4 700 unités 12-14 ms (p95 18-19, un pic à 45).
+  Budget 16,7 ms à 60 i/s : tient en moyenne, pas en p95 sur cette machine ; images/s réelles AVEC GPU toujours non mesurées.
 - PARAMÈTRES DE PARTIE (15/12/2026) : réglés au salon (volet « Paramètres de partie » sous le choix de carte, `client/src/params.js`,
   réglages rapides Détendu / Normal / Difficile) ; message `{"t":"params","values":{…}}` -> `World.set_params` (salon, joueur assis,
   bornes `PARAM_LIMITS`, relance la partie), valeurs et bornes dans `hello.params`. Champs de `Settings` : `monster_hp`, `monster_dps`,
@@ -237,6 +240,68 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   atelier = bâtisse de `Barracks.png` + marteau. Tests `tests/test_research.py`, `client/test/research.test.mjs`. Vérifié dans
   le navigateur (Grand carrefour, 1280 x 800) : atelier posé puis terminé, Maçonnerie lancée, avancée et finie (message du
   fil), prérequis grisés, arrêt faute d'or affiché. PAS vu : l'effet des recherches ressenti en partie, l'abandon par le bouton.
+
+- ALERTES (21/12/2026, client seul) : `src/alerts.js` (pur, testé : `test/alerts.test.mjs`) détecte « on m'attaque » par DIFFÉRENCES entre deux
+  états (aucun message serveur) : régiment qui perd des soldats, bâtiment (palissades exclues) qui perd >= 3 % de PV ou disparaît,
+  mine touchée / perdue, QG touché. Limitées : 10 s par catégorie et par coin de 700 px (graves : 3 s). Effets : cercle rouge qui
+  s'étend sur la mini-carte 3,5 s (`minimap.draw(..., pings)`), bip (`Sound.alert`, 2 bips ; grave = 3 plus bas), ligne « ⚠ … » dans
+  le fil, touche Retour arrière (`alertJump`, réglable) = la caméra va sur la dernière alerte. Vu dans le navigateur (vraie horde :
+  « ⚠ Lanciers attaqués », touche) ; PAS écouté par un humain, cercle de la mini-carte non regardé de près.
+
+- ORDRES CLASSIQUES (21/12/2026) : `World.order_stop(owner, regs, hold)` (message `{"t":"stop","regs","hold"}`) : « Arrêter » =
+  le régiment s'immobilise sur place (marche et file abandonnées), « Tenir position » (`reg_hold`) = en plus, plus de recul
+  parthe (`_update_kite`) jusqu'au prochain ordre. FILE D'ORDRES : `{"t":"line",…,"queue":true}` (Maj + clic droit, mini-carte
+  comprise) -> `order_line(..., queue=True)` : un régiment en marche garde son objectif et le nouveau va dans `reg_queue`
+  (`MAX_QUEUE` 8 ; pris par `_march` à l'arrivée) ; un régiment arrêté obéit tout de suite ; un ordre sans Maj vide la file.
+  Client : boutons « Arrêter » / « Tenir » dans l'en-tête « Ordres » (`#halts`), touches Maj+S / Maj+H (actions `orderStop`,
+  `orderHold`). Tests `tests/test_orders.py`. PAS vu dans le navigateur ; PAS fait : aperçu (fantômes) des ordres en file.
+
+- ATTAQUES DE ZONE DES BOSS (21/12/2026, docs/PLAN.md § 7 V2) : `content/bossattacks.py` (pur) = `BossAttack` (forme circle / ring /
+  line / cone, délai `warn` >= 2,5 s, dégâts = part des PV max des soldats touchés, +3 % par vague, plafond 90 %, cadence, portée de
+  déclenchement) et `ATTACKS` par type de boss ; `World._update_bosses` : un boss vivant avec un soldat à portée annonce l'attaque
+  (message commun `{"t":"aoe"}` par `emit_fx`), forme FIGÉE à l'annonce, dégâts `warn` s plus tard via `aoe_dmg` (ajoutés avant les
+  armures). Client : `src/bossaoe.js` (pur) + `drawBossAoes`. Mère-Gelée : Éclaboussure ; Seigneur de guerre : Ruée (ligne,
+  `dash=True` : à la chute le boss FONCE sur toute la ligne à `DASH_SPEED` 1 100 px/s, `_boss_dashes`, arrêté par un obstacle ou le
+  bord de la carte), Onde de choc (anneau, centre sûr : la mêlée au contact du boss ne craint rien),
+  Marque du chef (`chase` : cercle qui SUIT un régiment à 200 px/s ; message `aoe.mark`, positions dans `game.marks`, le client les
+  lisse : `bossaoe.setMarks` / `glide`). MESURE D'ESQUIVE : `python -m tools.bossdodge [--wave N] [--kinds sword,knight,warden]`
+  (un régiment seul contre une attaque, mêlée du boss coupée : perte si on reste / si on lance sa défense / si on esquive
+  tout de suite ou après 1 s de réaction ; pour la marque : un voisin collé, le marqué s'en éloigne ou non). Réglages issus
+  de cette mesure (régiment d'épéistes 48 x 144 px marchant à 45 px/s, cavaliers 73, gardiens 29) : Éclaboussure rayon 120 /
+  5 s, Ruée largeur 100 / 4 s, Onde 140-320 / 4,5 s, Marque rayon 160 / 5 s ; dégâts x (1 + 0,015 par vague). Vague 18 : on
+  reste = 44-56 % des PV perdus, esquive à 1 s de réaction = 0-8 % (épéistes, cavaliers), gardiens (lents) = à encaisser
+  (défense : 15-20 %) ; marque : le marqué perd 50 % (vague 18) ou 66 % (vague 45) quoi qu'il fasse, son voisin 0 % s'il
+  l'éloigne. Pas encore : nouveaux boss, mini-boss ; équilibrage JAMAIS joué en vraie partie.
+- NIVEAU DE COMPTE (21/12/2026, docs/PLAN.md § 7) : `app/progression.py` (pur) : chaque vague tenue rapporte `10 + 3n + n²/4` XP de
+  compte (CRESCENDO : plus on va loin, plus ça rapporte), partie gagnée +25 % ; niveau = `80 x (n-1)^1,7` XP, 100 niveaux.
+  Colonne `xp` (migration au démarrage), profil `level / xp / xp_level / xp_next`, `gain` à la fin de la partie ; client : barre
+  d'XP dans le panneau de compte, ligne « Compte : +N XP » dans le fil. RIEN n'est encore verrouillé par le niveau (héros et
+  factions à inventer d'abord). Prévu : parties jusqu'à la vague 100, mini-boss toutes les 3 vagues, boss toutes les 9, boss
+  final, attaques de boss avec indicateurs de zone (PLAN § 7).
+
+- PLATEAUX ET POURSUITE (22/12/2026) : `plateaus` dans le JSON d'une carte (`maps.Plateau` : rectangle + rampes, multiples de `CLIFF`
+  64 px) ; falaises = murs de `World.blocked` (`MapDef.walls`), grilles `cliff` / `ramp` / `high`. En haut (`_on_high`, une rampe ne
+  compte pas) : portée des tireurs et tours x `HIGH_REACH` 1,25, tirs d'en bas x `HIGH_COVER` 0,7. POURSUITE : un monstre touché est
+  « en colère » 40 s (`_anger`, `m_angry`, `m_high` = le tireur est en hauteur) et descend une carte des distances à pied
+  (`_chase_steer`, `_chase_map`, toutes les 10 pas, jusqu'à `CHASE_R` 2 400 px) : vers les tireurs EN HAUTEUR d'abord, même si une
+  autre ligne est plus proche ; palissades = `CHASE_WALL` (elles ne protègent pas). `AGGRO_R` 240 -> 360. Soldats : `_around_cliffs`
+  (places rabattues au bord, traînards guidés par la rampe, bloc ralenti `STRAGGLE_SLOW`), `_march` glisse le long des falaises,
+  ordre sur une falaise = au bord, en haut (`_off_cliff`, jumeau `plateau.js offCliff`). Client : `src/plateau.js` (pur, testé), falaises
+  et escaliers de PunyWorld x 4 (`decor.js`), mini-carte, ⛰ sur la carte d'un régiment en hauteur, outil Plateau (P) de l'éditeur (une
+  rampe par côté). 4 plateaux sur `grand-carrefour`. Correctifs au passage : portée du Cracheur (160) enfin respectée, plantage quand un
+  boss meurt avant sa 1re attaque. Tests `tests/test_plateaus.py`, `client/test/plateau.test.mjs`. Mesures : 8,4 ms/pas (p95 10,2) à 4 000
+  monstres ; 60 orcs au vrai réglage contre 30 archers sur un plateau : il en reste 6 / 0 / 0 / 15 selon le plateau. Vu dans le navigateur :
+  montée, horde qui prend la rampe et déloge les archers en vague 1. Équilibre à jouer.
+- L'IA SUR LES PLATEAUX (22/12/2026) : `_plateau_posts` choisit dans le secteur de chaque commandant IA le plateau d'où ses
+  tireurs (type `guard` de la faction) couvrent le plus de route de la horde (< `AI_HIGH_RANGE` du QG, au moins `AI_HIGH_MIN` px),
+  et y met une GARNISON (rang de poste `POST_HIGH`) : tireurs au bord + mêlée en haut de la rampe, À LA PLACE de la réserve. Elle ne
+  bouche pas les brèches ; perdue, elle n'est rachetée qu'à la vague suivante (`_ai_garrison`). Orcs et steppes (portée < 190) : jamais
+  sur Grand carrefour, la route est trop loin. `AI_HIGH=0` la coupe (comparaisons). Jamais de survivants reformés ni de
+  mêlée au poste des tireurs ; plateau sans rampe accessible = réserve habituelle ; calcul gardé en mémoire par carte. Mesures aux
+  réglages du jeu, 15 graines avec / sans : durée tenue 633 / 570 s, 10 meilleures et 5 moins bonnes, mais une seule partie (1 453 s
+  contre 725) fait l'essentiel de l'écart = à peu près NEUTRE ; garnison EN PLUS de la réserve : moins bon. Vu dans le
+  navigateur : archers en poste, gardiens en marche. Double-clic (`doubleClicker`, selection.js) : un 3e clic rapide n'annule plus la
+  sélection élargie (cause de l'échec de l'e2e, étape 5).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -544,15 +609,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`World.set_hero` : salon ou pause avant la vague 1 ; `hero_pick` gardé par `restart()` ; siège libéré au salon =
   retour au socle ; les IA gardent le socle), `players.heroes`, `hello.heroes` (nom, rôle, description, sorts) et
   `hello.talents` pour tout le registre. Message générique `{"t":"hero_input","data":{…entiers…}}` (`World.hero_input`).
-  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (18 s, touches J =
+  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (touches J =
   don / K = ka réglables, actions `taiko1`/`taiko2`) : « Roulement de guerre » (1 projectile par 2 points de jeu sur le
   monstre le plus proche < 520 px), « Tambour des marchands » (or), « Chant de cadence » (moral des régiments à
-  < 320 px), « Grand Taiko » (niveau 6, 14 s, partition 2x plus dense : les 3 effets x1,5 + onde de choc de 450 px si
-  >= 90 % de parfaits). Un parfait vaut 1,5 ; la série multiplie jusqu'à x2 (40 notes). Partition = `taiko_chart(graine,
-  durée, case, densité)`, refaite à l'identique par `client/src/heroes/taiko.js` (vecteurs de test communs). Le CLIENT
-  juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p, c}` toutes les ~450 ms ; le SERVEUR plafonne (jamais plus
-  de notes que la partition n'en a déjà à jouer, parfaites <= notes, série <= notes) et applique. Valeurs de BASE
-  (premiers jets à régler en jouant) : tir 40 +3/niveau, or 1,0 +0,02/niveau par point, moral 0,5 +0,01/niveau.
+  < 320 px), « Grand Taiko » (niveau 6 : les 3 effets x1,5 + onde de choc de 450 px si >= 85 % de parfaits). REFAIT le
+  21/12 : une partie dure 5 s et a 8 notes au plus, toutes sur les demi-temps d'un tempo (96 bpm x 8 temps ; ultime 144 bpm
+  x 12 temps), précédées de 4 temps de décompte (`lead_of(mode)`). Le SERVEUR choisit la partition (`taiko_chart(mode,
+  variante)`, `CHARTS`, 2 variantes par mode) et l'ENVOIE (`me.hero.mech.chart`, plus de graine ni de jumeau client). Le
+  CLIENT joue une vraie musique synthétisée sur ces temps (`client/src/heroes/taikomusic.js`, pur, testé : décompte, kick,
+  caisse claire, charleston, basse, accords par mode ; `Sound.taikoSong`, programmée d'un coup sur l'horloge audio) ;
+  frapper juste joue la note de MÉLODIE de la note (`melodyNote`), repères de temps qui défilent sur la voie. Un parfait
+  vaut 1,5 ; la série multiplie jusqu'à x2 (8 notes). Le CLIENT juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p,
+  c}` toutes les ~450 ms ; le SERVEUR plafonne et applique. Valeurs de BASE x4 par rapport à l'ancienne partie de 18 s
+  (40 notes) pour garder la même force : tir 160 +12/niveau, or 4 +0,08/niveau, moral 2 +0,04/niveau (à régler en jouant ;
+  recharges des sorts inchangées, 24 s : 5 s de jeu sur 24 s de recharge). Musique PAS écoutée par un humain.
   Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
   XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
 - ÉTAPE G GAMBLER (12/12/2026, `heroes/gambler.py`, autorité SERVEUR) : `Market` (3 monnaies fictives Orcoin / Gobelium /
@@ -595,6 +665,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `drawBoutefeu` et `drawShapes` dans main.js. Cadavre d'un héros = image du héros choisi (avant : toujours Arthax). Vérifié dans Chromium
   (partie locale, monstres posés à la main) : salon, 4 sorts, mort. PAS vu : vraie partie jouée ; PAS écouté : sons `fuse`, `keg`, `tumble`,
   `freeze`, `boom` ; valeurs = premiers jets. L'IA ne le joue pas. Banc 60 s : 4,6-5,1 ms/pas (4,9-5,9 avant).
+- HÉROS BASILE L'HERBORISTE (22/12/2026, `heroes/basile.py`, tests `tests/test_basile.py`) : demandé comme « Mario », réalisé en personnage
+  ORIGINAL (ni nom, ni apparence, ni objets de Nintendo). Sorts : `basile_ember` (graine : explosion de zone + 2 rebonds, talent `ricochet` =
+  rebonds ; un rebond hors carte est perdu), `basile_frost` (cône, `freeze_units` ; talents taille / durée ; pas de dégâts), `basile_giant` (10 s : PV max
+  et actuels x 2, puis rendus en proportion ; zones x 1,6, dégâts x 1,3), `basile_prism` (niv. 6, halo : dégâts au contact toutes les 0,5 s, 15 s ou
+  RÉSERVE `HALO_BUDGET` 12 000 + 1 200/niveau, comptée en PV vraiment retirés ; INVULNÉRABLE tant qu'il brille : `u_safe`, `World.shield_hero`). Messages `fx` : `basile_seed / burst /
+  frost_cone / grow / halo / halo_end`. Services ajoutés à sim.py : `monsters_in_cone`, `refresh_hero(owner, hp_mult)`, `hit_units` avec un montant
+  par unité ; `freeze_units` (commun avec Boutefeu) renvoie les gelés ; un gelé n'attaque ni soldat, ni mine, ni bâtiment et le mur des soldats ne
+  l'éjecte plus ; `_spawn_monsters` remet à zéro gel / ralenti / brûlure / recul (un nouveau monstre en héritait). Client :
+  `heroes/basilefx.js` (pur, testé) + `basilelayer.js` ; `aimFar` = sort de direction ; blocs de glace = `Frozen` de boutefeufx.js.
+  CORRIGÉ pour TOUS les héros : le clic gauche ne lançait pas le premier sort ciblé (`if (aiming)` avec le numéro 0). Mesure (héros seul, vrais PV) :
+  le halo dure 3 à 9 s dans une grosse mêlée, 15 s contre rats / gobelins ; 80 à 150 tués, jamais 400. L'IA ne le joue pas ; valeurs = premiers jets.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
@@ -610,13 +691,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   total, spéciaux compris. Client : une vignette (miniatures + nombres) par arrivée, posée dessus ou au bord de l'écran avec une flèche
   (`placeBoxes` : sans recouvrement, évite la plaque et la barre de sorts), rouge = attaque principale, clic = y aller.
   BESTIAIRE : `content/bestiary.py` -> `hello.bestiary` (stats RÉGLÉES de la partie), `client/src/bestiary.js` (pur, testé : particularités
-  tirées de la fiche, un conseil par monstre dans `TIPS`) ; touche B (action `bestiary`), bouton du haut, menu. Un monstre jamais rencontré
+  tirées de la fiche, un conseil par monstre dans `TIPS`) ; touche I (action `bestiary`), bouton du haut, menu. Un monstre jamais rencontré
   = silhouette et « ??? » (caché à l'écran seulement : la fiche est dans `hello`). Rencontré = vivant sur le champ de bataille
   (`game.present`) pendant qu'on tient un commandant. Compte : colonne `bestiary` (liste JSON d'identifiants), écrite par le SERVEUR
   (`record_bestiary` dans main.py, seulement aux découvertes) ; invité : `localStorage['commandants.bestiary']`, adopté par un compte neuf
   (`PUT /api/bestiary`). Ajouter un monstre = son `UnitDef` + un conseil dans `TIPS`. Tests : `tests/test_roster.py`,
   `client/test/wavehud.test.mjs`, `bestiary.test.mjs`. Vérifié dans Chromium (partie locale, vagues 1, 6 et 10 forcées) : compteur, vignettes,
-  découvertes, compte relu depuis un autre navigateur. PAS vu : partie jouée en entier, petits écrans.
+  découvertes, compte relu depuis un autre navigateur. PAS vu : partie jouée en entier.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
@@ -670,6 +751,8 @@ cd server
 .venv\Scripts\python.exe -m pytest -q          :: OBLIGATOIRE avant de conclure une modification serveur
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\python.exe -m tools.bench --seconds 120 [--monsters 3000]
+
+cd e2e             :: test de bout en bout (vrai serveur + vrai client + Chromium) : npm ci, npx playwright install chromium, npm test
 
 cd client
 npm run dev        :: http://localhost:5174 (bench : /bench.html?engine=pixi&n=5000)

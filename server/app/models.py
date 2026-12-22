@@ -33,12 +33,26 @@ class LineMsg(_Msg):
     ay: Coord
     bx: Coord
     by: Coord
+    queue: bool = False              # Maj + clic droit : à la suite des ordres en cours au lieu de les remplacer
+
+
+class StopMsg(_Msg):
+    """Ordres d'arrêt : `stop` = s'immobiliser sur place, `hold` = tenir position (ne plus reculer de soi-même)."""
+    t: Literal["stop"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    hold: bool = False
 
 
 class RecruitMsg(_Msg):
     """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
     kind: Annotated[int, Field(ge=0, le=255)]  # World.recruit vérifie qu'il est dans les casernes de sa faction
+
+
+class CancelRecruitMsg(_Msg):
+    """Annuler la recrue n° `i` de sa file (clic droit) : remboursée, la file diminue d'une."""
+    t: Literal["cancel_recruit"]
+    i: Annotated[int, Field(ge=0, le=15)]
 
 
 class AbilityMsg(_Msg):
@@ -185,8 +199,8 @@ class Bestiary(_Msg):
     seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
-          | AuthMsg | ResearchMsg
+AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg | BuildMsg
+          | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

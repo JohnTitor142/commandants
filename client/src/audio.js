@@ -13,6 +13,7 @@
 //   compte plus que les monstres ; explosions sourdes à l'impact des grenades, obus et carreaux de baliste.
 
 import { pickAttack } from './attackvoices.js';
+import { hz } from './heroes/taikomusic.js';
 
 const STORE_KEY = 'commandants:sound';
 const ATTACK_VOLUME = 0.2;  // signatures d'attaque : un peu sous la mêlée de fond (0,22), à régler en jouant
@@ -585,7 +586,7 @@ class Sound {
 
   /** Coup de tambour du Taiko (étape H6) : `kind` 0 = don (grave), 1 = ka (bord, sec) ; `grade` 'perfect' | 'good' |
    * 'miss' | null (touche sans effet : silence). Joué tout de suite, pas de panoramique ni de distance. */
-  drum(kind, grade) {
+  drum(kind, grade, midi = null) {
     if (!grade || !this.ready) return;
     const t = this.ctx.currentTime;
     const dest = this.out(grade === 'miss' ? 0.18 : 0.5, 0);
@@ -599,6 +600,47 @@ class Sound {
       this.noiseBurst(dest, t, 0.09, 'highpass', 2500, 0.6);
     }
     if (grade === 'perfect') this.tone(dest, t, 1500, 1500, 0.14, 0.12, 'sine', 0.002);   // petit « ting » du parfait
+    if (midi !== null) {                                       // la note de MÉLODIE de la partition : on joue le morceau
+      const f = hz(midi);
+      this.tone(dest, t, f, f, 0.45, grade === 'perfect' ? 0.42 : 0.3, 'triangle', 0.004);
+      this.tone(dest, t, f * 2, f * 2, 0.25, 0.1, 'sine', 0.004);
+    }
+  }
+
+  /** Accompagnement d'une partie de Taiko : `events` = taikomusic.backing, la première note tombe dans `delay` s. Tout est
+   * programmé d'un coup sur l'horloge audio (donc sans dérive) sur un bus à part, coupé par `taikoStop`. */
+  taikoSong(events, delay) {
+    if (!this.ready) return;
+    this.taikoStop();
+    const bus = this.ctx.createGain();
+    bus.gain.value = 0.5;
+    bus.connect(this.sfxBus);
+    this.songBus = bus;
+    const t0 = this.ctx.currentTime + Math.max(0.02, delay);
+    for (const e of events) {
+      const t = t0 + e.t;
+      if (t < this.ctx.currentTime) continue;
+      if (e.kind === 'tick') this.tone(bus, t, e.accent ? 1700 : 1100, e.accent ? 1700 : 1100, 0.06, 0.35, 'square', 0.001);
+      else if (e.kind === 'kick') { this.tone(bus, t, 130, 45, 0.22, e.accent ? 0.85 : 0.6, 'sine', 0.002); }
+      else if (e.kind === 'snare') { this.noiseBurst(bus, t, 0.12, 'highpass', 1800, 0.45); this.tone(bus, t, 220, 160, 0.08, 0.2, 'triangle', 0.001); }
+      else if (e.kind === 'hat') this.noiseBurst(bus, t, 0.04, 'highpass', 7000, e.accent ? 0.22 : 0.13);
+      else if (e.kind === 'bass') this.tone(this.lowpass(bus, 600), t, hz(e.midi), hz(e.midi), e.len, 0.55, 'triangle', 0.01);
+      else if (e.kind === 'pad') {
+        const lp = this.lowpass(bus, 1400);
+        for (const m of e.midis) this.tone(lp, t, hz(m), hz(m), e.len, 0.07, 'sawtooth', 0.08);
+      }
+    }
+    this.songTimer = setTimeout(() => this.taikoStop(), (delay + 8) * 1000);
+  }
+
+  taikoStop() {
+    clearTimeout(this.songTimer);
+    if (this.songBus) {
+      const bus = this.songBus;
+      bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      setTimeout(() => bus.disconnect(), 400);
+      this.songBus = null;
+    }
   }
 
   /**
@@ -693,6 +735,19 @@ class Sound {
     lp.connect(dest);
     this.tone(lp, t, 196, 185, 0.35, 0.4, 'sawtooth', 0.04);
     this.tone(lp, t + 0.35, 185, 110, 0.7, 0.4, 'sawtooth', 0.02);
+  }
+
+  /** Alerte « on m'attaque » : deux bips ; grave (bâtiment ou mine détruits, QG touché) = trois bips plus bas. */
+  alert(loud) {
+    const dest = this.out(0.55);
+    if (!dest) return;
+    const t = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    lp.connect(dest);
+    const f = loud ? 330 : 520;
+    for (let i = 0; i < (loud ? 3 : 2); i++) this.tone(lp, t + i * 0.16, f, f * 0.96, 0.11, 0.3, 'square', 0.004);
   }
 
   /** Vague repoussée : deux notes montantes. */

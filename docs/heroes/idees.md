@@ -84,3 +84,16 @@ sort 3 : fiole de givre : gèle les ennemis sur place pendant 3 s
 sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
 - **Talents / évolution** : Poudre (nombre et force des barils), Boulet (roulade, résistance), Alchimie (givre, mana)
 - **Ambiance** : lunettes de cuivre, tonnelet sur le dos, bâton à mèche allumée
+
+---
+
+## Basile l'Herboriste
+- **Idée centrale / fantasme de jeu** : demandé comme « Mario » (fleur de feu, fleur de glace, fleur de géant, étoile arc-en-ciel).
+  Réalisé en personnage ORIGINAL avec les mêmes quatre mécaniques : un vieil herboriste au chapeau de paille.
+- **Rôle** : contrôle / dégâts de zone
+- **Sorts** (`server/app/content/heroes/basile.py`)
+  - sort 1, Graine de braise : explose en zone puis rebondit 2 fois (talents : dégâts, rebonds)
+  - sort 2, Souffle de givre : cône qui immobilise (talents : taille, durée) ; un boss est seulement ralenti
+  - sort 3, Sève de géant : 10 s, PV max et actuels x 2, sorts 1 et 2 bien plus larges, dégâts x 1,3
+  - ultime, Halo prismatique : dégâts au contact, 15 s ou réserve épuisée (12 000 + 1 200 par niveau) ; invulnérable tant qu'il dure (décidé le 22/12)
+- **Questions / doutes** : montant de la réserve

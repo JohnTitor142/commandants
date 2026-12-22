@@ -43,10 +43,15 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {}, onBestiary = (
     return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   }
 
+  const xpPct = (p) => (p.xp_next ? Math.max(0, Math.min(100, ((p.xp - p.xp_level) / (p.xp_next - p.xp_level)) * 100)) : 100);
+
   function render() {
     if (profile) {
       const p = profile;
       el.innerHTML = `Connecté : <b>${esc(p.name)}</b>
+        <div class="level"><b>Niveau ${p.level ?? 1}</b>
+          <span class="xpbar"><i style="width:${xpPct(p)}%"></i></span>
+          <small>${p.xp_next ? `${p.xp - p.xp_level} / ${p.xp_next - p.xp_level} XP` : 'niveau maximal'}</small></div>
         <div class="stats"><span>Parties</span><b>${p.games}</b><span>Victoires</span><b>${p.wins}</b>
           <span>Meilleure vague</span><b>${p.best_wave}</b><span>Monstres tués</span><b>${p.kills}</b></div>
         <button data-act="logout">Se déconnecter</button>`;

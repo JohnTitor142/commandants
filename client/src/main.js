@@ -9,12 +9,15 @@ import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
+import { backing, melodyNote } from './heroes/taikomusic.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as BOUTEFEU_DELAY, Frozen, ICE as ICE_COL } from './heroes/boutefeufx.js';
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
+import { aimFar, aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basilefx.js';
+import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
-import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
+import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
@@ -30,6 +33,7 @@ import { extent, formChoices, middle, slotPoints } from './formations.js';
 import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
+import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
@@ -37,15 +41,27 @@ import { buildDecor, buildingSprite, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
-import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
+import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
 import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
 import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.js';
+import { onHigh } from './plateau.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
+import { AlertTracker, PING_MS } from './alerts.js';
+import { lastQueued } from './recruit.js';
+import { bldSummary, buildingAt } from './bldpanel.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
 const recruitEl = document.getElementById('recruit');
+// Clic droit sur une carte de recrutement = annuler la dernière recrue de ce type en file (remboursée)
+recruitEl.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest('button[data-kind]');
+  if (!b) return;
+  e.preventDefault();
+  const i = mine ? lastQueued(mine.queue, Number(b.dataset.kind)) : -1;
+  if (i >= 0) net.send({ t: 'cancel_recruit', i });
+});
 const actionsEl = document.getElementById('actions');
 const menuEl = document.getElementById('menu');
 const statsEl = document.getElementById('stats');
@@ -101,6 +117,8 @@ const drakeShadows = [0, 1, 2, 3].map(() => {
   s.visible = false;
   return s;
 });
+const basileFx = new BasileFx();          // effets du héros Basile (heroes/basilefx.js) : deux calques, sol et air
+const basileLayer = new BasileLayer(basileFx);
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
 halos.blendMode = 'add';
@@ -110,7 +128,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, dyingLayer, unitsLayer, iceLayer, bitLayer, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, basileLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -209,6 +227,7 @@ const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (her
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (cdx/bloom) autour d'un soldat relevé
+const bossAoes = [];      // attaques de zone de boss annoncées (message « aoe » : bossaoe.js), tracées au sol qui se remplit
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 // Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
 const pendingHits = [];   // { at, x, y, r, monsters }
@@ -227,6 +246,33 @@ let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
 let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
 let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
+const alerts = new AlertTracker();   // « on m'attaque » (différences d'états, voir alerts.js)
+let pings = [];                      // cercles de la mini-carte : { x, y, loud, t }
+let lastAlert = null;                // { x, y } de la dernière alerte (touche « dernière alerte »)
+let alertAt = 0;
+function alertTick(now) {
+  if (me === null || !state?.synced || !info || now - alertAt < 250) return;
+  alertAt = now;
+  const snap = {
+    owner: me,
+    buildings: buildings.map((b) => ({ id: b.id, owner: b.owner, type: b.type, x: b.x, y: b.y, hp: b.hp, done: b.done,
+      wall: !!info.buildings?.[b.type]?.wall })),
+    regs: state.regs.map((r) => ({ id: r.id, owner: r.owner, kind: r.kind, cx: r.cx, cy: r.cy, alive: r.alive })),
+    mines, deposits: info.deposits, hq: info.base && game ? { x: info.base[0], y: info.base[1], hp: game.hq } : null,
+  };
+  for (const a of alerts.update(now, snap)) {
+    pings.push({ x: a.x, y: a.y, loud: a.loud, t: now });
+    lastAlert = { x: a.x, y: a.y };
+    sound.alert(a.loud);
+    const name = a.cat === 'regiment' ? KIND_PLURAL[a.what] : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'mine' ? 'Mine' : 'Château';
+    if (a.cat === 'building' && a.destroyed) continue;          // le serveur le dit déjà (« Votre … est détruit »)
+    const text = a.cat === 'regiment' ? `${name} attaqués` : a.cat === 'hq' ? 'Le château est attaqué !'
+      : a.cat === 'mine' ? (a.destroyed ? 'Une de vos mines est détruite' : 'Une de vos mines est attaquée') : `${name} attaqué`;
+    localFeed.push({ html: `<span class="lvl">⚠ ${escape(text)}</span>`, until: now + 6000 });
+  }
+  pings = pings.filter((p) => now - p.t < PING_MS);
+}
+let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
 let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
 let placing = null;       // bâtiment en cours de placement : { type, kind, from? } (fantôme ; palissade : from = début du tracé)
@@ -269,6 +315,23 @@ function startPlacing(type, kind) {
   pickedHq = false;
   updateEco();
 }
+/** Raccourcis de construction : lance le placement s'il est permis (même règle que les boutons grisés du panneau). */
+function buildHotkey(act) {
+  const defs = info.buildings;
+  const roster = info.factions?.[factions[me] || myFaction] || [];
+  let b = -1;
+  let kind = -1;
+  if (act === 'buildBarracks') {
+    kind = missingBarracks(roster, buildings, me)[0] ?? -1;
+    b = kind >= 0 ? 0 : -1;
+  } else {
+    b = defs.findIndex((d) => !d.per_kind && (act === 'buildWall' ? d.wall : act === 'buildTower' ? d.dps && !d.wall
+      : act === 'buildWorkshop' ? !d.wall && !d.dps : false));
+  }
+  const d = defs[b];
+  if (!d || (mine?.gold ?? 0) < d.cost || (d.limit && countOf(buildings, me, b) >= d.limit)) return;
+  startPlacing(b, kind);
+}
 function stopPlacing() {
   placing = null;
   if (placeGhost) { placeGhost.destroy({ children: true }); placeGhost = null; }   // refait au prochain placement
@@ -279,6 +342,8 @@ function stopPlacing() {
 
 function setup(h) {
   info = h;
+  basileFx.clear();                                  // (reconnexion : l'effet en cours revient par `me`)
+  alerts.reset();
   state = new WorldState(h.cap);
   playback = new Playback(state, h.tick_rate, 0.2);
   for (const s of sprites) s.destroy();
@@ -385,7 +450,7 @@ minimapEl.addEventListener('pointerdown', (e) => {
     const [top, bottom] = bars();
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
   } else if (e.button === 2 && selected.size && me !== null) {
-    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy });   // = clic droit : avancer
+    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
   }
 });
 minimapEl.addEventListener('pointermove', (e) => {
@@ -413,11 +478,20 @@ app.canvas.addEventListener('pointerdown', (e) => {
     stopPlacing();
     return;
   }
-  if (aiming) {                                   // visée d'un sort : clic gauche = lancer, clic droit = annuler
+  if (aiming !== null) {                          // visée d'un sort : clic gauche = lancer, clic droit = annuler
     if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
     if (e.button !== 1) { aiming = null; return; }
   }
-  if (e.button === 1) { pan = { x: e.clientX, y: e.clientY }; e.preventDefault(); }
+  if (e.button === 1) {
+    pan = { x: e.clientX, y: e.clientY };
+    e.preventDefault();
+    // Curseur verrouillé pendant le glisser : il ne sort plus sur l'autre écran (Échap relâche). Repli : capture du pointeur.
+    try {
+      const lock = app.canvas.requestPointerLock?.();
+      lock?.catch?.(() => {});
+    } catch { /* refusé : on garde le pan normal */ }
+    try { app.canvas.setPointerCapture(e.pointerId); } catch { /* pas grave */ }
+  }
   else if (e.button === 0) {
     box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey, same: e.ctrlKey };
   }
@@ -426,10 +500,14 @@ app.canvas.addEventListener('pointerdown', (e) => {
     order = { ax: x, ay: y, bx: x, by: y };
   }
 });
+document.addEventListener('pointerlockchange', () => {   // Échap (ou perte du focus) relâche le curseur : fin du pan
+  if (document.pointerLockElement !== app.canvas) pan = null;
+});
 window.addEventListener('pointermove', (e) => {
   if (pan) {
-    cam.x += e.clientX - pan.x;
-    cam.y += e.clientY - pan.y;
+    const { dx, dy } = panDelta(e, pan, document.pointerLockElement === app.canvas);
+    cam.x += dx;
+    cam.y += dy;
     pan = { x: e.clientX, y: e.clientY };
   }
   if (box) { box.x1 = e.clientX; box.y1 = e.clientY; }
@@ -445,24 +523,28 @@ window.addEventListener('pointerup', (e) => {
     if (again) startPlacing(again.type, again.kind);
     return;
   }
-  if (e.button === 1) pan = null;
+  if (e.button === 1) {
+    pan = null;
+    if (document.pointerLockElement === app.canvas) document.exitPointerLock();
+  }
   if (e.button === 0 && box) {
-    finishSelection(box);
+    finishSelection(box, e.timeStamp);
     box = null;
   }
   if (e.button === 2 && order) {
-    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by });
+    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by, queue: e.shiftKey });
     order = null;
   }
 });
 
+const regClick = doubleClicker();   // double-clic sur un régiment (heure de l'ÉVÉNEMENT : une image lente ne le fausse pas)
 /** Mon Drake sous le point (il est dessiné bien plus grand que sa case, et plus haut), ou -1. */
 function pickDrake(x, y) {
   const p = heroAt[me];
   if (!p || heroPicks[me] !== 'drake' || Math.hypot(x - p[0], y - (p[1] - ALTITUDE)) > 60) return -1;
   return heroInfo(me)?.reg ?? -1;
 }
-function finishSelection(b) {
+function finishSelection(b, t) {
   if (me === null || !state) return;
   const sp = info.spacing;
   const [x0, y0] = toWorld(b.x0, b.y0);
@@ -477,18 +559,38 @@ function finishSelection(b) {
     ids = sameKind(state.regs, kind, me);
     activeSub = kind;
   }
+  // Double-clic sur un régiment (< 350 ms, même régiment) : ses semblables visibles à l'écran
+  const double = regClick(small && ids.length && !b.same ? ids[0] : -1, t);
+  if (double) {
+    const kind = state.regById[ids[0]].kind;
+    const [vt, vb] = bars();
+    ids = sameKindInView(state.regs, kind, me, viewRect(cam, app.screen.width, app.screen.height, vt, vb));
+    activeSub = kind;
+  }
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
   pickedHq = false;
+  pickedBld = null;
   if (small && !ids.length) {
-    const d = (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
+    pickedBld = buildingAt(buildings, me, x1, y1, info.buildings)?.id ?? null;
+    const d = pickedBld !== null ? -1 : (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
     if (d >= 0) pickedDep = d;
     else if (info.base && Math.hypot(info.base[0] - x1, info.base[1] - y1) < info.base[2] + 30) pickedHq = true;
   }
   updateEco();
   if (!b.add) selected = new Set(ids);
-  else for (const i of ids) (small && selected.has(i) && !b.same ? selected.delete(i) : selected.add(i));
+  else for (const i of ids) (small && selected.has(i) && !b.same && !double ? selected.delete(i) : selected.add(i));
   renderSelection();
+}
+
+// Panneau « Bâtir » : onglets et bouton « Reformer » (permanents, plus besoin de cliquer le château)
+document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+for (const t of document.querySelectorAll('#tabs button')) {
+  t.addEventListener('click', () => {
+    for (const o of document.querySelectorAll('#tabs button')) o.classList.toggle('on', o === t);
+    document.getElementById('build-list').hidden = t.dataset.tab !== 'build';
+    document.getElementById('research-list').hidden = t.dataset.tab !== 'research';
+  });
 }
 
 // Son : le navigateur n'en autorise qu'après une action de l'utilisateur
@@ -624,14 +726,20 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'talents') showTalents(talentsEl.hidden);
   else if (act === 'bestiary') showBestiary(bestiaryEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
+  else if (act === 'alertJump') { if (lastAlert) centerOn(cam, lastAlert.x, lastAlert.y, app.screen.width, app.screen.height, ...bars()); }
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
     renderSelection();
   } else if (act === 'taiko1' || act === 'taiko2') {
-    if (!e.repeat) sound.drum(act === 'taiko1' ? 0 : 1, taiko.press(act === 'taiko1' ? 0 : 1, performance.now()));
-  } else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
+    if (!e.repeat) {
+      const grade = taiko.press(act === 'taiko1' ? 0 : 1, performance.now());
+      sound.drum(act === 'taiko1' ? 0 : 1, grade, grade && grade !== 'miss' ? melodyNote(taiko.mode, taiko.lastIdx) : null);
+    }
+  } else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
+  else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
+  else if (act === 'orderStop' || act === 'orderHold') sendHalt(act === 'orderHold');
   else if (act === 'selectAll' && state && me !== null) {
     selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     renderSelection();
@@ -684,8 +792,11 @@ const net = connect({
     }
     else if (msg.t === 'me') {
       mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
-      taiko.sync(msg.hero?.mech, mineAt);
+      if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
+        sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
+      } else if (!taiko.active && sound.songBus) sound.taikoStop();
       market.update(msg.hero?.mech, msg.gold);
+      basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
     }
     else if (msg.t === 'notice') {
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
@@ -696,9 +807,16 @@ const net = connect({
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
+    else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
+      bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
+      localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
+      sound.alert(true);
+    }
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       if (msg.spell === 'ability') abilityFx(msg);
+      if (msg.spell === 'basile_burst') msg.delay = DRAKE_DELAY;           // éclat et son quand la graine AFFICHÉE touche le sol
+      if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       if (BOUTEFEU_FX.has(msg.spell)) startBoutefeuFx(msg, performance.now() / 1000);
       const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
@@ -744,11 +862,19 @@ const net = connect({
       if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
       if (game && msg.games === game.games) gameEvents(game, msg);
+      bossaoe.setMarks(bossAoes, msg.marks);
       game = msg; updateGame(); meetMonsters(msg.present);
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
-    else if (msg.t === 'profile') account.setProfile(msg.profile);   // fin de partie : profil à jour
+    else if (msg.t === 'profile') {
+      account.setProfile(msg.profile);
+      const g = msg.profile?.gain;
+      if (g) {                                             // bilan de compte en fin de partie
+        const up = g.levels > 0 ? ` : niveau ${msg.profile.level} atteint !` : '';
+        localFeed.push({ html: `<span class="lvl">Compte : +${g.xp} XP${up}</span>`, until: performance.now() + 15000 });
+      }
+    }   // fin de partie : profil à jour
     else if (msg.t === 'players') {
       const before = me !== null ? factions[me] : null;
       players = msg.names;
@@ -1098,35 +1224,50 @@ function buildEco() {
     recruitEl.append(b);
   }
   actionsEl.innerHTML = `
-    <div id="hq-box" class="ctx" hidden>
-      <button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
-      <span class="small" id="depot"></span>
-      <div id="build-list" class="build-list"></div>
-      <div id="research-list" class="build-list research"></div></div>
     <div id="dep-box" class="ctx" hidden>
       <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
-      <span class="small" id="dep"></span></div>`;
-  document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+      <span class="small" id="dep"></span></div>
+    <div id="bld-box" class="ctx" hidden></div>`;
+  document.getElementById('bld-box').addEventListener('click', (e) => {
+    const act = e.target.closest('button[data-act]')?.dataset.act;
+    const b = buildings.find((x) => x.id === pickedBld);
+    if (!act || !b || b.kind < 0) return;
+    if (act === 'recruit') net.send({ t: 'recruit', kind: b.kind });
+    else if (act === 'cancel') {
+      const i = lastQueued(mine.queue, b.kind);
+      if (i >= 0) net.send({ t: 'cancel_recruit', i });
+    }
+  });
   document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   updateEco();
 }
 function updateEco() {
   if (me === null || !mine || !info) return;
   // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
-  const ctx = pickedHq ? 'hq' : pickedDep !== null ? 'dep' : null;
+  const pb = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
+  if (pickedBld !== null && !pb) pickedBld = null;               // détruit ou disparu
+  const ctx = pickedDep !== null ? 'dep' : pb ? 'bld' : null;
+  if (pb) {
+    const sm = bldSummary(pb, info.buildings[pb.type], mine, info, (k) => KIND_PLURAL[k]);
+    const box = document.getElementById('bld-box');
+    const html = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('')
+      + sm.buttons.map((bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`).join('');
+    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }   // inchangé : un clic en cours aboutit
+    document.getElementById('ctx-title').textContent = sm.title;
+  }
   document.getElementById('abil').hidden = ctx !== null;
   renderFormations();
   actionsEl.hidden = ctx === null;
-  document.getElementById('hq-box').hidden = ctx !== 'hq';
   document.getElementById('dep-box').hidden = ctx !== 'dep';
-  document.getElementById('ctx-title').textContent = ctx === 'hq' ? 'Château' : ctx === 'dep' ? 'Mine' : 'Ordres';
+  document.getElementById('bld-box').hidden = ctx !== 'bld';
+  if (ctx !== 'bld') document.getElementById('ctx-title').textContent = ctx === 'dep' ? 'Mine' : 'Ordres';
   document.getElementById('gold').textContent = mine.gold;
   for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
     const k = Number(b.dataset.kind);
     const hall = barracksOf(buildings, me, k, false);
     b.classList.toggle('nobarracks', !hall);
     b.title = hall ? `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`
-      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)')
+      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)') + ' · clic droit : annuler une recrue en file'
       : `Pas de caserne de ${KIND_PLURAL[k].toLowerCase()} : cliquez le château pour en bâtir une`;
     b.disabled = !hall || mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
     const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
@@ -1166,19 +1307,31 @@ const fmt = (v) => String(v).replace('.', ',');
 // Château choisi : « Construire » une caserne pour chaque type de sa faction qui n'en a pas (étape C1)
 function renderBuildList() {
   const el = document.getElementById('build-list');
-  if (!el || !info?.buildings) return;
-  const def = info.buildings[0];
+  if (!el || !info?.buildings || me === null) return;
   const roster = info.factions?.[factions[me] || myFaction] || [];
   const kinds = missingBarracks(roster, buildings, me);
-  // autres bâtiments (tour…) : un bouton chacun, grisé à la limite
-  const others = info.buildings.map((d, i) => ({ d, i, n: countOf(buildings, me, i) })).filter(({ d }) => !d.per_kind);
-  const sig = kinds.join() + others.map(({ n }) => n).join();
+  const items = [];   // { cat, label, cost, b, kind, why, tip }
+  const gold = mine?.gold ?? 0;
+  const def = info.buildings[0];
+  for (const k of kinds) {
+    items.push({ cat: 'Casernes', label: KIND_PLURAL[k], cost: def.cost, b: 0, kind: k, why: gold < def.cost ? 'pas assez d’or' : '',
+      tip: `${def.desc} (${def.time} s)` });
+  }
+  info.buildings.forEach((d, i) => {
+    if (d.per_kind) return;
+    const n = countOf(buildings, me, i);
+    const why = d.limit && n >= d.limit ? 'limite atteinte' : gold < d.cost ? 'pas assez d’or' : '';
+    items.push({ cat: d.wall || d.dps ? 'Défense' : 'Économie et atelier', label: `${d.name}${d.limit ? ` ${n}/${d.limit}` : ''}`,
+      cost: `${d.cost}${d.wall ? '/tronçon' : ''}`, b: i, kind: -1, why,
+      tip: `${d.desc} (${d.time} s${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})` });
+  });
+  const sig = JSON.stringify(items.map((x) => [x.label, x.cost, x.why]));
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
-  el.innerHTML = '<span class="small">Construire (or prélevé au fil du chantier) :</span>'
-    + kinds.map((k) => `<button data-kind="${k}" data-b="0" title="${escape(def.desc)} (${def.time} s)">Caserne : ${KIND_PLURAL[k]} · ${def.cost}</button>`).join('')
-    + others.map(({ d, i, n }) => `<button data-b="${i}" ${d.limit && n >= d.limit ? 'disabled' : ''} title="${escape(d.desc)} (${d.time} s`
-      + `${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})">${d.name}${d.limit ? ` ${n}/${d.limit}` : ''} · ${d.cost}${d.wall ? ' / tronçon' : ''}</button>`).join('');
+  el.innerHTML = items.map((x) => {
+    return `<button data-b="${x.b}" ${x.kind >= 0 ? `data-kind="${x.kind}"` : ''} ${x.why ? 'disabled' : ''}`
+      + ` title="${escape(`${x.cat} : ` + x.tip + (x.why ? ` — ${x.why}` : ''))}">${escape(x.label)}<b>${x.cost}</b>${x.why ? `<em>${x.why}</em>` : ''}</button>`;
+  }).join('') || '<span class="small">Tout est déjà bâti.</span>';
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
     () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
 }
@@ -1499,10 +1652,11 @@ function renderSelection() {
     }
     const name = r.kind === MIXED ? 'Mixtes' : KIND_PLURAL[r.kind];
     const d = cardData(r, regCap(r), moraleTrend.level(r, now));
+    const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
-    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}`;
+    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
@@ -1546,9 +1700,10 @@ function selectedRegs() {
   return [...selected].map((i) => state?.regById[i]).filter((r) => r && r.owner === me);
 }
 function renderFormations() {
+  renderHalts();
   const el = document.getElementById('forms');
   if (!el) return;
-  const castleOrMine = pickedHq || pickedDep !== null;         // le panneau montre alors le château ou la mine
+  const castleOrMine = pickedDep !== null || pickedBld !== null;         // le panneau montre alors le château ou la mine
   const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
   const keys = [1, 2, 3, 4, 5].map((n) => binds[`formation${n}`]?.[0]);
   const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();
@@ -1559,6 +1714,28 @@ function renderFormations() {
   el.innerHTML = choices.map((c, i) => (c.allowed ? `<button data-form="${c.form}" class="${c.current ? 'on' : ''}"
     title="${c.label} : ${escape(info?.formations?.descs?.[c.form] ?? '')}"><kbd>${keys[i] ? keyLabel(keys[i], layout) : '—'}</kbd>${c.label}</button>` : '')).join('');
   el.querySelectorAll('button[data-form]').forEach((b) => b.addEventListener('click', () => setFormation(Number(b.dataset.form))));
+}
+// Ordres classiques : « Arrêter » (s'immobiliser sur place) et « Tenir position » (en plus : ne plus reculer de soi-même).
+// Maj + clic droit (file d'ordres) : voir `order` plus bas.
+function sendHalt(hold) {
+  const regs = selectedRegs().map((r) => r.id);
+  if (me === null || !regs.length) return;
+  net.send({ t: 'stop', regs, hold });
+}
+function renderHalts() {
+  const el = document.getElementById('halts');
+  if (!el) return;
+  const show = me !== null && pickedDep === null && pickedBld === null && selectedRegs().length > 0;
+  const keys = ['orderStop', 'orderHold'].map((a) => binds[a]?.[0]);
+  const sig = `${show}${keys.join()}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.hidden = !show;
+  const k = (i) => (keys[i] ? keyLabel(keys[i], layout) : '—');
+  el.innerHTML = show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
+    <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
+    <kbd>${k(1)}</kbd>Tenir</button>` : '';
+  el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => sendHalt(b.dataset.hold === '1')));
 }
 function setFormation(form) {
   const regs = selectedRegs().filter((r) => !r.hero).map((r) => r.id);
@@ -1645,6 +1822,8 @@ function drawMarks(t, alpha = 1) {
     if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
   });
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
+  const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
+  if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
   drawBuildings(lw);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -1679,7 +1858,7 @@ function drawMarks(t, alpha = 1) {
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
     const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
-    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap)) drawGhosts(orders, p, sp, z, 0.6);
+    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus)) drawGhosts(orders, p, sp, z, 0.6);
   }
 }
 
@@ -1791,9 +1970,11 @@ function resetBattlefield() {
   clearCorpses();
   flying.length = 0;
   spellFx.length = 0;
+  bossAoes.length = 0;
   gamblerFx.length = 0;
   drakeFx.clear();
   drakeMarks.clear();
+  basileFx.clear();
   boutefeuFx.clear();
   frozen.clear();
   vfxList.length = 0;
@@ -1849,6 +2030,7 @@ function updateDeaths(t) {
   let seenX = 0;
   const seenKind = new Array(KIND_NAMES.length).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
+    if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
     const x = g.x * scale;
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
@@ -2064,7 +2246,8 @@ function frame(ticker) {
     cam.y -= dy * edgeStep;
   }
   if (info) clampCamera(cam, app.screen.width, app.screen.height, top, bottom, info.w, info.h);
-  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom));
+  alertTick(now);
+  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom), 120, pings);
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   placeIncoming();
@@ -2102,6 +2285,8 @@ function frame(ticker) {
   for (const s of drakeShadows) s.visible = false;
   drakeFx.prune(t);
   drakeMarks.prune(t, alive);
+  basileFx.prune(t);
+  for (const [id, secs] of basileFx.freezes(t)) frozen.add(id, t, secs);
   boutefeuFx.prune(t);
   frozen.prune(t, alive);
   for (let id = 0; id < sprites.length; id++) {
@@ -2129,8 +2314,8 @@ function frame(ticker) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
-    s.scale.set(KIND_SCALE[k]);
-    s.tint = hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) : 1));
+    s.tint = hitUntil[id] > t ? HIT_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
@@ -2146,6 +2331,7 @@ function frame(ticker) {
   }
   drawDrake(t);
   drawBoutefeu(t);
+  basileLayer.draw(t, heroAt, cam.z);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -2413,7 +2599,7 @@ function drawHeroBars() {
     const w = 64 / z;
     const bh = 9 / z;
     const top = drake ? p[1] - (drakeFx.flight(o, performance.now() / 1000)?.alt ?? ALTITUDE) - 62 - 14 / z
-      : p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 14 / z;
+      : p[1] - 32 * KIND_SCALE[HERO] * basileFx.scale(o, performance.now() / 1000) * ANCHOR_Y - 14 / z;
     const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
     orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
@@ -2427,6 +2613,13 @@ function drawHeroBars() {
       orders.rect(p[0] - w / 2 - 2 / z, wy - 2 / z, w + 4 / z, wh + 4 / z).fill(blink ? '#ef4444' : '#111111');
       orders.rect(p[0] - w / 2, wy, w, wh).fill('#0b2530');
       orders.rect(p[0] - w / 2, wy, w * wing.frac, wh).fill(wing.low ? '#f97316' : '#67e8f9');
+    }
+    // Mon Basile : réserve de dégâts du halo, sous la barre de vie
+    const glow = o === me ? haloGauge(mine?.hero?.mech) : null;
+    if (glow) {
+      const gy = top + bh + 5 / z;
+      orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill('#111111');
+      orders.rect(p[0] - w / 2, gy, w * glow.frac, 7 / z).fill(glow.low ? '#f97316' : '#e879f9');
     }
     const dy = top - 15 / z;
     const dr = 10 / z;
@@ -2459,7 +2652,8 @@ function castAt(slot, x, y) {
   const sp = mine?.hero?.spells?.[slot];
   const p = heroAt[me];
   if (!sp || !p) return;
-  net.send(castMessage(slot, sp, ...clampToRange(p[0], p[1], x, y, sp.range)));
+  const to = sp.id === 'basile_frost' ? aimFar(p[0], p[1], x, y, sp.range, info) : clampToRange(p[0], p[1], x, y, sp.range);
+  net.send(castMessage(slot, sp, ...to));
 }
 function flashSpell(slot) {
   const b = document.querySelectorAll('#spellbar .sp')[slot];
@@ -2564,6 +2758,30 @@ function updateSpellbar(now) {
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }
 let aimT0 = null;          // début de la visée (ms) : l'animation de la zone repart de zéro à chaque visée
+let aoeNow = 0;
+function drawBossAoes(now) {
+  const z = cam.z;
+  bossaoe.glide(bossAoes, aoeNow ? (now - aoeNow) / 1000 : 0);
+  aoeNow = now;
+  for (let i = bossAoes.length - 1; i >= 0; i--) {
+    const a = bossAoes[i];
+    if (bossaoe.expired(a, now)) { bossAoes.splice(i, 1); continue; }
+    const landed = bossaoe.progress(a, now) >= 1;
+    const pulse = 0.5 + 0.5 * Math.sin(now / (landed ? 40 : 110));
+    for (const p of bossaoe.primitives(a, now)) {
+      if (p.k === 'band') {                              // anneau qui se remplit : disque rempli, puis le centre est découpé
+        groundFx.circle(p.x, p.y, p.r1).fill({ color: landed ? 0xffffff : 0xff3b30, alpha: landed ? 0.55 : 0.22 + 0.16 * pulse });
+        groundFx.circle(p.x, p.y, p.r0).cut();
+        continue;
+      }
+      if (p.k === 'circle') groundFx.circle(p.x, p.y, p.r);
+      else groundFx.poly(p.pts);
+      if (p.outline) groundFx.stroke({ width: 2.5 / z, color: 0xff3b30, alpha: 0.9 });
+      else groundFx.fill({ color: landed ? 0xffffff : 0xff3b30, alpha: landed ? 0.55 : 0.22 + 0.16 * pulse });
+    }
+  }
+}
+
 function drawSpells(now) {
   const z = cam.z;
   let aimAt = null;
@@ -2575,13 +2793,18 @@ function drawSpells(now) {
       orders.circle(p[0], p[1], sp.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
       if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
-        orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
-        aimAt = [x, y, sp.radius];
+        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info);      // Basile : rebonds, cône
+        if (shapes) drawBasile(orders, shapes, z);
+        else {
+          orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
+          aimAt = [x, y, sp.radius];
+        }
       }
     }
   }
   vfx.prune(vfxList, now / 1000);
   groundFx.clear();
+  drawBossAoes(now);
   vfxSprites.begin();
   if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol
     if (aimT0 === null) aimT0 = now;
@@ -2655,7 +2878,7 @@ function drawGambler(now) {
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
-  window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, drakeFx, boutefeuFx, frozen, drakeMarks, get game() { return game; },
+  window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

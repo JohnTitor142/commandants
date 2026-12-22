@@ -16,12 +16,19 @@ import math
 import os
 import time
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 import tcod.path
 
 from .content import buildings as bld
 from .content.bestiary import bestiary
+from .content.bossattacks import ATTACKS as BOSS_ATTACKS
+from .content.bossattacks import DASH_SPEED as BOSS_DASH_SPEED
+from .content.bossattacks import FIRST_DELAY as BOSS_FIRST_DELAY
+from .content.bossattacks import aim as bossattack_aim
+from .content.bossattacks import damage_for as bossattack_damage
+from .content.bossattacks import inside as bossattack_inside
 from .content.buildings import (
     BARRACKS,
     BUILD_GAP,
@@ -53,7 +60,7 @@ from .content.formations import LABELS as FORM_LABELS
 from .content.formations import NAMES as FORM_NAMES
 from .content.formations import extent as form_extent
 from .content.heroes import DEFAULT_HERO, HEROES
-from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
+from .content.maps import CLASSIC, CLIFF, MapDef, catalog, path_warnings, plateau_warnings, reachable
 from .content.maps import load as load_map
 from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
 from .content.research import info as research_info
@@ -148,6 +155,7 @@ FILES = 10                     # soldats par rang
 SPACING = 16.0
 REG_LINE, REG_ROUT, REG_REFORM, REG_EMPTY = 0, 1, 2, 3   # REG_EMPTY : place libre (régiment disparu / pas créé)
 MAX_REGS = 64                  # places de régiments (les ids tiennent sur un octet)
+MAX_QUEUE = 8                  # ordres de marche en file d'attente par régiment (Maj + clic droit)
 MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats max, le reste de CAP est pour les monstres
 MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
@@ -299,6 +307,14 @@ TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - 
 AI_WORKSHOP_AT = AI_RICH + 400.0   # or à partir duquel une IA bâtit son atelier (étape C4), après ses tours
 AI_RESEARCH_AT = AI_RICH       # ... et à partir duquel elle lance une recherche (ordre : research.AI_RESEARCH)
 AI_GUARDS = 2                  # régiments d'archers de la garde du QG qu'une IA riche achète (contre les volants)
+# Garnison d'un plateau par l'IA (22/12/2026) : un régiment de tireurs au bord qui domine la route, un de mêlée en haut
+# de la rampe. Elle REMPLACE la réserve dans les secteurs qui ont un plateau utile (mesuré : en plus de la réserve, les
+# lignes manquent d'or et l'IA perd plus tôt).
+AI_HIGH = int(os.environ.get("AI_HIGH", 1))   # 0 : l'IA ignore les plateaux
+AI_HIGH_RANGE = 2200.0         # px : distance maximale du QG au poste des tireurs
+AI_HIGH_MIN = 256.0            # px de route au moins à portée (une des 5 files), sinon le plateau ne sert à rien
+AI_HIGH_EDGE = CLIFF + 48.0    # px : retrait du centre du régiment de tireurs par rapport au bord du plateau
+POST_LINE, POST_RESERVE, POST_HIGH = 0, 1, 2   # rang d'un poste IA : la ligne, la réserve, la garnison d'un plateau
 GUARD_R = BASE_R + 160         # px : demi-cercle de la garde, derrière le QG (côté opposé à la horde)
 AI_REINFORCE_AT = 8            # l'IA complète un régiment à qui il manque au moins 8 soldats
 AI_REFORM_AT = 20              # l'IA reforme dès que son dépôt compte 20 survivants
@@ -338,8 +354,20 @@ PATH_LOOK = 120.0              # px : un monstre vise le point du chemin situé 
 PATH_TURN = 40.0               # px : il passe au segment suivant à cette distance du bout du segment
 PATH_END = 40.0                # px : au bout du dernier segment il quitte le chemin (carte fixe vers le QG)
 PATH_LANE = 0.45               # écart latéral de chacun : ± cette part de la largeur du couloir (tirage uniforme)
-AGGRO_R = 240.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
-AGGRO_CELL = 256               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
+AGGRO_R = 360.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
+AGGRO_CELL = 384               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
+# Poursuite (22/12/2026) : un monstre touché par un tireur (ou qui voit un soldat hors d'atteinte) va le chercher en
+# FAISANT LE TOUR : il descend une carte des distances À PIED vers les soldats en ligne (rampes, contournements)
+CHASE_R = 2400.0               # px À PIED : au-delà il renonce et reprend sa route
+CHASE_TIME = 40.0              # s de poursuite après le dernier tir reçu : LONG exprès. Pendant le détour il sort de
+#                                la portée des tireurs ; s'il oubliait en route, il reviendrait se faire tirer dessus
+CHASE_CELLS = 40_000           # au-delà (fenêtre de 200 x 200 cases), la carte de poursuite passe en cases de 64 px
+CHASE_WALL = 4                 # coût d'une case de palissade pour elle : on vient l'abattre, elle ne protège pas
+CHASE_EVERY = 10               # la carte de poursuite est refaite toutes les 0,5 s, seulement si quelqu'un poursuit
+# Hauteur (plateaux des cartes, content/maps.py)
+HIGH_REACH = 1.25              # portée des tireurs (et des tours) postés sur un plateau
+HIGH_COVER = 0.7               # dégâts d'un tir venu d'en bas contre une cible sur un plateau (dans les deux camps)
+STRAGGLE_SLOW = 0.35           # le bloc ralentit à cette part de son pas tant que ses soldats montent la rampe
 OCELL = 4                      # grille d'occupation des soldats (mur que les monstres au sol ne traversent pas)
 OCOLS, OROWS = W // OCELL, H // OCELL
 BLOCK_R = 16.0                 # px : un monstre au sol s'arrête à ~16 px d'un soldat (portée mini des monstres : 18)
@@ -578,12 +606,31 @@ def _obb_overlap(a: tuple, b: tuple) -> bool:
 
 def _line_clear(grid: np.ndarray, x0: float, y0: float, x1: float, y1: float) -> bool:
     """Le segment (x0, y0) -> (x1, y1) ne traverse aucune case de coût 0 ?"""
-    n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 8) + 2)
+    n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 2) + 2)      # un point tous les 2 px : pas de coin mordu
     xs = np.linspace(x0, x1, n)
     ys = np.linspace(y0, y1, n)
     i = np.clip((xs // CELL).astype(np.int64), 0, grid.shape[0] - 1)
     j = np.clip((ys // CELL).astype(np.int64), 0, grid.shape[1] - 1)
     return bool((grid[i, j] > 0).all())
+
+
+def _clear_part(grid: np.ndarray, x0, y0, x1, y1, step: float = 24.0) -> np.ndarray:
+    """Pour chaque segment (x0, y0) -> (x1, y1) : part (0 à 1) parcourue avant la 1re case vraie de `grid` (1 = voie
+    libre). Vectorisé : un point tous les `step` px au plus (moins que l'épaisseur d'une falaise)."""
+    dx, dy = x1 - x0, y1 - y0
+    out = np.ones(len(dx))
+    if not len(dx):
+        return out
+    # En cases ; bouts gardés dans la carte, donc tous les points intermédiaires aussi (pas de clip par point)
+    cols, rows = grid.shape
+    u0, v0 = np.clip(x0 / CELL, 0, cols - 1e-6), np.clip(y0 / CELL, 0, rows - 1e-6)
+    du, dv = np.clip(x1 / CELL, 0, cols - 1e-6) - u0, np.clip(y1 / CELL, 0, rows - 1e-6) - v0
+    n = min(200, int(np.hypot(dx, dy).max() // step) + 2)
+    flat = grid.ravel()
+    for k in range(n, 0, -1):                                 # du bout vers le départ : la 1re case fermée gagne
+        t = k / n
+        out[flat[(u0 + du * t).astype(np.int32) * rows + (v0 + dv * t).astype(np.int32)]] = (k - 1) / n
+    return out
 
 
 def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, rings: int = 1) -> np.ndarray:
@@ -663,22 +710,76 @@ def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
 
 def _reserve_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
-    déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
+    déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, rang POST_*)."""
     ang = m.angle((owner + (i + 0.5) / AI_RESERVE_N) / OWNERS)
-    return (*m.at(ang, RESERVE_R, 1.6), m.face(ang), FILES, kind, True)
+    return (*m.at(ang, RESERVE_R, 1.6), m.face(ang), FILES, kind, POST_RESERVE)
+
+
+@lru_cache(maxsize=64)
+def _plateau_posts(shooter: int, melee: int, m: MapDef, reach: float) -> tuple[tuple[tuple, ...], ...]:
+    """Garnison IA du plateau le plus utile du secteur de chaque commandant : (poste des tireurs, poste de mêlée en haut
+    de la rampe la plus proche du QG), ou (). Utile = la plus grande longueur de route de la horde à portée d'un tireur
+    posté en haut ; route = chemins tracés, puis tout droit jusqu'au QG (aussi depuis une arrivée sans chemin). Gardé en
+    mémoire : ne dépend que de la carte et des types, alors que le monde est refait à chaque partie."""
+    bx, by = m.base
+    far = reach * HIGH_REACH
+    lines = [*m.paths, *(((pts[-1], (bx, by)), width) for pts, width in m.paths),
+             *((((sx, sy), (bx, by)), 640.0) for i, (sx, sy, *_) in enumerate(m.spawns) if not m.path_starts(i))]
+    road = [np.zeros((0, 2))]                                 # la route sur toute sa largeur : 5 files de points
+    for pts, width in lines:
+        w = np.linspace(-PATH_LANE, PATH_LANE, 5) * width
+        for (ax, ay), (cx, cy) in zip(pts, pts[1:], strict=False):
+            d = math.hypot(cx - ax, cy - ay) or 1.0            # deux points confondus : pas de division par zéro
+            n = max(1, int(d // CELL))
+            k = np.arange(n)[:, None]
+            q = np.stack([ax + (cx - ax) * k / n - (cy - ay) / d * w, ay + (cy - ay) * k / n + (cx - ax) / d * w],
+                         axis=2).reshape(-1, 2)
+            road.append(q[np.hypot(q[:, 0] - bx, q[:, 1] - by) <= AI_HIGH_RANGE + far])   # le reste ne sert jamais
+    road = np.concatenate(road)
+    best, out = [AI_HIGH_MIN / CELL] * OWNERS, [()] * OWNERS
+    climbs = reachable(m, points=[(p.x + p.w / 2, p.y + p.h / 2) for p in m.plateaus])
+    for p, climb in zip(m.plateaus, climbs, strict=True):
+        u = (math.atan2(p.y + p.h / 2 - by, p.x + p.w / 2 - bx) - m.facing) / m.arc + 0.5
+        turn = 2 * math.pi / m.arc
+        o = int((u - math.floor(u / turn) * turn) * OWNERS)   # secteur (même direction, un tour de plus ou de moins)
+        if not climb or not p.ramps or o >= OWNERS:
+            continue
+        near = road[(np.abs(road[:, 0] - p.x - p.w / 2) <= p.w / 2 + far)
+                    & (np.abs(road[:, 1] - p.y - p.h / 2) <= p.h / 2 + far)]
+        if len(near) <= best[o]:
+            continue
+        for x in np.arange(p.x + AI_HIGH_EDGE, p.x + p.w - AI_HIGH_EDGE + 1, CELL):
+            for y in np.arange(p.y + AI_HIGH_EDGE, p.y + p.h - AI_HIGH_EDGE + 1, CELL):
+                if math.hypot(x - bx, y - by) > AI_HIGH_RANGE:
+                    continue
+                seen = np.hypot(near[:, 0] - x, near[:, 1] - y) <= far
+                if seen.sum() <= best[o]:
+                    continue
+                best[o] = float(seen.sum())
+                tx, ty = near[seen].mean(axis=0)
+                side, (rx, ry, rw, rh) = min(
+                    zip([q[0] for q in p.ramps], p.ramp_rects(), strict=True),
+                    key=lambda q: math.hypot(q[1][0] + q[1][2] / 2 - bx, q[1][1] + q[1][3] / 2 - by))
+                ox, oy = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "o": (-1, 0)}[side]
+                back = CLIFF / 2 + SPACING                    # premier rang juste en haut de la rampe
+                files = min(int(max(rw, rh) // SPACING), max(1, int(KIND_SIZE[melee]) // 2))   # deux rangs au moins
+                out[o] = ((float(x), float(y), math.atan2(ty - y, tx - x), FILES, shooter, POST_HIGH),
+                          (rx + rw / 2 - ox * back, ry + rh / 2 - oy * back, math.atan2(oy, ox), files, melee,
+                           POST_HIGH))
+    return tuple(out)
 
 
 def _guard_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """i-e poste de la garde du QG d'un commandant : demi-cercle derrière le QG (ouest), face à la horde (est).
-    Un poste de la LIGNE (réserve = False) : un régiment de garde perdu est remplacé en priorité."""
+    Un poste de la LIGNE (POST_LINE) : un régiment de garde perdu est remplacé en priorité."""
     if m.full:                                       # QG encerclé : pas de « derrière », la garde reste chez lui
         ang = m.angle((owner + (i + 0.5) / AI_GUARDS) / OWNERS)
         return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), ang, MUSTER_FILES, kind,
-                False)
+                POST_LINE)
     g = owner * AI_GUARDS + i
     ang = m.facing + math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
     return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), m.facing, MUSTER_FILES, kind,
-            False)
+            POST_LINE)
 
 
 def _muster(owner: int, slot: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
@@ -723,12 +824,12 @@ def map_preview(m: MapDef) -> dict:
     warn = []
     for kind, owner, x, y, _ in pts:
         bad = not (40 <= x <= m.w - 40 and 40 <= y <= m.h - 40) or any(
-            ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.obstacles)
+            ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.walls)
         msg = f"commandant {names[owner]} : une place ({kind}) est hors du terrain ou dans un obstacle"
         if bad and msg not in warn:
             warn.append(msg)
     warn += [f"arrivée {i} : aucun chemin à pied jusqu'au QG" for i, ok in enumerate(reachable(m)) if not ok]
-    warn += path_warnings(m)
+    warn += path_warnings(m) + plateau_warnings(m)
     return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
                        for k, o, x, y, f in pts], "warnings": warn}
 
@@ -785,6 +886,16 @@ class World:
         self.blocked = np.zeros((self.cols, self.rows), dtype=bool)
         for ox, oy, ow, oh in self.map.obstacles:
             self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+        # Plateaux : falaises (murs, comme les obstacles), rampes, et cases du haut (avantage des tireurs)
+        self.cliff = np.zeros_like(self.blocked)
+        self.ramp = np.zeros_like(self.blocked)
+        self.high = np.zeros_like(self.blocked)
+        for p in self.map.plateaus:
+            for grid, rects in ((self.cliff, p.cliffs()), (self.ramp, p.ramp_rects()), (self.high, [p.top])):
+                for ox, oy, ow, oh in rects:
+                    grid[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+        self.has_high = bool(self.map.plateaus)
+        self.blocked |= self.cliff
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
@@ -828,6 +939,7 @@ class World:
         self.u_fly = np.zeros(CAP, dtype=bool)
         self.u_air = np.zeros(CAP, dtype=bool)
         self.u_mute = np.zeros(CAP, dtype=bool)
+        self.u_safe = np.zeros(CAP, dtype=bool)        # invulnérable (toujours visé et frappé)
         self.u_reach = np.zeros(CAP)
         # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
         self.slow = np.ones(CAP)
@@ -846,6 +958,9 @@ class World:
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
+        self.m_high = np.zeros(CAP, dtype=bool)        # monstre en colère contre un tireur posté sur un PLATEAU
+        self.m_angry = np.zeros(CAP)                   # monstre : poursuit les tireurs jusqu'à ce pas (tick)
+        self.chase: list[tuple | None] = [None, None]  # cartes de poursuite : tireurs en hauteur, tous (_chase_map)
         self.m_lane = np.zeros(CAP)                    # monstre : écart latéral dans le couloir (part de la largeur)
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
@@ -889,6 +1004,8 @@ class World:
         self.reg_path: list[list[tuple[float, float]]] = [[] for _ in range(n_reg)]   # points de passage
         self.reg_wait = np.zeros(n_reg)                      # temps passé sans se rapprocher de son but
         self.reg_best = np.full(n_reg, np.inf)               # plus courte distance au but atteinte (progrès)
+        self.reg_lag = np.zeros(n_reg, dtype=bool)           # trop de soldats de l'autre côté d'une falaise : ralentit
+        self.reg_guide: dict[int, tuple] = {}                # régiment -> carte de flux vers son centre (traînards)
         self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
         # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
@@ -899,8 +1016,11 @@ class World:
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
+        self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
+        # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
+        self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
         self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
-        self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
+        self.reg_reserve = np.zeros(n_reg, dtype=np.int8)     # rang du poste d'un régiment IA (POST_*)
         # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
         self.reg_hero = np.zeros(n_reg, dtype=bool)          # cette place est celle d'un héros
         self.reg_fly = np.zeros(n_reg, dtype=bool)           # … d'un héros volant (marche en ligne droite)
@@ -913,6 +1033,13 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
+        self.aoes: list[dict] = []                           # attaques de zone de boss annoncées, pas encore tombées
+        self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
+        self.aoe_hit = False
+        self.aoe_id = 0                                      # n° de la dernière attaque annoncée
+        self.boss_cd: dict[int, float] = {}                  # unité de boss -> s avant sa prochaine attaque
+        self.boss_dash: dict[int, list] = {}                 # boss -> [cos, sin, px restants] d'une ruée en cours
+        self.boss_n: dict[int, int] = {}                     # unité de boss -> nombre d'attaques lancées (rotation)
         self.corpses = np.zeros((0, 5))                      # relève des morts : x, y, régiment, type, âge (s)
         self.raise_cd = np.zeros(MAX_REGS)                   # s avant qu'un régiment de nécromanciens relève encore
         self.private_out: list[tuple[int, dict]] = []        # messages pour UN commandant (notices, demandes)
@@ -927,12 +1054,17 @@ class World:
         self.gold_earned = np.zeros(OWNERS)
         self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
         self.depot = np.zeros((OWNERS, NK), dtype=np.int64)
-        # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, réserve ?). Au départ, ses postes de
+        # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, rang POST_*). Au départ, ses postes de
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
         # Faction de chaque commandant : gardée d'une partie à l'autre (restart), sinon celle des réglages
         self.faction = list(self.faction) if hasattr(self, "faction") else list(self.s.factions)
         self.vacant: list[list[tuple]] = [[_reserve_post(o, i, FACTIONS[self.faction[o]]["reserve"][i], self.map)
                                            for i in range(AI_RESERVE_N)] for o in range(OWNERS)]
+        self.high_posts = [self._high_posts(o) for o in range(OWNERS)]   # garnison de plateau de chaque IA
+        for o, posts in enumerate(self.high_posts):          # ... à la place de sa réserve
+            if posts:
+                self.vacant[o] = list(posts)
+        self.high_lost = np.full(OWNERS, -1)                 # vague où elle a été perdue
         self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
         self.mustering = np.full((OWNERS, NK), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
@@ -954,7 +1086,7 @@ class World:
         self.b_version = 0                                   # change à chaque bâtiment posé / détruit / terminé
         self._bld_grid_v = -1                                # (grille des bâtiments frappés, refaite à chaque version)
         self._wall_v = -1                                    # (mur des palissades et coût de flux, idem)
-        self.base_cost = self.cost
+        self.base_cost = self.chase_cost = self.cost
         # Recherches (étape C4) : faites, en cours (-1 = aucune), avancement (0 à 1), arrêt (0 avance, 1 faute d'or,
         # 2 sans atelier terminé) ; tables d'effets refaites à chaque recherche finie (_research_tables)
         self.res_done = np.zeros((OWNERS, len(RESEARCH)), dtype=bool)
@@ -1056,6 +1188,8 @@ class World:
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
         self.reg_disc[r], self.reg_kite_t[r] = 0, np.inf
+        self.reg_hold[r] = False
+        self.reg_queue[r] = []
         self._set_home([r])
         return r
 
@@ -1086,6 +1220,8 @@ class World:
         self.reg_alive[r], self.reg_pool[r] = 1, 0
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_hold[r] = False
+        self.reg_queue[r] = []
         self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
@@ -1215,8 +1351,15 @@ class World:
         t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-9), 0.0, 1.0)
         return mons[np.hypot(px - t * dx, py - t * dy) <= radius]
 
-    def hit_units(self, owner: int, units: np.ndarray, amount: float) -> None:
-        """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`."""
+    def monsters_in_cone(self, x: float, y: float, ux: float, uy: float, length: float, half: float) -> np.ndarray:
+        """Unités des monstres du cône de sommet (x, y), d'axe (ux, uy) (unitaire) et de demi-angle `half` (rad)."""
+        mons = self.monsters_near(x, y, length)
+        dx, dy = self.x[mons] - x, self.y[mons] - y
+        return mons[dx * ux + dy * uy >= np.hypot(dx, dy) * math.cos(half) - 1e-6]
+
+    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray) -> None:
+        """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`. `amount` : le
+        même pour toutes, ou un par unité."""
         self.spell_dmg[units] += amount
         self.spell_by[units] = owner
 
@@ -1226,13 +1369,15 @@ class World:
         self.slow_t[units] = np.maximum(self.slow_t[units], secs)
         self.slow[units] = np.where(self.ice_t[units] > 0, 0.0, self.slow_m[units])
 
-    def freeze_units(self, units: np.ndarray, secs: float, boss_slow: float) -> None:
-        """Gèle ces unités sur place (ni marche, ni attaque, ni poussée de la foule) ; un boss est seulement ralenti."""
+    def freeze_units(self, units: np.ndarray, secs: float, boss_slow: float) -> np.ndarray:
+        """Gèle ces unités sur place (ni marche, ni attaque, ni poussée de la foule) ; un boss est seulement ralenti.
+        Renvoie les unités vraiment gelées."""
         boss = IS_BOSS[self.kind[units]]
         self.slow_units(units[boss], boss_slow, secs)
         units = units[~boss]
         self.ice_t[units] = np.maximum(self.ice_t[units], secs)
         self.slow[units] = 0.0
+        return units
 
     def clear_run(self, x: float, y: float, ang: float, dist: float, step: float) -> float:
         """Distance libre (<= `dist`) en ligne droite avant un obstacle du terrain ou le bord de la carte."""
@@ -1287,6 +1432,19 @@ class World:
         self.x[u], self.y[u] = x, y
         self.vx[u] = self.vy[u] = 0.0
         self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
+
+    def shield_hero(self, owner: int, on: bool) -> None:
+        """Rend le héros invulnérable (`on`) ou de nouveau vulnérable. Les monstres le visent toujours."""
+        if (u := self.hero_unit(owner)) >= 0:
+            self.u_safe[u] = on
+
+    def refresh_hero(self, owner: int, hp_mult: float = 1.0) -> None:
+        """Un modificateur du héros vient de changer (sort temporaire) : statistiques recalculées et recopiées ; ses PV
+        actuels sont multipliés par `hp_mult` (il reste au moins 1 PV : ce n'est pas une blessure)."""
+        self.heroes[owner].refresh()
+        if (u := self.hero_unit(owner)) >= 0 and hp_mult != 1.0 and self.hp[u] > 0:
+            self.hp[u] = max(1.0, self.hp[u] * hp_mult)
+        self._apply_hero_stats(owner)
 
     def _update_status(self, dt: float) -> None:
         """Altérations d'état : la brûlure blesse (or et XP à celui qui l'a posée), le ralenti s'efface."""
@@ -1628,6 +1786,7 @@ class World:
         self.reg_state[r] = REG_REFORM
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_queue[r] = []
         self.hero_respawn[owner] = hero_respawn_delay(self.wave)
         self.hero_flee[owner] = False
         if (mech := self.heroes[owner].mechanic) is not None:
@@ -1676,7 +1835,8 @@ class World:
             if not self.hero_flee[owner]:
                 d_hq = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by)
                 front = np.flatnonzero((self.reg_owner == owner) & (self.reg_state == REG_LINE) & ~self.reg_hero
-                                       & (self.reg_alive > 0) & (d_hq > GUARD_R + 100))   # la garde du QG ne compte pas
+                                       & (self.reg_alive > 0) & (d_hq > GUARD_R + 100)   # ni la garde du QG...
+                                       & (self.reg_reserve != POST_HIGH))                # ... ni celle d'un plateau
                 if len(front):
                     mx, my = float(self.reg_cx[front].mean()), float(self.reg_cy[front].mean())
                     d = math.hypot(mx - self.bx, my - self.by)
@@ -1721,16 +1881,18 @@ class World:
         devient vacant ; sinon c'est le poste du disparu. Un régiment IA neuf ira occuper un poste vacant."""
         owner = int(self.reg_owner[r])
         post = (float(self.home_x[r]), float(self.home_y[r]), float(self.home_face[r]), int(self.home_files[r]),
-                int(self.reg_kind[r]), bool(self.reg_reserve[r]))
+                int(self.reg_kind[r]), int(self.reg_reserve[r]))
         for c in np.flatnonzero(self.reg_cover == r):
             post = (float(self.home_x[c]), float(self.home_y[c]), float(self.home_face[c]),
-                    int(self.home_files[c]), int(self.reg_kind[c]), bool(self.reg_reserve[c]))
+                    int(self.home_files[c]), int(self.reg_kind[c]), int(self.reg_reserve[c]))
             owner = int(self.reg_owner[c])
             self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
             self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
             self.reg_reserve[c] = self.reg_reserve[r]        # il hérite du poste : de la ligne (ou de réserve)
         self.regs_lost += 1
-        if owner not in self.humans:
+        if owner not in self.humans and post[5] == POST_HIGH:
+            self.high_lost[owner] = self.wave                # plateau perdu : on n'y renvoie personne de la vague
+        elif owner not in self.humans:
             self.vacant[owner].append(post)
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
         self.reg_reserve[r] = False
@@ -1740,6 +1902,8 @@ class World:
         self.reg_alive[r] = self.reg_pool[r] = 0
         self.reg_moving[r] = False
         self.reg_path[r] = []
+        self.reg_queue[r] = []
+        self.reg_hold[r] = False
         self.reg_cover[r] = -1
         self.reg_cover[self.reg_cover == r] = -1
 
@@ -1763,12 +1927,13 @@ class World:
         self.vx[i] = self.vy[i] = 0.0
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
-        self.u_fly[i] = self.u_air[i] = self.u_mute[i] = False
+        self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
+        self.m_angry[i] = 0.0
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -1793,15 +1958,23 @@ class World:
             self.m_lane[free] = self.rng.uniform(-PATH_LANE, PATH_LANE, k)
         else:
             self.m_seg[free] = -1
+        self.m_angry[free] = 0.0
+        # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
+        self.slow[free] = self.slow_m[free] = 1.0
+        self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
         self.kind[free] = kinds
         self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, self.w - 10)
-        self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, self.h - 10)
+        off = self.rng.normal(0, sdy, k)
+        if self.has_high:                                 # zone vérifiée par maps.py : jamais dans une falaise
+            off = np.clip(off, -2 * sdy, 2 * sdy)
+        self.y[free] = np.clip(sy + off, 10, self.h - 10)
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = self.ks[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
+        self.u_safe[free] = False
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
 
@@ -1815,6 +1988,7 @@ class World:
             if owner not in self.humans:
                 self.humans[owner] = name
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
+                self.reg_reserve[(self.reg_owner == owner) & (self.reg_reserve == POST_HIGH)] = POST_LINE
                 if self.picks_open():                             # en cours de partie, on prend ce que l'IA avait
                     if faction in FACTIONS:
                         self.set_faction(owner, faction)
@@ -1831,6 +2005,9 @@ class World:
             self._apply_hero_stats(owner)
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
+        for p in self.high_posts[owner]:                         # garnison : ceux qui sont encore en haut, sinon...
+            self.reg_reserve[mine[np.hypot(self.home_x[mine] - p[0], self.home_y[mine] - p[1]) <= 1.0]] = POST_HIGH
+            self.high_lost[owner] = self.wave                    # ... rachetée à la vague suivante
 
     def picks_open(self) -> bool:
         """Faction, héros et carte ne se choisissent qu'au salon (sans salon : avant la 1re vague)."""
@@ -1862,7 +2039,55 @@ class World:
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
 
-    def order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float) -> list[int]:
+    def order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float,
+                   queue: bool = False) -> list[int]:
+        """Ordre de ligne (voir `_order_line`). `queue` (Maj + clic droit) : les régiments déjà en marche gardent leur
+        objectif, le nouveau s'ajoute à leur file (MAX_QUEUE), pris à l'arrivée ; les autres obéissent de suite."""
+        n_reg = len(self.reg_state)
+        held = {}
+        if queue:
+            full = {r for r in regs if 0 <= r < n_reg and len(self.reg_queue[r]) >= MAX_QUEUE}
+            regs = [r for r in regs if r not in full]           # file pleine : l'ordre en trop est ignoré
+            for r in dict.fromkeys(regs):
+                if (0 <= r < n_reg and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
+                        and self.reg_moving[r]):
+                    held[r] = (float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
+                               int(self.reg_tfiles[r]), list(self.reg_path[r]), float(self.reg_best[r]))
+        done = self._order_line(owner, regs, ax, ay, bx, by)
+        for r in done:
+            self.reg_hold[r] = False
+            if r in held:                              # le nouvel objectif va en file, l'ancien est rétabli
+                self.reg_queue[r].append((float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
+                                          int(self.reg_tfiles[r])))
+                (self.reg_tx[r], self.reg_ty[r], self.reg_tface[r], self.reg_tfiles[r],
+                 self.reg_path[r], self.reg_best[r]) = held[r]
+                self.reg_moving[r] = True
+            else:
+                self.reg_queue[r] = []
+        return done
+
+    def order_stop(self, owner: int, regs: list[int], hold: bool = False) -> list[int]:
+        """« Arrêter » : les régiments en ligne s'immobilisent là où ils sont (marche et file d'ordres abandonnées,
+        orientation et largeur gardées). `hold` = « Tenir position » : en plus, ils ne reculent plus d'eux-mêmes
+        (tir parthe des steppes) jusqu'au prochain ordre. Renvoie les régiments obéissants."""
+        done = []
+        for r in dict.fromkeys(regs):
+            if not (0 <= r < len(self.reg_state)) or self.reg_owner[r] != owner or self.reg_state[r] != REG_LINE:
+                continue
+            self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
+            self.reg_tface[r], self.reg_tfiles[r] = self.reg_face[r], self.reg_files[r]
+            self.reg_moving[r] = False
+            self.reg_path[r] = []
+            self.reg_queue[r] = []
+            self.reg_wait[r], self.reg_best[r], self.reg_ghost[r] = 0.0, np.inf, False
+            self.reg_hold[r] = hold
+            done.append(r)
+        if done:
+            self._set_home(done)
+            self.reg_cover[done] = -1
+        return done
+
+    def _order_line(self, owner: int, regs: list[int], ax: float, ay: float, bx: float, by: float) -> list[int]:
         """Ordre « à la Total War » : le segment A -> B trace le PREMIER RANG de la ligne voulue.
 
         Les régiments choisis se partagent le segment de gauche à droite (dans l'ordre où ils sont déjà, pour qu'ils
@@ -1921,8 +2146,8 @@ class World:
             files = (int(self.reg_files[r]) if length < 30      # clic : on garde sa largeur
                      else int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r])))))
             mid = pos + wd / 2
-            self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, self.w))
-            self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, self.h))
+            self.reg_tx[r], self.reg_ty[r] = self._off_cliff(float(np.clip(ax + ux * mid, 0, self.w)),
+                                                             float(np.clip(ay + uy * mid, 0, self.h)))
             self.reg_tface[r] = face
             self.reg_tfiles[r] = files
             self.reg_moving[r] = True
@@ -1960,7 +2185,14 @@ class World:
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
         prey = sold[~self.u_air[sold]]                    # un héros en plein vol est hors d'atteinte
-        m_target = _nearest_in_reach(x, y, mons, self.ks[kind[mons], REACH], prey, CELL, self.w, self.h)
+        m_reach = self.ks[kind[mons], REACH]
+        m_target = _nearest_in_reach(x, y, mons, m_reach, prey, CELL, self.w, self.h)
+        far = np.flatnonzero(m_reach >= 60)               # cracheurs : leur portée dépasse les cases voisines de CELL
+        if len(far):
+            m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
+                                              math.ceil(float(m_reach[far].max()) / 128.0))
+        frozen = self.ice_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
+        m_target[frozen] = -1
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
@@ -1970,23 +2202,34 @@ class World:
         if len(far):
             s_target[far] = _nearest_in_reach(x, y, far, self.u_reach[far], mons, 128, self.w, self.h)
         rr = self.ks[kind[ranged], REACH]
+        hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
+        if hi is not None:
+            rr = np.where(hi[ranged], rr * HIGH_REACH, rr)
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rings in np.unique(need):
             grp = ranged[need == rings]
-            s_target[grp] = _nearest_in_reach(x, y, grp, self.ks[kind[grp], REACH], mons, 128, self.w, self.h,
+            s_target[grp] = _nearest_in_reach(x, y, grp, rr[need == rings], mons, 128, self.w, self.h,
                                               int(rings))
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
+        if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
+            sh = ranged[s_target[ranged] >= 0]
+            if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
+                sh = sh[hi[sh]]                           # les tirs venus d'un plateau changent leur route
+            if hi is not None:                            # nouvelle colère : contre qui ? un tir d'en haut l'emporte
+                self._anger(s_target[sh], hi[sh])
+            else:
+                self._anger(s_target[sh], np.zeros(len(sh), dtype=bool))
         melee_hit = melee[s_target[melee] >= 0]
         self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
         # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
         m_mine = np.full(len(mons), -1, dtype=np.int64)
         for d in np.flatnonzero(self.mine_owner >= 0):
-            near = (m_target < 0) & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
+            near = (m_target < 0) & ~frozen & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
                                      < MINE_R + self.ks[kind[mons], REACH])
             m_mine[near] = d
-        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0))   # ... ou un bâtiment (étape C1)
+        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0) & ~frozen)   # ... ou un bâtiment (C1)
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
 
         # --- 2. Dégâts (continus : dps x dt)
@@ -1995,6 +2238,9 @@ class World:
         m_dmg = self.ks[kind[hit], DPS] * self.slow[hit] * dt
         if len(hit) and (self.reg_form == TESTUDO).any():
             m_dmg = m_dmg * self._guard_mult(hit, m_target[m_target >= 0])
+        if hi is not None:                                # cracheurs tirant d'en bas sur un plateau
+            up = (self.ks[kind[hit], REACH] >= 60) & hi[m_target[m_target >= 0]] & ~hi[hit]
+            m_dmg = np.where(up, m_dmg * HIGH_COVER, m_dmg)
         np.add.at(dmg, m_target[m_target >= 0], m_dmg)
         self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
         if self.tick % HEAL_EVERY == 0:
@@ -2006,6 +2252,8 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
             boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
+        if hi is not None:                                   # tirs du bas vers le haut d'un plateau
+            boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
@@ -2025,6 +2273,11 @@ class World:
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
         self._flank_pressure(mons, m_target, dt)
+        self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
+        if self.aoe_hit:
+            dmg += self.aoe_dmg
+            self.aoe_dmg[:] = 0.0
+            self.aoe_hit = False
         spelled = np.flatnonzero(self.spell_by >= 0)       # dégâts des sorts (étape H4), lancés depuis le pas dernier
         if len(spelled):
             dmg += self.spell_dmg
@@ -2034,7 +2287,7 @@ class World:
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
             taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
-        self.hp -= dmg * taken
+        self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
         if (m_mine >= 0).any():
             self._hit_mines(m_mine, mons, dt)
         if (m_bld >= 0).any():
@@ -2072,6 +2325,8 @@ class World:
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
             fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold))
+        elif self.has_high:
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
@@ -2101,7 +2356,7 @@ class World:
         fighting |= at_bld >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
-        self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
+        self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
         dep = self.dep if len(self.dep) else np.zeros((1, 3))
         tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
                       np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
@@ -2125,11 +2380,17 @@ class World:
             gx =self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
+            guide = None
+            if self.has_high:                              # falaises : place rabattue, traînards guidés par la rampe
+                gx, gy, guide = self._around_cliffs(sold, r, rout, sx, sy, gx, gy)
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
             spd = self.ks[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
+            if guide is not None:
+                vx = np.where(guide[0], guide[1] * spd, vx)
+                vy = np.where(guide[0], guide[2] * spd, vy)
             # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
             bx, by = _sample(self.bdx, self.bdy, sx, sy)
             ang = np.arctan2(by, bx) + self.wobble[sold] * 0.7
@@ -2233,7 +2494,8 @@ class World:
         self._update_walls()
         occ = self._occupancy() | self.wall_occ             # palissades terminées (étape C3) : même mur
         ground_mon = (self.team[act] == 1) & ~flying
-        ox0, oy0 = x[act], y[act]
+        ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
+        oy0 = np.clip(y[act], 2, self.h - 2)
 
         def blocked_at(px, py):
             wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
@@ -2242,7 +2504,7 @@ class World:
 
         # Qui est déjà « dans le mur » (un soldat a bougé sur lui) en est éjecté à reculons, à l'opposé du flux qui
         # le mène aux soldats : il ressort du côté d'où il vient, jamais de l'autre côté de la ligne.
-        inside = occ[_occ_index(ox0, oy0, self.orows)] & ground_mon
+        inside = occ[_occ_index(ox0, oy0, self.orows)] & ground_mon & ~iced   # (gelé : il reste)
         if inside.any():
             fx, fy = _sample(self.fdx, self.fdy, ox0[inside], oy0[inside])
             nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, self.w - 2)
@@ -2506,6 +2768,7 @@ class World:
         de tirer. Jamais plus loin que KITE_MAX de la position ordonnée, ni dans un obstacle ou le QG."""
         self.reg_kite_t += dt
         k = np.flatnonzero(KITE[self.reg_kind] & ~self.reg_mixed & (self.reg_state == REG_LINE) & ~self.reg_moving
+                           & ~self.reg_hold
                            & (self.reg_alive > 0) & ~self.reg_hero)
         if not len(k):
             return
@@ -2751,7 +3014,13 @@ class World:
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
-                "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist()}
+                "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist(),
+                "marks": self.marks_state()}
+
+
+    def marks_state(self) -> list:
+        """Position actuelle des MARQUES de boss (elles bougent) : [[numéro de l'attaque, x, y], …]."""
+        return [[a["id"], round(a["x"]), round(a["y"])] for a in self.aoes if a["reg"] >= 0]
 
     def bosses_state(self) -> list:
         """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""
@@ -2799,7 +3068,8 @@ class World:
         """Cartes à chemins : direction de chaque monstre. Sur un chemin, il vise le point situé PATH_LOOK px devant
         lui sur le segment courant, décalé de son écart latéral ; au bout d'un segment il passe au suivant, au bout du
         dernier il quitte le chemin (puis carte fixe vers le QG, comme les monstres sans chemin). AGGRO : un soldat qui
-        tient la ligne ou une mine à moins de AGGRO_R px (en vue : pas d'obstacle entre eux) l'attire tout droit ; une
+        tient la ligne ou une mine à moins de AGGRO_R px l'attire, tout droit s'il est en vue, sinon (falaise, rocher)
+        en faisant le tour ; un monstre touché par un tir poursuit de même son tireur (_chase_steer) ; une
         fois la cible morte ou hors de portée il reprend son chemin là où il l'a laissé."""
         fx, fy = fx.copy(), fy.copy()
         seg = self.m_seg[mons]
@@ -2821,6 +3091,11 @@ class World:
             gy = S[s, 1] + S[s, 3] * tt + S[s, 6] * lane
             dx, dy = gx - px, gy - py
             n = np.hypot(dx, dy) + 1e-9
+            # Point du chemin caché (il revient d'une poursuite, derrière un plateau ou un rocher) : carte fixe vers le
+            # QG, qui le ramène par la rampe ou autour de l'obstacle
+            side = (px - S[s, 0]) * S[s, 5] + (py - S[s, 1]) * S[s, 6]
+            off = np.flatnonzero(np.abs(side - lane) > PATH_LOOK)     # (sur son couloir, il voit devant lui)
+            done[off] |= _clear_part(self.blocked, px[off], py[off], gx[off], gy[off]) < 1.0
             fx[on] = np.where(done, fx[on], dx / n)
             fy[on] = np.where(done, fy[on], dy / n)
         # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis mines
@@ -2829,6 +3104,7 @@ class World:
             g = mons[ground]
             hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
             tgt = _nearest_in_reach(self.x, self.y, g, AGGRO_R, hold, AGGRO_CELL, self.w, self.h)
+            angry = self.m_angry[g] > self.tick
             ax = np.where(tgt >= 0, self.x[np.maximum(tgt, 0)], np.nan)
             ay = np.where(tgt >= 0, self.y[np.maximum(tgt, 0)], np.nan)
             for d in np.flatnonzero(self.mine_owner >= 0):
@@ -2839,15 +3115,157 @@ class World:
             if has.any():
                 k = ground[has]
                 px, py, qx, qy = mx[k], my[k], ax[has], ay[has]
-                seen = np.ones(len(k), dtype=bool)            # en vue : 3 points du segment hors des obstacles
-                for f in (0.25, 0.5, 0.75):
-                    cx = np.clip(((px + (qx - px) * f) // CELL).astype(np.int64), 0, self.cols - 1)
-                    cy = np.clip(((py + (qy - py) * f) // CELL).astype(np.int64), 0, self.rows - 1)
-                    seen &= ~self.blocked[cx, cy]
+                seen = _clear_part(self.blocked, px, py, qx, qy) >= 1.0
+                hid = np.flatnonzero(has)[~seen]
+                hid = hid[tgt[hid] >= 0]                      # soldat proche mais caché : il cherche un passage
+                angry[hid] = True
+                self._anger(g[hid], self._on_high(self.x[tgt[hid]], self.y[tgt[hid]]))
+                angry[np.flatnonzero(has)[seen]] = False      # tout droit : pas de détour
                 k, dx, dy = k[seen], (qx - px)[seen], (qy - py)[seen]
                 n = np.hypot(dx, dy) + 1e-9
                 fx[k], fy[k] = dx / n, dy / n
+            want = np.zeros(len(mons), dtype=bool)
+            want[ground[angry]] = True
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, want, sold)
         return fx, fy
+
+    def _on_high(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Quelles positions sont EN HAUT d'un plateau (une rampe ne compte pas) ?"""
+        return self.high[np.clip((x // CELL).astype(np.int64), 0, self.cols - 1),
+                         np.clip((y // CELL).astype(np.int64), 0, self.rows - 1)]
+
+    def _anger(self, m: np.ndarray, high: np.ndarray) -> None:
+        """Les monstres `m` poursuivent leurs tireurs pendant CHASE_TIME ; `high` : le tireur est sur un plateau. Un tir
+        d'en haut reste en mémoire : un régiment au sol plus proche ne fait pas oublier les tireurs du plateau."""
+        self.m_high[m[self.m_angry[m] <= self.tick]] = False
+        self.m_high[m[high]] = True
+        self.m_angry[m] = self.tick + CHASE_TIME * TICK_RATE
+
+    def _chase_steer(self, mons, mx, my, fx, fy, want, sold):
+        """Poursuite : les monstres `want` descendent une carte des distances à pied, même si cela les éloigne d'abord
+        de leur cible ; au-delà de CHASE_R px à pied, ils renoncent (direction inchangée). Deux cartes : soldats et
+        tours EN HAUTEUR pour ceux qu'un tir d'en haut a touchés ; vers tous les soldats en ligne pour les autres
+        (cartes à chemins : sans chemins, la carte de flux fait déjà cela)."""
+        fx, fy = fx.copy(), fy.copy()
+        todo = want & self.m_high[mons]
+        for n in (0, 1):
+            if n:
+                todo = want & self.paths_mode   # les autres, et ceux dont les tireurs d'en haut sont partis
+            if not todo.any():
+                self.chase[n] = None
+                continue
+            if self.chase[n] is None or self.tick % CHASE_EVERY == n * CHASE_EVERY // 2:
+                self.chase[n] = self._chase_map(mx[todo], my[todo], sold, high_only=n == 0)
+            if self.chase[n] is None:
+                continue
+            c0, r0, size, dist, cdx, cdy = self.chase[n]
+            k = np.flatnonzero(todo)
+            i, j = (mx[k] // size).astype(np.int64) - c0, (my[k] // size).astype(np.int64) - r0
+            ok = (i >= 0) & (j >= 0) & (i < dist.shape[0]) & (j < dist.shape[1])
+            k, i, j = k[ok], i[ok], j[ok]
+            k = k[(dist[i, j] > 0) & (dist[i, j] <= CHASE_R / size * 2)]      # (Dijkstra : 2 par case)
+            scale = CELL / size
+            dx, dy = _sample(cdx, cdy, (mx[k] - c0 * size) * scale, (my[k] - r0 * size) * scale)
+            ok = np.hypot(dx, dy) > 1e-6
+            k = k[ok]
+            fx[k], fy[k] = dx[ok], dy[ok]
+            want = want.copy()
+            want[k] = False
+        return fx, fy
+
+    def _chase_map(self, px: np.ndarray, py: np.ndarray, sold: np.ndarray, high_only: bool) -> tuple | None:
+        """Carte de poursuite (1re colonne, 1re ligne, taille de case, distances, dx, dy), limitée au rectangle qui
+        contient poursuivants et cibles possibles (+ une marge pour le détour). Rectangle immense (poursuites
+        aux deux bouts d'une grande carte) : cases de 64 px, 4 fois moins de calcul (falaises alignées sur 64 px)."""
+        hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+        sx, sy = self.x[hold], self.y[hold]
+        if high_only:
+            up = self._on_high(sx, sy)
+            tw = np.flatnonzero((self.b_type == TOWER) & (self.b_prog >= 1.0))
+            tw = tw[self._on_high(self.b_x[tw], self.b_y[tw])]
+            sx, sy = np.r_[sx[up], self.b_x[tw]], np.r_[sy[up], self.b_y[tw]]
+        x0, x1, y0, y1 = px.min(), px.max(), py.min(), py.max()
+        near = (sx > x0 - CHASE_R) & (sx < x1 + CHASE_R) & (sy > y0 - CHASE_R) & (sy < y1 + CHASE_R)
+        if not near.any():
+            return None
+        sx, sy = sx[near], sy[near]
+        c0 = max(0, int((min(x0, sx.min()) - CHASE_R / 3) // CELL)) // 2 * 2
+        c1 = min(self.cols, int((max(x1, sx.max()) + CHASE_R / 3) // CELL) + 1)
+        r0 = max(0, int((min(y0, sy.min()) - CHASE_R / 3) // CELL)) // 2 * 2
+        r1 = min(self.rows, int((max(y1, sy.max()) + CHASE_R / 3) // CELL) + 1)
+        cost, size = self.chase_cost[c0:c1, r0:r1], CELL
+        if cost.size > CHASE_CELLS:
+            size, c0, r0 = CELL * 2, c0 // 2, r0 // 2
+            pad = np.pad(cost, ((0, cost.shape[0] % 2), (0, cost.shape[1] % 2)), mode="edge")
+            four = np.stack([pad[0::2, 0::2], pad[1::2, 0::2], pad[0::2, 1::2], pad[1::2, 1::2]])
+            cost = np.where((four == 0).sum(axis=0) >= 2, 0, four.max(axis=0)).astype(cost.dtype, order="C")
+        src = np.zeros(cost.shape, dtype=bool)
+        src[(sx // size).astype(np.int64) - c0, (sy // size).astype(np.int64) - r0] = True
+        return (c0, r0, size, *_flow_field(cost, src))
+
+    def _around_cliffs(self, sold, r, rout, sx, sy, gx, gy):
+        """Soldats et falaises. 1. Une place qui tomberait de l'autre côté d'une falaise (vue du centre du régiment) est
+        RABATTUE au bord : le régiment reste ensemble, en haut ou en bas, et se resserre sur la rampe. 2. Un soldat
+        séparé de sa place par une falaise ne pousse pas contre elle : il suit une petite carte de flux vers le centre
+        de son régiment (par la rampe). Renvoie les places et (masque, dx, dy) des soldats guidés, ou None."""
+        cx, cy = self.reg_cx[r], self.reg_cy[r]
+        near = np.zeros(len(self.reg_state), dtype=bool)      # régiments dont le centre est près d'un plateau
+        for p in self.map.plateaus:
+            near |= np.hypot(np.maximum(np.maximum(p.x - self.reg_cx, self.reg_cx - p.x - p.w), 0),
+                             np.maximum(np.maximum(p.y - self.reg_cy, self.reg_cy - p.y - p.h), 0)) < 700
+        k = np.flatnonzero(~rout & ~self.u_fly[sold] & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
+        self.reg_lag[:] = False
+        if not len(k):
+            self.reg_guide.clear()
+            return gx, gy, None
+        part = _clear_part(self.cliff, cx[k], cy[k], gx[k], gy[k])
+        gx, gy = gx.copy(), gy.copy()
+        gx[k] = cx[k] + (gx[k] - cx[k]) * part
+        gy[k] = cy[k] + (gy[k] - cy[k]) * part
+        lost = k[_clear_part(self.cliff, sx[k], sy[k], gx[k], gy[k]) < 1.0]
+        lost_n = np.bincount(r[lost], minlength=len(self.reg_state))
+        self.reg_lag = lost_n > 0.25 * np.maximum(self.reg_alive, 1)
+        for q in [q for q in self.reg_guide if not lost_n[q]]:
+            del self.reg_guide[q]
+        if not len(lost):
+            return gx, gy, None
+        mask, dx, dy = np.zeros(len(sold), dtype=bool), np.zeros(len(sold)), np.zeros(len(sold))
+        for q in np.flatnonzero(lost_n):                      # quelques régiments au pied d'une rampe : boucle courte
+            i = lost[r[lost] == q]
+            old = self.reg_guide.get(q)
+            if old is None or self.tick >= old[0]:
+                m = 20                                        # cases de marge : la place de faire le tour du plateau
+                xs, ys = np.r_[sx[i], self.reg_cx[q]] // CELL, np.r_[sy[i], self.reg_cy[q]] // CELL
+                c0, c1 = max(0, int(xs.min()) - m), min(self.cols, int(xs.max()) + m + 1)
+                r0, r1 = max(0, int(ys.min()) - m), min(self.rows, int(ys.max()) + m + 1)
+                for p in self.map.plateaus:                   # plateau entamé : en entier (sa rampe peut être loin)
+                    a0, a1 = int(p.x // CELL), int((p.x + p.w) // CELL)
+                    b0, b1 = int(p.y // CELL), int((p.y + p.h) // CELL)
+                    if a0 < c1 and a1 > c0 and b0 < r1 and b1 > r0:
+                        c0, c1 = max(0, min(c0, a0 - 6)), min(self.cols, max(c1, a1 + 6))
+                        r0, r1 = max(0, min(r0, b0 - 6)), min(self.rows, max(r1, b1 + 6))
+                src = np.zeros((c1 - c0, r1 - r0), dtype=bool)
+                src[min(int(self.reg_cx[q] // CELL), self.cols - 1) - c0,
+                    min(int(self.reg_cy[q] // CELL), self.rows - 1) - r0] = True
+                _, ux, uy = _flow_field(self.base_cost[c0:c1, r0:r1], src)
+                old = self.reg_guide[q] = (self.tick + 10 + q % 10, c0, r0, ux, uy)
+            _, c0, r0, ux, uy = old
+            vx, vy = _sample(ux, uy, sx[i] - c0 * CELL, sy[i] - r0 * CELL)
+            n = np.hypot(vx, vy)
+            mask[i] = n > 1e-6
+            dx[i], dy[i] = vx / np.maximum(n, 1e-6), vy / np.maximum(n, 1e-6)
+        return gx, gy, (mask, dx, dy)
+
+    def _off_cliff(self, x: float, y: float) -> tuple[float, float]:
+        """Point d'arrivée d'un ordre : sur une falaise, il est ramené EN HAUT, au bord (placer des tireurs au bord du
+        plateau est l'usage normal ; jamais au pied). Jumeau du client : plateau.js offCliff."""
+        i, j = min(int(x // CELL), self.cols - 1), min(int(y // CELL), self.rows - 1)
+        if self.cliff[i, j]:
+            for p in self.map.plateaus:
+                if p.x <= x < p.x + p.w and p.y <= y < p.y + p.h:
+                    m = CLIFF + CELL / 2
+                    return min(max(x, p.x + m), p.x + p.w - m), min(max(y, p.y + m), p.y + p.h - m)
+        return x, y
 
     def _update_flow(self, sold: np.ndarray) -> None:
         """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
@@ -2957,7 +3375,9 @@ class World:
             for k in (0.0, 1.0):
                 px, py = x + math.cos(a) * r * k, y + math.sin(a) * r * k
                 if self.blocked[int(px // CELL), int(py // CELL)]:
-                    return "sur un obstacle"
+                    return "sur une falaise" if self.cliff[int(px // CELL), int(py // CELL)] else "sur un obstacle"
+                if not d.wall and self.ramp[int(px // CELL), int(py // CELL)]:
+                    return "sur une rampe"
         for pts, width in self.map.paths:
             for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:], strict=True):
                 vx, vy = bx - ax, by - ay
@@ -3035,6 +3455,92 @@ class World:
                 self.b_version += 1                          # terminé : une palissade se met à bloquer
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
 
+    def _update_bosses(self, dt: float) -> None:
+        """Attaques de zone des boss (content/bossattacks.py) : un boss vivant dont un soldat est à portée annonce sa
+        prochaine attaque (message `aoe` : le client trace la forme qui se remplit), figée à l'annonce ; `warn` secondes
+        plus tard elle blesse chaque soldat dedans (part de ses PV max, plus forte à chaque vague)."""
+        bosses = np.flatnonzero(self.alive & (self.team == 1) & IS_BOSS[self.kind])
+        if self.phase != PHASE_WAVE:
+            bosses = bosses[:0]                    # pas de nouvelle annonce hors vague (celles en cours tombent)
+        live = set(bosses.tolist())
+        self._boss_dashes(dt)
+        for b in [k for k in self.boss_cd if k not in live]:
+            self.boss_cd.pop(b, None)                        # (mort avant sa 1re attaque : absent de boss_n)
+            self.boss_n.pop(b, None)
+        sold = None
+        for b in bosses.tolist():
+            attacks = BOSS_ATTACKS.get(int(self.kind[b]))
+            if not attacks:
+                continue
+            cd = self.boss_cd.get(b, BOSS_FIRST_DELAY) - dt
+            if cd > 0:
+                self.boss_cd[b] = cd
+                continue
+            if sold is None:
+                sold = np.flatnonzero(self.alive & (self.team == 0))
+            n = self.boss_n.get(b, 0)
+            atk = attacks[n % len(attacks)]
+            if not len(sold):
+                self.boss_cd[b] = 0.0
+                continue
+            d = np.hypot(self.x[sold] - self.x[b], self.y[sold] - self.y[b])
+            i = int(np.argmin(d))
+            if d[i] > atk.reach:
+                self.boss_cd[b] = 0.0                       # rien à portée : on réessaie au pas suivant
+                continue
+            x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]),
+                                          float(self.x[sold[i]]), float(self.y[sold[i]]))
+            self.boss_cd[b], self.boss_n[b] = atk.cooldown, n + 1
+            self.aoe_id += 1
+            reg = int(self.reg[sold[i]]) if atk.chase > 0 else -1       # marque : le régiment du soldat le plus proche
+            self.aoes.append({"id": self.aoe_id, "shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
+                              "boss": b, "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave),
+                              "reg": reg, "owner": int(self.reg_owner[reg]) if reg >= 0 else -1, "chase": atk.chase})
+            self.emit_fx({"t": "aoe", "id": self.aoe_id, "name": atk.name, "shape": atk.shape, "x": round(x),
+                          "y": round(y), "p": [round(v, 3) for v in params], "dur": atk.warn, "mark": reg >= 0})
+        if not self.aoes:
+            return
+        for a in self.aoes:
+            a["left"] -= dt
+            r = a["reg"]
+            if r >= 0 and self.reg_state[r] != REG_EMPTY and self.reg_owner[r] == a["owner"]:   # marque : elle suit
+                dx, dy = float(self.reg_cx[r]) - a["x"], float(self.reg_cy[r]) - a["y"]
+                d = math.hypot(dx, dy)
+                step = min(d, a["chase"] * dt)
+                if d > 1e-6:
+                    a["x"] += dx / d * step
+                    a["y"] += dy / d * step
+        due = [a for a in self.aoes if a["left"] <= 0]
+        self.aoes = [a for a in self.aoes if a["left"] > 0]
+        if due:
+            sold = np.flatnonzero(self.alive & (self.team == 0))
+            for a in due:
+                if a["dash"] and self.alive[a["boss"]] and self.team[a["boss"]] == 1:   # la ruée : il fonce
+                    self.boss_dash[a["boss"]] = [math.cos(a["p"][0]), math.sin(a["p"][0]), a["p"][1]]
+                hit = sold[bossattack_inside(a["shape"], a["p"], a["x"], a["y"], self.x[sold], self.y[sold])]
+                self.aoe_dmg[hit] += a["dmg"] * self.ks[self.kind[hit], HP]
+                self.aoe_hit = True
+
+    def _boss_dashes(self, dt: float) -> None:
+        """Ruées en cours : le boss avance en ligne droite à BOSS_DASH_SPEED jusqu'au bout de la ligne annoncée, mais
+        s'arrête devant un obstacle ou au bord de la carte."""
+        for b in list(self.boss_dash):
+            ux, uy, left = self.boss_dash[b]
+            if not self.alive[b]:
+                del self.boss_dash[b]
+                continue
+            step = min(left, BOSS_DASH_SPEED * dt)
+            nx, ny = float(self.x[b]) + ux * step, float(self.y[b]) + uy * step
+            cx, cy = int(nx // CELL), int(ny // CELL)
+            if not (0 <= cx < self.cols and 0 <= cy < self.rows) or self.blocked[cx, cy]:
+                del self.boss_dash[b]
+                continue
+            self.x[b], self.y[b] = nx, ny
+            if left - step <= 0.5:
+                del self.boss_dash[b]
+            else:
+                self.boss_dash[b][2] = left - step
+
     def _update_towers(self, mons: np.ndarray, dt: float) -> None:
         """Tours terminées (étape C2) : chacune tire toutes les `period` s sur le monstre vivant le plus proche à sa
         portée (volants compris). Le tir passe par spell_dmg / spell_by : appliqué avec les autres dégâts de ce pas, il
@@ -3052,6 +3558,8 @@ class World:
         if not ready.any() or not len(mons):
             return
         towers, reach = towers[ready], reach[ready]
+        up = self._on_high(self.b_x[towers], self.b_y[towers])
+        reach = np.where(up, reach * HIGH_REACH, reach)
         tx, ty = self.b_x[towers], self.b_y[towers]
         far = float((np.hypot(tx - self.bx, ty - self.by) + reach).max())
         cand = mons[np.hypot(self.x[mons] - self.bx, self.y[mons] - self.by) <= far]
@@ -3063,11 +3571,28 @@ class World:
         if not fire.any():
             return
         towers, tgt = towers[fire], cand[best[fire]]
+        self._anger(tgt[up[fire]], np.ones(int(up[fire].sum()), dtype=bool))   # tour en hauteur : on vient la chercher
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         np.add.at(self.spell_dmg, tgt, dmg)
         self.spell_by[tgt] = self.b_owner[towers]
         self.b_shot_t[towers] = 0.0
         self._shots.append(np.stack([TOWER_SHOT - towers, np.round(self.x[tgt]), np.round(self.y[tgt])], axis=1))
+
+    def _high_posts(self, owner: int) -> list[tuple]:
+        if not AI_HIGH or not self.has_high:
+            return []
+        f = FACTIONS[self.faction[owner]]
+        return list(_plateau_posts(f["guard"], f["reserve"][0], self.map, float(self.ks[f["guard"], REACH]))[owner])
+
+    def _ai_garrison(self, owner: int) -> None:
+        """Vague suivante : la garnison perdue redevient à racheter (après les postes de la ligne)."""
+        if not 0 <= self.high_lost[owner] < self.wave:
+            return
+        self.high_lost[owner] = -1
+        mine = np.flatnonzero((self.reg_owner == owner) & (self.reg_state != REG_EMPTY)
+                              & (self.reg_reserve == POST_HIGH))
+        self.vacant[owner] += [p for p in self.high_posts[owner] if p not in self.vacant[owner] and (
+            np.hypot(self.home_x[mine] - p[0], self.home_y[mine] - p[1]) > 1.0).all()]
 
     def _ai_tower(self, owner: int) -> bool:
         """IA riche : une tour devant son secteur, entre le QG et sa ligne (premier emplacement permis)."""
@@ -3243,7 +3768,7 @@ class World:
         self._wall_v = self.b_version
         walls = np.flatnonzero((self.b_type == PALISADE) & (self.b_prog >= 1.0))
         self.wall_occ[:] = False
-        cost = self.base_cost.copy()
+        cost, chase = self.base_cost.copy(), self.base_cost.copy()
         if len(walls):
             base = _occ_index(self.b_x[walls], self.b_y[walls], self.orows)
             for off in self.disc_flat:
@@ -3256,7 +3781,8 @@ class World:
                 cy = np.clip(((self.b_y[walls] + np.sin(self.b_ang[walls]) * r * k) // CELL).astype(np.int64),
                              0, self.rows - 1)
                 cost[cx, cy] = np.where(cost[cx, cy] > 0, PALISADE_COST, 0)
-        self.cost = cost
+                chase[cx, cy] = np.where(chase[cx, cy] > 0, CHASE_WALL, 0)
+        self.cost, self.chase_cost = cost, chase
 
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
@@ -3269,6 +3795,13 @@ class World:
             what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
             self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
             self.b_version += 1
+            if t == BARRACKS and k >= 0 and self.barracks_of(o, k, done=False) < 0:
+                n = self.queue[o].count(k)                    # ses recrues payées et pas encore sorties : remboursées
+                if n:
+                    self.queue[o] = [q for q in self.queue[o] if q != k]
+                    self.gold[o] += n * REG_COST[k]
+                    if o in self.humans:
+                        self.notify(o, f"{n} recrue(s) en file remboursée(s) ({n * int(REG_COST[k])} or).")
             if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
             self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}.")
@@ -3395,6 +3928,36 @@ class World:
         self.queue[owner].append(kind)
         return True
 
+    def cancel_recruit(self, owner: int, i: int) -> bool:
+        """Annuler la recrue n° `i` de la file (clic droit) : remboursée, la file diminue d'une. Une recrue déjà sortie
+        de sa caserne n'est plus dans la file : rien à annuler."""
+        if not (0 <= owner < OWNERS and 0 <= i < len(self.queue[owner])):
+            return False
+        self.gold[owner] += REG_COST[self.queue[owner].pop(i)]
+        return True
+
+    def _free_muster(self, owner: int, slot: int) -> tuple[float, float, float] | None:
+        """Emplacement de sortie le plus proche de celui de `slot` où aucun régiment n'a son centre à < MUSTER_CLEAR :
+        l'emplacement prévu d'abord, puis l'anneau de la place d'armes de part et d'autre, puis la couronne extérieure.
+        Les points dans un obstacle sont écartés. None s'il n'y a plus de place du tout."""
+        used = self.reg_state != REG_EMPTY
+        cx, cy = self.reg_cx[used], self.reg_cy[used]
+        mx, my, face = _muster(owner, slot, self.map)
+        cands = [(mx, my)]
+        r0 = math.hypot(mx - self.bx, my - self.by)
+        a0 = math.atan2(my - self.by, mx - self.bx)
+        for ring in (0.0, 90.0, -90.0, 180.0):
+            for k in range(1, 16):
+                for sgn in (1, -1):
+                    a = a0 + sgn * k * MUSTER_CLEAR * 1.1 / max(r0 + ring, 1.0)
+                    cands.append((self.bx + (r0 + ring) * math.cos(a), self.by + (r0 + ring) * math.sin(a)))
+        for x, y in cands:
+            if not (0 <= x < self.w and 0 <= y < self.h) or self.blocked[int(x // CELL), int(y // CELL)]:
+                continue
+            if not len(cx) or not (np.hypot(cx - x, cy - y) < MUSTER_CLEAR).any():
+                return x, y, face
+        return None
+
     def _update_recruits(self) -> None:
         """Chaque caserne libre prend le premier régiment de la file qui la concerne et commence à le faire sortir."""
         for owner in range(OWNERS):
@@ -3407,13 +3970,16 @@ class World:
                     continue                                 # caserne en chantier, ou détruite : la file attend
                 slot = self._slot(owner, kind)
                 bx, by = float(self.b_x[b]), float(self.b_y[b])
-                mx, my, face = _muster(owner, slot, self.map)
-                used = self.reg_state != REG_EMPTY
-                if (used & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
-                    continue                                 # emplacement occupé : on attend qu'il se dégage
+                spot = self._free_muster(owner, slot)
+                if spot is None:                             # plus aucune place : recrue remboursée, jamais bloquée
+                    q.remove(kind)
+                    self.gold[owner] += REG_COST[kind]
+                    self.notify(owner, "Plus de place pour sortir la recrue : remboursée.")
+                    continue
+                mx, my, face = spot
                 r = self._new_regiment(owner, kind, mx, my, face)
                 if r < 0:
-                    break
+                    continue                                 # plus de place de régiment : on réessaie au pas suivant
                 self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
                 self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
                 self.reg_interval[r] = BARRACKS_SPAWN
@@ -3467,8 +4033,14 @@ class World:
             return
         posts = self.vacant[owner]
         # la ligne d'abord, même type si possible
-        post = min(posts, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
-        posts.remove(post)
+        shoots = self.ks[:, REACH] >= 60
+        fit = [p for p in posts if p[5] != POST_HIGH or (                # plateau : tireurs au bord, mêlée à la rampe
+            not self.reg_mixed[r] and shoots[self._roster_kind(owner, p[4])] == shoots[self.reg_kind[r]])]
+        if fit:
+            post = min(fit, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
+            posts.remove(post)
+        else:                                                # rien pour lui : en réserve (il libère la place d'armes)
+            post = _reserve_post(owner, 0, int(self.reg_kind[r]), self.map)
         self.reg_reserve[r] = post[5]
         self._send(r, post[0], post[1], post[2], post[3])
         self._set_home([r])
@@ -3486,7 +4058,7 @@ class World:
                 "research": self.research_state(owner)}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
-        self.reg_tx[r], self.reg_ty[r] = tx, ty
+        self.reg_tx[r], self.reg_ty[r] = self._off_cliff(tx, ty)
         self.reg_tface[r], self.reg_tfiles[r] = face, files
         self.reg_moving[r] = True
         self._plan_path(r)
@@ -3521,6 +4093,8 @@ class World:
         - Le régiment débandé disparaît (ses rescapés au dépôt) : celui qui le remplaçait garde ce poste ; le sien
           devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper. Chaque IA commence avec des
           postes de réserve vacants (AI_RESERVE_N) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
+        - Plateau utile dans son secteur (_plateau_posts) : une GARNISON (tireurs au bord, mêlée en haut de la rampe) à
+          la place de la réserve ; elle ne bouche pas les brèches et, perdue, n'est rachetée qu'à la vague suivante.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner]) & ~self.reg_hero   # héros : _update_hero_ai
         melee = self.ks[self.reg_kind, REACH] < 60
@@ -3543,12 +4117,13 @@ class World:
             return int(cand[k]) if d[k] <= reach else -1
 
         for c in np.flatnonzero(self.reg_state == REG_ROUT):
-            if int(c) in covered:
+            if int(c) in covered or self.reg_reserve[c] == POST_HIGH:   # une garnison perdue ne se remplace pas à chaud
                 continue
             same = idle & (melee == melee[c])
-            r = nearest(same & self.reg_reserve, c, AI_RESERVE_RANGE)     # d'abord une réserve (mêlée ou tir)
+            # d'abord une réserve (mêlée ou tir), sinon un voisin de mêlée de la ligne
+            r = nearest(same & (self.reg_reserve == POST_RESERVE), c, AI_RESERVE_RANGE)
             if r < 0 and melee[c]:
-                r = nearest(same & ~self.reg_reserve, c, AI_COVER_RANGE)  # sinon un voisin de mêlée de la ligne
+                r = nearest(same & (self.reg_reserve == POST_LINE), c, AI_COVER_RANGE)
             if r < 0:
                 continue
             self.reg_cover[r] = c
@@ -3562,12 +4137,14 @@ class World:
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
             self._ai_barracks(owner)
+            self._ai_garrison(owner)
             posts = self.vacant[owner]
             if posts:
                 kind = self._roster_kind(owner, posts[0][4])
                 full = int(KIND_SIZE[kind])
-                need = math.ceil(AI_REFORM_AT * full / REG_SIZE) if any(not p[5] for p in posts) else full
-            if posts and self.depot[owner].sum() >= need:
+                need = math.ceil(AI_REFORM_AT * full / REG_SIZE) if any(p[5] == POST_LINE for p in posts) else full
+            # (jamais pour un plateau : il lui faut des tireurs au bord, pas les survivants qui se présentent)
+            if any(p[5] != POST_HIGH for p in posts) and self.depot[owner].sum() >= need:
                 self.form(owner)
             pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
                        + int(self.forming[owner] >= 0))            # déjà en route
@@ -3655,6 +4232,8 @@ class World:
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
         step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
                 * MARCH_SPEED * dt)
+        if self.reg_lag[r]:                                  # ses soldats passent la rampe : le bloc les attend
+            step *= STRAGGLE_SLOW
         path = self.reg_path[r]
         while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
             path.pop(0)
@@ -3667,6 +4246,9 @@ class World:
             self.reg_moving[r] = False
             self.reg_wait[r] = 0.0
             self.reg_ghost[r] = False
+            if self.reg_queue[r]:                            # ordre suivant de la file (Maj + clic droit)
+                nx, ny, nf, nfiles = self.reg_queue[r].pop(0)
+                self._send(r, nx, ny, nf, nfiles)
             return
         gx, gy = path[0] if path else (tx, ty)
         # Progrès : si l'on ne se rapproche plus du but depuis STUCK_WAIT secondes (attente ou contournement qui
@@ -3731,6 +4313,24 @@ class World:
                 break
         if not moved:
             return                                           # on attend que la voie se libère
+        ci = (min(max(int(nx // CELL), 0), self.cols - 1), min(max(int(ny // CELL), 0), self.rows - 1))
+        was = (min(int(cx // CELL), self.cols - 1), min(int(cy // CELL), self.rows - 1))
+        if self.cliff[ci] and not self.cliff[was] and not self.reg_fly[r]:
+            # Face à une falaise (coin de rampe, bloc dévié) : on GLISSE le long, et on recalcule le chemin une fois par
+            # seconde sans oublier depuis quand on attend
+            if self.tick % TICK_RATE == r % TICK_RATE:
+                wait, ghost = float(self.reg_wait[r]), bool(self.reg_ghost[r])
+                self._plan_path(r)
+                self.reg_wait[r], self.reg_ghost[r] = wait, ghost
+            tries = [(cx + math.copysign(step, gx - cx), cy), (cx, cy + math.copysign(step, gy - cy))]
+            if abs(gy - cy) > abs(gx - cx):
+                tries.reverse()
+            for nx, ny in tries:
+                if not self.blocked[min(max(int(nx // CELL), 0), self.cols - 1),
+                                    min(max(int(ny // CELL), 0), self.rows - 1)]:
+                    break
+            else:
+                return
         self.reg_cx[r], self.reg_cy[r] = nx, ny
         # Loin : on se tourne vers la marche ; près du but (< 3 rangs) : vers l'orientation demandée. Pas de pivot
         # qui ferait mordre le bloc sur un autre régiment.
@@ -3820,6 +4420,7 @@ class World:
     def static_info(self) -> dict:
         return {"t": "hello", "w": self.w, "h": self.h, "base": [self.bx, self.by, BASE_R],
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
+                "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
                 "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
                             "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],

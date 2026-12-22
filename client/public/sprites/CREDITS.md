@@ -20,6 +20,7 @@ obligatoire. On crédite quand même l'auteur.
 | ElfSentinel, ElfBlade, ElfWatcher, ElfArcanist, ElfStagRider (+ Alt) (elfes, 15/12/2026) | Création originale du projet (`tools/build_elves.py`) | — | — | CC0 (donnée au domaine public) |
 | Drake, DrakeAlt (dragon du héros Drake, 22/12/2026) | Création originale du projet (`tools/build_drake.py`) | — | — | CC0 (donnée au domaine public) |
 | Boutefeu, BoutefeuBits (+ Alt) (héros Boutefeu et ses explosifs, 22/12/2026) | Création originale du projet (`tools/build_boutefeu.py`) | — | — | CC0 (donnée au domaine public) |
+| Basile, BasileAlt (héros Basile l'Herboriste, 22/12/2026) | Création originale du projet (`tools/build_basile.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

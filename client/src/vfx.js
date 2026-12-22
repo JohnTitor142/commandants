@@ -49,6 +49,7 @@ export const SPELL_ANIMS = {
   taiko_ultimate: 'cdx/quake', taiko_shock: 'cdx/quake',
   gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
   gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'pfx/power', gambler_ultimate: 'cdx/thunder',
+  basile_burst: 'cdx/fireball',
 };
 // Zone du sort pendant la visée : cercle rouge animé (en boucle) posé AU SOL. Dessiné en 3/4 (ellipse 2 fois plus
 // large que haute) : on l'étire en hauteur pour retrouver un cercle vu de dessus.
@@ -68,6 +69,8 @@ export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-
 export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',       // Drake : dessiné par heroes/drakefx.js
   'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor',
+  'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',   // Basile : dessiné par heroes/basilefx.js
+  'basile_seed', 'basile_frost_cone', 'basile_grow', 'basile_halo', 'basile_halo_end',
   'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',   // Boutefeu : heroes/boutefeufx.js
   'boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice', 'boutefeu_charge', 'boutefeu_boom']);
 const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Soleil: 'cdx/burn' };

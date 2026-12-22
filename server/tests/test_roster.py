@@ -89,6 +89,7 @@ def test_bestiary_has_one_true_sheet_per_monster():
     assert set(sheets) == MONSTER_IDS and len(sheets) == len(MONSTER_KINDS)
     assert sheets["orc"]["hp"] == 630 and [KIND_INDEX["spear"], 1.5] in sheets["orc"]["weak"]
     assert sheets["bat"]["fly"] and sheets["mother"]["boss"] and sheets["shaman"]["heal"] > 0
+    assert [a["name"] for a in sheets["warlord"]["attacks"]][0] == "Ruée" and sheets["rat"]["attacks"] == []
     assert sheets["mother"]["splits"] == [KIND_INDEX["jelly"], 8]
 
 

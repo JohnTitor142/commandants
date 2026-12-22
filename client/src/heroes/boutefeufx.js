@@ -181,7 +181,7 @@ export class Frozen {
 
   clear() { this.until = new Map(); }
 
-  add(id, now, secs) { this.until.set(id, now + secs); }
+  add(id, now, secs) { this.until.set(id, Math.max(this.until.get(id) ?? 0, now + secs)); }
 
   has(id) { return this.until.has(id); }
 
