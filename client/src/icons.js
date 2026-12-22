@@ -158,6 +158,38 @@ export const ICONS = {
     '....rrrr....', '..rroooorr..', '.rooyyyyoor.', '.ryyggggyyr.', 'royg.ww.gyor', 'rygb.ww.bgyr',
     'rygb.ww.bgyr', 'royg.ww.gyor', '.ryyggggyyr.', '.rooyyyyoor.', '..rroooorr..', '....rrrr....',
   ],
+  helior_orb: [
+    '.....y......', '.y...y...y..', '..y.....y...', '....ooo.....', '...oyyyo....', 'yy.oywyo.yy.',
+    '...oyyyo....', '....ooo.....', '..y.....y...', '.y...y...y..', '.....y......', '............',
+  ],
+  helior_slam: [
+    '..ssssss....', '..swwwws....', '..ssssss....', '....nn......', '....nn......', '....nn......',
+    '....nn......', 'y...nn....y.', '.y..nn...y..', '..yyyyyyy...', '.o.o.o.o.o..', 'o..o...o..o.',
+  ],
+  helior_shine: [
+    '............', '.....yy.....', '..y..yy..y..', '...y....y...', '....yyyy....', '.yy.ywwy.yy.',
+    '.yy.ywwy.yy.', '....yyyy....', '...y....y...', '..y..yy..y..', '.....yy.....', '............',
+  ],
+  helior_noon: [
+    'y....yy....y', '.y...yy...y.', '..y.oooo.y..', '...oyyyyo...', '..oyywwyyo..', 'yyoywwwwyoyy',
+    'yyoywwwwyoyy', '..oyywwyyo..', '...oyyyyo...', '..y.oooo.y..', '.y...yy...y.', 'y....yy....y',
+  ],
+  dracula_bats: [
+    '............', '.p........p.', '.pp.p..p.pp.', '.pppppppppp.', '..pprpprpp..', '...pppppp...',
+    '....p..p....', 'p.p.........', 'ppp....p.p..', '.p.....ppp..', '........p...', '............',
+  ],
+  dracula_mist: [
+    '............', '...ssss.....', '..s....s....', '.s..ww..sss.', '.s.w..w....s', '..ss...ww..s',
+    '....sss..ss.', '.ss...sss...', 's..s.....ss.', 's...sss....s', '.ss....sss.s', '...sss....s.',
+  ],
+  dracula_bite: [
+    '............', '.rrrrrrrrrr.', 'rrrrrrrrrrrr', 'rwwkkkkkkwwr', '.wwkkkkkkww.', '.ww......ww.',
+    '.ww......ww.', '..w......w..', '..r......r..', '.........r..', '..r.........', '............',
+  ],
+  dracula_night: [
+    '....rrrr....', '..rrrrrrrr..', '.rrrr...rrr.', '.rrr.....rr.', 'rrr.......r.', 'rrr.........',
+    'rrr.........', 'rrr.......r.', '.rrr.....rr.', '.rrrr...rrr.', '..rrrrrrrr..', '....rrrr....',
+  ],
   drake_fire: [
     '............', '.......rr...', '..r...rooo..', '...r.rooyoo.', '.r..roowwyor', '..rrooywwyor',
     'rr..rooyyoor', '...r.roooor.', '..r...rrrr..', '.r..........', '............', '............',
@@ -204,6 +236,8 @@ export const TINTS = {
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',
   basile_ember: '#7c2d12', basile_frost: '#155e75', basile_giant: '#365314', basile_prism: '#581c87',
   drake_fire: '#7c2d12', drake_roar: '#334155', drake_soar: '#155e75', drake_ultimate: '#7f1d1d',
+  helior_orb: '#7c2d12', helior_slam: '#5b3a1e', helior_shine: '#854d0e', helior_noon: '#9a3412',
+  dracula_bats: '#2e1065', dracula_mist: '#334155', dracula_bite: '#4c0519', dracula_night: '#1c0a1f',
   boutefeu_keg: '#7c2d12', boutefeu_roll: '#854d0e', boutefeu_frost: '#1e3a8a', boutefeu_ultimate: '#581c87',
 };
 export const DEFAULT_TINT = '#3a3428';

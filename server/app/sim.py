@@ -42,6 +42,7 @@ from .content.buildings import (
     WALL_MAX_SEGS,
     WORKSHOP,
 )
+from .content.daytime import clock
 from .content.formations import (
     COLUMN,
     FORM_ATTACK,
@@ -858,6 +859,10 @@ class World:
         self.pos_scale = min(POS_SCALE, 65535 // max(self.w, self.h))
         self.rng = np.random.default_rng(self.s.seed)
         self.tick = 0
+        self.day_t = 0.0                # heure (content/daytime.py) : 0 aube, 0,25 midi, 0,5 crépuscule, 0,75 minuit
+        self.day_wave = 0               # vague suivie par l'horloge : effectif de départ et part éliminée
+        self.day_total = 1
+        self.day_p = 0.0
         self.leaks = 0                  # monstres arrivés au QG
         self.leak_kinds = np.zeros(NK, dtype=np.int64)   # … par type (diagnostic : tools/diag.py)
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
@@ -941,6 +946,7 @@ class World:
         self.u_mute = np.zeros(CAP, dtype=bool)
         self.u_safe = np.zeros(CAP, dtype=bool)        # invulnérable (toujours visé et frappé)
         self.u_reach = np.zeros(CAP)
+        self.u_leech = np.zeros(CAP)                   # vol de vie d'un héros : part des dégâts de ses coups
         # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
         self.slow = np.ones(CAP)
         self.slow_t = np.zeros(CAP)
@@ -1438,6 +1444,11 @@ class World:
         if (u := self.hero_unit(owner)) >= 0:
             self.u_safe[u] = on
 
+    def heal_hero(self, owner: int, amount: float) -> None:
+        """Rend des PV au héros vivant (jamais au-delà de son maximum)."""
+        if (u := self.hero_unit(owner)) >= 0 and self.hp[u] > 0:
+            self.hp[u] = max(self.hp[u], min(self.heroes[owner].hp_max, self.hp[u] + amount))
+
     def refresh_hero(self, owner: int, hp_mult: float = 1.0) -> None:
         """Un modificateur du héros vient de changer (sort temporaire) : statistiques recalculées et recopiées ; ses PV
         actuels sont multipliés par `hp_mult` (il reste au moins 1 PV : ce n'est pas une blessure)."""
@@ -1608,6 +1619,8 @@ class World:
         self.hero_pick[owner] = hero_id
         self.heroes[owner] = Hero(owner, HEROES[hero_id])
         if self.reg_state[self.hero_reg[owner]] == REG_LINE:
+            self.hold_hero(owner, False)                     # fin d'un vol, d'une brume ou d'un halo de l'ancien héros
+            self.shield_hero(owner, False)
             self._apply_hero_stats(owner)
             self.hp[self.reg_unit(int(self.hero_reg[owner]))] = self.heroes[owner].hp_max
         return True
@@ -1644,6 +1657,7 @@ class World:
             return
         self.u_fly[u] = h.defn.flies
         self.u_reach[u] = h.stat(Stat.RANGE) if h.stat(Stat.RANGE) > self.ks[HERO, REACH] else 0.0
+        self.u_leech[u] = h.stat(Stat.LIFESTEAL)
         self.u_atk[u] = h.stat(Stat.ATTACK) / self.ks[HERO, DPS]
         self.u_taken[u] = 100.0 / (100.0 + max(0.0, h.stat(Stat.ARMOR)))
         self.u_speed[u] = speed / self.ks[HERO, SPEED]
@@ -1927,6 +1941,7 @@ class World:
         self.vx[i] = self.vy[i] = 0.0
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
+        self.u_leech[i] = 0.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
@@ -2257,7 +2272,11 @@ class World:
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
-        np.add.at(dmg, s_target[atk], self.ks[kind[atk], DPS] * boost * dt)
+        blow = self.ks[kind[atk], DPS] * boost * dt
+        np.add.at(dmg, s_target[atk], blow)
+        for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
+            u = int(atk[i])
+            self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * min(blow[i], self.hp[s_target[u]]))
         self._visible_shots(atk, s_target, dt)
         mag = atk[ZONE[kind[atk]]]
         if len(mag) and len(mons):
@@ -2275,7 +2294,7 @@ class World:
         self._flank_pressure(mons, m_target, dt)
         self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
         if self.aoe_hit:
-            dmg += self.aoe_dmg
+            dmg += np.where(self.u_air, 0.0, self.aoe_dmg)     # un héros en l'air ou en brume est hors d'atteinte
             self.aoe_dmg[:] = 0.0
             self.aoe_hit = False
         spelled = np.flatnonzero(self.spell_by >= 0)       # dégâts des sorts (étape H4), lancés depuis le pas dernier
@@ -2556,6 +2575,7 @@ class World:
         n_mons = int((self.alive & (self.team == 1)).sum())
         if self.s.waves:
             self._update_waves(dt, n_mons)
+            self._update_day()
         elif n_mons < self.s.monsters and self.tick % 10 == 0:
             self._spawn_monsters(min(self.s.monsters - n_mons, 150))
 
@@ -2876,6 +2896,20 @@ class World:
                 self._pick_focus()
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
+    def _update_day(self) -> None:
+        """Fait avancer l'heure (content/daytime.py) : compte à rebours d'une pause, ou part éliminée de la vague (elle
+        ne recule jamais, même quand un boss se divise). Figée une fois la partie finie."""
+        if self.phase == PHASE_PAUSE:
+            total = WAVE_PAUSE if self.wave else FIRST_PAUSE
+            self.day_t = clock(self.wave + 1, 1.0 - self.timer / total, pause=True)
+        elif self.phase == PHASE_WAVE:
+            on_field = int(np.count_nonzero(self.alive & (self.team == 1)))       # la bouffée de ce pas comprise
+            left = self.wave_left + len(self.wave_queue) + on_field
+            if self.day_wave != self.wave:
+                self.day_wave, self.day_total, self.day_p = self.wave, max(1, left), 0.0
+            self.day_p = max(self.day_p, 1.0 - left / self.day_total)
+            self.day_t = clock(self.wave, self.day_p, pause=False)
+
     def _draw_roster(self, wave: int) -> None:
         """Tire la composition exacte de la vague `wave` : combien de monstres de chaque type par arrivée. Chaque
         monstre sort de l'arrivée principale (WAVE_FOCUS) ou de n'importe laquelle, comme les bouffées d'avant."""
@@ -3012,6 +3046,7 @@ class World:
                 "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
+                "day": round(self.day_t, 4),
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist(),
@@ -3046,7 +3081,7 @@ class World:
             out.append({"owner": owner, "reg": r if self.reg_hero[r] else None,
                         "hp": 0 if dead else int(math.ceil(self.hp[u])), "hp_max": int(round(h.hp_max)),
                         "dead": dead, "respawn": round(max(0.0, float(self.hero_respawn[owner])), 1) if dead else 0,
-                        "level": h.level})
+                        "level": h.level, **(h.mechanic.public_state() if h.mechanic else {})})
         return out
 
     def _occupancy(self) -> np.ndarray:

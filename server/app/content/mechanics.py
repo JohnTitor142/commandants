@@ -9,6 +9,7 @@ Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors d
 - `on_tick(world, owner, dt, alive)`  : chaque pas de simulation (`alive` : le héros est en vie et en ligne) ;
 - `on_death(world, owner)`            : le héros vient de mourir ;
 - `state_for_client()`                : dictionnaire JSON placé dans `me.hero.mech` (message privé, toutes les 0,5 s) ;
+- `public_state()`                    : champs ajoutés à `game.heroes` (vus par tous) ;
 - `blocks_cast()`                     : vrai tant que le héros ne peut lancer aucun sort (refusé AVANT de payer) ;
 - `refuses(sp)`                       : vrai si CE sort est impossible pour l'instant (refusé AVANT de payer) ;
 - `aim(sp)`                           : portée si un sort sans cible doit pour l'instant être visé (sinon None).
@@ -51,6 +52,10 @@ class HeroMechanic:
 
     def state_for_client(self) -> dict | None:
         return None
+
+    def public_state(self) -> dict:
+        """Ajouté à l'état du héros que TOUS les joueurs reçoivent (`game.heroes`)."""
+        return {}
 
     def blocks_cast(self) -> bool:
         return False

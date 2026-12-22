@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LATE, powerGauge, sizeFor, TIDE_FX, tideAim, TideFx } from '../src/heroes/tidefx.js';
+import { DELAY } from '../src/heroes/drakefx.js';
+import { SPELL_CUES } from '../src/gamefx.js';
+import { fxAnim } from '../src/vfx.js';
+import { heroSprite } from '../src/atlas.js';
+
+const HERO = [[0, 0], null, null, null];
+const finite = (list) => list.every((p) => (p.pts ?? [p.x, p.y, p.r]).every(Number.isFinite) && p.a >= 0 && (p.r ?? 1) >= 0);
+
+test('chaque effet a son son ; seuls les impacts ont une explosion au sol', () => {
+  for (const s of TIDE_FX) {
+    assert.ok(SPELL_CUES[s], s);
+    assert.equal(!!fxAnim({ spell: s, r: LATE.has(s) ? 100 : 0 }), LATE.has(s), s);
+  }
+  for (const s of ['helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night']) {
+    assert.equal(fxAnim({ spell: s, r: 100 }), null, s);
+  }
+  assert.notEqual(heroSprite('helior'), heroSprite('dracula'));
+});
+
+test('Hélior grandit avec sa puissance, Dracula garde sa taille', () => {
+  assert.ok(sizeFor('helior', 0.5) < 0.75 && sizeFor('helior', 1.75) > 1.4);
+  assert.equal(sizeFor('dracula', 1.75), 1);
+  assert.equal(sizeFor('basile', undefined), 1);
+  const fx = new TideFx();
+  fx.grow([{ hero: 'helior', power: 1.75 }], 0.05);
+  assert.ok(fx.scale(0) > 1 && fx.scale(0) < 1.2, 'en douceur');
+  for (let i = 0; i < 200; i++) fx.grow([{ hero: 'helior', power: 1.75 }], 0.05);
+  assert.ok(Math.abs(fx.scale(0) - sizeFor('helior', 1.75)) < 0.01);
+});
+
+test('jauge : grise en mauvaise période, de couleur sinon, absente pour les autres', () => {
+  assert.equal(powerGauge({ kind: 'basile' }), null);
+  assert.equal(powerGauge(null), null);
+  const weak = powerGauge({ kind: 'dracula', power: 0.5 }), strong = powerGauge({ kind: 'dracula', power: 1.75 });
+  assert.ok(weak.frac < strong.frac && weak.color !== strong.color && strong.frac <= 1);
+});
+
+test('la boule de soleil va du héros au point visé, avec le retard des unités', () => {
+  const fx = new TideFx();
+  fx.add({ spell: 'helior_orb_go', owner: 0, x: 400, y: 0, from: [0, 0], size: 60, dur: 2, r: 0 }, 10);
+  assert.equal(fx.air(10, HERO).length, 0);
+  const f = fx.list[0];
+  assert.deepEqual(fx.orbAt(f, 10 + DELAY + 1), [200, 0]);
+  assert.ok(finite(fx.air(10 + DELAY + 1, HERO)) && fx.air(10 + DELAY + 1, HERO).length > 3);
+  fx.prune(10 + DELAY + 2.1);
+  assert.equal(fx.list.length, 0);
+});
+
+test('tous les effets se dessinent sans valeur absurde, puis disparaissent', () => {
+  const fx = new TideFx();
+  const base = { owner: 0, x: 200, y: 50, from: [0, 0], r: 0 };
+  fx.add({ ...base, spell: 'dracula_swarm', len: 280, half: 0.42 }, 0);
+  fx.add({ ...base, spell: 'dracula_fang' }, 0);
+  fx.add({ ...base, spell: 'dracula_fog', dur: 2.5 }, 0);
+  fx.add({ ...base, spell: 'dracula_blood', dur: 12, ring: 210 }, 0);
+  fx.add({ ...base, spell: 'helior_glow', dur: 8, ring: 170 }, 0);
+  for (let t = 0; t < 13; t += 0.07) {
+    assert.ok(finite(fx.ground(t, HERO)) && finite(fx.air(t, HERO)));
+    fx.ground(t, [null, null, null, null]); fx.air(t, [null, null, null, null]);
+  }
+  fx.prune(13);
+  assert.equal(fx.ground(13, HERO).length + fx.air(13, HERO).length, 0);
+});
+
+test('brume : transparent, puis non ; la mort et la fin de l’ultime effacent', () => {
+  const fx = new TideFx();
+  fx.add({ spell: 'dracula_fog', owner: 0, x: 0, y: 0, from: [0, 0], dur: 2.5 }, 0);
+  assert.equal(fx.alpha(0, DELAY + 1), 0.3);
+  assert.equal(fx.alpha(1, DELAY + 1), 1);
+  assert.equal(fx.alpha(0, DELAY + 3), 1);
+  fx.add({ spell: 'helior_noon_on', owner: 0, x: 0, y: 0, from: [0, 0], dur: 12, r: 260 }, 0);
+  assert.ok(fx.active(0, 'peak', 5));
+  fx.add({ spell: 'helior_peak_end', owner: 0, x: 0, y: 0, from: [0, 0] }, 5);
+  assert.equal(fx.active(0, 'peak', 5 + DELAY + 0.1), null);
+  fx.add({ spell: 'dracula_blood', owner: 0, x: 0, y: 0, from: [0, 0], dur: 12, ring: 210 }, 0);
+  fx.drop(0);
+  assert.equal(fx.active(0, 'peak', 5), null);
+});
+
+test('reconnexion : l’effet en cours reprend', () => {
+  const fx = new TideFx();
+  fx.sync(2, { kind: 'dracula', peak: 6, mist: 0, night_r: 210 }, 100);
+  assert.equal(fx.active(2, 'peak', 103).r, 210);
+  assert.equal(fx.active(2, 'peak', 103).kind, 'dracula');
+  fx.sync(1, { kind: 'basile', peak: 6 }, 100);
+  assert.equal(fx.active(1, 'peak', 103), null);
+});
+
+test('visée : cône des chauves-souris, couloir et éclatement de la boule', () => {
+  const [c] = tideAim({ id: 'dracula_bats', radius: 280 }, { kind: 'dracula', half: 0.42 }, 10, 20, 100, 20);
+  assert.deepEqual(c.pts.slice(0, 2), [10, 20]);
+  const s = tideAim({ id: 'helior_orb', radius: 60 }, { kind: 'helior', wide: 1.6 }, 0, 0, 300, 0);
+  assert.equal(s[1].r, 96);
+  assert.equal(tideAim({ id: 'dracula_bite', radius: 90 }, { kind: 'dracula', half: 0.42 }, 0, 0, 9, 9), null);
+});

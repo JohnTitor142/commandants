@@ -45,7 +45,7 @@ function mountedFrames(dir, anim) {
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
 // 100 et 101 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
 // 19-28 = elfes et armée moderne : SPRITES PROVISOIRES (images existantes teintées) en attendant des visuels dédiés.
-const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14, 103: 53,
+const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14, 103: 53, 105: 55, 106: 56,
   19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25,
   29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
   34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
@@ -96,7 +96,8 @@ export const ANCHOR_Y = 0.42;
 export const DEATH = 4;
 
 const CELL = 32;
-const ATLAS_W = 768 * 4;     // 4 grandes planches par ligne : l'atlas reste sous 4 096 px de haut
+const BIG_COLS = 5;          // grandes planches (768 x 256) par ligne
+const ATLAS_W = 4096;        // largeur ET hauteur <= 4 096 px (limite sûre des cartes graphiques ; ~3 400 de haut au 22/12)
 let base = [];   // base[kind][owner] = index de la première image de la feuille de ce type (et de ce commandant)
 
 // Puny Characters (Shade, CC0) : 24 colonnes x 8 lignes. Lignes = directions, en partant de « bas » puis dans le
@@ -235,6 +236,8 @@ const KINDS = [
   beast('BeastSpider'),   // KINDS[52] : araignée (type 50)
   mw('Boutefeu', 'BoutefeuAlt', 5, 8, 5, 4),   // KINDS[53] : héros Boutefeu (tools/build_boutefeu.py)
   mw('Basile', 'BasileAlt', 5, 8, 5, 4),   // KINDS[54] : héros Basile (tools/build_basile.py)
+  mw('Helior', 'HeliorAlt', 5, 8, 5, 4),   // KINDS[55] : héros Hélior (tools/build_tide.py)
+  mw('Dracula', 'DraculaAlt', 5, 8, 5, 4), // KINDS[56] : héros Dracula (idem)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -247,7 +250,7 @@ const PAINTS = {
 };
 /** Drake : planche à part (heroes/drakefx.js, cases de 80 px), chargée par loadTeamSheet ; pas d'image dans l'atlas. */
 export const DRAKE = 102;
-const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103, basile: 104 };
+const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103, basile: 104, helior: 105, dracula: 106 };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
@@ -402,7 +405,7 @@ export async function buildAtlas() {
   const imgs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await loadImage(n)])));
 
   // Une « feuille » = une planche, recolorée pour un commandant (soldats : 4 feuilles) ou telle quelle (monstres).
-  // Rangement : cases de 768 x 256 sur 4 colonnes, puis les petites planches sur une dernière bande.
+  // Rangement : cases de 768 x 256 sur BIG_COLS colonnes, puis les petites planches sur une dernière bande.
   const sheets = [];
   KINDS.forEach((k, kind) => {
     const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
@@ -418,8 +421,8 @@ export async function buildAtlas() {
   });
   const big = sheets.filter((s) => s.k.cols === 24);
   const small = sheets.filter((s) => s.k.cols !== 24);
-  const bigRows = Math.ceil(big.length / 4);
-  big.forEach((s, i) => { s.x = (i % 4) * 768; s.y = Math.floor(i / 4) * 256; });
+  const bigRows = Math.ceil(big.length / BIG_COLS);
+  big.forEach((s, i) => { s.x = (i % BIG_COLS) * 768; s.y = Math.floor(i / BIG_COLS) * 256; });
   // Petites planches rangées en étagères sous les grandes (on passe à l'étagère suivante quand la ligne est pleine)
   let sx = 0;
   let sy = bigRows * 256;

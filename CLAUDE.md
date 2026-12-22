@@ -676,6 +676,19 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `heroes/basilefx.js` (pur, testé) + `basilelayer.js` ; `aimFar` = sort de direction ; blocs de glace = `Frozen` de boutefeufx.js.
   CORRIGÉ pour TOUS les héros : le clic gauche ne lançait pas le premier sort ciblé (`if (aiming)` avec le numéro 0). Mesure (héros seul, vrais PV) :
   le halo dure 3 à 9 s dans une grosse mêlée, 15 s contre rats / gobelins ; 80 à 150 tués, jamais 400. L'IA ne le joue pas ; valeurs = premiers jets.
+- JOUR ET NUIT, HÉLIOR ET DRACULA (22/12/2026, tests `tests/test_daytime.py`, `test_tide.py`, `client/test/dayclock.test.mjs`, `tide.test.mjs`) :
+  `content/daytime.py` (pur) : heure `t` 0-1 (0 aube, 0,25 midi, 0,5 crépuscule, 0,75 minuit), 2 vagues de jour puis 2 de nuit, la pause appartient à
+  la vague SUIVANTE ; `World._update_day` (après `_update_waves`) : compte à rebours, puis part des monstres éliminés, sans jamais reculer ;
+  `game.day` ; horde sans fin = 0. Client : `src/dayclock.js` (horloge à miniature sous la barre du haut, à droite du compteur de vague ;
+  lumière : `nightVeil` multiplie le terrain + même teinte sur les calques d'unités `DAYLIT` ; effets, zones de boss et repères gardent leurs couleurs),
+  annonce dans le fil. La nuit ne change AUCUNE règle sauf la puissance de ces deux héros.
+  Héros `heroes/helior.py` (ORIGINAL, à la place d'Escanor qui est protégé) et `dracula.py`, base commune `tide.py` (`tide(t, night)`, `STRONG`, `WEAK`,
+  `PEAK`) : la puissance multiplie attaque, sorts, armure (au carré), un peu la vitesse. Messages `fx` `helior_* / dracula_*`, formes dans
+  `heroes/tidefx.js` (dessin : `BasileLayer`), sprites `tools/build_tide.py`, types client 105 / 106. Réutilisable : `HeroMechanic.public_state()`
+  -> `game.heroes[o]` ; vol de vie des héros (`Stat.LIFESTEAL` -> `u_leech`), `World.heal_hero`. Corrigé pour tous : un héros en l'air
+  (Envol du Drake, brume) n'est plus blessé par les zones de boss. Atlas : 4 096 px de large, 5 grandes planches par ligne. Mesures :
+  docs/heroes/idees.md. Vu dans Chromium (partie locale, monstres posés à la main) : salon, 8 sorts de jour et de nuit, horloge, crépuscule.
+  PAS vu : vraie partie jouée ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets. L'IA ne les joue pas.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

@@ -87,6 +87,19 @@ sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
 
 ---
 
+## Hélior et Dracula (jour et nuit)
+
+Demande : un héros fort le jour et faible la nuit, un autre l'inverse (« Escanor et Dracula »). Dracula est dans le
+domaine public ; Escanor est un personnage protégé, donc Hélior est une création originale (nom, dessin, sorts).
+
+- **Heure** (`server/app/content/daytime.py`) : 2 vagues de jour, 2 de nuit ; la pause appartient à la vague qui suit.
+- **Puissance** (`heroes/tide.py`) : de 1,15 à 1,75 pendant leur période (maximum entre les deux vagues), de 0,75 à 0,45
+  pendant l'autre ; leur ultime donne 1,75 pendant 10 s à toute heure. Attaque, sorts, armure, un peu la vitesse ; pas les PV.
+- **Hélior** : Soleil captif (boule lente), Marteau du zénith (zone + recul), Rayonnement (aura + moral), Plein midi.
+- **Dracula** : Nuée de chauves-souris (cône, soigne), Forme de brume (hors d'atteinte), Morsure, Nuit sanglante.
+- **Mesure** (héros seul, niveau 6, 150 rats / gobelins / orcs aux vrais PV, sans ultime, 3 graines ; tués) : Hélior
+  98-103 à midi, 50-58 à minuit ; Dracula 90-97 à minuit, 7-47 à midi ; Basile 59-87.
+
 ## Basile l'Herboriste
 - **Idée centrale / fantasme de jeu** : demandé comme « Mario » (fleur de feu, fleur de glace, fleur de géant, étoile arc-en-ciel).
   Réalisé en personnage ORIGINAL avec les mêmes quatre mécaniques : un vieil herboriste au chapeau de paille.

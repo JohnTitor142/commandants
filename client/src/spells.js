@@ -36,4 +36,7 @@ export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, 
   drake_fire: 0xf97316, drake_roar: 0xe2e8f0, drake_soar: 0xfdba74, drake_ultimate: 0xef4444, drake_land: 0xfdba74,
   drake_meteor: 0xf97316,
   basile_ember: 0xfb923c, basile_burst: 0xfb923c, basile_frost: 0x9fe3ff, basile_giant: 0x84cc16, basile_prism: 0xe879f9,
+  helior_orb: 0xfbbf24, helior_burst: 0xfbbf24, helior_slam: 0xfcd34d, helior_quake: 0xfcd34d, helior_shine: 0xffc83d,
+  helior_noon: 0xfff4c2, helior_noon_on: 0xffe08a,
+  dracula_bats: 0xe11d48, dracula_mist: 0x8d86a8, dracula_bite: 0xe11d48, dracula_night: 0xb3122a,
   boutefeu_keg: 0xf97316, boutefeu_roll: 0xfcd34d, boutefeu_frost: 0x7dd3fc, boutefeu_ultimate: 0xef4444 };

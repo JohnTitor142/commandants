@@ -15,6 +15,8 @@ import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as B
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
 import { aimFar, aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basilefx.js';
 import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
+import { LATE, powerGauge, TIDE_FX, tideAim, TideFx } from './heroes/tidefx.js';
+import { darkness, dayInfo, DayTime, drawClock, light } from './dayclock.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
@@ -119,6 +121,14 @@ const drakeShadows = [0, 1, 2, 3].map(() => {
 });
 const basileFx = new BasileFx();          // effets du héros Basile (heroes/basilefx.js) : deux calques, sol et air
 const basileLayer = new BasileLayer(basileFx);
+const tideFx = new TideFx();              // Hélior et Dracula (heroes/tidefx.js)
+const tideLayer = new BasileLayer(tideFx);
+// Lumière du jour : un voile qui MULTIPLIE le terrain et les bâtiments, et la même teinte sur les calques d'unités ; les
+// effets, zones rouges, repères et barres gardent leurs couleurs
+const nightVeil = new Graphics();
+nightVeil.blendMode = 'multiply';
+nightVeil.visible = false;
+const dayTime = new DayTime();
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
 halos.blendMode = 'add';
@@ -128,7 +138,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, basileLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nightVeil, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -340,8 +350,11 @@ function stopPlacing() {
 }
 
 
+const VEIL = 40000;                    // px : le voile de nuit déborde de la carte (caméra au bord, très dézoomée)
 function setup(h) {
   info = h;
+  tideFx.clear();
+  nightVeil.clear().rect(-VEIL, -VEIL, h.w + 2 * VEIL, h.h + 2 * VEIL).fill(0xffffff);
   basileFx.clear();                                  // (reconnexion : l'effet en cours revient par `me`)
   alerts.reset();
   state = new WorldState(h.cap);
@@ -797,6 +810,7 @@ const net = connect({
       } else if (!taiko.active && sound.songBus) sound.taikoStop();
       market.update(msg.hero?.mech, msg.gold);
       basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
+      tideFx.sync(me, msg.hero?.mech, mineAt / 1000);
     }
     else if (msg.t === 'notice') {
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
@@ -816,6 +830,8 @@ const net = connect({
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       if (msg.spell === 'ability') abilityFx(msg);
       if (msg.spell === 'basile_burst') msg.delay = DRAKE_DELAY;           // éclat et son quand la graine AFFICHÉE touche le sol
+      if (LATE.has(msg.spell)) msg.delay = DRAKE_DELAY;
+      if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
       if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       if (BOUTEFEU_FX.has(msg.spell)) startBoutefeuFx(msg, performance.now() / 1000);
@@ -1400,7 +1416,7 @@ function placeIncoming() {
   if (!vignettes.length) return;
   const [top, bottom] = bars();
   const area = [16, top + 16, app.screen.width - 16, app.screen.height - bottom - 16];
-  const blocked = [waveEl, document.getElementById('spellbar')].filter((el) => el.offsetWidth).map((el) => {
+  const blocked = [waveEl, clockEl, document.getElementById('spellbar')].filter((el) => el.offsetWidth).map((el) => {
     const r = el.getBoundingClientRect();
     return { x: r.x - 10, y: r.y - 14, w: r.width + 20, h: r.height + 28 };
   });
@@ -1418,6 +1434,46 @@ function placeIncoming() {
   });
 }
 let prevPhase = null;
+
+// --- Jour et nuit (dayclock.js) : horloge, voile de lumière, annonce du changement
+const clockEl = document.getElementById('dayclock');
+const clockCanvas = clockEl.querySelector('canvas');
+const clockLabel = clockEl.querySelector('span');
+const clockCtx = clockCanvas.getContext('2d');
+const CLOCK = 72;                      // px (style.css, #dayclock)
+const clockDpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+clockCanvas.width = clockCanvas.height = CLOCK * clockDpr;
+clockCtx.scale(clockDpr, clockDpr);
+let wasNight = null;
+let dayWave = 0;
+let clockAt = 0;
+function updateDay(g) {
+  const d = dayInfo(g);
+  clockEl.hidden = !d;
+  if (g.wave < dayWave) dayTime.t = null;            // nouvelle partie : l'aiguille ne défile pas
+  dayWave = g.wave;
+  dayTime.set(d ? g.day : 0.25);                     // sans vagues, plein jour
+  if (!d) return;
+  if (clockEl.title !== d.tip) {
+    clockEl.title = d.tip;
+    clockLabel.textContent = d.label;
+    clockEl.classList.toggle('night', d.night);
+  }
+  if (wasNight !== null && wasNight !== d.night && g.phase === 'pause' && g.wave > 0) {
+    localFeed.push({ html: `<span class="lvl">${d.night ? '🌙 La nuit tombe' : '☀ Le jour se lève'}</span>`, until: performance.now() + 7000 });
+    sound.cue(d.night ? 'soul' : 'chime', 0, 1, 0.8);
+  }
+  wasNight = d.night;
+}
+const DAYLIT = [dyingLayer, unitsLayer, iceLayer, bitLayer, flyLayer];
+function drawDay(now, dt) {
+  const t = dayTime.step(dt);
+  nightVeil.visible = darkness(t) > 0.01;
+  const c = nightVeil.visible ? light(t) : 0xffffff;
+  nightVeil.tint = c;
+  for (const l of DAYLIT) if (l.tint !== c) l.tint = c;
+  if (now - clockAt > 100 && !clockEl.hidden) { clockAt = now; drawClock(clockCtx, CLOCK, t); }
+}
 let lastEventTick = null;
 /** Sons des événements de partie : début et fin de vague, déroutes, victoire / défaite. */
 function gameSounds(g) {
@@ -1540,6 +1596,9 @@ function updateGame() {
   waveEl.innerHTML = counterHtml(g) + bossBars(g.bosses, KIND_NAMES);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming);
+  updateDay(g);
+  // Effets en cours des autres Hélior / Dracula, si on arrive au milieu (leur message fx est passé)
+  for (const h of g.heroes ?? []) if (h.owner !== me && !h.dead) tideFx.sync(h.owner, { ...h, kind: heroPicks[h.owner] }, performance.now() / 1000);
   let html = null;                               // le bandeau n'est réécrit que s'il change (un clic sur un bouton aboutit)
   if (g.phase === 'lobby') {
     html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Menu (Échap) : « Rejoindre la partie »</small>'
@@ -2030,6 +2089,7 @@ function updateDeaths(t) {
   let seenX = 0;
   const seenKind = new Array(KIND_NAMES.length).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
+    if (g.kind === HERO) tideFx.drop((g.flags >> 5) & 3);
     if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
     const x = g.x * scale;
     const y = g.y * scale;
@@ -2250,6 +2310,8 @@ function frame(ticker) {
   minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom), 120, pings);
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
+  const dtDay = Math.min(0.1, ticker.deltaMS / 1000);
+  drawDay(now, dtDay);
   placeIncoming();
   updateHud(now);
   updateSpellbar(now);
@@ -2286,6 +2348,8 @@ function frame(ticker) {
   drakeFx.prune(t);
   drakeMarks.prune(t, alive);
   basileFx.prune(t);
+  tideFx.prune(t);
+  tideFx.grow([0, 1, 2, 3].map((o) => ({ hero: heroPicks[o], power: heroInfo(o)?.power })), dtDay);
   for (const [id, secs] of basileFx.freezes(t)) frozen.add(id, t, secs);
   boutefeuFx.prune(t);
   frozen.prune(t, alive);
@@ -2314,10 +2378,10 @@ function frame(ticker) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
-    s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) : 1));
+    s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
     s.tint = hitUntil[id] > t ? HIT_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
-    s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
+    s.alpha = anim === ANIM.ROUT ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     const roll = k === HERO && heroPicks[owner] === 'boutefeu' ? boutefeuFx.roll(owner, t) : null;
@@ -2332,6 +2396,7 @@ function frame(ticker) {
   drawDrake(t);
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
+  tideLayer.draw(t, heroAt, cam.z);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -2599,7 +2664,7 @@ function drawHeroBars() {
     const w = 64 / z;
     const bh = 9 / z;
     const top = drake ? p[1] - (drakeFx.flight(o, performance.now() / 1000)?.alt ?? ALTITUDE) - 62 - 14 / z
-      : p[1] - 32 * KIND_SCALE[HERO] * basileFx.scale(o, performance.now() / 1000) * ANCHOR_Y - 14 / z;
+      : p[1] - 32 * KIND_SCALE[HERO] * basileFx.scale(o, performance.now() / 1000) * tideFx.scale(o) * ANCHOR_Y - 14 / z;
     const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
     orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
@@ -2620,6 +2685,13 @@ function drawHeroBars() {
       const gy = top + bh + 5 / z;
       orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill('#111111');
       orders.rect(p[0] - w / 2, gy, w * glow.frac, 7 / z).fill(glow.low ? '#f97316' : '#e879f9');
+    }
+    // Mon Hélior / Dracula : puissance de l'heure, sous la barre de vie
+    const might = o === me ? powerGauge(mine?.hero?.mech) : null;
+    if (might) {
+      const gy = top + bh + 5 / z;
+      orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill('#111111');
+      orders.rect(p[0] - w / 2, gy, w * might.frac, 7 / z).fill(might.color);
     }
     const dy = top - 15 / z;
     const dr = 10 / z;
@@ -2652,7 +2724,7 @@ function castAt(slot, x, y) {
   const sp = mine?.hero?.spells?.[slot];
   const p = heroAt[me];
   if (!sp || !p) return;
-  const to = sp.id === 'basile_frost' ? aimFar(p[0], p[1], x, y, sp.range, info) : clampToRange(p[0], p[1], x, y, sp.range);
+  const to = sp.id === 'basile_frost' || sp.id === 'dracula_bats' ? aimFar(p[0], p[1], x, y, sp.range, info) : clampToRange(p[0], p[1], x, y, sp.range);
   net.send(castMessage(slot, sp, ...to));
 }
 function flashSpell(slot) {
@@ -2793,7 +2865,7 @@ function drawSpells(now) {
       orders.circle(p[0], p[1], sp.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
       if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
-        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info);      // Basile : rebonds, cône
+        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info) ?? tideAim(sp, mine.hero.mech, p[0], p[1], x, y);      // Basile : rebonds, cône
         if (shapes) drawBasile(orders, shapes, z);
         else {
           orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
@@ -2879,6 +2951,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, drakeMarks, get game() { return game; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
