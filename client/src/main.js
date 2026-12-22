@@ -10,6 +10,7 @@ import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
+import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as BOUTEFEU_DELAY, Frozen, ICE as ICE_COL } from './heroes/boutefeufx.js';
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
@@ -18,7 +19,7 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, BLOOD, buildAtlas, DEATH, DRAKE, loadDrake, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
+  ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
@@ -61,7 +62,7 @@ const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // Drake : planche à part (cases de 80 px), une par couleur de commandant ; drakeTex[commandant][ligne][colonne]
-const drakeSheets = await loadDrake();
+const drakeSheets = await loadTeamSheet('Drake');
 const drakeTex = drakeSheets.map((c) => {
   const t = Texture.from(c);
   t.source.scaleMode = 'nearest';
@@ -78,6 +79,14 @@ let mineSprites = [];
 const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
+// Boutefeu : roulade, barils, fiole, grande charge, bloc de glace (BoutefeuBits.png) ; bitTex[commandant][colonne]
+const bitTex = (await loadTeamSheet('BoutefeuBits')).map((c) => {
+  const t = Texture.from(c);
+  t.source.scaleMode = 'nearest';
+  return Array.from({ length: BIT_COLS }, (_, k) => new Texture({ source: t.source, frame: new Rectangle(k * BIT_CELL, 0, BIT_CELL, BIT_CELL) }));
+});
+const bitLayer = new Container();        // explosifs posés (par-dessus la mêlée : il faut les voir)
+const iceLayer = new Container();        // blocs de glace sur les monstres gelés
 const drakeGround = new Graphics();       // Drake : sol brûlé, zone des météorites (sous les unités)
 const drakeAir = new Graphics();          // … flammes, boule, météorites (au-dessus des troupes, sous le dragon)
 const drakeShadows = [0, 1, 2, 3].map(() => {
@@ -95,7 +104,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, dyingLayer, unitsLayer, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, dyingLayer, unitsLayer, iceLayer, bitLayer, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -188,6 +197,8 @@ let aiming = null;        // numéro du sort en visée, ou null
 const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
 const drakeMarks = new Marks();  // monstres ralentis / enflammés par son cri
 let drakeBurnAt = 0;
+const boutefeuFx = new BoutefeuFx();   // explosifs du héros Boutefeu (heroes/boutefeufx.js)
+const frozen = new Frozen();
 const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
@@ -680,6 +691,7 @@ const net = connect({
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       if (msg.spell === 'ability') abilityFx(msg);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
+      if (BOUTEFEU_FX.has(msg.spell)) startBoutefeuFx(msg, performance.now() / 1000);
       const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
       const cue = gamefx.spellCue(msg);
       if (cue && msg.spell !== 'ability') {                // son du sort, au moment de l'effet (délai du sort ou du lancer compris)
@@ -1659,6 +1671,8 @@ function resetBattlefield() {
   gamblerFx.length = 0;
   drakeFx.clear();
   drakeMarks.clear();
+  boutefeuFx.clear();
+  frozen.clear();
   vfxList.length = 0;
   pendingHits.length = 0;
   pendingBooms.length = 0;
@@ -1685,7 +1699,7 @@ function bakeDead(list) {
   for (const d of list) {
     const s = d.s;
     const k = d.kind;
-    s.texture = d.drake ? drakeTex[d.owner][d.d8][4] : textures[frameIndex(k, d.owner, d.d8, DEATH, 99)];
+    s.texture = d.drake ? drakeTex[d.owner][d.d8][4] : textures[frameIndex(d.look, d.owner, d.d8, DEATH, 99)];
     if (d.drake) s.y = d.y;
     s.alpha = 1;
     s.tint = 0xb0a8a0;                    // cadavre un peu éteint : il se lit comme du décor
@@ -1727,6 +1741,8 @@ function updateDeaths(t) {
     const drake = g.kind === HERO && heroPicks[(g.flags >> 5) & 3] === 'drake';
     // sans animation de mort (soldats MiniWorld), le soldat bascule d'un côté ou de l'autre
     const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t, side: Math.random() < 0.5 ? -1 : 1, drake, y };
+    d.look = d.kind === HERO && !drake ? heroSprite(heroPicks[d.owner]) : d.kind;   // image du héros choisi
+    if (g.kind === HERO) boutefeuFx.drop(d.owner);  // (sans effet pour les autres héros)
     if (drake) {                                    // le dragon s'abat : il tombe de sa hauteur de vol
       drakeFx.drop(d.owner, t);
       s.anchor.set(0.5);
@@ -1738,7 +1754,7 @@ function updateDeaths(t) {
       now.push(d);
       continue;
     }
-    s.texture = d.drake ? drakeTex[d.owner][d.d8][3] : textures[frameIndex(d.kind, d.owner, d.d8, DEATH, 0)];
+    s.texture = d.drake ? drakeTex[d.owner][d.d8][3] : textures[frameIndex(d.look, d.owner, d.d8, DEATH, 0)];
     dyingLayer.addChild(s);
     dying.push(d);
   }
@@ -1762,7 +1778,7 @@ function updateDeaths(t) {
       d.s.tint = k < 0.5 ? 0xffffff : 0x9a8f8a;
       continue;
     }
-    d.s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, phase)];
+    d.s.texture = textures[frameIndex(d.look, d.owner, d.d8, DEATH, phase)];
     if (d.kind === 7) d.s.scale.set(KIND_SCALE[7] * (1 - phase / len * 0.35));
     if (falls(d.kind)) d.s.rotation = d.side * (Math.PI / 2) * Math.min(1, phase / len * 1.5);
   }
@@ -1962,6 +1978,8 @@ function frame(ticker) {
   for (const s of drakeShadows) s.visible = false;
   drakeFx.prune(t);
   drakeMarks.prune(t, alive);
+  boutefeuFx.prune(t);
+  frozen.prune(t, alive);
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -1981,7 +1999,7 @@ function frame(ticker) {
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
-    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, t * fps + id * 0.37)];
+    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, (frozen.has(id) ? 0 : t * fps) + id * 0.37)];
     if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
     if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
@@ -1993,9 +2011,17 @@ function frame(ticker) {
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
-    if (k === HERO) heroAt[owner] = [s.x, s.y];
+    const roll = k === HERO && heroPicks[owner] === 'boutefeu' ? boutefeuFx.roll(owner, t) : null;
+    if (roll) {                                                        // Boutefeu roulé en boule
+      s.texture = bitTex[owner][roll.col];
+      s.position.set(roll.x, roll.y - 14);
+      s.scale.set(2.3);
+      s.anchor.set(0.5);
+    }
+    if (k === HERO) heroAt[owner] = roll ? [roll.x, roll.y] : [s.x, s.y];
   }
   drawDrake(t);
+  drawBoutefeu(t);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -2042,29 +2068,81 @@ function placeDrake(s, owner, d8, anim, t, hit) {
   sh.scale.set(DRAKE_SCALE * 0.95, DRAKE_SCALE * 0.8);
   heroAt[owner] = [x, y];
 }
+/** Formes simples rendues par les modules d'effets des héros (drakefx.js, boutefeufx.js). */
+function drawShapes(g, list) {
+  for (const p of list) {
+    if (p.k === 'rect') g.rect(p.x, p.y, p.w, p.h).fill({ color: p.color, alpha: p.a });
+    else if (p.k === 'blob') g.poly(blob(p.x, p.y, p.r)).fill({ color: p.color, alpha: p.a });
+    else if (p.k === 'disc') g.circle(p.x, p.y, p.r).fill({ color: p.color, alpha: p.a });
+    else {
+      g.circle(p.x, p.y, p.r);
+      if (p.fill) g.fill({ color: p.color, alpha: p.fill * p.a });
+      g.stroke({ width: p.w / cam.z, color: p.color, alpha: p.a });
+    }
+  }
+}
+// --- Héros Boutefeu (heroes/boutefeufx.js) : après drawDrake, qui vide les deux calques de formes
+function startBoutefeuFx(msg, t) {
+  boutefeuFx.add(msg, t);
+  const at = t + BOUTEFEU_DELAY;
+  if (msg.spell === 'boutefeu_blast') {
+    const [r, d, l, u] = msg.arms;                                     // les monstres des deux bras clignotent
+    for (let k = -l; k <= r; k += msg.w) pendingHits.push({ at, x: msg.x + k, y: msg.y, r: msg.w, monsters: true });
+    for (let k = -u; k <= d; k += msg.w) pendingHits.push({ at, x: msg.x, y: msg.y + k, r: msg.w, monsters: true });
+  } else if (msg.spell === 'boutefeu_boom') {
+    pendingHits.push({ at, x: msg.x, y: msg.y, r: msg.r, monsters: true });
+    pendingBooms.push({ at, x: msg.x, big: true });
+  } else if (msg.spell === 'boutefeu_ice') {
+    vfx.spawn(vfxList, 'anim', msg.x, msg.y, t, { anim: 'px/explosion-frost-48', size: msg.r * 2, delay: BOUTEFEU_DELAY });
+    if (state && info) {
+      unitGrid.build(state.alive, state.x, state.y, state.alive.length, 1 / (info.pos_scale || 8), info.w, info.h)
+        .query(msg.x, msg.y, msg.r, (id) => { if (MONSTER_KINDS.has(state.kind[id]) && !BOSS_KINDS.has(state.kind[id])) frozen.add(id, t, msg.dur + BOUTEFEU_DELAY); });
+    }
+  }
+}
+/** Image n° `i` d'un calque, créée au besoin (les images en trop sont cachées par hideFrom). */
+function poolSprite(layer, i) {
+  const s = layer.children[i] ?? layer.addChild(new Sprite());
+  s.visible = true;
+  return s;
+}
+function hideFrom(layer, n) { for (let i = n; i < layer.children.length; i++) layer.children[i].visible = false; }
+function drawBoutefeu(t) {
+  if (boutefeuFx.list.length) {
+    drawShapes(drakeGround, boutefeuFx.ground(t));
+    drawShapes(drakeAir, boutefeuFx.air(t));
+  }
+  let n = 0;
+  for (const p of boutefeuFx.props(t)) {
+    const s = poolSprite(bitLayer, n++);
+    s.texture = bitTex[p.owner][p.col];
+    s.anchor.set(0.5, 0.7);
+    s.position.set(p.x, p.y);
+    s.scale.set(p.size / BIT_CELL);
+  }
+  hideFrom(bitLayer, n);
+  n = 0;
+  for (const id of frozen.until.keys()) {
+    const u = sprites[id];
+    if (!u?.visible) continue;
+    const s = poolSprite(iceLayer, n++);
+    s.texture = bitTex[0][ICE_COL];
+    s.anchor.set(0.5);
+    s.position.set(u.x, u.y);
+    s.scale.set(KIND_SCALE[state.kind[id]] * (state.kind[id] > 12 ? 0.6 : 0.8));
+  }
+  hideFrom(iceLayer, n);
+}
 function drawDrake(t) {
   drakeGround.clear();
   drakeAir.clear();
-  const z = cam.z;
   if (drakeFx.list.length && t - drakeBurnAt > 0.35) {                // les monstres dans le feu clignotent
     drakeBurnAt = t;
     for (const b of drakeFx.burning(t)) pendingHits.push({ at: t, ...b, monsters: true });
   }
-  const draw = (g, list) => {
-    for (const p of list) {
-      if (p.k === 'rect') g.rect(p.x, p.y, p.w, p.h).fill({ color: p.color, alpha: p.a });
-      else if (p.k === 'blob') g.poly(blob(p.x, p.y, p.r)).fill({ color: p.color, alpha: p.a });
-      else if (p.k === 'disc') g.circle(p.x, p.y, p.r).fill({ color: p.color, alpha: p.a });
-      else {
-        g.circle(p.x, p.y, p.r);
-        if (p.fill) g.fill({ color: p.color, alpha: p.fill * p.a });
-        g.stroke({ width: p.w / z, color: p.color, alpha: p.a });
-      }
-    }
-  };
   if (drakeFx.list.length) {
-    draw(drakeGround, drakeFx.ground(t));
-    draw(drakeAir, drakeFx.air(t));
+    drawShapes(drakeGround, drakeFx.ground(t));
+    drawShapes(drakeAir, drakeFx.air(t));
   }
   for (const id of drakeMarks.fire.keys()) {                          // monstres enflammés par le cri
     const s = sprites[id];
@@ -2356,6 +2434,7 @@ function updateSpellbar(now) {
     b.classList.toggle('locked', dead || hero.level < s.level);
     b.classList.toggle('nomana', hero.mana < s.mana);
     b.classList.toggle('aim', aiming === i);
+    if (s.id === 'boutefeu_keg' && hero.mech) b.querySelector('.held').textContent = `${hero.mech.kegs_max - hero.mech.kegs}/${hero.mech.kegs_max}`;   // barils disponibles
     if (s.id === 'gambler_tarot') b.querySelector('.held').textContent = hero.mech?.card ?? '';   // carte piochée
   });
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
@@ -2453,6 +2532,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, drakeFx, drakeMarks, get game() { return game; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, drakeFx, boutefeuFx, frozen, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

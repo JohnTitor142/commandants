@@ -167,6 +167,29 @@ export const CUE_RECIPES = {
     s.tone(d, t, 85, 30, 0.45, 0.6, 'sine', 0.003);
     s.noiseBurst(s.lowpass(d, 900), t, 0.4, 'lowpass', 600, 0.7);
   },
+  // Boutefeu (content/heroes/boutefeu.py)
+  fuse(s, d, t) {                // bois posé, puis mèche qui grésille
+    s.tone(d, t, 180, 110, 0.08, 0.4, 'sine', 0.003);
+    for (let i = 0; i < 9; i++) s.noiseBurst(d, t + 0.08 + i * 0.06, 0.04, 'bandpass', 2600, 0.25);
+  },
+  keg(s, d, t) {                 // explosion sèche : claquement, grave, éclats de bois
+    s.noiseBurst(s.lowpass(d, 1600), t, 0.28, 'lowpass', 1200, 0.9);
+    s.tone(d, t, 120, 38, 0.35, 0.7, 'sine', 0.002);
+    for (let i = 0; i < 4; i++) s.noiseBurst(d, t + 0.18 + i * 0.07, 0.03, 'bandpass', 1500, 0.25);
+  },
+  tumble(s, d, t) {              // tonneau qui roule
+    for (let i = 0; i < 7; i++) s.tone(d, t + i * 0.12, 105 - i * 4, 70, 0.09, 0.4, 'triangle', 0.005);
+    s.noiseBurst(d, t, 0.85, 'lowpass', 320, 0.6);
+  },
+  freeze(s, d, t) {              // verre brisé et cristaux
+    s.noiseBurst(d, t, 0.1, 'highpass', 3000, 0.4);
+    [1900, 2500, 1500, 2100].forEach((f, i) => s.tone(d, t + i * 0.05, f, f * 0.9, 0.25, 0.08, 'sine', 0.003));
+  },
+  boom(s, d, t) {                // Grand Tonnerre : très grave et long, puis grondement
+    s.tone(d, t, 90, 22, 1.4, 1, 'sine', 0.002);
+    s.noiseBurst(s.lowpass(d, 1200), t, 0.5, 'lowpass', 900, 1);
+    s.noiseBurst(s.lowpass(d, 350), t + 0.2, 1.5, 'lowpass', 260, 0.9);
+  },
 };
 // Gain de chaque son d'événement, mesuré (OfflineAudioContext, 17/12) pour que tous sortent à un niveau comparable :
 // ~0,04-0,07 RMS pour les sons courants, ~0,1 pour les gros événements (boss, défaite) ; les sons d'attaque font ~0,085.

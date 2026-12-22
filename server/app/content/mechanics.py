@@ -10,6 +10,7 @@ Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors d
 - `on_death(world, owner)`            : le héros vient de mourir ;
 - `state_for_client()`                : dictionnaire JSON placé dans `me.hero.mech` (message privé, toutes les 0,5 s) ;
 - `blocks_cast()`                     : vrai tant que le héros ne peut lancer aucun sort (refusé AVANT de payer) ;
+- `refuses(sp)`                       : vrai si CE sort est impossible pour l'instant (refusé AVANT de payer) ;
 - `aim(sp)`                           : portée si un sort sans cible doit pour l'instant être visé (sinon None).
 
 Principe général : le client JOUE, le serveur PLAFONNE. Un mini-jeu d'adresse est jugé par le client (horloge
@@ -52,6 +53,9 @@ class HeroMechanic:
         return None
 
     def blocks_cast(self) -> bool:
+        return False
+
+    def refuses(self, sp: SpellDef) -> bool:
         return False
 
     def aim(self, sp: SpellDef) -> float | None:

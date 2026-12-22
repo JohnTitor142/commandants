@@ -584,6 +584,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   le plus proche (`_tire`, `nearest_ground`, après son souffle s'il crache), ordre en cours oublié, `notice` au joueur. L'Envol n'en consomme
   pas en l'air. `me.hero.mech` : `wing`, `wing_max`, `wing_rate` ; barre cyan sous la barre de vie de MON Drake (`wings` dans drakefx.js),
   cachée quand elle est pleine, orange clignotante sous 30 %.
+- HÉROS BOUTEFEU (22/12/2026, `heroes/boutefeu.py`, tests `tests/test_boutefeu.py`) : artificier ORIGINAL (nom, dessin et explosifs du projet).
+  Sorts : `boutefeu_keg` (baril à ses pieds, mèche 2,2 s, explosion en CROIX dont les bras s'arrêtent aux rochers, réaction en chaîne ; 1 baril
+  à la fois, + 1 par rang de `ceinture` / `charrette`, 5 au plus), `boutefeu_roll` (roulade toujours sur toute la portée, dégâts + recul, arrêtée
+  par le terrain), `boutefeu_frost` (gel 3 s ; boss ralenti x 0,5), `boutefeu_ultimate` (niv. 6, mèche 3,5 s, dégâts x 0,4 au bord). Messages `fx` :
+  `boutefeu_drop / blast / rush / flask / ice / charge / boom`. Aucun explosif ne blesse les soldats ; ils sautent même si le héros est mort.
+  Nouveau et réutilisable : crochet `HeroMechanic.refuses(sp)` (un seul sort refusé, avant de payer), services `World.freeze_units`,
+  `clear_run`, tableaux `ice_t` / `slow_m` (`slow` = valeur effective, 0 si gelé). Client : `Boutefeu.png` dans l'atlas (type client 103),
+  `BoutefeuBits.png` à part (roulade, barils, fiole, charge, glace), dessinés par `tools/build_boutefeu.py` ; `heroes/boutefeufx.js` (pur, testé),
+  `drawBoutefeu` et `drawShapes` dans main.js. Cadavre d'un héros = image du héros choisi (avant : toujours Arthax). Vérifié dans Chromium
+  (partie locale, monstres posés à la main) : salon, 4 sorts, mort. PAS vu : vraie partie jouée ; PAS écouté : sons `fuse`, `keg`, `tumble`,
+  `freeze`, `boom` ; valeurs = premiers jets. L'IA ne le joue pas. Banc 60 s : 4,6-5,1 ms/pas (4,9-5,9 avant).
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

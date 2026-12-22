@@ -67,7 +67,9 @@ export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-
 // card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
 export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',       // Drake : dessiné par heroes/drakefx.js
-  'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor']);
+  'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor',
+  'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',   // Boutefeu : heroes/boutefeufx.js
+  'boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice', 'boutefeu_charge', 'boutefeu_boom']);
 const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Soleil: 'cdx/burn' };
 // Cartes qui agissent sur le héros (pas de zone) : un petit éclat sur lui (or, mana)
 const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'cdx/aegis' };

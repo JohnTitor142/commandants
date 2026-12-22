@@ -19,6 +19,7 @@ obligatoire. On crédite quand même l'auteur.
 | Skeleton, BoneSpear, Ghoul, Revenant, Necromancer, Legionary, Auxiliary, Ballista, Praetorian, Cataphract, Hunter, HorseArcher, LightLancer, Kheshig, WindShaman (+ Alt) (15/12/2026) | Création originale du projet (`tools/build_factions.py`) | — | — | CC0 (donnée au domaine public) |
 | ElfSentinel, ElfBlade, ElfWatcher, ElfArcanist, ElfStagRider (+ Alt) (elfes, 15/12/2026) | Création originale du projet (`tools/build_elves.py`) | — | — | CC0 (donnée au domaine public) |
 | Drake, DrakeAlt (dragon du héros Drake, 22/12/2026) | Création originale du projet (`tools/build_drake.py`) | — | — | CC0 (donnée au domaine public) |
+| Boutefeu, BoutefeuBits (+ Alt) (héros Boutefeu et ses explosifs, 22/12/2026) | Création originale du projet (`tools/build_boutefeu.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

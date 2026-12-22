@@ -70,3 +70,17 @@ sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (do
     sur une large zone pendant 15 s
 - **Questions / doutes** : une vraie particularité de gameplay en plus du vol ? (Décidé le 22/12 :
   endurance de vol limitée au-dessus des obstacles, 8 s, puis il est ramené au terrain libre le plus proche.)
+
+---
+
+## Boutefeu
+- **Idée centrale** : un vieil artificier barbu qui prépare le terrain avec des explosifs à mèche.
+- **Rôle** : dégâts de zone, contrôle
+- **Mécanique unique** : poser à l'avance, prévoir où la horde sera, enchaîner les explosions
+- **Sorts**
+sort 1 : baril de poudre : explose en croix après 2 s ; 1 à la fois, jusqu'à 5 avec les talents ; réaction en chaîne
+sort 2 : boulet humain : se roule en boule et fonce dans une direction en poussant les ennemis
+sort 3 : fiole de givre : gèle les ennemis sur place pendant 3 s
+sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
+- **Talents / évolution** : Poudre (nombre et force des barils), Boulet (roulade, résistance), Alchimie (givre, mana)
+- **Ambiance** : lunettes de cuivre, tonnelet sur le dos, bâton à mèche allumée

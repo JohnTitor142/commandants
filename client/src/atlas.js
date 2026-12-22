@@ -45,7 +45,7 @@ function mountedFrames(dir, anim) {
 // taille à eux. ALIAS[type] = type dont on emprunte les images ; KIND_TINT = couleur multipliée (0xffffff = aucune).
 // 100 et 101 = sprites des héros Taiko / Gambler (voir heroSprite) : ils pointent vers KINDS[13] et [14].
 // 19-28 = elfes et armée moderne : SPRITES PROVISOIRES (images existantes teintées) en attendant des visuels dédiés.
-const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14,
+const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14, 103: 53,
   19: 20, 20: 21, 21: 29, 22: 22, 23: 23, 24: 24, 25: 26, 26: 27, 27: 28, 28: 25,
   29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
   34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
@@ -233,6 +233,7 @@ const KINDS = [
   { src: 'Slime', cols: 15, rows: 1, dirs: 1, idle: [0, 1], walk: range(0, 5), attack: range(3, 5), death: range(10, 14) },
   beast('BeastWolf'),     // KINDS[51] : loup (type 49)
   beast('BeastSpider'),   // KINDS[52] : araignée (type 50)
+  mw('Boutefeu', 'BoutefeuAlt', 5, 8, 5, 4),   // KINDS[53] : héros Boutefeu (tools/build_boutefeu.py)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -243,9 +244,9 @@ const PAINTS = {
   khaki: { from: [0.0, 1.0], to: 0.17, sat: 0.45, light: -0.03, lift: -0.04, keepSkin: true,
     team: { sat: 0.4, light: -0.14 } },                                           // kaki / olive : armée moderne, couleur sourde
 };
-/** Drake : planche à part (heroes/drakefx.js, cases de 80 px), chargée par loadDrake ; pas d'image dans l'atlas. */
+/** Drake : planche à part (heroes/drakefx.js, cases de 80 px), chargée par loadTeamSheet ; pas d'image dans l'atlas. */
 export const DRAKE = 102;
-const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE };
+const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103 };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
@@ -379,9 +380,9 @@ function pad16(src, k) {
   return out;
 }
 
-/** Planche du Drake à la couleur de chaque commandant (4 canvas) : seule la voilure change. */
-export async function loadDrake() {
-  const [a, b] = (await Promise.all(['Drake', 'DrakeAlt'].map(loadImage))).map(pixels);
+/** Planche à part d'un héros (Drake, BoutefeuBits) à la couleur de chaque commandant : 4 canvas. */
+export async function loadTeamSheet(name) {
+  const [a, b] = (await Promise.all([name, `${name}Alt`].map(loadImage))).map(pixels);
   return OWNER_COLORS.map((color) => {
     const c = document.createElement('canvas');
     c.width = a.width;
