@@ -44,6 +44,19 @@ const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 // sans aigu strident (passe-bas sur ce qui gratte) : un même type d'événement a toujours le même son (cohérence).
 const notes = (s, d, t, freqs, step, len, vol, type = 'triangle', attack = 0.02) =>
   freqs.forEach((f, i) => s.tone(d, t + i * step, f, f, len, vol, type, attack));
+/**
+ * Crépitement de feu pendant `len` s : braises qui claquent à des instants irréguliers (un rythme régulier sonne comme un
+ * hochet), de hauteur et de force variées, de plus en plus rares, sur un souffle de flammes très doux.
+ */
+export function crackle(s, d, t, len, vol) {
+  s.noiseBurst(s.lowpass(d, 700), t, len, 'lowpass', 420, vol * 0.5);
+  for (let at = 0; at < len - 0.05; at += 0.012 + Math.random() * (0.04 + 0.09 * at / len)) {
+    const snap = Math.random() < 0.2;                       // une braise sur cinq claque plus fort et plus grave
+    const fade = 1 - 0.6 * at / len;
+    s.noiseBurst(d, t + at, snap ? 0.035 : 0.012 + Math.random() * 0.014, 'bandpass',
+      snap ? 900 + Math.random() * 600 : 1500 + Math.random() * 1900, vol * fade * (snap ? 2.2 : 0.7 + Math.random()));
+  }
+}
 export const CUE_RECIPES = {
   shield(s, d, t) {              // bouclier frappé + reflet
     s.tone(d, t, 620, 600, 0.45, 0.22, 'triangle', 0.002);
@@ -156,17 +169,23 @@ export const CUE_RECIPES = {
     s.tone(lp, t, 143, 88, 1.0, 0.25, 'sawtooth', 0.12);
     s.noiseBurst(s.lowpass(d, 900), t + 0.05, 0.9, 'bandpass', 420, 0.7);
   },
-  fireball(s, d, t) {            // départ de flamme : souffle qui enfle, puis crépitement
-    s.noiseBurst(d, t, 0.6, 'lowpass', 700, 0.8);
-    s.tone(d, t, 130, 60, 0.4, 0.4, 'sine', 0.01);
-    for (let i = 0; i < 6; i++) s.noiseBurst(d, t + 0.35 + i * 0.09, 0.03, 'bandpass', 1800, 0.3);
+  fireball(s, d, t) {            // boule de feu : la flamme s'allume d'un coup, souffle, puis le feu crépite
+    const f = s.noiseBurst(d, t, 0.8, 'lowpass', 1500, 1);
+    f.frequency.exponentialRampToValueAtTime(350, t + 0.5);
+    s.tone(d, t, 150, 50, 0.4, 0.5, 'sine', 0.006);
+    crackle(s, d, t + 0.2, 1.45, 0.9);
   },
   wings(s, d, t) {               // trois battements d'ailes
     for (let i = 0; i < 3; i++) s.noiseBurst(d, t + i * 0.24, 0.17, 'lowpass', 380, 0.9);
   },
-  meteor(s, d, t) {              // impact sourd et éboulis
-    s.tone(d, t, 85, 30, 0.45, 0.6, 'sine', 0.003);
-    s.noiseBurst(s.lowpass(d, 900), t, 0.4, 'lowpass', 600, 0.7);
+  meteor(s, d, t) {              // explosion : claquement, déflagration qui s'assombrit, grave qui tombe ; puis le feu crépite
+    const p = jitter(0.15);                                 // 50 météorites : jamais deux fois exactement la même
+    s.noiseBurst(d, t, 0.06, 'bandpass', 1500 * p, 1.3);
+    const f = s.noiseBurst(d, t, 0.95, 'lowpass', 2200 * p, 1.1);
+    f.frequency.exponentialRampToValueAtTime(260, t + 0.6);
+    s.tone(d, t, 150 * p, 34, 0.8, 1, 'sine', 0.002);
+    s.tone(d, t, 260 * p, 70, 0.2, 0.3, 'triangle', 0.002);  // médium : l'impact s'entend aussi sur de petits haut-parleurs
+    crackle(s, d, t + 0.3, 1.2, 0.8);
   },
   // Boutefeu (content/heroes/boutefeu.py)
   fuse(s, d, t) {                // bois posé, puis mèche qui grésille
@@ -198,6 +217,7 @@ const CUE_GAIN = { coins: 4, regen: 3.5, gallop: 5, build: 4, chime: 3, levelup:
   blink: 2, whoosh: 3, horn: 2, shield: 2, raise: 2, card: 1.5, soul: 1.8 };
 const CUE_GAP = 0.12;      // s : un même son d'événement au plus toutes les 0,12 s (une salve de lancers = un son)
 const MAX_VOICES = 10;     // effets simultanés au maximum
+const CUE_VOICES = 6;      // places en plus pour les sons d'événement : la mêlée ne fait pas taire une pluie de météorites
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
 
@@ -303,9 +323,9 @@ class Sound {
   }
 
   // ------------------------------------------------------------ briques
-  /** Sortie d'un effet (volume, panoramique -1..1), ou null si trop de sons jouent déjà. */
-  out(vol, pan = 0) {
-    if (!this.ready || this.voices >= MAX_VOICES) return null;
+  /** Sortie d'un effet (volume, panoramique -1..1), ou null si trop de sons jouent déjà (`extra` = places en plus). */
+  out(vol, pan = 0, extra = 0) {
+    if (!this.ready || this.voices >= MAX_VOICES + extra) return null;
     const g = this.ctx.createGain();
     g.gain.value = vol;
     this.voices += 1;
@@ -653,7 +673,7 @@ class Sound {
     const t = this.ctx.currentTime;
     if (t < (this.nextCue[name] ?? 0)) return;
     this.nextCue[name] = t + CUE_GAP;
-    const dest = this.out(Math.min(2.5, 0.55 * loud * (CUE_GAIN[name] ?? 1)) * (0.35 + 0.65 * near), pan);
+    const dest = this.out(Math.min(2.5, 0.55 * loud * (CUE_GAIN[name] ?? 1)) * (0.35 + 0.65 * near), pan, CUE_VOICES);
     if (dest) recipe(this, dest, t);
   }
 

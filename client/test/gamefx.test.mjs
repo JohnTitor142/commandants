@@ -54,3 +54,24 @@ test('événements : héros (niveau, mort, retour), mines, régénération, gros
   assert.equal(deathEvent(14), 'bigDeath');
   assert.equal(deathEvent(5), null);
 });
+
+test('chaque son d\'événement finit avant d\'être débranché (VOICE_LIFE 1,8 s), et le feu crépite sans rythme régulier', () => {
+  const record = (recipe) => {
+    const bursts = [];
+    let end = 0;
+    const s = {
+      lowpass: (d) => d,
+      noiseBurst: (d, t, len) => { bursts.push(t); end = Math.max(end, t + len); return { frequency: { exponentialRampToValueAtTime() {} } }; },
+      tone: (d, t, f0, f1, len) => { end = Math.max(end, t + len); },
+    };
+    recipe(s, null, 0);
+    return { bursts, end };
+  };
+  for (const [name, recipe] of Object.entries(CUE_RECIPES)) assert.ok(record(recipe).end <= 1.8, name);
+  for (const name of ['meteor', 'fireball']) {
+    const pops = record(CUE_RECIPES[name]).bursts.filter((t) => t > 0.35);
+    assert.ok(pops.length >= 8, `${name} : ${pops.length} braises`);
+    const gaps = pops.slice(1).map((t, i) => t - pops[i]);
+    assert.ok(Math.max(...gaps) > 2 * Math.min(...gaps), name);
+  }
+});

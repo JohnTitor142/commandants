@@ -834,6 +834,7 @@ const net = connect({
       if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
       if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
+      if (msg.spell === 'drake_meteor') msg.delay += DRAKE_DELAY;          // son et monstres touchés : quand la météorite AFFICHÉE tombe
       if (BOUTEFEU_FX.has(msg.spell)) startBoutefeuFx(msg, performance.now() / 1000);
       const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
       const cue = gamefx.spellCue(msg);
