@@ -374,6 +374,9 @@ HOLD_SPEED = 30.0              # px/s : un soldat au corps à corps revient à s
 # Régiments solides (étape 1b)
 SEP_R = 14.0                   # px : deux soldats de régiments différents ne s'approchent pas plus près
 SEP_PUSH = 90.0                # px/s : force de l'écartement entre soldats de régiments différents
+RUFFLE_R = 75.0                # px : un héros volant (Drake) bouscule les soldats à moins de cette distance...
+RUFFLE_PUSH = 110.0            # ... px/s sous son ventre (nul au bord)...
+RUFFLE_MAX = 30.0              # ... jusqu'à cet écart avec leur place dans le rang (px)
 FOOT_MARGIN = 6.0              # px : marge autour de l'empreinte (rectangle) d'un régiment
 STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés, jusqu'à reculer un peu) pour contourner
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
@@ -892,7 +895,9 @@ class World:
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
-        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
+        dist, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
+        # Cases où la horde à pied ne va jamais : obstacles et poches fermées derrière eux (un héros volant s'y fatigue)
+        self.perch = self.blocked | (dist == np.iinfo(np.int32).max)
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
         # Chemins de la horde tracés à la main : tous les segments à la suite, une ligne par segment
@@ -925,6 +930,21 @@ class World:
         self.u_atk = np.ones(CAP)                      # x dps du type
         self.u_taken = np.ones(CAP)                    # x dégâts reçus : 100 / (100 + armure)
         self.u_speed = np.ones(CAP)                    # x vitesse du type
+        # Héros volant (Drake) : u_fly = passe au-dessus du terrain et des troupes ; u_air = en plein vol (hors
+        # d'atteinte, ne frappe pas) ; u_mute = ne frappe pas (sort en cours) ; u_reach = allonge si plus longue
+        self.u_fly = np.zeros(CAP, dtype=bool)
+        self.u_air = np.zeros(CAP, dtype=bool)
+        self.u_mute = np.zeros(CAP, dtype=bool)
+        self.u_reach = np.zeros(CAP)
+        # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
+        self.slow = np.ones(CAP)
+        self.slow_t = np.zeros(CAP)
+        self.burn_dps = np.zeros(CAP)
+        self.burn_t = np.zeros(CAP)
+        self.burn_by = np.zeros(CAP, dtype=np.int64)
+        self.kb_t = np.zeros(CAP)
+        self.kb_vx = np.zeros(CAP)
+        self.kb_vy = np.zeros(CAP)
         # Sorts des héros (étape H4) : dégâts à appliquer au prochain pas et commandant qui les a lancés (or, XP)
         self.spell_dmg = np.zeros(CAP)
         self.spell_by = np.full(CAP, -1, dtype=np.int64)
@@ -996,6 +1016,8 @@ class World:
         self.reg_reserve = np.zeros(n_reg, dtype=np.int8)     # rang du poste d'un régiment IA (POST_*)
         # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
         self.reg_hero = np.zeros(n_reg, dtype=bool)          # cette place est celle d'un héros
+        self.reg_fly = np.zeros(n_reg, dtype=bool)           # … d'un héros volant (marche en ligne droite)
+        self.reg_lock = np.zeros(n_reg, dtype=bool)          # héros pas contrôlable : ses ordres attendent
         self.hero_reg = HERO_REGS + np.arange(OWNERS)
         self.hero_respawn = np.zeros(OWNERS)                 # s avant la réapparition (héros mort)
         self.hero_flee = np.zeros(OWNERS, dtype=bool)        # héros IA rentré se soigner au QG
@@ -1215,7 +1237,7 @@ class World:
             return None
         h, r = self.heroes[owner], int(self.hero_reg[owner])
         u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
-        if u < 0 or not h.can_cast(slot):
+        if u < 0 or not h.can_cast(slot) or (h.mechanic is not None and h.mechanic.blocks_cast()):
             return None
         sp = h.spells[slot]
         hx, hy = float(self.x[u]), float(self.y[u])
@@ -1278,6 +1300,20 @@ class World:
         u = int(self._hero_units()[owner])
         return (float(self.x[u]), float(self.y[u])) if u >= 0 else None
 
+    def over_perch(self, x: float, y: float) -> bool:
+        """Vrai au-dessus d'un obstacle, ou d'un endroit que la horde à pied ne peut pas atteindre."""
+        return bool(self.perch[min(max(int(x // CELL), 0), self.cols - 1), min(max(int(y // CELL), 0), self.rows - 1)])
+
+    def nearest_ground(self, x: float, y: float) -> tuple[float, float]:
+        """Milieu de la case de terrain libre la plus proche, si possible à une case au moins des obstacles."""
+        free = ~_dilate(self.perch, 1)
+        i, j = np.nonzero(free if free.any() else ~self.perch)
+        if not len(i):
+            return x, y
+        cx, cy = (i + 0.5) * CELL, (j + 0.5) * CELL
+        k = int(np.argmin((cx - x) ** 2 + (cy - y) ** 2))
+        return float(cx[k]), float(cy[k])
+
     def nearest_monster(self, x: float, y: float, radius: float) -> tuple[float, float] | None:
         """Position du monstre le plus proche de (x, y) dans le rayon, None s'il n'y en a pas."""
         mons = np.flatnonzero(self.alive & (self.team == 1))
@@ -1293,6 +1329,108 @@ class World:
         hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         self.spell_dmg[hit] += amount
         self.spell_by[hit] = owner
+
+    def monsters_near(self, x: float, y: float, radius: float) -> np.ndarray:
+        """Unités des monstres du rayon."""
+        return self.monsters_along(x, y, x, y, radius)
+
+    def monsters_along(self, ax: float, ay: float, bx: float, by: float, radius: float) -> np.ndarray:
+        """Unités des monstres à moins de `radius` du segment A -> B (traînée de feu)."""
+        mons = np.flatnonzero(self.alive & (self.team == 1))
+        dx, dy = bx - ax, by - ay
+        px, py = self.x[mons] - ax, self.y[mons] - ay
+        t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-9), 0.0, 1.0)
+        return mons[np.hypot(px - t * dx, py - t * dy) <= radius]
+
+    def hit_units(self, owner: int, units: np.ndarray, amount: float) -> None:
+        """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`."""
+        self.spell_dmg[units] += amount
+        self.spell_by[units] = owner
+
+    def slow_units(self, units: np.ndarray, mult: float, secs: float) -> None:
+        """Ralentit ces unités (vitesse de marche ET d'attaque x `mult`) ; le plus fort et le plus long l'emportent."""
+        self.slow[units] = np.minimum(self.slow[units], mult)
+        self.slow_t[units] = np.maximum(self.slow_t[units], secs)
+
+    def ignite_units(self, owner: int, units: np.ndarray, dps: float, secs: float) -> None:
+        """Enflamme ces monstres : `dps` dégâts par seconde pendant `secs` (ne s'additionne pas)."""
+        self.burn_dps[units] = np.maximum(np.where(self.burn_t[units] > 0, self.burn_dps[units], 0.0), dps)
+        self.burn_t[units] = np.maximum(self.burn_t[units], secs)
+        self.burn_by[units] = owner
+
+    def knock_units(self, x: float, y: float, units: np.ndarray, dist: float) -> None:
+        """Projette ces unités de `dist` px loin de (x, y), en glissant (vitesse max du protocole) ; les boss, les
+        héros et les fuyards ne bougent pas. Le terrain et les lignes arrêtent les corps comme d'habitude."""
+        units = units[~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO)]
+        dx, dy = self.x[units] - x, self.y[units] - y
+        d = np.hypot(dx, dy) + 1e-6
+        self.kb_vx[units], self.kb_vy[units] = dx / d * MAX_UNIT_SPEED, dy / d * MAX_UNIT_SPEED
+        self.kb_t[units] = dist / MAX_UNIT_SPEED
+
+    def troops_near(self, x: float, y: float, radius: float) -> np.ndarray:
+        """Unités des soldats de tous les commandants qui tiennent la ligne dans le rayon (héros exclus)."""
+        sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
+        sold = sold[self.reg_state[self.reg[sold]] == REG_LINE]
+        return sold[np.hypot(self.x[sold] - x, self.y[sold] - y) <= radius]
+
+    def hold_hero(self, owner: int, lock: bool, mute: bool = False, air: bool = False) -> None:
+        """État du héros pendant un sort : `lock` = il ne marche plus (un ordre reçu attend la fin), `mute` = il ne
+        frappe plus, `air` = en l'air, hors d'atteinte. Tout à False = il redevient normal."""
+        self.reg_lock[self.hero_reg[owner]] = lock
+        if (u := self.hero_unit(owner)) >= 0:
+            self.u_mute[u], self.u_air[u] = mute or air, air
+
+    def stop_hero(self, owner: int, x: float, y: float) -> None:
+        """Oublie l'ordre en cours : son objectif devient (x, y)."""
+        r = int(self.hero_reg[owner])
+        self.reg_tx[r], self.reg_ty[r] = x, y
+        self.reg_moving[r] = False
+        self.reg_path[r] = []
+        self._set_home([r])
+
+    def carry_hero(self, owner: int, x: float, y: float, face: float) -> None:
+        """Pose le héros en (x, y) sans toucher à ses ordres (vol piloté par sa mécanique)."""
+        r, u = int(self.hero_reg[owner]), self.hero_unit(owner)
+        self.x[u], self.y[u] = x, y
+        self.vx[u] = self.vy[u] = 0.0
+        self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
+
+    def _update_status(self, dt: float) -> None:
+        """Altérations d'état : la brûlure blesse (or et XP à celui qui l'a posée), le ralenti s'efface."""
+        lit = np.flatnonzero((self.burn_t > 0) & self.alive)
+        if len(lit):
+            self.spell_dmg[lit] += self.burn_dps[lit] * np.minimum(dt, self.burn_t[lit])
+            self.spell_by[lit] = np.where(self.spell_by[lit] >= 0, self.spell_by[lit], self.burn_by[lit])
+            self.burn_t[lit] = np.maximum(0.0, self.burn_t[lit] - dt)
+        slowed = np.flatnonzero(self.slow_t > 0)
+        if len(slowed):
+            self.slow_t[slowed] -= dt
+            self.slow[slowed[self.slow_t[slowed] <= 0]] = 1.0
+
+    def _ruffle(self, sold: np.ndarray, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Un héros volant qui se déplace bouscule les soldats sous ses ailes : vitesse ajoutée à chacun (vers
+        l'extérieur), qui s'annule quand le soldat est déjà à RUFFLE_MAX px de sa place (`drift`) : les rangs se
+        défont un peu puis se reforment seuls, la ligne ne s'ouvre pas."""
+        px, py = np.zeros(len(sold)), np.zeros(len(sold))
+        for u in np.flatnonzero(self.u_fly & self.alive & ~self.u_air):
+            if not self.reg_moving[self.reg[u]] or self.reg_lock[self.reg[u]]:
+                continue
+            dx, dy = self.x[sold] - self.x[u], self.y[sold] - self.y[u]
+            d = np.hypot(dx, dy) + 1e-6
+            w = RUFFLE_PUSH * np.clip(1.0 - d / RUFFLE_R, 0.0, 1.0) * np.clip(1.0 - drift / RUFFLE_MAX, 0.0, 1.0)
+            px += dx / d * w
+            py += dy / d * w
+        px[self.u_fly[sold]] = py[self.u_fly[sold]] = 0.0
+        return px, py
+
+    def _lure(self, sold: np.ndarray) -> np.ndarray:
+        """Soldats que la horde peut poursuivre au sol : pas un héros en l'air, ni posé au-dessus d'un rocher."""
+        f = self.u_fly[sold]
+        if not f.any():
+            return sold
+        cx = np.clip((self.x[sold] // CELL).astype(np.int64), 0, self.cols - 1)
+        cy = np.clip((self.y[sold] // CELL).astype(np.int64), 0, self.rows - 1)
+        return sold[~(f & (self.u_air[sold] | self.blocked[cx, cy]))]
 
     def _gold_mult(self) -> np.ndarray:
         """Multiplicateur d'or par commandant : AI_GOLD_MULT pour une IA, 1 pour un joueur."""
@@ -1442,9 +1580,12 @@ class World:
         h, r = self.heroes[owner], int(self.hero_reg[owner])
         speed = h.stat(Stat.MOVE_SPEED) * self.s.troop_speed
         self.reg_speed[r] = speed / MARCH_SPEED                         # le « bloc » va au pas du héros
+        self.reg_fly[r] = h.defn.flies
         u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
         if u < 0:
             return
+        self.u_fly[u] = h.defn.flies
+        self.u_reach[u] = h.stat(Stat.RANGE) if h.stat(Stat.RANGE) > self.ks[HERO, REACH] else 0.0
         self.u_atk[u] = h.stat(Stat.ATTACK) / self.ks[HERO, DPS]
         self.u_taken[u] = 100.0 / (100.0 + max(0.0, h.stat(Stat.ARMOR)))
         self.u_speed[u] = speed / self.ks[HERO, SPEED]
@@ -1728,6 +1869,9 @@ class World:
         self.vx[i] = self.vy[i] = 0.0
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
+        self.u_fly[i] = self.u_air[i] = self.u_mute[i] = False
+        self.u_reach[i] = self.slow_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
+        self.slow[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
@@ -1969,6 +2113,7 @@ class World:
         self._update_spells(dt)
         self._update_abilities(dt)
         self._update_regen(dt)
+        self._update_status(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
         mons = np.flatnonzero(a & (self.team == 1))
@@ -1977,17 +2122,21 @@ class World:
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
+        prey = sold[~self.u_air[sold]]                    # un héros en plein vol est hors d'atteinte
         m_reach = self.ks[kind[mons], REACH]
-        m_target = _nearest_in_reach(x, y, mons, m_reach, sold, CELL, self.w, self.h)
+        m_target = _nearest_in_reach(x, y, mons, m_reach, prey, CELL, self.w, self.h)
         far = np.flatnonzero(m_reach >= 60)               # cracheurs : leur portée dépasse les cases voisines de CELL
         if len(far):
-            m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], sold, 128, self.w, self.h,
+            m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
         s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
+        far = melee[self.u_reach[melee] > 0]              # héros à longue allonge (Drake)
+        if len(far):
+            s_target[far] = _nearest_in_reach(x, y, far, self.u_reach[far], mons, 128, self.w, self.h)
         rr = self.ks[kind[ranged], REACH]
         hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
         if hi is not None:
@@ -1999,7 +2148,7 @@ class World:
                                               int(rings))
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
-        s_target[routing] = -1                            # une troupe en déroute ne se bat plus
+        s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
         if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
             sh = ranged[s_target[ranged] >= 0]
             if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
@@ -2022,7 +2171,7 @@ class World:
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
         hit = mons[m_target >= 0]
-        m_dmg = self.ks[kind[hit], DPS] * dt
+        m_dmg = self.ks[kind[hit], DPS] * self.slow[hit] * dt
         if len(hit) and (self.reg_form == TESTUDO).any():
             m_dmg = m_dmg * self._guard_mult(hit, m_target[m_target >= 0])
         if hi is not None:                                # cracheurs tirant d'en bas sur un plateau
@@ -2106,14 +2255,14 @@ class World:
             self.spell_by[spelled] = -1
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
         if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
-            self._update_flow(sold)
+            self._update_flow(self._lure(sold))
         mx, my = x[mons], y[mons]
         fly = self.ks[kind[mons], FLY] > 0
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
-            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, sold)
+            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold))
         elif self.has_high:
-            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), sold)
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
@@ -2124,7 +2273,7 @@ class World:
         dx = np.where(fly, gx_ - mx, fx)
         dy = np.where(fly, gy_ - my, fy)
         norm = np.hypot(dx, dy) + 1e-9
-        spd = self.ks[kind[mons], SPEED]
+        spd = self.ks[kind[mons], SPEED] * self.slow[mons]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
         mt_full = np.full(CAP, -1, dtype=np.int64)
         mt_full[mons0] = m_target
@@ -2195,7 +2344,13 @@ class World:
             vx = np.where(hold, vx * slow, vx)
             vy = np.where(hold, vy * slow, vy)
             # Les soldats de régiments différents ne se superposent pas (ceux d'un même régiment tiennent leur place)
-            spx, spy = _apart(x, y, self.reg, sold, SEP_R, CELL // 2, self.w, self.h)
+            solid = ~self.u_fly[sold]                      # un héros volant passe au-dessus : ni poussé, ni pousseur
+            spx, spy = np.zeros(len(sold)), np.zeros(len(sold))
+            spx[solid], spy[solid] = _apart(x, y, self.reg, sold[solid], SEP_R, CELL // 2, self.w, self.h)
+            if not solid.all():
+                rx, ry = self._ruffle(sold, d)             # … mais il bouscule les rangs qu'il survole
+                spx += rx / SEP_PUSH
+                spy += ry / SEP_PUSH
             vx = np.where(rout, vx, vx + spx * SEP_PUSH)
             vy = np.where(rout, vy, vy + spy * SEP_PUSH)
             self.vx[sold], self.vy[sold] = vx, vy
@@ -2244,18 +2399,23 @@ class World:
             px, py = -mgx * CROWD_PUSH_MONSTER, -mgy * CROWD_PUSH_MONSTER
             k = np.minimum(1.0, CROWD_PUSH_MAX / (np.hypot(px, py) + 1e-9))
             sx, sy = -(gx[mon] - mgx) * CROWD_PUSH_MONSTER, -(gy[mon] - mgy) * CROWD_PUSH_MONSTER   # part des soldats
-            ks = np.minimum(1.0, SOLDIER_REPEL * self.ks[kind[act[mon]], SPEED] / (np.hypot(sx, sy) + 1e-9))
+            ks = np.minimum(1.0, SOLDIER_REPEL * self.ks[kind[act[mon]], SPEED] * self.slow[act[mon]]
+                            / (np.hypot(sx, sy) + 1e-9))
             push_x[mon] = px * k + sx * ks
             push_y[mon] = py * k + sy * ks
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
-        fly_act = self.ks[kind[act], FLY] > 0           # les volants passent au-dessus de la foule (sinon une
+        fly_act = (self.ks[kind[act], FLY] > 0) | self.u_fly[act]  # les volants survolent la foule (sinon une
         push_x[fly_act] = 0.0                              # chauve-souris reste en vol stationnaire devant la ligne,
         push_y[fly_act] = 0.0                              # hors de portée de tous : la vague ne finit jamais)
 
         vx = self.vx[act] + push_x
         vy = self.vy[act] + push_y
+        thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
+        if thrown.any():
+            vx[thrown], vy[thrown] = self.kb_vx[act[thrown]], self.kb_vy[act[thrown]]
+            self.kb_t[act[thrown]] -= dt
         # Vitesse totale plafonnée : un snapshot (0,1 s) transmet au plus ±15,9 px par unité (127 / 8 px)
         vn = np.hypot(vx, vy)
         lim = np.minimum(1.0, MAX_UNIT_SPEED / (vn + 1e-9))
@@ -2263,7 +2423,7 @@ class World:
         ny = y[act] + vy * lim * dt
         nx = np.clip(nx, 2, self.w - 2)
         ny = np.clip(ny, 2, self.h - 2)
-        flying = self.ks[kind[act], FLY] > 0
+        flying = fly_act
         # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
         self._update_walls()
         occ = self._occupancy() | self.wall_occ             # palissades terminées (étape C3) : même mur
@@ -2357,12 +2517,12 @@ class World:
         k = self.kind[hit]
         wide = np.flatnonzero(SPLASH_R[k] > 0)
         if len(wide):
-            sold = np.flatnonzero(self.alive & (self.team == 0))
+            sold = np.flatnonzero(self.alive & (self.team == 0) & ~self.u_air)
             sx, sy = self.x[sold], self.y[sold]
             for i in wide:                                    # quelques trolls et boss au plus : boucle acceptable
                 t = target[i]
                 near = (np.hypot(sx - self.x[t], sy - self.y[t]) < SPLASH_R[k[i]]) & (sold != t)
-                dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * dt
+                dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * self.slow[hit[i]] * dt
         scary = MORALE_HIT[k] > 0
         if scary.any():
             r = self.reg[target[scary]]
@@ -2768,7 +2928,7 @@ class World:
         addition d'indices par case du disque, sans np.clip (coûteux appelé des dizaines de fois par pas)."""
         occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         sold = np.flatnonzero(self.alive & (self.team == 0))
-        hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+        hold = sold[(self.reg_state[self.reg[sold]] != REG_ROUT) & ~self.u_fly[sold]]   # on passe sous un héros volant
         if len(hold):
             base = _occ_index(self.x[hold], self.y[hold], self.orows)
             for off in self.disc_flat:
@@ -2924,7 +3084,7 @@ class World:
         for p in self.map.plateaus:
             near |= np.hypot(np.maximum(np.maximum(p.x - self.reg_cx, self.reg_cx - p.x - p.w), 0),
                              np.maximum(np.maximum(p.y - self.reg_cy, self.reg_cy - p.y - p.h), 0)) < 700
-        k = np.flatnonzero(~rout & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
+        k = np.flatnonzero(~rout & ~self.u_fly[sold] & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
         self.reg_lag[:] = False
         if not len(k):
             self.reg_guide.clear()
@@ -3498,7 +3658,8 @@ class World:
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
         att = m_bld >= 0
-        hit = self.ks[self.kind[mons[att]], DPS] * dt * self.res_bld[self.b_owner[m_bld[att]]]   # maçonnerie (C4)
+        hit = (self.ks[self.kind[mons[att]], DPS] * self.slow[mons[att]] * dt
+               * self.res_bld[self.b_owner[m_bld[att]]])          # maçonnerie (C4)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
@@ -3559,7 +3720,8 @@ class World:
     def _hit_mines(self, m_mine: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les mines ; une mine à 0 PV est détruite (le gisement redevient libre)."""
         att = m_mine >= 0
-        dmg = np.bincount(m_mine[att], weights=self.ks[self.kind[mons[att]], DPS] * dt, minlength=len(self.dep))
+        dmg = np.bincount(m_mine[att], weights=self.ks[self.kind[mons[att]], DPS] * self.slow[mons[att]] * dt,
+                          minlength=len(self.dep))
         self.mine_hp -= dmg
         gone = (self.mine_owner >= 0) & (self.mine_hp <= 0)
         self.mine_owner[gone] = -1
@@ -3905,6 +4067,8 @@ class World:
         self.reg_wait[r] = 0.0
         self.reg_ghost[r] = False
         self.reg_side[r] = 0.0
+        if self.reg_fly[r]:                                  # héros volant : tout droit
+            return
         sx, sy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
         for grid in (self.march_cost, self.plain_cost):
@@ -4021,7 +4185,8 @@ class World:
         if not moved:
             return                                           # on attend que la voie se libère
         ci = (min(max(int(nx // CELL), 0), self.cols - 1), min(max(int(ny // CELL), 0), self.rows - 1))
-        if self.cliff[ci] and not self.cliff[min(int(cx // CELL), self.cols - 1), min(int(cy // CELL), self.rows - 1)]:
+        was = (min(int(cx // CELL), self.cols - 1), min(int(cy // CELL), self.rows - 1))
+        if self.cliff[ci] and not self.cliff[was] and not self.reg_fly[r]:
             # Face à une falaise (coin de rampe, bloc dévié) : on GLISSE le long, et on recalcule le chemin une fois par
             # seconde sans oublier depuis quand on attend
             if self.tick % TICK_RATE == r % TICK_RATE:
@@ -4103,7 +4268,7 @@ class World:
         # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
         # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
         # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
-        mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving)
+        mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving & ~self.reg_lock)
         if len(mv):
             solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0) & ~self.reg_hero)
             boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),

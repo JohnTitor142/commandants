@@ -637,6 +637,23 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   main.py : `notice`, `prompt` ; réponse client `{"t":"prompt_answer","id","ok"}`). `on_cast` reçoit maintenant (x, y). Client :
   `heroes/gambler.js` (panneau « Marchés » dépliable, courbes), notices dans le fil, boîte de demande. Vérifié : marché, achat,
   dé, tarot dans le navigateur ; PAS vérifié : boîte de duel entre deux humains, visuel de l'ultime. Valeurs à régler en jouant.
+- HÉROS DRAKE (22/12/2026, `heroes/drake.py`, tests `tests/test_drake.py`) : dragon qui VOLE (`HeroDef.flies` -> `reg_fly`, `u_fly`) :
+  trajet droit au-dessus des obstacles, ne bouche pas la ligne ; les soldats alliés sous lui s'écartent (`_ruffle`, `RUFFLE_*`). Sorts :
+  `drake_fire` (couloir : dégâts puis sol en feu 5 s), `drake_roar` (attaque et vitesse x 0,5 pendant 5 s ; talent `cri_embrase` = brûlure),
+  `drake_soar` (en l'air = intouchable, 420 px/s, fracas + recul, sauf boss), `drake_ultimate` (niv. 6 : 3 s immobile et muet, puis 50
+  météorites en 15 s ; mort pendant le souffle = annulé ; talent `lave`). Les messages `fx` de la mécanique sont `drake_trail / cry / flight /
+  land / breath / meteor` (identifiants distincts de ceux des sorts, que `cast` diffuse aussi). États NEUFS par unité dans sim.py,
+  réutilisables : `slow` / `slow_t`, `burn_*`, `kb_*` (recul), `u_air`, `u_mute` ; services `slow_units`, `ignite_units`, `knock_units`,
+  `hold_hero`, `carry_hero`… Client : planche À PART (pas dans l'atlas, déjà à 3 776 px) `Drake.png` / `DrakeAlt.png` dessinée par
+  `tools/build_drake.py` ; `heroes/drakefx.js` (pur, testé : poses, trajet de l'envol, flammes, météorites, marques), dessin dans main.js
+  (`placeDrake`, `drawDrake`). Vérifié dans Chromium (partie locale, monstres posés à la main) : salon, 4 sorts, mort, survol des troupes et
+  d'une forêt, sélection. PAS vu : vraie partie jouée ; PAS écouté : sons `roar`, `fireball`, `wings`, `meteor` ; valeurs = premiers
+  jets. L'IA ne le joue pas.
+  ENDURANCE DE VOL : `WING_TIME` 8 s au-dessus des cases `World.perch` (obstacles + endroits que la horde à pied n'atteint pas, comme
+  derrière les longs murs du Grand carrefour), remonte de `WING_REST` 1 s/s ailleurs, pleine à la mort ; vide = il plane jusqu'au terrain libre
+  le plus proche (`_tire`, `nearest_ground`, après son souffle s'il crache), ordre en cours oublié, `notice` au joueur. L'Envol n'en consomme
+  pas en l'air. `me.hero.mech` : `wing`, `wing_max`, `wing_rate` ; barre cyan sous la barre de vie de MON Drake (`wings` dans drakefx.js),
+  cachée quand elle est pleine, orange clignotante sous 30 %.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

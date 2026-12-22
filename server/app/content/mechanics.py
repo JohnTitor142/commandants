@@ -9,6 +9,7 @@ Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors d
 - `on_tick(world, owner, dt, alive)`  : chaque pas de simulation (`alive` : le héros est en vie et en ligne) ;
 - `on_death(world, owner)`            : le héros vient de mourir ;
 - `state_for_client()`                : dictionnaire JSON placé dans `me.hero.mech` (message privé, toutes les 0,5 s) ;
+- `blocks_cast()`                     : vrai tant que le héros ne peut lancer aucun sort (refusé AVANT de payer) ;
 - `aim(sp)`                           : portée si un sort sans cible doit pour l'instant être visé (sinon None).
 
 Principe général : le client JOUE, le serveur PLAFONNE. Un mini-jeu d'adresse est jugé par le client (horloge
@@ -49,6 +50,9 @@ class HeroMechanic:
 
     def state_for_client(self) -> dict | None:
         return None
+
+    def blocks_cast(self) -> bool:
+        return False
 
     def aim(self, sp: SpellDef) -> float | None:
         """Portée (px) si ce sort SANS cible doit pour l'instant être visé (ex. : la carte de tarot en main se pose

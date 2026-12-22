@@ -65,7 +65,9 @@ export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-
 
 // Sorts dont la MÉCANIQUE envoie ses propres effets (dé, tarot, ultime du Gambler : message `fx` gambler_roll / draw /
 // card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
-export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate']);
+export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate',
+  'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',       // Drake : dessiné par heroes/drakefx.js
+  'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor']);
 const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Soleil: 'cdx/burn' };
 // Cartes qui agissent sur le héros (pas de zone) : un petit éclat sur lui (or, mana)
 const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'cdx/aegis' };

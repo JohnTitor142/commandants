@@ -243,7 +243,9 @@ const PAINTS = {
   khaki: { from: [0.0, 1.0], to: 0.17, sat: 0.45, light: -0.03, lift: -0.04, keepSkin: true,
     team: { sat: 0.4, light: -0.14 } },                                           // kaki / olive : armée moderne, couleur sourde
 };
-const HERO_SPRITES = { taiko: 100, gambler: 101 };
+/** Drake : planche à part (heroes/drakefx.js, cases de 80 px), chargée par loadDrake ; pas d'image dans l'atlas. */
+export const DRAKE = 102;
+const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE };
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
@@ -375,6 +377,18 @@ function pad16(src, k) {
     }
   }
   return out;
+}
+
+/** Planche du Drake à la couleur de chaque commandant (4 canvas) : seule la voilure change. */
+export async function loadDrake() {
+  const [a, b] = (await Promise.all(['Drake', 'DrakeAlt'].map(loadImage))).map(pixels);
+  return OWNER_COLORS.map((color) => {
+    const c = document.createElement('canvas');
+    c.width = a.width;
+    c.height = a.height;
+    c.getContext('2d').putImageData(recolor(a, b, color), 0, 0);
+    return c;
+  });
 }
 
 /**

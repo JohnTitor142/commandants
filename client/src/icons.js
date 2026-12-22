@@ -142,6 +142,22 @@ export const ICONS = {
     '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '.kwrrwwrrwk.', '.kwrrwwrrwk.', '.kwwwrrwwwk.',
     '..kwwwwwwk..', '..kwkwwkwk..', '...kkkkkk...', '............', '............', '............',
   ],
+  drake_fire: [
+    '............', '.......rr...', '..r...rooo..', '...r.rooyoo.', '.r..roowwyor', '..rrooywwyor',
+    'rr..rooyyoor', '...r.roooor.', '..r...rrrr..', '.r..........', '............', '............',
+  ],
+  drake_roar: [
+    'w..........w', 'wk........kw', 'wkk.kkkk.kkw', '.kkkkkkkkkk.', '.kkrkkkkrkk.', '..kkkkkkkk..',
+    '..kwowwowk..', '...ooyyoo...', '..kwowwowk..', '..kkkkkkkk..', '...kkkkkk...', '............',
+  ],
+  drake_soar: [
+    '............', 'bb........bb', 'bbb..kk..bbb', 'bbbb.kk.bbbb', '.bbbbkkbbbb.', '.bbbbkkbbbb.',
+    '..bb.kk.bb..', '.....kk.....', '.....kk.....', '..y..oo..y..', '...y....y...', '............',
+  ],
+  drake_ultimate: [
+    '.........oo.', '..o.....oy..', '.oy....roo..', 'roo...rrr...', 'rr..........', '......oo....',
+    '.....oyo....', '....roo..o..', '....rr..oy..', '.......roo..', 'rrooyyoorrrr', '.rrrroorrrr.',
+  ],
 };
 
 /** Couleur de fond (dégradé) de chaque icône : l'effet d'un coup d'œil (rouge = attaque, bleu = défense, jaune = vitesse,
@@ -154,6 +170,7 @@ export const TINTS = {
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',
+  drake_fire: '#7c2d12', drake_roar: '#334155', drake_soar: '#155e75', drake_ultimate: '#7f1d1d',
 };
 export const DEFAULT_TINT = '#3a3428';
 

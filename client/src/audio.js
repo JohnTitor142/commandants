@@ -149,6 +149,25 @@ export const CUE_RECIPES = {
     s.tone(d, t, 110, 88, 0.9, 0.15, 'sine', 0.2);
     s.tone(d, t, 330, 300, 0.9, 0.04, 'triangle', 0.2);
   },
+  // Drake (content/heroes/drake.py)
+  roar(s, d, t) {                // rugissement : deux voix graves qui raclent puis retombent, souffle
+    const lp = s.lowpass(d, 750);
+    s.tone(lp, t, 95, 62, 1.1, 0.4, 'sawtooth', 0.09);
+    s.tone(lp, t, 143, 88, 1.0, 0.25, 'sawtooth', 0.12);
+    s.noiseBurst(s.lowpass(d, 900), t + 0.05, 0.9, 'bandpass', 420, 0.7);
+  },
+  fireball(s, d, t) {            // départ de flamme : souffle qui enfle, puis crépitement
+    s.noiseBurst(d, t, 0.6, 'lowpass', 700, 0.8);
+    s.tone(d, t, 130, 60, 0.4, 0.4, 'sine', 0.01);
+    for (let i = 0; i < 6; i++) s.noiseBurst(d, t + 0.35 + i * 0.09, 0.03, 'bandpass', 1800, 0.3);
+  },
+  wings(s, d, t) {               // trois battements d'ailes
+    for (let i = 0; i < 3; i++) s.noiseBurst(d, t + i * 0.24, 0.17, 'lowpass', 380, 0.9);
+  },
+  meteor(s, d, t) {              // impact sourd et éboulis
+    s.tone(d, t, 85, 30, 0.45, 0.6, 'sine', 0.003);
+    s.noiseBurst(s.lowpass(d, 900), t, 0.4, 'lowpass', 600, 0.7);
+  },
 };
 // Gain de chaque son d'événement, mesuré (OfflineAudioContext, 17/12) pour que tous sortent à un niveau comparable :
 // ~0,04-0,07 RMS pour les sons courants, ~0,1 pour les gros événements (boss, défaite) ; les sons d'attaque font ~0,085.
