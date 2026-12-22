@@ -6,6 +6,8 @@
 // chantier arrêté], …]. hello : buildings (catalogue), build_r, build_near, build_gap, musters, deposits, mine_r,
 // base [x, y, r], obstacles [[x, y, l, h], …], paths [{points, width}, …].
 
+import { edgeAt } from './plateau.js';
+
 export const BARRACKS = 0;
 export const TOWER = 1;
 export const PALISADE = 2;
@@ -53,6 +55,9 @@ export function placeProblem(info, list, owner, type, x, y, kind = -1) {
   if (hq < br + r + info.build_gap) return 'trop près du château';
   const near = list.some((b) => b.owner === owner && b.done && Math.hypot(b.x - x, b.y - y) <= info.build_near);
   if (hq > info.build_r && !near) return 'trop loin du QG et de vos bâtiments';
+  const edge = edgeAt(info.plateaus, x, y, r);
+  if (edge === 'cliff') return 'sur une falaise';
+  if (edge === 'ramp' && !def.wall) return 'sur une rampe';
   for (const [ox, oy, ow, oh] of info.obstacles || []) {
     if (x + r > ox && x - r < ox + ow && y + r > oy && y - r < oy + oh) return 'sur un obstacle';
   }

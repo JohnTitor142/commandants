@@ -2,6 +2,7 @@
 // public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
 // Tout est statique (créé une fois par carte), sauf les mines, qui apparaissent quand on les construit.
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { CLIFF, tiles } from './plateau.js';
 import { discCells, forestCells, pathCells } from './terrain.js';
 import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
@@ -56,6 +57,9 @@ export async function loadDecor() {
     dirt: [[7, 1], [8, 1], [9, 1]].map(([c, r]) => sub(tex.PunyWorld, c * T, r * T)),
     // forêt : bloc 3 x 3 de pins (coins, bords, centre) ; forest[ligne][colonne]
     forest: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, c * T, (7 + r) * T))),
+    // plateaux : falaise (bloc 3 x 3, colonnes 11-13, bords transparents) et escaliers (par côté)
+    cliff: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, (11 + c) * T, (4 + r) * T))),
+    stairs: { n: sub(tex.PunyWorld, 17 * T, 4 * T), o: sub(tex.PunyWorld, 16 * T, 5 * T), e: sub(tex.PunyWorld, 18 * T, 5 * T), s: sub(tex.PunyWorld, 17 * T, 6 * T) },
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
     tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
@@ -108,6 +112,24 @@ export function buildDecor(D, h, groundLayer, layer) {
     d.position.set(cx * CELL, cy * CELL);
     d.scale.set(2);
     dirtLayer.addChild(d);
+  }
+
+  // Plateaux : ombre portée, herbe plus claire en haut, falaises et escaliers du pack (tuiles de 16 px agrandies 4 fois)
+  for (const p of h.plateaus || []) {
+    const [x, y, w, ph] = p.rect;
+    const shade = new Graphics();
+    shade.rect(x + 14, y + 26, w, ph).fill({ color: 0x0b1206, alpha: 0.35 });
+    const top = new TilingSprite({ texture: D.grass, width: w / 2 - CLIFF, height: ph / 2 - CLIFF });
+    top.scale.set(2);
+    top.position.set(x + CLIFF, y + CLIFF);   // (sans teinte : même vert que l'herbe des tuiles de falaise)
+    groundLayer.addChild(shade, top);
+    for (const t of tiles(p)) {
+      if (t.part === 'top') continue;
+      const s = new Sprite(t.part === 'ramp' ? D.stairs[t.side] : D.cliff[t.row][t.col]);
+      s.position.set(t.x, t.y);
+      s.scale.set(CLIFF / T);
+      groundLayer.addChild(s);
+    }
   }
 
   let seed = 7;

@@ -1,4 +1,5 @@
 import { pingPhase } from './alerts.js';
+import { CLIFF, rampRect } from './plateau.js';
 // Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
 // 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
@@ -46,6 +47,18 @@ export class Minimap {
       g.stroke();
     }
     for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
+    for (const p of info.plateaus || []) {               // plateaux : clair, falaises sombres, rampes ouvertes
+      const [x, y, pw, ph] = p.rect;
+      g.fillStyle = '#17190f';
+      g.fillRect(x * k, y * k, pw * k, ph * k);
+      g.fillStyle = '#56693b';
+      const e = Math.max(1, CLIFF * k);
+      g.fillRect(x * k + e, y * k + e, pw * k - 2 * e, ph * k - 2 * e);
+      for (const r of p.ramps) {
+        const [rx, ry, rw, rh] = rampRect(p, r);
+        g.fillRect(rx * k, ry * k, Math.max(1.5, rw * k), Math.max(1.5, rh * k));
+      }
+    }
     const [bx, by, br] = info.base;
     g.fillStyle = '#6b6257';
     g.beginPath();

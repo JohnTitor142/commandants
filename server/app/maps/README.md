@@ -38,6 +38,10 @@ tient chaque commandant (ligne de départ, casernes, héros).
 ```
 - **base** : centre du QG (à 400 px au moins des bords).
 - **obstacles** : rectangles infranchissables (forêts, rochers) ; ils canalisent la horde. Pas à moins de 400 px du QG.
+- **plateaus** (facultatif, 24 au plus) : terrain en hauteur, `{"rect": [x, y, largeur, hauteur], "ramps": [{"side":
+  "n"|"e"|"s"|"o", "at": décalage, "width": largeur}]}`, tout en multiples de 64 px, 320 px de côté au moins. Une falaise
+  de 64 px fait le tour (infranchissable, même pour frapper) ; une rampe (192 px au moins, `at` compté depuis le coin
+  haut ou gauche, hors des coins) la perce. En haut : portée des tireurs et des tours x 1,25, tirs venus d'en bas x 0,7.
 - **deposits** : gisements d'or (une mine y rapporte `or_par_seconde`). Habitude : 1,5 près du QG, 3 au milieu,
   5 loin et exposé.
 - **spawns** : d'où sortent les « bouffées » de la horde (une au hasard à chaque fois) ; les monstres apparaissent
@@ -46,7 +50,7 @@ tient chaque commandant (ligne de départ, casernes, héros).
 - **paths** (facultatif) : chemins de la horde tracés à la main, de l'arrivée vers le QG (2 à 64 points, largeur du
   couloir 40 à 1 600 px, 240 par défaut ; 32 chemins au plus). Un monstre prend un des chemins dont le 1er point est
   à moins de 800 px de son arrivée, s'y tient à un écart latéral propre, ne le quitte que pour un soldat ou une mine
-  à moins de 240 px, puis, au bout, va au QG par le plus court. Une carte AVEC chemins ne recalcule plus jamais sa
+  à moins de 360 px (ou pour poursuivre un tireur qui l'a touché), puis, au bout, va au QG par le plus court. Une carte AVEC chemins ne recalcule plus jamais sa
   carte de flux en partie (coût indépendant de la taille) ; sans chemins, la horde vise les soldats où qu'ils soient.
 - **sectors** : où se tient chaque commandant. L'arc autour du QG est coupé en 4 parts égales, une par commandant
   (Bleu, Rouge, Vert, Jaune dans le sens des aiguilles d'une montre) ; ligne de départ, casernes, place d'armes, héros

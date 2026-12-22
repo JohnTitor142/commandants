@@ -279,6 +279,20 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   factions à inventer d'abord). Prévu : parties jusqu'à la vague 100, mini-boss toutes les 3 vagues, boss toutes les 9, boss
   final, attaques de boss avec indicateurs de zone (PLAN § 7).
 
+- PLATEAUX ET POURSUITE (22/12/2026) : `plateaus` dans le JSON d'une carte (`maps.Plateau` : rectangle + rampes, multiples de `CLIFF`
+  64 px) ; falaises = murs de `World.blocked` (`MapDef.walls`), grilles `cliff` / `ramp` / `high`. En haut (`_on_high`, une rampe ne
+  compte pas) : portée des tireurs et tours x `HIGH_REACH` 1,25, tirs d'en bas x `HIGH_COVER` 0,7. POURSUITE : un monstre touché est
+  « en colère » 40 s (`_anger`, `m_angry`, `m_high` = le tireur est en hauteur) et descend une carte des distances à pied
+  (`_chase_steer`, `_chase_map`, toutes les 10 pas, jusqu'à `CHASE_R` 2 400 px) : vers les tireurs EN HAUTEUR d'abord, même si une
+  autre ligne est plus proche ; palissades = `CHASE_WALL` (elles ne protègent pas). `AGGRO_R` 240 -> 360. Soldats : `_around_cliffs`
+  (places rabattues au bord, traînards guidés par la rampe, bloc ralenti `STRAGGLE_SLOW`), `_march` glisse le long des falaises,
+  ordre sur une falaise = au bord, en haut (`_off_cliff`, jumeau `plateau.js offCliff`). Client : `src/plateau.js` (pur, testé), falaises
+  et escaliers de PunyWorld x 4 (`decor.js`), mini-carte, ⛰ sur la carte d'un régiment en hauteur, outil Plateau (P) de l'éditeur (une
+  rampe par côté). 4 plateaux sur `grand-carrefour`. Correctifs au passage : portée du Cracheur (160) enfin respectée, plantage quand un
+  boss meurt avant sa 1re attaque. Tests `tests/test_plateaus.py`, `client/test/plateau.test.mjs`. Mesures : 8,4 ms/pas (p95 10,2) à 4 000
+  monstres ; 60 orcs au vrai réglage contre 30 archers sur un plateau : il en reste 6 / 0 / 0 / 15 selon le plateau. Vu dans le navigateur :
+  montée, horde qui prend la rampe et déloge les archers en vague 1. PAS fait : l'IA n'utilise pas les plateaux ; équilibre à jouer.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

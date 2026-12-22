@@ -58,7 +58,7 @@ from .content.formations import LABELS as FORM_LABELS
 from .content.formations import NAMES as FORM_NAMES
 from .content.formations import extent as form_extent
 from .content.heroes import DEFAULT_HERO, HEROES
-from .content.maps import CLASSIC, MapDef, catalog, path_warnings, reachable
+from .content.maps import CLASSIC, CLIFF, MapDef, catalog, path_warnings, plateau_warnings, reachable
 from .content.maps import load as load_map
 from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
 from .content.research import info as research_info
@@ -344,8 +344,20 @@ PATH_LOOK = 120.0              # px : un monstre vise le point du chemin situé 
 PATH_TURN = 40.0               # px : il passe au segment suivant à cette distance du bout du segment
 PATH_END = 40.0                # px : au bout du dernier segment il quitte le chemin (carte fixe vers le QG)
 PATH_LANE = 0.45               # écart latéral de chacun : ± cette part de la largeur du couloir (tirage uniforme)
-AGGRO_R = 240.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
-AGGRO_CELL = 256               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
+AGGRO_R = 360.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
+AGGRO_CELL = 384               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
+# Poursuite (22/12/2026) : un monstre touché par un tireur (ou qui voit un soldat hors d'atteinte) va le chercher en
+# FAISANT LE TOUR : il descend une carte des distances À PIED vers les soldats en ligne (rampes, contournements)
+CHASE_R = 2400.0               # px À PIED : au-delà il renonce et reprend sa route
+CHASE_TIME = 40.0              # s de poursuite après le dernier tir reçu : LONG exprès. Pendant le détour il sort de
+#                                la portée des tireurs ; s'il oubliait en route, il reviendrait se faire tirer dessus
+CHASE_CELLS = 40_000           # au-delà (fenêtre de 200 x 200 cases), la carte de poursuite passe en cases de 64 px
+CHASE_WALL = 4                 # coût d'une case de palissade pour elle : on vient l'abattre, elle ne protège pas
+CHASE_EVERY = 10               # la carte de poursuite est refaite toutes les 0,5 s, seulement si quelqu'un poursuit
+# Hauteur (plateaux des cartes, content/maps.py)
+HIGH_REACH = 1.25              # portée des tireurs (et des tours) postés sur un plateau
+HIGH_COVER = 0.7               # dégâts d'un tir venu d'en bas contre une cible sur un plateau (dans les deux camps)
+STRAGGLE_SLOW = 0.35           # le bloc ralentit à cette part de son pas tant que ses soldats montent la rampe
 OCELL = 4                      # grille d'occupation des soldats (mur que les monstres au sol ne traversent pas)
 OCOLS, OROWS = W // OCELL, H // OCELL
 BLOCK_R = 16.0                 # px : un monstre au sol s'arrête à ~16 px d'un soldat (portée mini des monstres : 18)
@@ -581,12 +593,31 @@ def _obb_overlap(a: tuple, b: tuple) -> bool:
 
 def _line_clear(grid: np.ndarray, x0: float, y0: float, x1: float, y1: float) -> bool:
     """Le segment (x0, y0) -> (x1, y1) ne traverse aucune case de coût 0 ?"""
-    n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 8) + 2)
+    n = max(2, int(math.hypot(x1 - x0, y1 - y0) // 2) + 2)      # un point tous les 2 px : pas de coin mordu
     xs = np.linspace(x0, x1, n)
     ys = np.linspace(y0, y1, n)
     i = np.clip((xs // CELL).astype(np.int64), 0, grid.shape[0] - 1)
     j = np.clip((ys // CELL).astype(np.int64), 0, grid.shape[1] - 1)
     return bool((grid[i, j] > 0).all())
+
+
+def _clear_part(grid: np.ndarray, x0, y0, x1, y1, step: float = 24.0) -> np.ndarray:
+    """Pour chaque segment (x0, y0) -> (x1, y1) : part (0 à 1) parcourue avant la 1re case vraie de `grid` (1 = voie
+    libre). Vectorisé : un point tous les `step` px au plus (moins que l'épaisseur d'une falaise)."""
+    dx, dy = x1 - x0, y1 - y0
+    out = np.ones(len(dx))
+    if not len(dx):
+        return out
+    # En cases ; bouts gardés dans la carte, donc tous les points intermédiaires aussi (pas de clip par point)
+    cols, rows = grid.shape
+    u0, v0 = np.clip(x0 / CELL, 0, cols - 1e-6), np.clip(y0 / CELL, 0, rows - 1e-6)
+    du, dv = np.clip(x1 / CELL, 0, cols - 1e-6) - u0, np.clip(y1 / CELL, 0, rows - 1e-6) - v0
+    n = min(200, int(np.hypot(dx, dy).max() // step) + 2)
+    flat = grid.ravel()
+    for k in range(n, 0, -1):                                 # du bout vers le départ : la 1re case fermée gagne
+        t = k / n
+        out[flat[(u0 + du * t).astype(np.int32) * rows + (v0 + dv * t).astype(np.int32)]] = (k - 1) / n
+    return out
 
 
 def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, rings: int = 1) -> np.ndarray:
@@ -726,12 +757,12 @@ def map_preview(m: MapDef) -> dict:
     warn = []
     for kind, owner, x, y, _ in pts:
         bad = not (40 <= x <= m.w - 40 and 40 <= y <= m.h - 40) or any(
-            ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.obstacles)
+            ox <= x < ox + ow and oy <= y < oy + oh for ox, oy, ow, oh in m.walls)
         msg = f"commandant {names[owner]} : une place ({kind}) est hors du terrain ou dans un obstacle"
         if bad and msg not in warn:
             warn.append(msg)
     warn += [f"arrivée {i} : aucun chemin à pied jusqu'au QG" for i, ok in enumerate(reachable(m)) if not ok]
-    warn += path_warnings(m)
+    warn += path_warnings(m) + plateau_warnings(m)
     return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
                        for k, o, x, y, f in pts], "warnings": warn}
 
@@ -785,6 +816,16 @@ class World:
         self.blocked = np.zeros((self.cols, self.rows), dtype=bool)
         for ox, oy, ow, oh in self.map.obstacles:
             self.blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+        # Plateaux : falaises (murs, comme les obstacles), rampes, et cases du haut (avantage des tireurs)
+        self.cliff = np.zeros_like(self.blocked)
+        self.ramp = np.zeros_like(self.blocked)
+        self.high = np.zeros_like(self.blocked)
+        for p in self.map.plateaus:
+            for grid, rects in ((self.cliff, p.cliffs()), (self.ramp, p.ramp_rects()), (self.high, [p.top])):
+                for ox, oy, ow, oh in rects:
+                    grid[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+        self.has_high = bool(self.map.plateaus)
+        self.blocked |= self.cliff
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
@@ -827,6 +868,9 @@ class World:
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
+        self.m_high = np.zeros(CAP, dtype=bool)        # monstre en colère contre un tireur posté sur un PLATEAU
+        self.m_angry = np.zeros(CAP)                   # monstre : poursuit les tireurs jusqu'à ce pas (tick)
+        self.chase: list[tuple | None] = [None, None]  # cartes de poursuite : tireurs en hauteur, tous (_chase_map)
         self.m_lane = np.zeros(CAP)                    # monstre : écart latéral dans le couloir (part de la largeur)
         # Réseau : ce que les clients connaissent déjà (pour n'envoyer que les différences)
         self.spawned = np.zeros(CAP, dtype=bool)       # (ré)apparus depuis le dernier snapshot
@@ -870,6 +914,8 @@ class World:
         self.reg_path: list[list[tuple[float, float]]] = [[] for _ in range(n_reg)]   # points de passage
         self.reg_wait = np.zeros(n_reg)                      # temps passé sans se rapprocher de son but
         self.reg_best = np.full(n_reg, np.inf)               # plus courte distance au but atteinte (progrès)
+        self.reg_lag = np.zeros(n_reg, dtype=bool)           # trop de soldats de l'autre côté d'une falaise : ralentit
+        self.reg_guide: dict[int, tuple] = {}                # régiment -> carte de flux vers son centre (traînards)
         self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
         # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
@@ -943,7 +989,7 @@ class World:
         self.b_version = 0                                   # change à chaque bâtiment posé / détruit / terminé
         self._bld_grid_v = -1                                # (grille des bâtiments frappés, refaite à chaque version)
         self._wall_v = -1                                    # (mur des palissades et coût de flux, idem)
-        self.base_cost = self.cost
+        self.base_cost = self.chase_cost = self.cost
         # Recherches (étape C4) : faites, en cours (-1 = aucune), avancement (0 à 1), arrêt (0 avance, 1 faute d'or,
         # 2 sans atelier terminé) ; tables d'effets refaites à chaque recherche finie (_research_tables)
         self.res_done = np.zeros((OWNERS, len(RESEARCH)), dtype=bool)
@@ -1614,6 +1660,7 @@ class World:
         self.reg[i] = reg
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
+        self.m_angry[i] = 0.0
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None) -> None:
@@ -1638,12 +1685,16 @@ class World:
             self.m_lane[free] = self.rng.uniform(-PATH_LANE, PATH_LANE, k)
         else:
             self.m_seg[free] = -1
+        self.m_angry[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
         self.kind[free] = kinds
         self.x[free] = np.clip(sx - self.rng.uniform(-sdx, sdx, k), 10, self.w - 10)
-        self.y[free] = np.clip(sy + self.rng.normal(0, sdy, k), 10, self.h - 10)
+        off = self.rng.normal(0, sdy, k)
+        if self.has_high:                                 # zone vérifiée par maps.py : jamais dans une falaise
+            off = np.clip(off, -2 * sdy, 2 * sdy)
+        self.y[free] = np.clip(sy + off, 10, self.h - 10)
         self.vx[free] = self.vy[free] = 0.0
         self.hp[free] = self.ks[kinds, HP]
         self.u_atk[free] = self.u_taken[free] = self.u_speed[free] = 1.0
@@ -1814,8 +1865,8 @@ class World:
             files = (int(self.reg_files[r]) if length < 30      # clic : on garde sa largeur
                      else int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r])))))
             mid = pos + wd / 2
-            self.reg_tx[r] = float(np.clip(ax + ux * mid, 0, self.w))
-            self.reg_ty[r] = float(np.clip(ay + uy * mid, 0, self.h))
+            self.reg_tx[r], self.reg_ty[r] = self._off_cliff(float(np.clip(ax + ux * mid, 0, self.w)),
+                                                             float(np.clip(ay + uy * mid, 0, self.h)))
             self.reg_tface[r] = face
             self.reg_tfiles[r] = files
             self.reg_moving[r] = True
@@ -1851,21 +1902,37 @@ class World:
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
-        m_target = _nearest_in_reach(x, y, mons, self.ks[kind[mons], REACH], sold, CELL, self.w, self.h)
+        m_reach = self.ks[kind[mons], REACH]
+        m_target = _nearest_in_reach(x, y, mons, m_reach, sold, CELL, self.w, self.h)
+        far = np.flatnonzero(m_reach >= 60)               # cracheurs : leur portée dépasse les cases voisines de CELL
+        if len(far):
+            m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], sold, 128, self.w, self.h,
+                                              math.ceil(float(m_reach[far].max()) / 128.0))
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
         s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
         rr = self.ks[kind[ranged], REACH]
+        hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
+        if hi is not None:
+            rr = np.where(hi[ranged], rr * HIGH_REACH, rr)
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rings in np.unique(need):
             grp = ranged[need == rings]
-            s_target[grp] = _nearest_in_reach(x, y, grp, self.ks[kind[grp], REACH], mons, 128, self.w, self.h,
+            s_target[grp] = _nearest_in_reach(x, y, grp, rr[need == rings], mons, 128, self.w, self.h,
                                               int(rings))
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing] = -1                            # une troupe en déroute ne se bat plus
+        if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
+            sh = ranged[s_target[ranged] >= 0]
+            if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
+                sh = sh[hi[sh]]                           # les tirs venus d'un plateau changent leur route
+            if hi is not None:                            # nouvelle colère : contre qui ? un tir d'en haut l'emporte
+                self._anger(s_target[sh], hi[sh])
+            else:
+                self._anger(s_target[sh], np.zeros(len(sh), dtype=bool))
         melee_hit = melee[s_target[melee] >= 0]
         self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
         # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
@@ -1883,6 +1950,9 @@ class World:
         m_dmg = self.ks[kind[hit], DPS] * dt
         if len(hit) and (self.reg_form == TESTUDO).any():
             m_dmg = m_dmg * self._guard_mult(hit, m_target[m_target >= 0])
+        if hi is not None:                                # cracheurs tirant d'en bas sur un plateau
+            up = (self.ks[kind[hit], REACH] >= 60) & hi[m_target[m_target >= 0]] & ~hi[hit]
+            m_dmg = np.where(up, m_dmg * HIGH_COVER, m_dmg)
         np.add.at(dmg, m_target[m_target >= 0], m_dmg)
         self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
         if self.tick % HEAL_EVERY == 0:
@@ -1894,6 +1964,8 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
             boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
+        if hi is not None:                                   # tirs du bas vers le haut d'un plateau
+            boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
@@ -1965,6 +2037,8 @@ class World:
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
             fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, sold)
+        elif self.has_high:
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), sold)
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
@@ -2018,11 +2092,17 @@ class World:
             gx =self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
+            guide = None
+            if self.has_high:                              # falaises : place rabattue, traînards guidés par la rampe
+                gx, gy, guide = self._around_cliffs(sold, r, rout, sx, sy, gx, gy)
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
             spd = self.ks[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
+            if guide is not None:
+                vx = np.where(guide[0], guide[1] * spd, vx)
+                vy = np.where(guide[0], guide[2] * spd, vy)
             # Déroute : descente de la carte de flux vers le QG, avec un écart propre à chacun (désordre)
             bx, by = _sample(self.bdx, self.bdy, sx, sy)
             ang = np.arctan2(by, bx) + self.wobble[sold] * 0.7
@@ -2113,7 +2193,8 @@ class World:
         self._update_walls()
         occ = self._occupancy() | self.wall_occ             # palissades terminées (étape C3) : même mur
         ground_mon = (self.team[act] == 1) & ~flying
-        ox0, oy0 = x[act], y[act]
+        ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
+        oy0 = np.clip(y[act], 2, self.h - 2)
 
         def blocked_at(px, py):
             wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
@@ -2623,7 +2704,8 @@ class World:
         """Cartes à chemins : direction de chaque monstre. Sur un chemin, il vise le point situé PATH_LOOK px devant
         lui sur le segment courant, décalé de son écart latéral ; au bout d'un segment il passe au suivant, au bout du
         dernier il quitte le chemin (puis carte fixe vers le QG, comme les monstres sans chemin). AGGRO : un soldat qui
-        tient la ligne ou une mine à moins de AGGRO_R px (en vue : pas d'obstacle entre eux) l'attire tout droit ; une
+        tient la ligne ou une mine à moins de AGGRO_R px l'attire, tout droit s'il est en vue, sinon (falaise, rocher)
+        en faisant le tour ; un monstre touché par un tir poursuit de même son tireur (_chase_steer) ; une
         fois la cible morte ou hors de portée il reprend son chemin là où il l'a laissé."""
         fx, fy = fx.copy(), fy.copy()
         seg = self.m_seg[mons]
@@ -2645,6 +2727,11 @@ class World:
             gy = S[s, 1] + S[s, 3] * tt + S[s, 6] * lane
             dx, dy = gx - px, gy - py
             n = np.hypot(dx, dy) + 1e-9
+            # Point du chemin caché (il revient d'une poursuite, derrière un plateau ou un rocher) : carte fixe vers le
+            # QG, qui le ramène par la rampe ou autour de l'obstacle
+            side = (px - S[s, 0]) * S[s, 5] + (py - S[s, 1]) * S[s, 6]
+            off = np.flatnonzero(np.abs(side - lane) > PATH_LOOK)     # (sur son couloir, il voit devant lui)
+            done[off] |= _clear_part(self.blocked, px[off], py[off], gx[off], gy[off]) < 1.0
             fx[on] = np.where(done, fx[on], dx / n)
             fy[on] = np.where(done, fy[on], dy / n)
         # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis mines
@@ -2653,6 +2740,7 @@ class World:
             g = mons[ground]
             hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
             tgt = _nearest_in_reach(self.x, self.y, g, AGGRO_R, hold, AGGRO_CELL, self.w, self.h)
+            angry = self.m_angry[g] > self.tick
             ax = np.where(tgt >= 0, self.x[np.maximum(tgt, 0)], np.nan)
             ay = np.where(tgt >= 0, self.y[np.maximum(tgt, 0)], np.nan)
             for d in np.flatnonzero(self.mine_owner >= 0):
@@ -2663,15 +2751,157 @@ class World:
             if has.any():
                 k = ground[has]
                 px, py, qx, qy = mx[k], my[k], ax[has], ay[has]
-                seen = np.ones(len(k), dtype=bool)            # en vue : 3 points du segment hors des obstacles
-                for f in (0.25, 0.5, 0.75):
-                    cx = np.clip(((px + (qx - px) * f) // CELL).astype(np.int64), 0, self.cols - 1)
-                    cy = np.clip(((py + (qy - py) * f) // CELL).astype(np.int64), 0, self.rows - 1)
-                    seen &= ~self.blocked[cx, cy]
+                seen = _clear_part(self.blocked, px, py, qx, qy) >= 1.0
+                hid = np.flatnonzero(has)[~seen]
+                hid = hid[tgt[hid] >= 0]                      # soldat proche mais caché : il cherche un passage
+                angry[hid] = True
+                self._anger(g[hid], self._on_high(self.x[tgt[hid]], self.y[tgt[hid]]))
+                angry[np.flatnonzero(has)[seen]] = False      # tout droit : pas de détour
                 k, dx, dy = k[seen], (qx - px)[seen], (qy - py)[seen]
                 n = np.hypot(dx, dy) + 1e-9
                 fx[k], fy[k] = dx / n, dy / n
+            want = np.zeros(len(mons), dtype=bool)
+            want[ground[angry]] = True
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, want, sold)
         return fx, fy
+
+    def _on_high(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Quelles positions sont EN HAUT d'un plateau (une rampe ne compte pas) ?"""
+        return self.high[np.clip((x // CELL).astype(np.int64), 0, self.cols - 1),
+                         np.clip((y // CELL).astype(np.int64), 0, self.rows - 1)]
+
+    def _anger(self, m: np.ndarray, high: np.ndarray) -> None:
+        """Les monstres `m` poursuivent leurs tireurs pendant CHASE_TIME ; `high` : le tireur est sur un plateau. Un tir
+        d'en haut reste en mémoire : un régiment au sol plus proche ne fait pas oublier les tireurs du plateau."""
+        self.m_high[m[self.m_angry[m] <= self.tick]] = False
+        self.m_high[m[high]] = True
+        self.m_angry[m] = self.tick + CHASE_TIME * TICK_RATE
+
+    def _chase_steer(self, mons, mx, my, fx, fy, want, sold):
+        """Poursuite : les monstres `want` descendent une carte des distances à pied, même si cela les éloigne d'abord
+        de leur cible ; au-delà de CHASE_R px à pied, ils renoncent (direction inchangée). Deux cartes : soldats et
+        tours EN HAUTEUR pour ceux qu'un tir d'en haut a touchés ; vers tous les soldats en ligne pour les autres
+        (cartes à chemins : sans chemins, la carte de flux fait déjà cela)."""
+        fx, fy = fx.copy(), fy.copy()
+        todo = want & self.m_high[mons]
+        for n in (0, 1):
+            if n:
+                todo = want & self.paths_mode   # les autres, et ceux dont les tireurs d'en haut sont partis
+            if not todo.any():
+                self.chase[n] = None
+                continue
+            if self.chase[n] is None or self.tick % CHASE_EVERY == n * CHASE_EVERY // 2:
+                self.chase[n] = self._chase_map(mx[todo], my[todo], sold, high_only=n == 0)
+            if self.chase[n] is None:
+                continue
+            c0, r0, size, dist, cdx, cdy = self.chase[n]
+            k = np.flatnonzero(todo)
+            i, j = (mx[k] // size).astype(np.int64) - c0, (my[k] // size).astype(np.int64) - r0
+            ok = (i >= 0) & (j >= 0) & (i < dist.shape[0]) & (j < dist.shape[1])
+            k, i, j = k[ok], i[ok], j[ok]
+            k = k[(dist[i, j] > 0) & (dist[i, j] <= CHASE_R / size * 2)]      # (Dijkstra : 2 par case)
+            scale = CELL / size
+            dx, dy = _sample(cdx, cdy, (mx[k] - c0 * size) * scale, (my[k] - r0 * size) * scale)
+            ok = np.hypot(dx, dy) > 1e-6
+            k = k[ok]
+            fx[k], fy[k] = dx[ok], dy[ok]
+            want = want.copy()
+            want[k] = False
+        return fx, fy
+
+    def _chase_map(self, px: np.ndarray, py: np.ndarray, sold: np.ndarray, high_only: bool) -> tuple | None:
+        """Carte de poursuite (1re colonne, 1re ligne, taille de case, distances, dx, dy), limitée au rectangle qui
+        contient poursuivants et cibles possibles (+ une marge pour le détour). Rectangle immense (poursuites
+        aux deux bouts d'une grande carte) : cases de 64 px, 4 fois moins de calcul (falaises alignées sur 64 px)."""
+        hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
+        sx, sy = self.x[hold], self.y[hold]
+        if high_only:
+            up = self._on_high(sx, sy)
+            tw = np.flatnonzero((self.b_type == TOWER) & (self.b_prog >= 1.0))
+            tw = tw[self._on_high(self.b_x[tw], self.b_y[tw])]
+            sx, sy = np.r_[sx[up], self.b_x[tw]], np.r_[sy[up], self.b_y[tw]]
+        x0, x1, y0, y1 = px.min(), px.max(), py.min(), py.max()
+        near = (sx > x0 - CHASE_R) & (sx < x1 + CHASE_R) & (sy > y0 - CHASE_R) & (sy < y1 + CHASE_R)
+        if not near.any():
+            return None
+        sx, sy = sx[near], sy[near]
+        c0 = max(0, int((min(x0, sx.min()) - CHASE_R / 3) // CELL)) // 2 * 2
+        c1 = min(self.cols, int((max(x1, sx.max()) + CHASE_R / 3) // CELL) + 1)
+        r0 = max(0, int((min(y0, sy.min()) - CHASE_R / 3) // CELL)) // 2 * 2
+        r1 = min(self.rows, int((max(y1, sy.max()) + CHASE_R / 3) // CELL) + 1)
+        cost, size = self.chase_cost[c0:c1, r0:r1], CELL
+        if cost.size > CHASE_CELLS:
+            size, c0, r0 = CELL * 2, c0 // 2, r0 // 2
+            pad = np.pad(cost, ((0, cost.shape[0] % 2), (0, cost.shape[1] % 2)), mode="edge")
+            four = np.stack([pad[0::2, 0::2], pad[1::2, 0::2], pad[0::2, 1::2], pad[1::2, 1::2]])
+            cost = np.where((four == 0).sum(axis=0) >= 2, 0, four.max(axis=0)).astype(cost.dtype, order="C")
+        src = np.zeros(cost.shape, dtype=bool)
+        src[(sx // size).astype(np.int64) - c0, (sy // size).astype(np.int64) - r0] = True
+        return (c0, r0, size, *_flow_field(cost, src))
+
+    def _around_cliffs(self, sold, r, rout, sx, sy, gx, gy):
+        """Soldats et falaises. 1. Une place qui tomberait de l'autre côté d'une falaise (vue du centre du régiment) est
+        RABATTUE au bord : le régiment reste ensemble, en haut ou en bas, et se resserre sur la rampe. 2. Un soldat
+        séparé de sa place par une falaise ne pousse pas contre elle : il suit une petite carte de flux vers le centre
+        de son régiment (par la rampe). Renvoie les places et (masque, dx, dy) des soldats guidés, ou None."""
+        cx, cy = self.reg_cx[r], self.reg_cy[r]
+        near = np.zeros(len(self.reg_state), dtype=bool)      # régiments dont le centre est près d'un plateau
+        for p in self.map.plateaus:
+            near |= np.hypot(np.maximum(np.maximum(p.x - self.reg_cx, self.reg_cx - p.x - p.w), 0),
+                             np.maximum(np.maximum(p.y - self.reg_cy, self.reg_cy - p.y - p.h), 0)) < 700
+        k = np.flatnonzero(~rout & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
+        self.reg_lag[:] = False
+        if not len(k):
+            self.reg_guide.clear()
+            return gx, gy, None
+        part = _clear_part(self.cliff, cx[k], cy[k], gx[k], gy[k])
+        gx, gy = gx.copy(), gy.copy()
+        gx[k] = cx[k] + (gx[k] - cx[k]) * part
+        gy[k] = cy[k] + (gy[k] - cy[k]) * part
+        lost = k[_clear_part(self.cliff, sx[k], sy[k], gx[k], gy[k]) < 1.0]
+        lost_n = np.bincount(r[lost], minlength=len(self.reg_state))
+        self.reg_lag = lost_n > 0.25 * np.maximum(self.reg_alive, 1)
+        for q in [q for q in self.reg_guide if not lost_n[q]]:
+            del self.reg_guide[q]
+        if not len(lost):
+            return gx, gy, None
+        mask, dx, dy = np.zeros(len(sold), dtype=bool), np.zeros(len(sold)), np.zeros(len(sold))
+        for q in np.flatnonzero(lost_n):                      # quelques régiments au pied d'une rampe : boucle courte
+            i = lost[r[lost] == q]
+            old = self.reg_guide.get(q)
+            if old is None or self.tick >= old[0]:
+                m = 20                                        # cases de marge : la place de faire le tour du plateau
+                xs, ys = np.r_[sx[i], self.reg_cx[q]] // CELL, np.r_[sy[i], self.reg_cy[q]] // CELL
+                c0, c1 = max(0, int(xs.min()) - m), min(self.cols, int(xs.max()) + m + 1)
+                r0, r1 = max(0, int(ys.min()) - m), min(self.rows, int(ys.max()) + m + 1)
+                for p in self.map.plateaus:                   # plateau entamé : en entier (sa rampe peut être loin)
+                    a0, a1 = int(p.x // CELL), int((p.x + p.w) // CELL)
+                    b0, b1 = int(p.y // CELL), int((p.y + p.h) // CELL)
+                    if a0 < c1 and a1 > c0 and b0 < r1 and b1 > r0:
+                        c0, c1 = max(0, min(c0, a0 - 6)), min(self.cols, max(c1, a1 + 6))
+                        r0, r1 = max(0, min(r0, b0 - 6)), min(self.rows, max(r1, b1 + 6))
+                src = np.zeros((c1 - c0, r1 - r0), dtype=bool)
+                src[min(int(self.reg_cx[q] // CELL), self.cols - 1) - c0,
+                    min(int(self.reg_cy[q] // CELL), self.rows - 1) - r0] = True
+                _, ux, uy = _flow_field(self.base_cost[c0:c1, r0:r1], src)
+                old = self.reg_guide[q] = (self.tick + 10 + q % 10, c0, r0, ux, uy)
+            _, c0, r0, ux, uy = old
+            vx, vy = _sample(ux, uy, sx[i] - c0 * CELL, sy[i] - r0 * CELL)
+            n = np.hypot(vx, vy)
+            mask[i] = n > 1e-6
+            dx[i], dy[i] = vx / np.maximum(n, 1e-6), vy / np.maximum(n, 1e-6)
+        return gx, gy, (mask, dx, dy)
+
+    def _off_cliff(self, x: float, y: float) -> tuple[float, float]:
+        """Point d'arrivée d'un ordre : sur une falaise, il est ramené EN HAUT, au bord (placer des tireurs au bord du
+        plateau est l'usage normal ; jamais au pied). Jumeau du client : plateau.js offCliff."""
+        i, j = min(int(x // CELL), self.cols - 1), min(int(y // CELL), self.rows - 1)
+        if self.cliff[i, j]:
+            for p in self.map.plateaus:
+                if p.x <= x < p.x + p.w and p.y <= y < p.y + p.h:
+                    m = CLIFF + CELL / 2
+                    return min(max(x, p.x + m), p.x + p.w - m), min(max(y, p.y + m), p.y + p.h - m)
+        return x, y
 
     def _update_flow(self, sold: np.ndarray) -> None:
         """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
@@ -2781,7 +3011,9 @@ class World:
             for k in (0.0, 1.0):
                 px, py = x + math.cos(a) * r * k, y + math.sin(a) * r * k
                 if self.blocked[int(px // CELL), int(py // CELL)]:
-                    return "sur un obstacle"
+                    return "sur une falaise" if self.cliff[int(px // CELL), int(py // CELL)] else "sur un obstacle"
+                if not d.wall and self.ramp[int(px // CELL), int(py // CELL)]:
+                    return "sur une rampe"
         for pts, width in self.map.paths:
             for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:], strict=True):
                 vx, vy = bx - ax, by - ay
@@ -2869,7 +3101,8 @@ class World:
         live = set(bosses.tolist())
         self._boss_dashes(dt)
         for b in [k for k in self.boss_cd if k not in live]:
-            del self.boss_cd[b], self.boss_n[b]
+            self.boss_cd.pop(b, None)                        # (mort avant sa 1re attaque : absent de boss_n)
+            self.boss_n.pop(b, None)
         sold = None
         for b in bosses.tolist():
             attacks = BOSS_ATTACKS.get(int(self.kind[b]))
@@ -2961,6 +3194,8 @@ class World:
         if not ready.any() or not len(mons):
             return
         towers, reach = towers[ready], reach[ready]
+        up = self._on_high(self.b_x[towers], self.b_y[towers])
+        reach = np.where(up, reach * HIGH_REACH, reach)
         tx, ty = self.b_x[towers], self.b_y[towers]
         far = float((np.hypot(tx - self.bx, ty - self.by) + reach).max())
         cand = mons[np.hypot(self.x[mons] - self.bx, self.y[mons] - self.by) <= far]
@@ -2972,6 +3207,7 @@ class World:
         if not fire.any():
             return
         towers, tgt = towers[fire], cand[best[fire]]
+        self._anger(tgt[up[fire]], np.ones(int(up[fire].sum()), dtype=bool))   # tour en hauteur : on vient la chercher
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         np.add.at(self.spell_dmg, tgt, dmg)
         self.spell_by[tgt] = self.b_owner[towers]
@@ -3152,7 +3388,7 @@ class World:
         self._wall_v = self.b_version
         walls = np.flatnonzero((self.b_type == PALISADE) & (self.b_prog >= 1.0))
         self.wall_occ[:] = False
-        cost = self.base_cost.copy()
+        cost, chase = self.base_cost.copy(), self.base_cost.copy()
         if len(walls):
             base = _occ_index(self.b_x[walls], self.b_y[walls], self.orows)
             for off in self.disc_flat:
@@ -3165,7 +3401,8 @@ class World:
                 cy = np.clip(((self.b_y[walls] + np.sin(self.b_ang[walls]) * r * k) // CELL).astype(np.int64),
                              0, self.rows - 1)
                 cost[cx, cy] = np.where(cost[cx, cy] > 0, PALISADE_COST, 0)
-        self.cost = cost
+                chase[cx, cy] = np.where(chase[cx, cy] > 0, CHASE_WALL, 0)
+        self.cost, self.chase_cost = cost, chase
 
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
@@ -3433,7 +3670,7 @@ class World:
                 "research": self.research_state(owner)}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
-        self.reg_tx[r], self.reg_ty[r] = tx, ty
+        self.reg_tx[r], self.reg_ty[r] = self._off_cliff(tx, ty)
         self.reg_tface[r], self.reg_tfiles[r] = face, files
         self.reg_moving[r] = True
         self._plan_path(r)
@@ -3600,6 +3837,8 @@ class World:
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
         step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
                 * MARCH_SPEED * dt)
+        if self.reg_lag[r]:                                  # ses soldats passent la rampe : le bloc les attend
+            step *= STRAGGLE_SLOW
         path = self.reg_path[r]
         while path and math.hypot(path[0][0] - cx, path[0][1] - cy) <= max(step, 8.0):
             path.pop(0)
@@ -3679,6 +3918,23 @@ class World:
                 break
         if not moved:
             return                                           # on attend que la voie se libère
+        ci = (min(max(int(nx // CELL), 0), self.cols - 1), min(max(int(ny // CELL), 0), self.rows - 1))
+        if self.cliff[ci] and not self.cliff[min(int(cx // CELL), self.cols - 1), min(int(cy // CELL), self.rows - 1)]:
+            # Face à une falaise (coin de rampe, bloc dévié) : on GLISSE le long, et on recalcule le chemin une fois par
+            # seconde sans oublier depuis quand on attend
+            if self.tick % TICK_RATE == r % TICK_RATE:
+                wait, ghost = float(self.reg_wait[r]), bool(self.reg_ghost[r])
+                self._plan_path(r)
+                self.reg_wait[r], self.reg_ghost[r] = wait, ghost
+            tries = [(cx + math.copysign(step, gx - cx), cy), (cx, cy + math.copysign(step, gy - cy))]
+            if abs(gy - cy) > abs(gx - cx):
+                tries.reverse()
+            for nx, ny in tries:
+                if not self.blocked[min(max(int(nx // CELL), 0), self.cols - 1),
+                                    min(max(int(ny // CELL), 0), self.rows - 1)]:
+                    break
+            else:
+                return
         self.reg_cx[r], self.reg_cy[r] = nx, ny
         # Loin : on se tourne vers la marche ; près du but (< 3 rangs) : vers l'orientation demandée. Pas de pivot
         # qui ferait mordre le bloc sur un autre régiment.
@@ -3768,6 +4024,7 @@ class World:
     def static_info(self) -> dict:
         return {"t": "hello", "w": self.w, "h": self.h, "base": [self.bx, self.by, BASE_R],
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
+                "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
                 "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
                             "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],

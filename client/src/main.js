@@ -39,6 +39,7 @@ import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
+import { onHigh } from './plateau.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued } from './recruit.js';
@@ -1475,10 +1476,11 @@ function renderSelection() {
     }
     const name = r.kind === MIXED ? 'Mixtes' : KIND_PLURAL[r.kind];
     const d = cardData(r, regCap(r), moraleTrend.level(r, now));
+    const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
-    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}`;
+    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
@@ -1680,7 +1682,7 @@ function drawMarks(t, alpha = 1) {
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
     const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
-    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap)) drawGhosts(orders, p, sp, z, 0.6);
+    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus)) drawGhosts(orders, p, sp, z, 0.6);
   }
 }
 
