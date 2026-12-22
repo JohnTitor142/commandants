@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ALTITUDE, CELL, COLS, DELAY, DRAKE_FX, DrakeFx, FLAPS, FLIGHT_ALTITUDE, flameSites, Marks, ROWS } from '../src/heroes/drakefx.js';
+import { ALTITUDE, CELL, COLS, DELAY, DRAKE_FX, DrakeFx, FLAPS, FLIGHT_ALTITUDE, flameSites, Marks, ROWS, wings } from '../src/heroes/drakefx.js';
 import { fxAnim } from '../src/vfx.js';
 import { CUES, spellCue } from '../src/gamefx.js';
 
@@ -83,4 +83,21 @@ test('pas d\'effet générique en double ; les sons existent', () => {
   }
   assert.equal(spellCue({ spell: 'drake_cry' }), 'roar');
   assert.equal(spellCue({ spell: 'drake_roar' }), null);
+});
+
+test('endurance de vol : cachée pleine, prolongée entre deux messages, alerte en fin de course', () => {
+  const m = { kind: 'drake', wing: 8, wing_max: 8, wing_rate: 1 };
+  assert.equal(wings(m, 0), null);
+  assert.equal(wings({ kind: 'taiko' }, 0), null);
+  assert.equal(wings(undefined, 0), null);
+  assert.equal(wings({ ...m, wing_rate: -1 }, 0.4).left, 7.6);
+  assert.equal(wings({ ...m, wing: 4 }, 0.5).left, 4.5);
+  assert.equal(wings({ ...m, wing: 7.8 }, 0.5), null);
+  assert.ok(wings({ ...m, wing: 2, wing_rate: -1 }, 0).low && !wings({ ...m, wing: 2 }, 0).low);
+});
+
+test('à bout de souffle, il plane bas', () => {
+  const d = new DrakeFx();
+  d.add({ ...flight, low: 1 }, 0);
+  assert.ok(d.flight(0, DELAY + 0.5).alt < ALTITUDE + 30);
 });

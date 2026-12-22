@@ -3,6 +3,8 @@
 Particularité : il VOLE (`HeroDef.flies`). Rochers, forêts, palissades et régiments ne l'arrêtent jamais ; en passant au
 ras des rangs il les désorganise un peu (`World._ruffle` : chaque soldat est poussé d'un ou deux pas, puis reprend sa
 place). Il ne fait pas mur : les monstres passent dessous.
+Son ENDURANCE de vol (`stamina`, WING_TIME s) s'épuise au-dessus des obstacles, où la horde ne l'atteint pas ; vide, il
+plane jusqu'au terrain libre le plus proche. Elle remonte dès qu'il en est sorti. L'Envol n'en consomme pas en l'air.
 
 Le SERVEUR décide de tout (comme pour le Gambler) ; le client ne fait que dessiner les messages `fx` ci-dessous.
 1. Boule de feu (`drake_trail`) : elle file du dragon au point visé, blesse ce qu'elle traverse et laisse une traînée
@@ -38,6 +40,8 @@ CRY_TIME = 5.0                # s
 EMBER_DPS = (22.0, 3.0)       # cri embrasé (talent) : dégâts par seconde...
 EMBER_TIME = 4.0              # ... pendant ce temps
 FLY_SPEED = 420.0             # px/s (il marche à ~75)
+WING_TIME = 8.0               # s : endurance au-dessus des obstacles (à ~75 px/s : 600 px)
+WING_REST = 1.0               # s d'endurance rendues par seconde hors des obstacles
 LAND_HIT = (220.0, 22.0)      # dégâts à l'atterrissage
 LAND_KNOCK = 90.0             # px : projection des monstres
 LAND_SHOVE = 24.0             # px : bousculade des soldats alliés
@@ -99,6 +103,8 @@ class DrakeMechanic(HeroMechanic):
         self.rains: list[Rain] = []
         self.falling: list[tuple[float, float, float, Rain]] = []   # (s avant l'impact, x, y, pluie)
         self.flight: dict | None = None
+        self.stamina = WING_TIME
+        self.over = False                          # au-dessus d'un obstacle : l'endurance baisse
         self.rng: random.Random | None = None      # tirage à part : ne change rien aux autres tirages de la partie
         self.steps = 0
 
@@ -154,6 +160,8 @@ class DrakeMechanic(HeroMechanic):
         self.steps += 1
         if self.flight is not None and alive:
             self._fly(world, owner, dt)
+        elif alive:
+            self._tire(world, owner, dt)
         if self.fires:
             self._burn(world, owner, dt)
         if self.rains or self.falling:
@@ -161,8 +169,28 @@ class DrakeMechanic(HeroMechanic):
 
     def on_death(self, world, owner: int) -> None:
         self.flight = None
+        self.stamina, self.over = WING_TIME, False
         self.rains = [r for r in self.rains if r.breath <= 0]
         world.hold_hero(owner, lock=False)
+
+    def _tire(self, world, owner: int, dt: float) -> None:
+        """Endurance de vol ; vide, il plane vers le terrain libre le plus proche (après son souffle, s'il crache)."""
+        x, y = world.hero_position(owner)
+        self.over = world.over_perch(x, y)
+        if not self.over:
+            self.stamina = min(WING_TIME, self.stamina + WING_REST * dt)
+            return
+        self.stamina = max(0.0, self.stamina - dt)
+        if self.stamina > 0 or self.breathing:
+            return
+        bx, by = world.nearest_ground(x, y)
+        d = math.hypot(bx - x, by - y)
+        self.flight = {"from": (x, y), "to": (bx, by), "t": 0.0, "dur": max(0.3, d / FLY_SPEED),
+                       "face": math.atan2(by - y, bx - x), "glide": True}
+        world.stop_hero(owner, bx, by)
+        world.hold_hero(owner, lock=True)                     # il plane : pas intouchable, contrairement à l'Envol
+        self._fx(world, owner, "drake_flight", bx, by, 0, (x, y), dur=round(self.flight["dur"], 2), low=1)
+        world.notify(owner, "Votre Drake est à bout de souffle : il se pose hors de l'obstacle")
 
     def _fly(self, world, owner: int, dt: float) -> None:
         f = self.flight
@@ -174,6 +202,9 @@ class DrakeMechanic(HeroMechanic):
             return
         self.flight = None
         world.hold_hero(owner, lock=False)
+        if f.get("glide"):                                   # à bout de souffle : il se pose, sans fracas
+            self.over = False
+            return
         units = world.monsters_near(bx, by, f["r"])
         world.hit_units(owner, units, f["dmg"])
         world.knock_units(bx, by, units, LAND_KNOCK)
@@ -221,7 +252,8 @@ class DrakeMechanic(HeroMechanic):
                 self.fires.append(Fire(x, y, x, y, METEOR_R * 0.7, at(FIRE_DPS, r.level), LAVA_TIME))
 
     def state_for_client(self) -> dict:
-        return {"kind": "drake", "busy": self.blocks_cast()}
+        return {"kind": "drake", "busy": self.blocks_cast(), "wing": round(self.stamina, 2), "wing_max": WING_TIME,
+                "wing_rate": 0 if self.flight is not None else -1 if self.over else WING_REST}
 
 
 # ---- le héros

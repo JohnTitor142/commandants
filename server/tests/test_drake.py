@@ -10,7 +10,7 @@ from app.content.heroes import HEROES
 from app.content.heroes import drake as dk
 from app.content.stats import Stat
 from app.content.talents import validate
-from app.sim import CELL, HP, KIND_STATS, MOTHER, ORC, OWNERS, REG_LINE, SPEED, SWORD, World
+from app.sim import CELL, HP, KIND_STATS, MOTHER, ORC, OWNERS, REG_LINE, SPEED, SWORD, Settings, World
 from tests.test_hero import DT, hero_unit, kill_hero, put_hero, quiet, run
 
 FIRE, ROAR, FLIGHT, ULT = range(4)
@@ -334,3 +334,59 @@ def test_same_seed_same_meteors_and_other_heroes_see_no_change():
     w = quiet()
     assert not w.u_fly.any() and not w.u_reach.any() and not w.reg_fly[: OWNERS].any()
     assert KIND_STATS[ORC, SPEED] == w.ks[ORC, SPEED] and w.ks[ORC, HP] > 0
+
+
+# ---- endurance de vol au-dessus des obstacles
+def test_wings_tire_over_an_obstacle_then_it_glides_to_the_nearest_ground():
+    w = drake_world()
+    ox, oy, ow, oh = w.map.obstacles[0]
+    x, y = ox + ow * 0.3, oy + oh / 2                          # plus près du bord gauche
+    u, r = put_hero(w, 0, x, y), int(w.hero_reg[0])
+    run(w, dk.WING_TIME - 0.5)
+    assert (w.x[u], w.y[u]) == (pytest.approx(x, abs=2), pytest.approx(y, abs=2))
+    st = mech(w).state_for_client()
+    assert 0.3 < st["wing"] < 0.7 and st["wing_rate"] == -1
+    run(w, 1.7)
+    assert not w.over_perch(w.x[u], w.y[u]) and not mech(w).blocks_cast() and not w.reg_lock[r]
+    best = min(math.hypot((i + .5) * CELL - x, (j + .5) * CELL - y) for i, j in np.argwhere(~w.perch))
+    assert math.hypot(w.x[u] - x, w.y[u] - y) < best + 1.5 * CELL
+    assert fx(w, "drake_flight")[-1]["low"] == 1 and not fx(w, "drake_land")
+    assert any("souffle" in m.get("text", "") for o, m in w.private_out if o == 0)
+    run(w, dk.WING_TIME + 1)
+    assert mech(w).stamina == dk.WING_TIME                    # reposé, et resté dehors
+    assert not w.over_perch(w.x[u], w.y[u])
+
+
+def test_wings_cross_every_map_obstacle_by_its_short_side():
+    from app.content.maps import catalog, load
+    walk = 95 * 0.8 * 0.95                                    # allure par défaut en ligne (troop_speed 0,8)
+    for m in catalog():
+        for _, _, ow, oh in load(m["id"]).obstacles:
+            assert min(ow, oh) / walk < dk.WING_TIME
+
+
+def test_the_breath_ends_before_a_tired_drake_glides():
+    w = drake_world()
+    level(w, 6)
+    ox, oy, ow, oh = w.map.obstacles[0]
+    put_hero(w, 0, ox + ow / 2, oy + oh / 2)
+    mech(w).stamina = 0.5
+    assert w.cast(0, ULT, ox + ow / 2 + 300, oy + oh / 2)
+    run(w, 2)
+    assert mech(w).breathing and mech(w).flight is None and mech(w).stamina == 0
+    run(w, 1.2)
+    assert mech(w).flight is not None and w.reg_lock[w.hero_reg[0]]
+
+
+def test_ground_the_horde_cannot_reach_tires_the_wings_too():
+    w = World(Settings(waves=0, monsters=0, map="grand-carrefour"))
+    assert w.over_perch(600, 3200) and not w.blocked[600 // CELL, 3200 // CELL]     # derrière le mur de l'ouest
+    assert not w.over_perch(w.bx + 300, w.by)
+
+
+def test_death_restores_the_wings():
+    w = drake_world()
+    mech(w).stamina = 1.0
+    kill_hero(w, 0)
+    w.step(DT)
+    assert mech(w).stamina == dk.WING_TIME

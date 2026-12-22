@@ -578,7 +578,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `tools/build_drake.py` ; `heroes/drakefx.js` (pur, testé : poses, trajet de l'envol, flammes, météorites, marques), dessin dans main.js
   (`placeDrake`, `drawDrake`). Vérifié dans Chromium (partie locale, monstres posés à la main) : salon, 4 sorts, mort, survol des troupes et
   d'une forêt, sélection. PAS vu : vraie partie jouée ; PAS écouté : sons `roar`, `fireball`, `wings`, `meteor` ; valeurs = premiers
-  jets. Posé sur un rocher il est hors d'atteinte des monstres au sol ; l'IA ne le joue pas.
+  jets. L'IA ne le joue pas.
+  ENDURANCE DE VOL : `WING_TIME` 8 s au-dessus des cases `World.perch` (obstacles + endroits que la horde à pied n'atteint pas, comme
+  derrière les longs murs du Grand carrefour), remonte de `WING_REST` 1 s/s ailleurs, pleine à la mort ; vide = il plane jusqu'au terrain libre
+  le plus proche (`_tire`, `nearest_ground`, après son souffle s'il crache), ordre en cours oublié, `notice` au joueur. L'Envol n'en consomme
+  pas en l'air. `me.hero.mech` : `wing`, `wing_max`, `wing_rate` ; barre cyan sous la barre de vie de MON Drake (`wings` dans drakefx.js),
+  cachée quand elle est pleine, orange clignotante sous 30 %.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

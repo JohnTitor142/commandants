@@ -68,5 +68,5 @@ sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (do
   - sort 3, envol : ignore le terrain, plus rapide, atterrit avec fracas (recul des ennemis, gros dégâts)
   - sort ultime, artillerie volcanique : crache en l'air pendant 3 s (pas contrôlable), puis des météorites tombent au hasard
     sur une large zone pendant 15 s
-- **Questions / doutes** : une vraie particularité de gameplay en plus du vol ? Posé sur un rocher, il est hors d'atteinte de la
-  horde au sol (il peut quand même lancer ses sorts) : à garder ou à limiter ?
+- **Questions / doutes** : une vraie particularité de gameplay en plus du vol ? (Décidé le 22/12 :
+  endurance de vol limitée au-dessus des obstacles, 8 s, puis il est ramené au terrain libre le plus proche.)

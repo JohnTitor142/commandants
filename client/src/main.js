@@ -10,7 +10,7 @@ import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
-import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS } from './heroes/drakefx.js';
+import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
@@ -2216,6 +2216,16 @@ function drawHeroBars() {
     orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
     orders.rect(p[0] - w / 2, top, w * frac, bh).fill(hpColor(frac));
+    // Mon Drake : endurance de vol sous la barre de vie, visible tant qu'elle n'est pas pleine ; clignote en fin de course
+    const wing = o === me && drake ? wings(mine?.hero?.mech, (performance.now() - mineAt) / 1000) : null;
+    if (wing) {
+      const wy = top + bh + 5 / z;
+      const wh = 7 / z;
+      const blink = wing.low && performance.now() % 400 < 200;
+      orders.rect(p[0] - w / 2 - 2 / z, wy - 2 / z, w + 4 / z, wh + 4 / z).fill(blink ? '#ef4444' : '#111111');
+      orders.rect(p[0] - w / 2, wy, w, wh).fill('#0b2530');
+      orders.rect(p[0] - w / 2, wy, w * wing.frac, wh).fill(wing.low ? '#f97316' : '#67e8f9');
+    }
     const dy = top - 15 / z;
     const dr = 10 / z;
     orders.poly([p[0], dy - dr, p[0] + dr * 0.8, dy, p[0], dy + dr, p[0] - dr * 0.8, dy])

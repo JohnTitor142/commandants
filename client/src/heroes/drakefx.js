@@ -114,7 +114,7 @@ export class DrakeFx {
       // monte vite, plane, pique à la fin
       const up = Math.min(1, k / 0.3);
       const down = k > 0.75 ? (k - 0.75) / 0.25 : 0;
-      const alt = ALTITUDE + (FLIGHT_ALTITUDE - ALTITUDE) * (1 - (1 - up) ** 2) * (1 - down * down);
+      const alt = ALTITUDE + (FLIGHT_ALTITUDE - ALTITUDE) * (1 - (1 - up) ** 2) * (1 - down * down) * (f.low ? 0.15 : 1);   // low : il plane, à bout de souffle
       return { x: f.from[0] + (f.x - f.from[0]) * k, y: f.from[1] + (f.y - f.from[1]) * k, alt };
     }
     return null;
@@ -230,6 +230,17 @@ export class DrakeFx {
     }
     return out;
   }
+}
+
+/**
+ * Endurance de vol (`me.hero.mech`, reçu il y a `age` s) : { frac 0..1, low } à afficher, ou null (rien à dire : elle est
+ * pleine et il n'est pas au-dessus d'un obstacle). Entre deux messages, on prolonge à la vitesse donnée par le serveur.
+ */
+export function wings(mech, age) {
+  if (mech?.kind !== 'drake' || !(mech.wing_max > 0)) return null;
+  const v = Math.max(0, Math.min(mech.wing_max, mech.wing + mech.wing_rate * Math.min(age, 1)));
+  if (v >= mech.wing_max && mech.wing_rate >= 0) return null;
+  return { frac: v / mech.wing_max, left: v, low: mech.wing_rate < 0 && v / mech.wing_max < 0.3 };
 }
 
 /** Monstres ralentis / enflammés par le cri (le flux binaire ne le dit pas : le client marque ceux du rayon). */

@@ -784,7 +784,9 @@ class World:
         self.cost = _nav_cost(self.blocked)
         # Carte « vers le QG » (fixe) : suivie par les soldats en déroute. La carte de la horde (fdx, fdy) vise le QG
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
-        _, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
+        dist, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
+        # Cases où la horde à pied ne va jamais : obstacles et poches fermées derrière eux (un héros volant s'y fatigue)
+        self.perch = self.blocked | (dist == np.iinfo(np.int32).max)
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
         # Chemins de la horde tracés à la main : tous les segments à la suite, une ligne par segment
@@ -1162,6 +1164,20 @@ class World:
         """Position du héros vivant de ce commandant, None s'il est mort."""
         u = int(self._hero_units()[owner])
         return (float(self.x[u]), float(self.y[u])) if u >= 0 else None
+
+    def over_perch(self, x: float, y: float) -> bool:
+        """Vrai au-dessus d'un obstacle, ou d'un endroit que la horde à pied ne peut pas atteindre."""
+        return bool(self.perch[min(max(int(x // CELL), 0), self.cols - 1), min(max(int(y // CELL), 0), self.rows - 1)])
+
+    def nearest_ground(self, x: float, y: float) -> tuple[float, float]:
+        """Milieu de la case de terrain libre la plus proche, si possible à une case au moins des obstacles."""
+        free = ~_dilate(self.perch, 1)
+        i, j = np.nonzero(free if free.any() else ~self.perch)
+        if not len(i):
+            return x, y
+        cx, cy = (i + 0.5) * CELL, (j + 0.5) * CELL
+        k = int(np.argmin((cx - x) ** 2 + (cy - y) ** 2))
+        return float(cx[k]), float(cy[k])
 
     def nearest_monster(self, x: float, y: float, radius: float) -> tuple[float, float] | None:
         """Position du monstre le plus proche de (x, y) dans le rayon, None s'il n'y en a pas."""
