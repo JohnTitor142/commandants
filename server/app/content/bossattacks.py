@@ -2,7 +2,9 @@
 dégâts (part des PV max de chaque soldat touché). Pur : aucune I/O, la simulation (sim.py `_update_bosses`) l'utilise.
 
 Formes (paramètres = x, y de départ, puis) :
-- `circle` : rayon ;                      centrée sur la cible (le soldat le plus proche) au moment de l'annonce
+- `circle` : rayon ;                      centrée sur la cible (le soldat le plus proche) au moment de l'annonce ;
+                                           `chase` > 0 : MARQUE qui suit le régiment de cette cible, plus lentement
+                                           que lui (un régiment qui marche sans s'arrêter la sème)
 - `ring`   : rayon intérieur, extérieur ; centrée sur le boss : le centre est SÛR, le bord aussi, l'anneau tue
 - `line`   : angle, longueur, largeur ;   part du boss vers la cible
 - `cone`   : angle, portée, demi-angle ;  part du boss vers la cible
@@ -17,7 +19,7 @@ import numpy as np
 
 WARN_MIN = 2.5            # un régiment marche en bloc : jamais moins de 2,5 s d'avertissement
 DMG_CAP = 0.9             # un soldat touché perd au plus 90 % de ses PV max
-DMG_GROWTH = 0.03         # dégâts x (1 + 0,03 par vague après la première)
+DMG_GROWTH = 0.015        # dégâts x (1 + 0,015 par vague après la première) : vague 45 x 1,66, vague 99 x 2,5
 DASH_SPEED = 1100.0       # px/s d'une ruée (une ligne de 560 px dure ~0,5 s)
 FIRST_DELAY = 6.0         # s entre l'arrivée d'un boss et sa première attaque
 
@@ -32,6 +34,7 @@ class BossAttack:
     cooldown: float       # s avant la prochaine attaque de ce boss
     reach: float          # un soldat doit être à moins de `reach` px du boss pour qu'il attaque
     dash: bool = False    # ligne seulement : à la chute, le boss FONCE sur toute la longueur
+    chase: float = 0.0    # cercle seulement : > 0 = MARQUE qui poursuit le régiment visé à ce nombre de px/s
 
 
 def inside(shape: str, p: tuple, x: float, y: float, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
@@ -71,7 +74,8 @@ def aim(attack: BossAttack, bx: float, by: float, tx: float, ty: float) -> tuple
 
 # Attaques par identifiant de type (sim.MOTHER, sim.WARLORD) : on parcourt la liste dans l'ordre, en boucle.
 ATTACKS: dict[int, tuple[BossAttack, ...]] = {
-    16: (BossAttack("Éclaboussure", "circle", (170.0,), 2.5, 0.35, 8.0, 520.0),),                  # Mère-Gelée
-    18: (BossAttack("Ruée", "line", (560.0, 110.0), 2.5, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
-         BossAttack("Onde de choc", "ring", (120.0, 340.0), 3.0, 0.45, 7.0, 340.0)),
+    16: (BossAttack("Éclaboussure", "circle", (120.0,), 5.0, 0.35, 8.0, 520.0),),                  # Mère-Gelée
+    18: (BossAttack("Ruée", "line", (560.0, 100.0), 4.0, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
+         BossAttack("Onde de choc", "ring", (140.0, 320.0), 4.5, 0.45, 7.0, 340.0),
+         BossAttack("Marque du chef", "circle", (160.0,), 5.0, 0.4, 6.0, 600.0, chase=200.0)),
 }

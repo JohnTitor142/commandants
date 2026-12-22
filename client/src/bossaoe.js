@@ -4,7 +4,8 @@
 
 /** Nouvelle attaque annoncée (message `aoe`), datée par l'horloge locale `now` (ms). */
 export function makeAoe(msg, now) {
-  return { name: msg.name, shape: msg.shape, x: msg.x, y: msg.y, p: msg.p, dur: msg.dur, t0: now };
+  return { id: msg.id, name: msg.name, shape: msg.shape, x: msg.x, y: msg.y, tx: msg.x, ty: msg.y, p: msg.p, dur: msg.dur,
+    mark: !!msg.mark, t0: now };
 }
 
 /** Part remplie de 0 à 1 (rien après la chute : l'appelant retire l'attaque via `expired`). */
@@ -58,4 +59,22 @@ export function primitives(a, now) {
       { k: 'poly', pts: sector(a.x, a.y, p0, p1 * prog, p2), fill: true }];
   }
   return [];
+}
+
+/** Positions des MARQUES reçues du serveur (message `game.marks` = [[id, x, y], …], toutes les 0,5 s) : cibles à rejoindre. */
+export function setMarks(aoes, marks) {
+  for (const [id, x, y] of marks || []) {
+    const a = aoes.find((q) => q.id === id);
+    if (a) { a.tx = x; a.ty = y; }
+  }
+}
+
+/** Fait glisser chaque marque vers sa dernière position connue (lissage entre deux messages, `dt` en secondes). */
+export function glide(aoes, dt) {
+  const k = Math.min(1, dt * 6);
+  for (const a of aoes) {
+    if (!a.mark) continue;
+    a.x += (a.tx - a.x) * k;
+    a.y += (a.ty - a.y) * k;
+  }
 }

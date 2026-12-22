@@ -262,7 +262,16 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   (message commun `{"t":"aoe"}` par `emit_fx`), forme FIGÉE à l'annonce, dégâts `warn` s plus tard via `aoe_dmg` (ajoutés avant les
   armures). Client : `src/bossaoe.js` (pur) + `drawBossAoes`. Mère-Gelée : Éclaboussure ; Seigneur de guerre : Ruée (ligne,
   `dash=True` : à la chute le boss FONCE sur toute la ligne à `DASH_SPEED` 1 100 px/s, `_boss_dashes`, arrêté par un obstacle ou le
-  bord de la carte), Onde de choc (anneau). Pas encore : nouveaux boss, marques, mini-boss ; équilibrage non joué.
+  bord de la carte), Onde de choc (anneau, centre sûr : la mêlée au contact du boss ne craint rien),
+  Marque du chef (`chase` : cercle qui SUIT un régiment à 200 px/s ; message `aoe.mark`, positions dans `game.marks`, le client les
+  lisse : `bossaoe.setMarks` / `glide`). MESURE D'ESQUIVE : `python -m tools.bossdodge [--wave N] [--kinds sword,knight,warden]`
+  (un régiment seul contre une attaque, mêlée du boss coupée : perte si on reste / si on lance sa défense / si on esquive
+  tout de suite ou après 1 s de réaction ; pour la marque : un voisin collé, le marqué s'en éloigne ou non). Réglages issus
+  de cette mesure (régiment d'épéistes 48 x 144 px marchant à 45 px/s, cavaliers 73, gardiens 29) : Éclaboussure rayon 120 /
+  5 s, Ruée largeur 100 / 4 s, Onde 140-320 / 4,5 s, Marque rayon 160 / 5 s ; dégâts x (1 + 0,015 par vague). Vague 18 : on
+  reste = 44-56 % des PV perdus, esquive à 1 s de réaction = 0-8 % (épéistes, cavaliers), gardiens (lents) = à encaisser
+  (défense : 15-20 %) ; marque : le marqué perd 50 % (vague 18) ou 66 % (vague 45) quoi qu'il fasse, son voisin 0 % s'il
+  l'éloigne. Pas encore : nouveaux boss, mini-boss ; équilibrage JAMAIS joué en vraie partie.
 - NIVEAU DE COMPTE (21/12/2026, docs/PLAN.md § 7) : `app/progression.py` (pur) : chaque vague tenue rapporte `10 + 3n + n²/4` XP de
   compte (CRESCENDO : plus on va loin, plus ça rapporte), partie gagnée +25 % ; niveau = `80 x (n-1)^1,7` XP, 100 niveaux.
   Colonne `xp` (migration au démarrage), profil `level / xp / xp_level / xp_next`, `gain` à la fin de la partie ; client : barre

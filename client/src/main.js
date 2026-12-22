@@ -805,6 +805,7 @@ const net = connect({
       if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
       if (game && msg.games === game.games) gameEvents(game, msg);
+      bossaoe.setMarks(bossAoes, msg.marks);
       game = msg; updateGame();
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
@@ -2396,8 +2397,11 @@ function updateSpellbar(now) {
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }
 let aimT0 = null;          // début de la visée (ms) : l'animation de la zone repart de zéro à chaque visée
+let aoeNow = 0;
 function drawBossAoes(now) {
   const z = cam.z;
+  bossaoe.glide(bossAoes, aoeNow ? (now - aoeNow) / 1000 : 0);
+  aoeNow = now;
   for (let i = bossAoes.length - 1; i >= 0; i--) {
     const a = bossAoes[i];
     if (bossaoe.expired(a, now)) { bossAoes.splice(i, 1); continue; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAoe, progress, expired, rect, sector, primitives } from '../src/bossaoe.js';
+import { makeAoe, progress, expired, rect, sector, primitives, setMarks, glide } from '../src/bossaoe.js';
 
 const msg = (over = {}) => ({ name: 'Ruée', shape: 'line', x: 100, y: 200, p: [0, 560, 110], dur: 2.5, ...over });
 
@@ -37,4 +37,16 @@ test('cercle : disque rempli proportionnel ; anneau : le centre reste libre ; li
   const full = line.find((p) => p.outline).pts, part = line.find((p) => p.fill).pts;
   assert.ok(part[2] < full[2]);
   assert.deepEqual(primitives(makeAoe(msg({ shape: 'inconnue' }), 0), 0), []);
+});
+
+test('une marque glisse vers la position annoncée par le serveur, sans la dépasser ; les autres zones restent fixes', () => {
+  const mark = makeAoe(msg({ id: 7, shape: 'circle', p: [160], mark: true, x: 0, y: 0 }), 0);
+  const fixed = makeAoe(msg({ id: 8 }), 0);
+  setMarks([mark, fixed], [[7, 100, 40], [99, 5, 5]]);       // 99 : attaque inconnue, ignorée
+  assert.deepEqual([mark.tx, mark.ty], [100, 40]);
+  glide([mark, fixed], 0.1);
+  assert.ok(mark.x > 0 && mark.x < 100 && mark.y > 0 && mark.y < 40);
+  for (let i = 0; i < 100; i++) glide([mark, fixed], 0.1);
+  assert.ok(Math.abs(mark.x - 100) < 0.01);
+  assert.equal(fixed.x, 100);                                // zone fixe : x d'origine du message
 });

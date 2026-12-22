@@ -320,7 +320,12 @@ _update_bosses` : un boss à portée d'un soldat annonce l'attaque (message `{"t
 chute `dur` s plus tard ; client `src/bossaoe.js` (pur, testé) + `drawBossAoes` (main.js : contour rouge, remplissage qui
 grandit, flash blanc à la chute, ligne « ⚠ nom ! » et bip). Branché sur la Mère-Gelée (Éclaboussure, cercle) et le Seigneur de
 guerre (Ruée = ligne, Onde de choc = anneau, centre sûr). Tests `tests/test_bossattacks.py`, `client/test/bossaoe.test.mjs`.
-La Ruée (`dash`) fait FONCER le boss sur la ligne annoncée (arrêt devant un obstacle). PAS fait : flaques persistantes ; marque qui suit un commandant (Colosse) ; cocon
+La Ruée (`dash`) fait FONCER le boss sur la ligne annoncée (arrêt devant un obstacle). MARQUE FAITE (21-22/12, sur le Seigneur de guerre en attendant le Colosse) et MESURÉE avec `tools.bossdodge` : la marque suit
+un régiment (200 px/s), qui ne peut donc pas la semer et doit l'ENCAISSER (Rempart / Mur de boucliers divisent la perte par 2),
+mais qui doit s'éloigner de ses voisins : voisin collé 20-27 % de pertes, 0 % si le marqué part. Constat qui a tout réglé :
+un régiment est LENT et LARGE (épéistes 45 px/s, 144 px de large), donc 2,5 s d'annonce ne suffisaient jamais (rester = esquiver) ;
+rayons et durées ont été revus en conséquence (voir CLAUDE.md). Cavalerie : esquive tout ; gardiens : jamais, ils encaissent.
+PAS fait : flaques persistantes ; cocon ;  cocon
 (Reine des nuées) ; phylactères ; nouveaux boss (types + sprites) ; mini-boss = lieutenants ; équilibrage (dégâts, cadences)
 jamais joué ; rendu de la ligne et du cône vu seulement en injectant des attaques à la main (Chromium sans GPU).
 Catalogue proposé (8 boss + L'Éclipse, vague 100) : voir la conversation du 21/12 ; ordre prévu : Mère-Gelée 9, Seigneur de guerre

@@ -79,8 +79,42 @@ def test_the_warlord_really_charges_along_the_announced_line():
     w.boss_cd[boss] = 0.0
     w.step(DT)                                           # annonce : ligne vers l'est, 560 px
     x0, y0 = float(w.x[boss]), float(w.y[boss])
-    for _ in range(round(3.4 * TICK_RATE)):
+    for _ in range(round((4.0 + 0.9) * TICK_RATE)):
         w.x[near], w.y[near] = w.x[boss] + 200, w.y[boss]
         w.step(DT)
     assert float(w.x[boss]) - x0 > 350 and abs(float(w.y[boss]) - y0) < 60     # il a foncé vers l'est
     assert not w.boss_dash                               # et la ruée est finie
+
+
+def test_a_mark_follows_its_regiment_and_only_hits_what_is_near_it():
+    from app.sim import REG_EMPTY
+    w, boss = _fight()                                    # boss en (400, 400)
+    a, b = [int(r) for r in np.flatnonzero(w.reg_state != REG_EMPTY) if w.reg_owner[r] == 0][:2]
+    for r, (x, y) in ((a, (600.0, 400.0)), (b, (600.0, 1000.0))):      # a : tout près du boss ; b : à 600 px d'elle
+        idx = np.flatnonzero(w.alive & (w.reg == r))
+        w.x[idx], w.y[idx] = x, y
+        w.reg_cx[r], w.reg_cy[r] = x, y
+    rest = np.flatnonzero(w.alive & (w.team == 0) & ~np.isin(w.reg, [a, b]))
+    w.x[rest], w.y[rest] = 4500.0, 3000.0
+    w.boss_cd[boss], w.boss_n[boss] = 0.0, 2              # « Marque du chef »
+    w.step(DT)
+    ann = [f for f in w.fx_out if f.get("t") == "aoe"][0]
+    assert ann["mark"] and w.aoes[0]["reg"] == a and w.marks_state()[0][0] == ann["id"]
+    x0 = w.aoes[0]["x"]
+    w.reg_cx[a] = x0 + 100.0                              # le régiment marqué se déplace : la marque le suit...
+    w.step(DT)
+    gain = w.aoes[0]["x"] - x0
+    assert 0 < gain <= w.aoes[0]["chase"] * DT + 1e-6     # ... sans le téléporter
+    for _ in range(round((ann["dur"] + 0.3) * TICK_RATE)):
+        w.reg_cx[a], w.reg_cy[a] = 600.0, 400.0           # (il reste en place : ses soldats ne marchent pas)
+        for r, (x, y) in ((a, (600.0, 400.0)), (b, (600.0, 1000.0))):
+            idx = np.flatnonzero(w.alive & (w.reg == r))
+            w.x[idx], w.y[idx] = x, y
+        w.step(DT)
+    assert loss_of(w, a) > 0.2 and loss_of(w, b) == 0.0   # le marqué encaisse, le voisin à 600 px n'est pas touché
+    assert not w.aoes
+
+
+def loss_of(w, r):
+    idx = np.flatnonzero(w.alive & (w.reg == r))
+    return 1.0 - float(w.hp[idx].sum()) / (len(idx) * float(w.ks[w.kind[idx[0]], HP]))

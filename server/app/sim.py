@@ -898,6 +898,7 @@ class World:
         self.aoes: list[dict] = []                           # attaques de zone de boss annoncées, pas encore tombées
         self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
         self.aoe_hit = False
+        self.aoe_id = 0                                      # n° de la dernière attaque annoncée
         self.boss_cd: dict[int, float] = {}                  # unité de boss -> s avant sa prochaine attaque
         self.boss_dash: dict[int, list] = {}                 # boss -> [cos, sin, px restants] d'une ruée en cours
         self.boss_n: dict[int, int] = {}                     # unité de boss -> nombre d'attaques lancées (rotation)
@@ -2570,7 +2571,11 @@ class World:
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
-                "bosses": self.bosses_state(), "focus": self.focus_state()}
+                "bosses": self.bosses_state(), "focus": self.focus_state(), "marks": self.marks_state()}
+
+    def marks_state(self) -> list:
+        """Position actuelle des MARQUES de boss (elles bougent) : [[numéro de l'attaque, x, y], …]."""
+        return [[a["id"], round(a["x"]), round(a["y"])] for a in self.aoes if a["reg"] >= 0]
 
     def bosses_state(self) -> list:
         """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""
@@ -2889,14 +2894,25 @@ class World:
             x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]),
                                           float(self.x[sold[i]]), float(self.y[sold[i]]))
             self.boss_cd[b], self.boss_n[b] = atk.cooldown, n + 1
-            self.aoes.append({"shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn, "boss": b,
-                              "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave)})
-            self.emit_fx({"t": "aoe", "name": atk.name, "shape": atk.shape, "x": round(x), "y": round(y),
-                          "p": [round(v, 3) for v in params], "dur": atk.warn})
+            self.aoe_id += 1
+            reg = int(self.reg[sold[i]]) if atk.chase > 0 else -1       # marque : le régiment du soldat le plus proche
+            self.aoes.append({"id": self.aoe_id, "shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
+                              "boss": b, "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave),
+                              "reg": reg, "owner": int(self.reg_owner[reg]) if reg >= 0 else -1, "chase": atk.chase})
+            self.emit_fx({"t": "aoe", "id": self.aoe_id, "name": atk.name, "shape": atk.shape, "x": round(x),
+                          "y": round(y), "p": [round(v, 3) for v in params], "dur": atk.warn, "mark": reg >= 0})
         if not self.aoes:
             return
         for a in self.aoes:
             a["left"] -= dt
+            r = a["reg"]
+            if r >= 0 and self.reg_state[r] != REG_EMPTY and self.reg_owner[r] == a["owner"]:   # marque : elle suit
+                dx, dy = float(self.reg_cx[r]) - a["x"], float(self.reg_cy[r]) - a["y"]
+                d = math.hypot(dx, dy)
+                step = min(d, a["chase"] * dt)
+                if d > 1e-6:
+                    a["x"] += dx / d * step
+                    a["y"] += dy / d * step
         due = [a for a in self.aoes if a["left"] <= 0]
         self.aoes = [a for a in self.aoes if a["left"] > 0]
         if due:
