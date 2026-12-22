@@ -16,6 +16,7 @@ export const SPELL_CUES = {
   taiko_shot: 'crit', taiko_gold: 'coins', taiko_morale: 'chime', taiko_ultimate: 'slam', taiko_shock: 'slam',
   gambler_duel: 'crit', gambler_ultimate: 'thunder',
   drake_trail: 'fireball', drake_cry: 'roar', drake_flight: 'wings', drake_land: 'slam', drake_breath: 'roar', drake_meteor: 'meteor',
+  basile_seed: 'whoosh', basile_burst: 'fireball', basile_frost_cone: 'arcane', basile_grow: 'power', basile_halo: 'holy', basile_halo_end: 'chime',
 };
 
 /** Son d'un message fx (null = rien : le sort a son propre son ailleurs, ou aucun). */

@@ -32,7 +32,7 @@ export const impactOf = (kind) => IMPACTS[kind] ?? ARROW;
 // Sorts des héros (message `fx`) qui font des DÉGÂTS aux monstres : leur zone clignote. Les autres (ralliement, or,
 // soin, cartes…) ne montrent que leur effet.
 export const DAMAGE_SPELLS = new Set(['whirl', 'leap', 'smite', 'taiko_shot', 'taiko_shock', 'taiko_ultimate',
-  'gambler_ultimate', 'drake_land', 'drake_meteor']);
+  'gambler_ultimate', 'drake_land', 'drake_meteor', 'basile_burst']);
 
 export const HIT_TIME = 0.16;        // s : durée du clignotement d'une unité touchée
 export const HIT_TINT = 0xff5a5a;    // teinte (multipliée) d'une unité touchée : rouge

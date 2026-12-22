@@ -939,6 +939,7 @@ class World:
         # Altérations d'état posées par les sorts : ralenti (x vitesse ET x dégâts), brûlure (dps, lanceur), projection
         self.slow = np.ones(CAP)
         self.slow_t = np.zeros(CAP)
+        self.frozen_t = np.zeros(CAP)                  # s d'immobilisation restantes (Basile) : ni marche ni attaque
         self.burn_dps = np.zeros(CAP)
         self.burn_t = np.zeros(CAP)
         self.burn_by = np.zeros(CAP, dtype=np.int64)
@@ -1342,8 +1343,15 @@ class World:
         t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-9), 0.0, 1.0)
         return mons[np.hypot(px - t * dx, py - t * dy) <= radius]
 
-    def hit_units(self, owner: int, units: np.ndarray, amount: float) -> None:
-        """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`."""
+    def monsters_in_cone(self, x: float, y: float, ux: float, uy: float, length: float, half: float) -> np.ndarray:
+        """Unités des monstres du cône de sommet (x, y), d'axe (ux, uy) (unitaire) et de demi-angle `half` (rad)."""
+        mons = self.monsters_near(x, y, length)
+        dx, dy = self.x[mons] - x, self.y[mons] - y
+        return mons[dx * ux + dy * uy >= np.hypot(dx, dy) * math.cos(half) - 1e-6]
+
+    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray) -> None:
+        """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`. `amount` : le
+        même pour toutes, ou un par unité."""
         self.spell_dmg[units] += amount
         self.spell_by[units] = owner
 
@@ -1351,6 +1359,16 @@ class World:
         """Ralentit ces unités (vitesse de marche ET d'attaque x `mult`) ; le plus fort et le plus long l'emportent."""
         self.slow[units] = np.minimum(self.slow[units], mult)
         self.slow_t[units] = np.maximum(self.slow_t[units], secs)
+
+    def freeze_units(self, units: np.ndarray, secs: float, boss: float) -> np.ndarray:
+        """Immobilise ces monstres : ni marche, ni attaque, ni poussée de la foule. Un boss est seulement ralenti
+        (x `boss`). Minuterie à part du ralenti : les deux effets ne se prolongent pas l'un l'autre. Renvoie les unités
+        vraiment immobilisées."""
+        big = IS_BOSS[self.kind[units]]
+        self.slow_units(units[big], boss, secs)
+        units = units[~big]
+        self.frozen_t[units] = np.maximum(self.frozen_t[units], secs)
+        return units
 
     def ignite_units(self, owner: int, units: np.ndarray, dps: float, secs: float) -> None:
         """Enflamme ces monstres : `dps` dégâts par seconde pendant `secs` (ne s'additionne pas)."""
@@ -1395,6 +1413,14 @@ class World:
         self.vx[u] = self.vy[u] = 0.0
         self.reg_cx[r], self.reg_cy[r], self.reg_face[r] = x, y, face
 
+    def refresh_hero(self, owner: int, hp_mult: float = 1.0) -> None:
+        """Un modificateur du héros vient de changer (sort temporaire) : statistiques recalculées et recopiées ; ses PV
+        actuels sont multipliés par `hp_mult` (il reste au moins 1 PV : ce n'est pas une blessure)."""
+        self.heroes[owner].refresh()
+        if (u := self.hero_unit(owner)) >= 0 and hp_mult != 1.0 and self.hp[u] > 0:
+            self.hp[u] = max(1.0, self.hp[u] * hp_mult)
+        self._apply_hero_stats(owner)
+
     def _update_status(self, dt: float) -> None:
         """Altérations d'état : la brûlure blesse (or et XP à celui qui l'a posée), le ralenti s'efface."""
         lit = np.flatnonzero((self.burn_t > 0) & self.alive)
@@ -1406,6 +1432,7 @@ class World:
         if len(slowed):
             self.slow_t[slowed] -= dt
             self.slow[slowed[self.slow_t[slowed] <= 0]] = 1.0
+        np.maximum(0.0, self.frozen_t - dt, out=self.frozen_t)
 
     def _ruffle(self, sold: np.ndarray, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Un héros volant qui se déplace bouscule les soldats sous ses ailes : vitesse ajoutée à chacun (vers
@@ -1870,7 +1897,7 @@ class World:
         self.hp[i] = self.ks[kind, HP]
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = False
-        self.u_reach[i] = self.slow_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
+        self.u_reach[i] = self.slow_t[i] = self.frozen_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
         self.slow[i] = 1.0
         self.reg[i] = reg
         self.slot[i] = slot
@@ -2129,6 +2156,8 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
+        frozen = self.frozen_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
+        m_target[frozen] = -1
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
@@ -2162,10 +2191,10 @@ class World:
         # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
         m_mine = np.full(len(mons), -1, dtype=np.int64)
         for d in np.flatnonzero(self.mine_owner >= 0):
-            near = (m_target < 0) & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
+            near = (m_target < 0) & ~frozen & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
                                      < MINE_R + self.ks[kind[mons], REACH])
             m_mine[near] = d
-        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0))   # ... ou un bâtiment (étape C1)
+        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0) & ~frozen)   # ... ou un bâtiment (C1)
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
 
         # --- 2. Dégâts (continus : dps x dt)
@@ -2292,7 +2321,7 @@ class World:
         fighting |= at_bld >= 0
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
-        self.anim[mons] = np.where(fighting, ANIM_ATTACK, ANIM_WALK)
+        self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.frozen_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
         dep = self.dep if len(self.dep) else np.zeros((1, 3))
         tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
                       np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
@@ -2416,6 +2445,8 @@ class World:
         if thrown.any():
             vx[thrown], vy[thrown] = self.kb_vx[act[thrown]], self.kb_vy[act[thrown]]
             self.kb_t[act[thrown]] -= dt
+        stuck = self.frozen_t[act] > 0                     # immobilisé : même la foule ne le pousse pas
+        vx[stuck] = vy[stuck] = 0.0
         # Vitesse totale plafonnée : un snapshot (0,1 s) transmet au plus ±15,9 px par unité (127 / 8 px)
         vn = np.hypot(vx, vy)
         lim = np.minimum(1.0, MAX_UNIT_SPEED / (vn + 1e-9))

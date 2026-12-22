@@ -12,6 +12,8 @@ import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { backing, melodyNote } from './heroes/taikomusic.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
+import { aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basilefx.js';
+import { BasileLayer, drawShapes } from './heroes/basilelayer.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
@@ -100,6 +102,8 @@ const drakeShadows = [0, 1, 2, 3].map(() => {
   s.visible = false;
   return s;
 });
+const basileFx = new BasileFx();          // effets du héros Basile (heroes/basilefx.js) : deux calques, sol et air
+const basileLayer = new BasileLayer(basileFx);
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
 halos.blendMode = 'add';
@@ -109,7 +113,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, dyingLayer, unitsLayer, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, basileLayer.ground, dyingLayer, unitsLayer, basileLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -455,7 +459,7 @@ app.canvas.addEventListener('pointerdown', (e) => {
     stopPlacing();
     return;
   }
-  if (aiming) {                                   // visée d'un sort : clic gauche = lancer, clic droit = annuler
+  if (aiming !== null) {                          // visée d'un sort : clic gauche = lancer, clic droit = annuler
     if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
     if (e.button !== 1) { aiming = null; return; }
   }
@@ -789,6 +793,7 @@ const net = connect({
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       if (msg.spell === 'ability') abilityFx(msg);
+      if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
       const cue = gamefx.spellCue(msg);
@@ -1335,6 +1340,7 @@ function flushHeroFx(nowMs) {
 // à régénérer (cri de ralliement), victoire (feux d'artifice au-dessus du QG) ou défaite (le QG explose)
 function gameEvents(prev, g) {
   for (const { owner, ev } of gamefx.heroEvents(prev.heroes, g.heroes)) {
+    if (ev === 'heroDeath') basileFx.drop(owner);                 // plus de géant ni de halo
     const loud = owner === me ? 1.5 : 0.6;
     if (ev === 'heroBack') { pendingHeroFx.push({ owner, ev, at: performance.now() + 350, loud }); continue; }
     const p = heroAt[owner] ?? heroPos(owner);
@@ -1829,6 +1835,7 @@ function resetBattlefield() {
   gamblerFx.length = 0;
   drakeFx.clear();
   drakeMarks.clear();
+  basileFx.clear();
   vfxList.length = 0;
   pendingHits.length = 0;
   pendingBooms.length = 0;
@@ -2133,6 +2140,7 @@ function frame(ticker) {
   for (const s of drakeShadows) s.visible = false;
   drakeFx.prune(t);
   drakeMarks.prune(t, alive);
+  basileFx.prune(t, alive);
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -2152,14 +2160,14 @@ function frame(ticker) {
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
-    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, t * fps + id * 0.37)];
+    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, (basileFx.tint(id) ? 0 : t * fps) + id * 0.37)];   // gelé : image figée
     if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
     if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
-    s.scale.set(KIND_SCALE[k]);
-    s.tint = hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) : 1));
+    s.tint = hitUntil[id] > t ? HIT_TINT : (k === HERO ? basileFx.heroTint(owner, t) : basileFx.tint(id)) || drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
@@ -2167,6 +2175,7 @@ function frame(ticker) {
     if (k === HERO) heroAt[owner] = [s.x, s.y];
   }
   drawDrake(t);
+  basileLayer.draw(t, heroAt, cam.z);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -2382,7 +2391,7 @@ function drawHeroBars() {
     const w = 64 / z;
     const bh = 9 / z;
     const top = drake ? p[1] - (drakeFx.flight(o, performance.now() / 1000)?.alt ?? ALTITUDE) - 62 - 14 / z
-      : p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 14 / z;
+      : p[1] - 32 * KIND_SCALE[HERO] * basileFx.scale(o, performance.now() / 1000) * ANCHOR_Y - 14 / z;
     const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
     orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
@@ -2396,6 +2405,13 @@ function drawHeroBars() {
       orders.rect(p[0] - w / 2 - 2 / z, wy - 2 / z, w + 4 / z, wh + 4 / z).fill(blink ? '#ef4444' : '#111111');
       orders.rect(p[0] - w / 2, wy, w, wh).fill('#0b2530');
       orders.rect(p[0] - w / 2, wy, w * wing.frac, wh).fill(wing.low ? '#f97316' : '#67e8f9');
+    }
+    // Mon Basile : réserve de dégâts du halo, sous la barre de vie
+    const glow = o === me ? haloGauge(mine?.hero?.mech) : null;
+    if (glow) {
+      const gy = top + bh + 5 / z;
+      orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill('#111111');
+      orders.rect(p[0] - w / 2, gy, w * glow.frac, 7 / z).fill(glow.low ? '#f97316' : '#e879f9');
     }
     const dy = top - 15 / z;
     const dr = 10 / z;
@@ -2567,8 +2583,12 @@ function drawSpells(now) {
       orders.circle(p[0], p[1], sp.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
       if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
-        orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
-        aimAt = [x, y, sp.radius];
+        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y);      // Basile : rebonds, cône
+        if (shapes) drawShapes(orders, shapes, z);
+        else {
+          orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
+          aimAt = [x, y, sp.radius];
+        }
       }
     }
   }
@@ -2649,6 +2669,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, drakeMarks, get game() { return game; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, drakeMarks, basileFx, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
