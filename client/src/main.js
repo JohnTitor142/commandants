@@ -4,7 +4,7 @@
 //   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
 import { PARAMS, PRESETS, formatParam, snap, activePreset, presetValues } from './params.js';
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
-import { authToken, mountAccount, saveKeybinds } from './account.js';
+import { authToken, mountAccount, saveBestiary, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
@@ -39,6 +39,8 @@ import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
+import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
+import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
@@ -48,6 +50,10 @@ const actionsEl = document.getElementById('actions');
 const menuEl = document.getElementById('menu');
 const statsEl = document.getElementById('stats');
 const talentsEl = document.getElementById('talents');   // arbre de talents (étape H5)
+const bestiaryEl = document.getElementById('bestiary');
+const bestiaryDot = document.querySelector('#bestiary-btn i');   // pastille : un monstre découvert, pas encore lu
+let seenMobs = guestSeen();                             // identifiants des monstres rencontrés (compte ou invité)
+let pickedMob = null;                                   // fiche affichée
 const app = new Application();
 await app.init({ resizeTo: window, background: '#1d2417', antialias: true, autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2) });
@@ -286,6 +292,7 @@ function setup(h) {
   }
   drawMap(h);
   minimap.setup(h);
+  renderBestiary();                                        // ouvert avant la connexion, ou stats changées au salon
   setupCorpses(h);
   fitCamera();
   buildEco();
@@ -592,6 +599,7 @@ renderKeybinds();
 const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (!bestiaryEl.hidden) { showBestiary(false); return; }
     if (aiming !== null && menuEl.hidden) { aiming = null; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
@@ -614,6 +622,7 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
   else if (act === 'talents') showTalents(talentsEl.hidden);
+  else if (act === 'bestiary') showBestiary(bestiaryEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
   else if (act === 'nextSub' || act === 'prevSub') {
     activeSub = cycle(currentSubs(), activeSub, act === 'nextSub' ? 1 : -1);
@@ -735,7 +744,7 @@ const net = connect({
       if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
       if (game && msg.games === game.games) gameEvents(game, msg);
-      game = msg; updateGame();
+      game = msg; updateGame(); meetMonsters(msg.present);
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
@@ -962,7 +971,55 @@ for (const input of document.querySelectorAll('input[data-vol]')) {
 const account = mountAccount(document.getElementById('account'), {
   onAuth(token) { if (me !== null) net.send(token ? { t: 'auth', token } : { t: 'auth' }); },
   onKeybinds: useAccountKeybinds,
+  onBestiary: useAccountBestiary,
 });
+
+// --- Bestiaire (bestiary.js) : fiches des monstres, à tout moment ; seuls ceux déjà rencontrés sont lisibles
+function useAccountBestiary(ids) {
+  const guest = guestSeen();
+  if (ids === null) seenMobs = guest;                       // déconnecté : le bestiaire de ce navigateur
+  else {
+    seenMobs = new Set(ids);
+    if (!ids.length && guest.size) {                        // compte neuf : il adopte les rencontres de l'invité
+      seenMobs = guest;
+      saveBestiary([...guest]).catch(() => {});
+    }
+  }
+  renderBestiary();
+}
+/** Monstres présents sur le champ de bataille : les nouveaux entrent au bestiaire (seulement si je joue). */
+function meetMonsters(present) {
+  if (me === null || !present?.length || !info?.bestiary) return;
+  const fresh = discoveries(info.bestiary, seenMobs, present);
+  if (!fresh.length) return;
+  for (const s of fresh) seenMobs.add(s.id);
+  const key = binds.bestiary.length ? ` (${keyLabel(binds.bestiary[0], layout)})` : '';
+  localFeed.push({ html: `<span class="lvl">Nouveau au bestiaire${key} : ${fresh.map((s) => KIND_NAMES[s.kind]).join(', ')}</span>`,
+    until: performance.now() + 9000 });
+  pickedMob = fresh[fresh.length - 1].id;                   // le bestiaire s'ouvrira sur la dernière découverte
+  if (!authToken()) saveGuestSeen(seenMobs);                // compte : le serveur l'a déjà noté
+  bestiaryDot.hidden = !bestiaryEl.hidden;
+  renderFeed();
+  renderBestiary();
+}
+function showBestiary(on) {
+  bestiaryEl.hidden = !on;
+  if (on) { bestiaryDot.hidden = true; showTalents(false); }
+  renderBestiary();
+}
+function renderBestiary() {
+  if (bestiaryEl.hidden || !info?.bestiary) return;
+  bestiaryEl.innerHTML = bestiaryHtml(info.bestiary, seenMobs, pickedMob, { icon: mobSrc, names: KIND_NAMES, plural: KIND_PLURAL,
+    key: binds.bestiary.length ? keyLabel(binds.bestiary[0], layout) : '' });
+}
+bestiaryEl.addEventListener('click', (e) => {
+  if (e.target.closest('.close')) { showBestiary(false); return; }
+  const id = e.target.closest('[data-mob]')?.dataset.mob;
+  if (id) { pickedMob = id; renderBestiary(); }
+});
+for (const id of ['bestiary-btn', 'menu-bestiary']) {
+  document.getElementById(id).addEventListener('click', () => showBestiary(bestiaryEl.hidden));
+}
 
 // --- Barre de commandes du bas : casernes (recrutement) et ordres (reformer, compléter, mines)
 function unitIcon(kind, owner = me ?? 0) {
@@ -990,6 +1047,32 @@ function iconSrc(kind, owner) {
   let u = iconSrcs.get(k);
   if (!u) { u = unitIcon(kind, owner).toDataURL(); iconSrcs.set(k, u); }
   return u;
+}
+/** Miniature d'un monstre : son image de l'atlas SANS les marges vides (chaque planche a les siennes). */
+function mobSrc(kind) {
+  const k = `mob:${kind}`;
+  if (iconSrcs.has(k)) return iconSrcs.get(k);
+  const f = atlas.frames[frameIndex(kind, 0, 2, ANIM.IDLE, 0)];
+  const src = document.createElement('canvas');
+  src.width = f.w;
+  src.height = f.h;
+  const g = src.getContext('2d', { willReadFrequently: true });
+  g.drawImage(atlas.canvas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+  const d = g.getImageData(0, 0, f.w, f.h).data;
+  let [x0, y0, x1, y1] = [f.w, f.h, 0, 0];
+  for (let i = 3; i < d.length; i += 4) {
+    if (d[i] < 128) continue;                          // (les ombres translucides ne comptent pas)
+    const x = ((i - 3) / 4) % f.w;
+    const y = Math.floor((i - 3) / 4 / f.w);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+  }
+  const side = Math.max(1, x1 - x0, y1 - y0);
+  const out = document.createElement('canvas');
+  out.width = out.height = side;
+  out.getContext('2d').drawImage(src, x0, y0, x1 - x0, y1 - y0, Math.floor((side - x1 + x0) / 2), side - y1 + y0, x1 - x0, y1 - y0);
+  const url = out.toDataURL();
+  iconSrcs.set(k, url);
+  return url;
 }
 function buildEco() {
   if (!info) return;
@@ -1133,7 +1216,54 @@ const regCap = (r) => (r.kind === 255 ? info.reg_size : info.reg_sizes?.[r.kind]
 
 // --- Partie : vague en cours, PV du QG (barre du haut) ; compte à rebours et écran de fin (bandeau au centre)
 const waveEl = document.getElementById('wave');
+const hqEl = document.getElementById('hq');
 const banner = document.getElementById('banner');
+
+// Entre deux vagues : une vignette par arrivée, posée dessus (ou au bord de l'écran, avec une flèche, si elle est hors
+// de la vue) ; clic = y amener la caméra. HTML refait seulement quand la composition change, place refaite à chaque image.
+const incomingEl = document.getElementById('incoming');
+let vignettes = [];           // [{ s, el, w, h }]
+let incomingSig = '';
+function updateIncoming(list = []) {
+  const sig = JSON.stringify(list);
+  if (sig === incomingSig) return;
+  incomingSig = sig;
+  incomingEl.replaceChildren();
+  vignettes = list.map((s) => {
+    const el = document.createElement('button');
+    el.className = `vig${s.main ? ' main' : ''}`;
+    el.title = `Par ${s.dir}${s.main ? ' : attaque principale' : ''} · clic : y aller`;
+    el.innerHTML = `${vignetteHtml(s, mobSrc, KIND_NAMES)}<i class="arrow">➤</i>`;
+    el.addEventListener('click', () => {
+      const [top, bottom] = bars();
+      centerOn(cam, s.x, s.y, app.screen.width, app.screen.height, top, bottom);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());   // (clic droit : pas de menu du navigateur)
+    incomingEl.append(el);
+    return { s, el, w: el.offsetWidth, h: el.offsetHeight };
+  });
+}
+function placeIncoming() {
+  if (!vignettes.length) return;
+  const [top, bottom] = bars();
+  const area = [16, top + 16, app.screen.width - 16, app.screen.height - bottom - 16];
+  const blocked = [waveEl, document.getElementById('spellbar')].filter((el) => el.offsetWidth).map((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x - 10, y: r.y - 14, w: r.width + 20, h: r.height + 28 };
+  });
+  const spots = placeBoxes(vignettes.map(({ s, w, h }) => ({ x: s.x * cam.z + cam.x, y: s.y * cam.z + cam.y, w, h })), area, blocked);
+  vignettes.forEach(({ el, w, h }, i) => {
+    const p = spots[i];
+    el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    const arrow = el.lastElementChild;
+    arrow.hidden = !p.off;
+    if (!p.off) return;
+    const c = Math.cos(p.angle);                             // la flèche sur le bord de la boîte, vers l'arrivée
+    const n = Math.sin(p.angle);
+    const k = Math.min(w / 2 / Math.max(1e-6, Math.abs(c)), h / 2 / Math.max(1e-6, Math.abs(n))) + 8;
+    arrow.style.transform = `translate(-50%, -50%) translate(${c * k}px, ${n * k}px) rotate(${p.angle}rad)`;
+  });
+}
 let prevPhase = null;
 let lastEventTick = null;
 /** Sons des événements de partie : début et fin de vague, déroutes, victoire / défaite. */
@@ -1252,22 +1382,15 @@ function updateGame() {
   if (!menuEl.hidden) updateMenu();
   const hp = g.hq / g.hq_max;
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
-  const what = g.phase === 'lobby' ? '<b>Salon</b> · la partie n\'a pas commencé'
-    : g.phase === 'wave' ? `<b>Vague ${g.wave}/${g.waves}</b> · ${g.left} monstres${g.focus ? `, surtout par ${g.focus.dir}` : ''}`
-    : g.phase === 'pause' ? `Vague ${g.wave + 1}/${g.waves} dans <b>${Math.ceil(g.timer)} s</b>`
-      : g.phase === 'won' ? '<b>Victoire !</b>' : '<b>Le QG est tombé</b>';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   renderFeed();
-  waveEl.innerHTML = `${what} · QG ${g.hq}/${g.hq_max}
-    <div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div>${bossBars(g.bosses, KIND_NAMES)}`;
+  waveEl.innerHTML = counterHtml(g) + bossBars(g.bosses, KIND_NAMES);
+  hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
+  updateIncoming(g.incoming);
   let html = null;                               // le bandeau n'est réécrit que s'il change (un clic sur un bouton aboutit)
   if (g.phase === 'lobby') {
     html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Menu (Échap) : « Rejoindre la partie »</small>'
       : '<h2>Salon</h2><button data-session="start" class="primary">Commencer la partie</button><br><small>Échap : menu (faction, héros, carte)</small>';
-  } else if (g.phase === 'pause') {
-    const [name, count] = g.next;
-    html = `<h2>${name === 'Vague' ? `Vague ${g.wave + 1}` : `Vague ${g.wave + 1} : ${name}`}</h2>
-      ${count} monstres dans <b>${Math.ceil(g.timer)} s</b>${g.focus ? `, surtout par <b>${g.focus.dir}</b>` : ''}${g.wave === 0 ? '<br><small>Placez vos régiments, recrutez, construisez des mines</small>' : ''}`;
   } else if (g.phase === 'won' || g.phase === 'lost') {
     html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
       ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
@@ -1308,11 +1431,11 @@ function updateHud(now) {
   meter.last = now;
   if (!state) return;
   // Barre du haut : moi et les autres joueurs
-  const who = me === null ? 'Spectateur' : `<b style="color:${OWNER_COLORS[me]}">Commandant ${OWNER_NAMES[me]}</b>`;
+  const who = me === null ? 'Spectateur' : `<b style="color:${OWNER_COLORS[me]}" title="Votre commandant">● ${OWNER_NAMES[me]}</b>`;
   const others = players.map((n, i) => (n && i !== me
     ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}${away.has(i) ? ' (déconnecté)' : ''}</span>` : null))
     .filter(Boolean);
-  document.getElementById('players').innerHTML = `${who}${others.length ? ` · avec ${others.join(', ')}` : ''}`;
+  document.getElementById('players').innerHTML = `${who}${others.length ? ` · ${others.join(', ')}` : ''}`;
   // Panneau de sélection : un régiment par ligne, effectif et moral en barres
   updateGroups();
   renderSelection();
@@ -1383,7 +1506,7 @@ function renderSelection() {
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
-  }).join('') : (me === null ? '—' : '<span class="small">Aucun régiment choisi. Clic gauche ou rectangle pour choisir ; Ctrl+A : tous ; Ctrl + chiffre : créer un groupe.</span>');
+  }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment, ou tracez un rectangle.</span>');
   if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
   renderAbilities(subs);
 }
@@ -1407,7 +1530,7 @@ function renderAbilities(subs) {
     el.innerHTML = keys.map((k, i) => {
       const d = defs[i];
       const key = k ? keyLabel(k, layout) : '—';
-      if (!d) return `<button class="slot empty" disabled title="${name} : pas de compétence sur cette case"><kbd>${key}</kbd></button>`;
+      if (!d) return '';                               // pas de compétence sur cette case : rien à montrer
       return `<button class="slot has" data-slot="${i}" style="--tint:${tintOf(d.id)};background-image:${iconUrl(d.id)}"
         title="${escape(d.name)} : ${escape(d.desc)} (recharge ${d.cooldown} s)"><kbd>${key}</kbd>
         <span class="nm">${escape(d.name)}</span><span class="cdn"></span></button>`;
@@ -1944,6 +2067,7 @@ function frame(ticker) {
   minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom));
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
+  placeIncoming();
   updateHud(now);
   updateSpellbar(now);
   updateTaiko(now);

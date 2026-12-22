@@ -21,6 +21,7 @@ import numpy as np
 import tcod.path
 
 from .content import buildings as bld
+from .content.bestiary import bestiary
 from .content.buildings import (
     BARRACKS,
     BUILD_GAP,
@@ -769,8 +770,11 @@ class World:
         self.empty_t = 0.0               # temps sans aucun joueur assis, pendant une partie
         self.wave_left = 0               # monstres de la vague encore à lâcher
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
-        self.wave_weights = MONSTER_WEIGHTS
-        self.wave_queue: list[int] = []   # monstres spéciaux de la vague (boss en tête) pas encore lâchés
+        self.wave_queue: list[tuple[int, int]] = []   # spéciaux pas encore lâchés (boss en tête) : (type, arrivée)
+        # Composition de la vague PAR ARRIVÉE, tirée pendant la pause (annonce exacte), puis lâchée telle quelle
+        self.next_base = self.wave_base = np.zeros((len(self.map.spawns), 4), dtype=np.int64)   # [arrivée, type - RAT]
+        self.next_queue: list[tuple[int, int]] = []
+        self.roster_wave = 0              # numéro de la vague tirée
         self.focus = -1                   # arrivée principale de la vague en cours (-1 = aucune : horde sans fin)
         self.next_focus = -1              # … et celle de la prochaine vague, annoncée pendant la pause
         self.focus_rng = np.random.default_rng(self.s.seed + 7919)   # tirages à part : le reste ne change pas
@@ -1767,21 +1771,21 @@ class World:
         self.anim[i] = ANIM_IDLE
         return i
 
-    def _spawn_monsters(self, n: int, special: list[int] | None = None) -> None:
-        """Lâche n monstres de la horde (proportions de la vague) ou, si `special` est donné, exactement ces types."""
+    def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
+        """Lâche n monstres de la horde sans fin (MONSTER_WEIGHTS) ou, si `special` est donné, exactement ces types, à
+        l'arrivée `spawn` (au hasard, surtout la principale, si elle n'est pas donnée)."""
         free = np.flatnonzero(~self.alive)[:len(special) if special else n]
         if len(free) == 0:
             return
         k = len(free)
-        if special:
-            kinds = np.array(special[:k])
-        else:
-            kinds = RAT + self.rng.choice(4, size=k, p=self.wave_weights if self.s.waves else MONSTER_WEIGHTS)
+        kinds = np.array(special[:k]) if special else RAT + self.rng.choice(4, size=k, p=MONSTER_WEIGHTS)
         # Par paquets : une « bouffée » de la horde sort d'un des points d'arrivée de la carte (classique : les trois
         # couloirs du bord droit)
-        si = int(self.rng.integers(0, len(self.map.spawns)))
-        if self.focus >= 0 and self.focus_rng.random() < WAVE_FOCUS:   # la vague attaque surtout un côté
-            si = self.focus
+        si = spawn
+        if si is None:
+            si = int(self.rng.integers(0, len(self.map.spawns)))
+            if self.focus >= 0 and self.focus_rng.random() < WAVE_FOCUS:   # la vague attaque surtout un côté
+                si = self.focus
         sx, sy, sdx, sdy = self.map.spawns[si]
         starts = self.spawn_paths[si]
         if starts:   # chacun prend un des chemins qui partent de cette arrivée, à son propre écart latéral
@@ -2580,8 +2584,10 @@ class World:
             self.timer -= dt
             if self.timer <= 0:
                 self.wave += 1
-                _, self.wave_left, self.wave_weights = wave_plan(self.wave, self.s.difficulty)
-                self.wave_queue = wave_special(self.wave, self.s.difficulty) if self.s.waves else []
+                if self.roster_wave != self.wave:              # (vague changée à la main : tests, outils)
+                    self._draw_roster(self.wave)
+                self.wave_base, self.wave_queue = self.next_base.copy(), list(self.next_queue)
+                self.wave_left = int(self.wave_base.sum())
                 self.phase, self.wave_tail = PHASE_WAVE, 0.0
                 self.focus = self.next_focus
             return
@@ -2590,12 +2596,13 @@ class World:
         if (self.wave_left > 0 or self.wave_queue) and self.tick % 10 == 0:
             n = min(self.wave_left, WAVE_BURST, self.s.monsters - n_mons)
             if n > 0:
-                self._spawn_monsters(n)
+                self._release(n)
                 self.wave_left -= n
             if self.wave_queue:                   # les spéciaux sortent par paquets répartis sur la vague, boss d'abord
                 take = len(self.wave_queue) if self.wave_left == 0 else math.ceil(
                     len(self.wave_queue) * WAVE_BURST / max(self.wave_left, WAVE_BURST))
-                self._spawn_monsters(0, self.wave_queue[:take])
+                for si in dict.fromkeys(s for _, s in self.wave_queue[:take]):
+                    self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
         elif self.wave_left == 0 and not self.wave_queue and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
             if self.wave >= self.s.waves:
@@ -2606,7 +2613,64 @@ class World:
                 self._pick_focus()
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
+    def _draw_roster(self, wave: int) -> None:
+        """Tire la composition exacte de la vague `wave` : combien de monstres de chaque type par arrivée. Chaque
+        monstre sort de l'arrivée principale (WAVE_FOCUS) ou de n'importe laquelle, comme les bouffées d'avant."""
+        n = len(self.map.spawns)
+        _, count, w = wave_plan(wave, self.s.difficulty)
+        kinds = np.floor(w * count).astype(np.int64)
+        for i in np.argsort(kinds - w * count, kind="stable")[:count - int(kinds.sum())]:   # plus grands restes
+            kinds[i] += 1
+        share = np.full(n, (1 - WAVE_FOCUS) / n if self.next_focus >= 0 else 1 / n)
+        if self.next_focus >= 0:
+            share[self.next_focus] += WAVE_FOCUS
+        self.next_base = np.stack([self.focus_rng.multinomial(k, share) for k in kinds], axis=1)
+        special = wave_special(wave, self.s.difficulty)
+        where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
+        self.next_queue = list(zip(special, where, strict=True))
+        self.roster_wave = wave
+
+    def _release(self, n: int) -> None:
+        """Lâche n monstres de la composition tirée : une bouffée sort d'une arrivée (d'autant plus souvent qu'il lui en
+        reste), complétée par une autre si elle s'épuise."""
+        while n > 0 and (left := self.wave_base.sum(axis=1)).any():
+            si = int(self.rng.choice(len(left), p=left / left.sum()))
+            k = min(n, int(left[si]))
+            out = self.rng.multivariate_hypergeometric(self.wave_base[si], k)
+            self.wave_base[si] -= out
+            self._spawn_monsters(0, np.repeat(np.arange(RAT, RAT + 4), out).tolist(), si)
+            n -= k
+
+    def _dir_name(self, x: float, y: float) -> str:
+        """Direction d'un point vu du QG (« le nord-ouest »…)."""
+        a = math.atan2(y - self.by, x - self.bx)                # y vers le bas : +pi/2 = sud
+        names = ("l'est", "le sud-est", "le sud", "le sud-ouest", "l'ouest", "le nord-ouest", "le nord", "le nord-est")
+        return names[round(a / (math.pi / 4)) % 8]
+
+    def incoming_state(self) -> list[dict]:
+        """Annonce de la prochaine vague (pendant la pause seulement) : par arrivée utilisée, sa position, sa direction
+        vue du QG et les monstres qui en sortiront, [[type, nombre], …], boss d'abord puis les plus nombreux."""
+        if self.phase != PHASE_PAUSE or not self.s.waves or self.roster_wave != self.wave + 1:
+            return []
+        out = []
+        for si, (sx, sy, *_) in enumerate(self.map.spawns):
+            n = np.zeros(NK, dtype=np.int64)
+            n[RAT:RAT + 4] = self.next_base[si]
+            for k, s in self.next_queue:
+                n[k] += s == si
+            kinds = sorted(np.flatnonzero(n).tolist(), key=lambda k: (not IS_BOSS[k], -n[k]))
+            if kinds:
+                out.append({"spawn": si, "x": sx, "y": sy, "dir": self._dir_name(sx, sy),
+                            "main": si == self.next_focus, "n": [[k, int(n[k])] for k in kinds]})
+        return out
+
     def _pick_focus(self) -> None:
+        """Prépare la PROCHAINE vague : son arrivée principale (_pick_side), puis sa composition (_draw_roster)."""
+        self._pick_side()
+        if self.s.waves:
+            self._draw_roster(self.wave + 1)
+
+    def _pick_side(self) -> None:
         """Arrivée principale de la PROCHAINE vague : au hasard, jamais la même que la vague qui vient de passer (s'il
         y a plusieurs arrivées). Seulement en partie à vagues."""
         n = len(self.map.spawns)
@@ -2627,9 +2691,7 @@ class World:
         if i < 0:
             return None
         sx, sy = self.map.spawns[i][:2]
-        a = math.atan2(sy - self.by, sx - self.bx)              # y vers le bas : +pi/2 = sud
-        names = ("l'est", "le sud-est", "le sud", "le sud-ouest", "l'ouest", "le nord-ouest", "le nord", "le nord-est")
-        return {"spawn": i, "x": sx, "y": sy, "dir": names[round(a / (math.pi / 4)) % 8]}
+        return {"spawn": i, "x": sx, "y": sy, "dir": self._dir_name(sx, sy)}
 
     def _finish(self, won: bool) -> None:
         """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
@@ -2677,16 +2739,19 @@ class World:
 
     def game_state(self) -> dict:
         """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
-        name, count, _ = wave_plan(max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1),
-                                   self.s.difficulty)
-        alive = int((self.alive & (self.team == 1)).sum())
+        n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
+        name, count, _ = wave_plan(n, self.s.difficulty)
+        count += len(wave_special(n, self.s.difficulty))           # le compte annoncé = tous les monstres de la vague
+        here = np.bincount(self.kind[self.alive & (self.team == 1)], minlength=NK)   # vivants par type
+        alive = int(here.sum())
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
-                "bosses": self.bosses_state(), "focus": self.focus_state()}
+                "bosses": self.bosses_state(), "focus": self.focus_state(),
+                "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist()}
 
     def bosses_state(self) -> list:
         """Boss vivants (barre de vie publique) : [[type, % de PV], …], les plus abîmés d'abord."""
@@ -3773,7 +3838,7 @@ class World:
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits], "mine_cost": MINE_COST,
-                "mine_r": MINE_R,
+                "mine_r": MINE_R, "bestiary": bestiary(self.ks),
                 "params": {k: [getattr(self.s, k), *PARAM_LIMITS[k]] for k in PARAM_LIMITS},
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}

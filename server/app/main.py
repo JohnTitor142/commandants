@@ -18,10 +18,13 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
+from .content.bestiary import MONSTER_IDS
 from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find, parse, path_for, save_user_map
+from .content.units import UNITS
 from .models import (
     AbilityMsg,
     AuthMsg,
+    Bestiary,
     BuildMsg,
     CastMsg,
     ConstructMsg,
@@ -75,6 +78,8 @@ seats = Seats()                         # jeton de siège -> commandant (reprise
 seat_ws: dict[str, WebSocket] = {}      # jeton -> connexion qui tient le siège en ce moment
 # Comptes (SQLite dans DATA_DIR : un volume Docker en ligne) et limitation des essais de connexion
 accounts = Accounts(os.path.join(os.environ.get("DATA_DIR", "data"), "commandants.db"))
+met: dict[int, set[str]] = {}           # compte -> monstres que ce serveur a déjà notés dans son bestiaire
+background: set[asyncio.Task] = set()   # tâches de fond en cours (sans référence, Python peut les ramasser)
 account_of: dict[int, int] = {}         # commandant -> compte du joueur qui le tient (s'il est connecté à un compte)
 fails_by_name = Limiter(5, 600)         # 5 mauvais mots de passe par pseudo en 10 min
 tries_by_ip = Limiter(30, 600)          # 30 inscriptions / connexions par adresse en 10 min
@@ -138,7 +143,12 @@ async def game_loop() -> None:
         if world.tick % PLAYER_EVERY == 0:
             if owners:
                 await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
-            mines, game = dumps(world.mines_state()), dumps(world.game_state())   # communs à tous (spectateurs compris)
+            g_state = world.game_state()
+            mines, game = dumps(world.mines_state()), dumps(g_state)   # communs à tous (spectateurs compris)
+            if account_of and g_state["present"]:
+                task = asyncio.create_task(record_bestiary(g_state["present"]))   # en tâche de fond, comme les profils
+                background.add(task)
+                task.add_done_callback(background.discard)
             blds = dumps(world.buildings_state())
             await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (mines, blds, game)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
@@ -318,6 +328,22 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await broadcast_players()
 
 
+async def record_bestiary(present: list[int]) -> None:
+    """Note les monstres présents sur le champ de bataille dans le bestiaire des comptes assis. `met` retient ce qui
+    est déjà en base : on n'écrit qu'à une vraie découverte."""
+    here = {UNITS[k].id for k in present}
+    for account in set(account_of.values()):
+        fresh = here - met.setdefault(account, set())
+        if not fresh:
+            continue
+        met[account] |= fresh                                  # tout de suite : pas deux écritures en parallèle
+        try:
+            await asyncio.to_thread(accounts.add_bestiary, account, fresh)
+        except Exception:
+            met[account] -= fresh                              # on réessaiera au prochain message
+            log.exception("bestiaire non enregistré")
+
+
 async def record_result(result: dict) -> None:
     """Fin de partie : chaque joueur connecté à un compte voit son profil mis à jour (et le reçoit aussitôt)."""
     for owner, kills in result["kills"].items():
@@ -366,7 +392,7 @@ def register(body: Credentials, request: Request) -> dict:
         token, profile = accounts.register(body.name, body.password)
     except AccountError as e:
         raise HTTPException(400, str(e)) from None
-    return {"token": token, "profile": profile, "keybinds": {}}
+    return {"token": token, "profile": profile, "keybinds": {}, "bestiary": []}
 
 
 @app.post("/api/login")
@@ -377,7 +403,9 @@ def login(body: Credentials, request: Request) -> dict:
     except AccountError as e:
         fails_by_name.hit(key, now)
         raise HTTPException(401, str(e)) from None
-    return {"token": token, "profile": profile, "keybinds": accounts.keybinds(accounts.account_for(token))}
+    account = accounts.account_for(token)
+    return {"token": token, "profile": profile, "keybinds": accounts.keybinds(account),
+            "bestiary": accounts.bestiary(account)}
 
 
 def _bearer(authorization: str | None) -> str:
@@ -395,7 +423,8 @@ def _account(authorization: str | None) -> int:
 @app.get("/api/me")
 def me(authorization: str | None = Header(default=None)) -> dict:
     account = _account(authorization)
-    return {"profile": accounts.profile(account), "keybinds": accounts.keybinds(account)}
+    return {"profile": accounts.profile(account), "keybinds": accounts.keybinds(account),
+            "bestiary": accounts.bestiary(account)}
 
 
 @app.put("/api/keybinds")
@@ -403,6 +432,12 @@ def put_keybinds(body: Keybinds, authorization: str | None = Header(default=None
     """Raccourcis du joueur connecté (étape C1) ; un invité les garde dans son navigateur."""
     accounts.set_keybinds(_account(authorization), body.keybinds)
     return {"ok": True}
+
+
+@app.put("/api/bestiary")
+def put_bestiary(body: Bestiary, authorization: str | None = Header(default=None)) -> dict:
+    """Un nouveau compte adopte les monstres rencontrés en invité ; en partie, c'est le serveur qui les note."""
+    return {"bestiary": accounts.add_bestiary(_account(authorization), set(body.seen) & MONSTER_IDS)}
 
 
 @app.post("/api/logout")

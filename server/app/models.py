@@ -180,6 +180,11 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
+class Bestiary(_Msg):
+    """Corps de PUT /api/bestiary : monstres rencontrés en invité (les identifiants inconnus sont ignorés)."""
+    seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
+
+
 AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
           | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg

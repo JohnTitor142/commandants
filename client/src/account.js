@@ -24,9 +24,16 @@ export function saveKeybinds(overrides) {
   return token ? call('/api/keybinds', { method: 'PUT', token, body: { keybinds: overrides } }) : Promise.resolve();
 }
 
+/** Un compte neuf adopte les monstres rencontrés en invité ; ensuite, en partie, c'est le serveur qui les note. */
+export function saveBestiary(seen) {
+  const token = authToken();
+  return token ? call('/api/bestiary', { method: 'PUT', token, body: { seen } }) : Promise.resolve();
+}
+
 // Monte le bloc « compte » dans `el`. onAuth(token | null) est appelé à chaque connexion / déconnexion ;
-// onKeybinds(surcharges | null) quand les raccourcis du compte sont connus (null = déconnecté : ceux de l'invité).
-export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
+// onKeybinds(surcharges | null) quand les raccourcis du compte sont connus (null = déconnecté : ceux de l'invité) ;
+// onBestiary(identifiants | null) : de même pour les monstres rencontrés.
+export function mountAccount(el, { onAuth, onKeybinds = () => {}, onBestiary = () => {} }) {
   let profile = null;
   let mode = null;            // null, 'login' ou 'register' (formulaire ouvert)
   let error = '';
@@ -55,13 +62,13 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
       </form>`;
       el.querySelector(lastName ? 'input[name=password]' : 'input[name=name]').focus();
     } else {
-      el.innerHTML = `Vous jouez en <b>invité</b>. Un compte garde vos statistiques.
+      el.innerHTML = `Vous jouez en <b>invité</b>. Un compte garde vos statistiques et votre bestiaire.
         <div class="row" style="margin-top:8px"><button data-act="register">Créer un compte</button>
         <button data-act="login">Se connecter</button></div>`;
     }
   }
 
-  function signedIn(token, p, keybinds) {
+  function signedIn(token, p, keybinds, bestiary) {
     localStorage.setItem(KEY, token);
     profile = p;
     mode = null;
@@ -69,6 +76,7 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
     render();
     onAuth(token);
     onKeybinds(keybinds || {});
+    onBestiary(bestiary || []);
   }
 
   el.addEventListener('click', async (e) => {
@@ -81,6 +89,7 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
       render();
       onAuth(null);
       onKeybinds(null);
+      onBestiary(null);
       call('/api/logout', { token }).catch(() => {});
     } else {
       mode = act === 'cancel' ? null : act;
@@ -96,7 +105,7 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
     lastName = body.name;
     try {
       const data = await call(mode === 'register' ? '/api/register' : '/api/login', { body });
-      signedIn(data.token, data.profile, data.keybinds);
+      signedIn(data.token, data.profile, data.keybinds, data.bestiary);
     } catch (err) {
       error = err.message;
       render();
@@ -110,7 +119,7 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {} }) {
   const token = authToken();
   if (token) {
     call('/api/me', { token })
-      .then((data) => { profile = data.profile; render(); onKeybinds(data.keybinds || {}); })
+      .then((data) => { profile = data.profile; render(); onKeybinds(data.keybinds || {}); onBestiary(data.bestiary || []); })
       .catch(() => { localStorage.removeItem(KEY); });   // jeton expiré ou base remise à zéro : redevient invité
   }
 

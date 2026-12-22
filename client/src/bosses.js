@@ -1,4 +1,4 @@
-// Barres de vie des boss (message `game.bosses` = [[type, % de PV], ...]) : texte HTML sous la barre du QG.
+// Barres de vie des boss (message `game.bosses` = [[type, % de PV], ...]) : texte HTML sous le compteur de vague.
 export function bossBars(bosses, names) {
   if (!bosses?.length) return '';
   return bosses.map(([kind, pct]) => `<div class="boss">${names[kind] ?? 'Boss'} · ${pct} %

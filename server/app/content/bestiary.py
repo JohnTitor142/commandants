@@ -1,0 +1,28 @@
+"""Bestiaire (22/12/2026) : la fiche de chaque monstre, envoyée au client dans `hello.bestiary`.
+
+Tout est tiré du registre (units.py) et des stats RÉGLÉES de la partie (`World.ks`) : la fiche dit la vérité même quand
+les joueurs changent la force des monstres au salon. Le client en déduit les particularités à afficher et cache les
+fiches des monstres que le joueur n'a pas encore rencontrés (client/src/bestiary.js)."""
+from __future__ import annotations
+
+import numpy as np
+
+from .units import BONUS, DPS, HP, KIND_INDEX, MONSTER_KINDS, REACH, SPEED, UNITS
+
+MONSTER_IDS = frozenset(UNITS[k].id for k in MONSTER_KINDS)
+
+
+def bestiary(ks: np.ndarray) -> list[dict]:
+    """Une fiche par type de monstre ; `weak` = troupes qui ont un bonus contre lui, [[type, multiplicateur], …]."""
+    out = []
+    for k in MONSTER_KINDS:
+        u = UNITS[k]
+        out.append({
+            "kind": k, "id": u.id, "hp": round(float(ks[k, HP])), "dps": round(float(ks[k, DPS]), 1),
+            "speed": round(float(ks[k, SPEED])), "reach": round(float(ks[k, REACH])), "gold": u.gold,
+            "xp": u.gold if u.xp is None else u.xp, "hq": u.base_dmg, "fly": u.fly, "splash": u.splash,
+            "morale": u.morale_hit, "heal": u.heal, "boss": u.boss,
+            "splits": [KIND_INDEX[u.splits_into], u.split_count] if u.splits_into else None,
+            "weak": [[int(a), float(BONUS[a, k])] for a in np.flatnonzero(BONUS[:, k] > 1)],
+        })
+    return out

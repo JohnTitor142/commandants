@@ -7,6 +7,7 @@
 - Profil (étape 3c) : parties jouées, victoires, meilleure vague, monstres tués, race préférée.
 - Raccourcis clavier (étape C1) : surcharges du joueur, JSON opaque (le client connaît les actions ; la forme est
   validée par models.Keybinds).
+- Bestiaire (22/12/2026) : identifiants des monstres déjà rencontrés, liste JSON (content/bestiary.py).
 """
 from __future__ import annotations
 
@@ -38,7 +39,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     best_wave INTEGER NOT NULL DEFAULT 0,
     kills INTEGER NOT NULL DEFAULT 0,
     race TEXT NOT NULL DEFAULT 'humains',
-    keybinds TEXT NOT NULL DEFAULT '{}'
+    keybinds TEXT NOT NULL DEFAULT '{}',
+    bestiary TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -48,7 +50,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race")
 # Colonnes ajoutées après la création de la base en ligne : ajoutées au démarrage si elles manquent (migration)
-ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'"}
+ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'", "bestiary": "TEXT NOT NULL DEFAULT '[]'"}
 
 
 class AccountError(ValueError):
@@ -156,6 +158,22 @@ class Accounts:
         with closing(self._db()) as db, db:
             db.execute("UPDATE accounts SET keybinds = ? WHERE id = ?",
                        (json.dumps(binds, separators=(",", ":")), account_id))
+
+    def bestiary(self, account_id: int) -> list[str]:
+        """Identifiants des monstres déjà rencontrés par ce compte."""
+        with closing(self._db()) as db:
+            row = db.execute("SELECT bestiary FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return json.loads(row[0]) if row else []
+
+    def add_bestiary(self, account_id: int, ids: set[str]) -> list[str]:
+        """Ajoute des monstres rencontrés (jamais de retrait) ; renvoie la liste complète. Lecture et écriture dans
+        la même transaction : la boucle de jeu et la route HTTP peuvent écrire en même temps."""
+        with closing(self._db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT bestiary FROM accounts WHERE id = ?", (account_id,)).fetchone()
+            seen = sorted(set(json.loads(row[0]) if row else []) | ids)
+            db.execute("UPDATE accounts SET bestiary = ? WHERE id = ?", (json.dumps(seen), account_id))
+        return seen
 
     def record_game(self, account_id: int, won: bool, wave: int, kills: int) -> dict:
         """Ajoute une partie finie au profil ; renvoie le profil à jour."""

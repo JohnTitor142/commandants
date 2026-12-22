@@ -601,6 +601,22 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
+- HAUT D'ÉCRAN, ANNONCE DES VAGUES, BESTIAIRE (22/12/2026) : plaque au centre en haut (`client/src/wavehud.js`, pur, testé) : numéro de vague,
+  ennemis restants (`game.left`) et barre, ou compte à rebours ; barres des boss dessous ; QG à gauche. Le bandeau central ne sert plus
+  qu'au salon et à la fin ; les cases d'ordres vides ne sont plus dessinées.
+  COMPOSITION PAR ARRIVÉE : `World._draw_roster(vague)` tire PENDANT LA PAUSE combien de monstres de chaque type sortent de chaque arrivée
+  (`next_base`, `next_queue` = (type, arrivée) des spéciaux) et `_release` lâche exactement cela (avant : tirage bouffée par bouffée, donc
+  impossible à annoncer) ; `game.incoming` = [{spawn, x, y, dir, main, n: [[type, nombre]…]}] pendant la pause seulement, `game.next[1]` =
+  total, spéciaux compris. Client : une vignette (miniatures + nombres) par arrivée, posée dessus ou au bord de l'écran avec une flèche
+  (`placeBoxes` : sans recouvrement, évite la plaque et la barre de sorts), rouge = attaque principale, clic = y aller.
+  BESTIAIRE : `content/bestiary.py` -> `hello.bestiary` (stats RÉGLÉES de la partie), `client/src/bestiary.js` (pur, testé : particularités
+  tirées de la fiche, un conseil par monstre dans `TIPS`) ; touche B (action `bestiary`), bouton du haut, menu. Un monstre jamais rencontré
+  = silhouette et « ??? » (caché à l'écran seulement : la fiche est dans `hello`). Rencontré = vivant sur le champ de bataille
+  (`game.present`) pendant qu'on tient un commandant. Compte : colonne `bestiary` (liste JSON d'identifiants), écrite par le SERVEUR
+  (`record_bestiary` dans main.py, seulement aux découvertes) ; invité : `localStorage['commandants.bestiary']`, adopté par un compte neuf
+  (`PUT /api/bestiary`). Ajouter un monstre = son `UnitDef` + un conseil dans `TIPS`. Tests : `tests/test_roster.py`,
+  `client/test/wavehud.test.mjs`, `bestiary.test.mjs`. Vérifié dans Chromium (partie locale, vagues 1, 6 et 10 forcées) : compteur, vignettes,
+  découvertes, compte relu depuis un autre navigateur. PAS vu : partie jouée en entier, petits écrans.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
