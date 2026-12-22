@@ -32,4 +32,6 @@ export function castMessage(slot, spell, x, y) {
 export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, smite: 0xe0f2ff,
   taiko_shot: 0xf87171, taiko_gold: 0xfacc15, taiko_morale: 0x4ade80, taiko_ultimate: 0xe879f9, taiko_shock: 0xe879f9,
   gambler_dice: 0xfbbf24, gambler_tarot: 0xa78bfa, gambler_duel: 0xfb7185, gambler_ultimate: 0xef4444,
-  gambler_roll: 0xfbbf24, gambler_card: 0xa78bfa, gambler_draw: 0xa78bfa };
+  gambler_roll: 0xfbbf24, gambler_card: 0xa78bfa, gambler_draw: 0xa78bfa,
+  drake_fire: 0xf97316, drake_roar: 0xe2e8f0, drake_soar: 0xfdba74, drake_ultimate: 0xef4444, drake_land: 0xfdba74,
+  drake_meteor: 0xf97316 };

@@ -54,3 +54,19 @@ sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (do
 - **Talents / évolution** : amélioration sur ses sorts (pas encore décidés précisément)
 - **Ambiance** : Imposant, dictatorial, intimidant, grand
 - **Questions / doutes** :
+
+---
+
+## Drake
+- **Idée centrale / fantasme de jeu** : un grand dragon, de l'envergure d'un régiment entier.
+- **Rôle** : dégâts de zone
+- **Mécanique unique** : (laissée vide dans la demande ; réalisé : il VOLE) passe au-dessus des obstacles et des troupes, en
+  les désorganisant un peu.
+- **Sorts**
+  - sort 1, boule de feu : traînée de feu, dégâts sur le moment puis sol enflammé pendant 5 s
+  - sort 2, cri de dragon : ralentit déplacements et attaques des ennemis alentour ; une amélioration les enflamme
+  - sort 3, envol : ignore le terrain, plus rapide, atterrit avec fracas (recul des ennemis, gros dégâts)
+  - sort ultime, artillerie volcanique : crache en l'air pendant 3 s (pas contrôlable), puis des météorites tombent au hasard
+    sur une large zone pendant 15 s
+- **Questions / doutes** : une vraie particularité de gameplay en plus du vol ? Posé sur un rocher, il est hors d'atteinte de la
+  horde au sol (il peut quand même lancer ses sorts) : à garder ou à limiter ?

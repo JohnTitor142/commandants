@@ -206,13 +206,13 @@ button:disabled { opacity: 0.4; cursor: default; }
 .faction .units canvas { width: 28px; height: 28px; image-rendering: pixelated; }
 .faction small { color: var(--dim); font-size: 11px; text-align: center; }
 .heroes { display: flex; justify-content: center; gap: 10px; margin-top: 8px; }
-.hero { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 190px; padding: 7px 10px;
+.heroes .hero { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 190px; padding: 7px 10px;
   text-align: center; }
-.hero.on { border-color: var(--accent, #e0b04a); background: rgba(224, 176, 74, 0.12); }
-.hero b { font-size: 14px; }
-.hero .portrait canvas { width: 48px; height: 48px; image-rendering: pixelated; }
-.hero .role { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
-.hero small { color: var(--dim); font-size: 11px; }
+.heroes .hero.on { border-color: var(--accent, #e0b04a); background: rgba(224, 176, 74, 0.12); }
+.heroes .hero b { font-size: 14px; }
+.heroes .hero .portrait canvas { width: 48px; height: 48px; image-rendering: pixelated; }
+.heroes .hero .role { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); }
+.heroes .hero small { color: var(--dim); font-size: 11px; }
 /* Tambour : translucide, la cible au CENTRE de l'écran de jeu (entre les barres) et les notes qui arrivent de la droite */
 #taiko { position: fixed; left: calc(50% - 92px); top: calc(var(--top-h) + (100vh - var(--top-h) - var(--bottom-h)) / 2 - 40px);
   z-index: 6; width: min(calc(50vw + 92px), 780px); height: 112px; pointer-events: none; }

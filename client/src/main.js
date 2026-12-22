@@ -10,6 +10,7 @@ import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { MarketPanel } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
+import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS } from './heroes/drakefx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleTapper, hpColor, MIXED, myHero, sameKind, subgroups } from './selection.js';
@@ -17,7 +18,7 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, BLOOD, buildAtlas, DEATH, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
+  ANCHOR_Y, BLOOD, buildAtlas, DEATH, DRAKE, loadDrake, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
@@ -59,6 +60,15 @@ const decorTex = await loadDecor();
 const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
+// Drake : planche à part (cases de 80 px), une par couleur de commandant ; drakeTex[commandant][ligne][colonne]
+const drakeSheets = await loadDrake();
+const drakeTex = drakeSheets.map((c) => {
+  const t = Texture.from(c);
+  t.source.scaleMode = 'nearest';
+  return Array.from({ length: DRAKE_ROWS }, (_, r) => Array.from({ length: DRAKE_COLS }, (_, k) => new Texture({ source: t.source,
+    frame: new Rectangle(k * DRAKE_CELL, r * DRAKE_CELL, DRAKE_CELL, DRAKE_CELL) })));
+});
+
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
 const world = new Container();
 const grassLayer = new Container();       // sol (herbe répétée)
@@ -68,6 +78,14 @@ let mineSprites = [];
 const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
+const drakeGround = new Graphics();       // Drake : sol brûlé, zone des météorites (sous les unités)
+const drakeAir = new Graphics();          // … flammes, boule, météorites (au-dessus des troupes, sous le dragon)
+const drakeShadows = [0, 1, 2, 3].map(() => {
+  const s = new Sprite();
+  s.anchor.set(0.5);
+  s.visible = false;
+  return s;
+});
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
 halos.blendMode = 'add';
@@ -77,7 +95,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, drakeGround, dyingLayer, unitsLayer, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -167,6 +185,9 @@ function updateGroups() {
 let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
 let aiming = null;        // numéro du sort en visée, ou null
+const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
+const drakeMarks = new Marks();  // monstres ralentis / enflammés par son cri
+let drakeBurnAt = 0;
 const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
@@ -417,13 +438,19 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
+/** Mon Drake sous le point (il est dessiné bien plus grand que sa case, et plus haut), ou -1. */
+function pickDrake(x, y) {
+  const p = heroAt[me];
+  if (!p || heroPicks[me] !== 'drake' || Math.hypot(x - p[0], y - (p[1] - ALTITUDE)) > 60) return -1;
+  return heroInfo(me)?.reg ?? -1;
+}
 function finishSelection(b) {
   if (me === null || !state) return;
   const sp = info.spacing;
   const [x0, y0] = toWorld(b.x0, b.y0);
   const [x1, y1] = toWorld(b.x1, b.y1);
   const small = Math.abs(b.x1 - b.x0) < 6 && Math.abs(b.y1 - b.y0) < 6;
-  let ids = small ? [pickSigil(state.regs, x1, y1, me, cam.z), pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z))]
+  let ids = small ? [pickSigil(state.regs, x1, y1, me, cam.z), pickRegiment(state.regs, x1, y1, me, sp, 40 / Math.min(1, cam.z)), pickDrake(x1, y1)]
     .filter((i) => i >= 0).slice(0, 1)   // le sigle d'abord, puis l'emprise
     : boxSelect(state.regs, x0, y0, x1, y1, me, sp);
   // Ctrl + clic sur un régiment : tous mes régiments du même type
@@ -652,6 +679,7 @@ const net = connect({
     else if (msg.t === 'fx') {
       if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
       if (msg.spell === 'ability') abilityFx(msg);
+      if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       const ground = msg.spell === 'ability' ? null : vfx.fxAnim(msg);   // null : sort tu (sa mécanique envoie ses effets) ou sans zone
       const cue = gamefx.spellCue(msg);
       if (cue && msg.spell !== 'ability') {                // son du sort, au moment de l'effet (délai du sort ou du lancer compris)
@@ -929,6 +957,10 @@ function unitIcon(kind, owner = me ?? 0) {
   // une image de l'atlas (marche, vers le bas), agrandie sans lissage
   const c = document.createElement('canvas');
   c.width = c.height = 32;
+  if (kind === DRAKE) {                              // Drake : sa tête, de face, gueule ouverte
+    c.getContext('2d').drawImage(drakeSheets[owner], 6 * DRAKE_CELL + 24, 2 * DRAKE_CELL + 34, 32, 32, 0, 0, 32, 32);
+    return c;
+  }
   try {
     const f = atlas.frames[frameIndex(kind, owner, 2, ANIM.IDLE, 0)];
     const ctx = c.getContext('2d');
@@ -1625,6 +1657,8 @@ function resetBattlefield() {
   flying.length = 0;
   spellFx.length = 0;
   gamblerFx.length = 0;
+  drakeFx.clear();
+  drakeMarks.clear();
   vfxList.length = 0;
   pendingHits.length = 0;
   pendingBooms.length = 0;
@@ -1651,7 +1685,8 @@ function bakeDead(list) {
   for (const d of list) {
     const s = d.s;
     const k = d.kind;
-    s.texture = textures[frameIndex(k, d.owner, d.d8, DEATH, 99)];
+    s.texture = d.drake ? drakeTex[d.owner][d.d8][4] : textures[frameIndex(k, d.owner, d.d8, DEATH, 99)];
+    if (d.drake) s.y = d.y;
     s.alpha = 1;
     s.tint = 0xb0a8a0;                    // cadavre un peu éteint : il se lit comme du décor
     const r = 5 + KIND_SCALE[k] * 4;
@@ -1689,14 +1724,21 @@ function updateDeaths(t) {
     s.scale.set(KIND_SCALE[g.kind]);
     s.tint = KIND_TINT[g.kind] ?? 0xffffff;
     s.rotation = 0;
+    const drake = g.kind === HERO && heroPicks[(g.flags >> 5) & 3] === 'drake';
     // sans animation de mort (soldats MiniWorld), le soldat bascule d'un côté ou de l'autre
-    const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t, side: Math.random() < 0.5 ? -1 : 1 };
+    const d = { s, kind: g.kind, owner: (g.flags >> 5) & 3, d8: g.flags & 7, t0: t, side: Math.random() < 0.5 ? -1 : 1, drake, y };
+    if (drake) {                                    // le dragon s'abat : il tombe de sa hauteur de vol
+      drakeFx.drop(d.owner, t);
+      s.anchor.set(0.5);
+      s.scale.set(DRAKE_SCALE);
+    }
     if (dying.length >= MAX_DYING) {
-      if (falls(d.kind)) s.rotation = d.side * Math.PI / 2;
+      if (d.drake) s.texture = drakeTex[d.owner][d.d8][3];
+      else if (falls(d.kind)) s.rotation = d.side * Math.PI / 2;
       now.push(d);
       continue;
     }
-    s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, 0)];
+    s.texture = d.drake ? drakeTex[d.owner][d.d8][3] : textures[frameIndex(d.kind, d.owner, d.d8, DEATH, 0)];
     dyingLayer.addChild(s);
     dying.push(d);
   }
@@ -1706,11 +1748,18 @@ function updateDeaths(t) {
   for (let i = dying.length - 1; i >= 0; i--) {
     const d = dying[i];
     const phase = (t - d.t0) * DEATH_FPS;
-    const len = Math.max(deathLength(d.kind), 3);
+    const len = d.drake ? 7 : Math.max(deathLength(d.kind), 3);
     if (phase >= len) {
       now.push(d);
       dying[i] = dying[dying.length - 1];
       dying.pop();
+      continue;
+    }
+    if (d.drake) {                                  // chute accélérée, les ailes s'affaissent, il noircit
+      const k = Math.min(1, phase / len);
+      d.s.texture = drakeTex[d.owner][d.d8][k < 0.4 ? 2 : k < 0.8 ? 3 : 4];
+      d.s.y = d.y - ALTITUDE * (1 - k * k);
+      d.s.tint = k < 0.5 ? 0xffffff : 0x9a8f8a;
       continue;
     }
     d.s.texture = textures[frameIndex(d.kind, d.owner, d.d8, DEATH, phase)];
@@ -1910,6 +1959,9 @@ function frame(ticker) {
   let fighters = 0;
   let fightX = 0;
   heroAt.fill(null);
+  for (const s of drakeShadows) s.visible = false;
+  drakeFx.prune(t);
+  drakeMarks.prune(t, alive);
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -1924,6 +1976,7 @@ function frame(ticker) {
     s.visible = true;
     s.x = (px[id] + (x[id] - px[id]) * alpha) * scale;
     s.y = (py[id] + (y[id] - py[id]) * alpha) * scale;
+    if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
@@ -1935,12 +1988,14 @@ function frame(ticker) {
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k]);
-    s.tint = hitUntil[id] > t ? HIT_TINT : KIND_TINT[k] ?? 0xffffff;
+    s.tint = hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT ? 0.75 : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     if (k === HERO) heroAt[owner] = [s.x, s.y];
   }
+  drawDrake(t);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -1949,6 +2004,73 @@ function frame(ticker) {
   if (attackN) sound.attacks(attackKinds, me === null ? null : mineKinds, panOf(attackX / attackN, v), nearness());
 }
 app.ticker.add((ticker) => { try { frame(ticker); } catch (e) { frameFailed(e); } });
+
+// --- Héros Drake (heroes/drakefx.js) : un dragon large comme un régiment, dessiné au-dessus des troupes avec son ombre
+function startDrakeFx(msg, t) {
+  drakeFx.add(msg, t);
+  if (msg.spell === 'drake_land') {
+    vfx.spawn(vfxList, 'anim', msg.x, msg.y, t, { anim: 'cdx/quake', size: msg.r * 2.2, delay: DRAKE_DELAY });
+    pendingBooms.push({ at: t + DRAKE_DELAY, x: msg.x, big: true });
+  } else if (msg.spell === 'drake_meteor') {
+    vfx.spawn(vfxList, 'anim', msg.x, msg.y, t, { anim: 'cdx/fireball', size: msg.r * 2.2, delay: DRAKE_DELAY + msg.delay });
+  } else if (msg.spell === 'drake_cry' && state && info) {
+    unitGrid.build(state.alive, state.x, state.y, state.alive.length, 1 / (info.pos_scale || 8), info.w, info.h)
+      .query(msg.x, msg.y, msg.r, (id) => { if (MONSTER_KINDS.has(state.kind[id])) drakeMarks.add(id, t, msg.dur, msg.ember); });
+  }
+}
+function placeDrake(s, owner, d8, anim, t, hit) {
+  const fly = drakeFx.flight(owner, t);
+  const x = fly ? fly.x : s.x;
+  const y = fly ? fly.y : s.y;
+  const alt = fly ? fly.alt : ALTITUDE + 3 * Math.sin(t * 3 + owner);
+  const [col, row] = drakeFx.frame(owner, d8, t, anim === ANIM.ATTACK);
+  const tex = drakeTex[owner][row][col];
+  const big = DRAKE_SCALE * (1 + (alt - ALTITUDE) / 900);             // plus haut = un peu plus près de nous
+  if (s.anchor.y !== 0.5) s.anchor.set(0.5);
+  if (s.parent !== flyLayer) flyLayer.addChild(s);
+  s.texture = tex;
+  s.position.set(x, y - alt);
+  s.scale.set(big);
+  s.tint = hit ? HIT_TINT : 0xffffff;
+  s.alpha = 1;
+  const sh = drakeShadows[owner];
+  sh.visible = true;
+  sh.texture = tex;
+  sh.tint = 0x000000;
+  sh.alpha = 0.3 - 0.1 * Math.min(1, alt / 170);
+  sh.position.set(x + alt * 0.15, y + 6);
+  sh.scale.set(DRAKE_SCALE * 0.95, DRAKE_SCALE * 0.8);
+  heroAt[owner] = [x, y];
+}
+function drawDrake(t) {
+  drakeGround.clear();
+  drakeAir.clear();
+  const z = cam.z;
+  if (drakeFx.list.length && t - drakeBurnAt > 0.35) {                // les monstres dans le feu clignotent
+    drakeBurnAt = t;
+    for (const b of drakeFx.burning(t)) pendingHits.push({ at: t, ...b, monsters: true });
+  }
+  const draw = (g, list) => {
+    for (const p of list) {
+      if (p.k === 'rect') g.rect(p.x, p.y, p.w, p.h).fill({ color: p.color, alpha: p.a });
+      else if (p.k === 'blob') g.poly(blob(p.x, p.y, p.r)).fill({ color: p.color, alpha: p.a });
+      else if (p.k === 'disc') g.circle(p.x, p.y, p.r).fill({ color: p.color, alpha: p.a });
+      else {
+        g.circle(p.x, p.y, p.r);
+        if (p.fill) g.fill({ color: p.color, alpha: p.fill * p.a });
+        g.stroke({ width: p.w / z, color: p.color, alpha: p.a });
+      }
+    }
+  };
+  if (drakeFx.list.length) {
+    draw(drakeGround, drakeFx.ground(t));
+    draw(drakeAir, drakeFx.air(t));
+  }
+  for (const id of drakeMarks.fire.keys()) {                          // monstres enflammés par le cri
+    const s = sprites[id];
+    if (s?.visible) for (const p of flame(s.x, s.y + 2, t, (id * 0.37) % 1, 0.8, 0.8)) drakeAir.rect(p.x, p.y, p.w, p.h).fill({ color: p.color, alpha: p.a });
+  }
+}
 
 // Héros : position affichée (interpolée) de chacun, relevée dans la boucle des sprites ; barre de vie au-dessus de
 // la tête (taille constante à l'écran, comme les drapeaux), lue dans game.heroes ; cercle blanc si je l'ai choisi.
@@ -2082,12 +2204,14 @@ function drawHeroBars() {
     label.visible = !!(p && h && !h.dead);
     if (!label.visible) continue;
     const reg = h.reg !== null ? state.regById[h.reg] : null;
+    const drake = heroPicks[o] === 'drake';
     // Choisi : anneau blanc aplati sous les pieds (comme les soldats) ; plus d'anneau de couleur permanent
-    if (reg && selected.has(reg.id)) orders.ellipse(p[0], p[1] + 3, Math.max(14, 7 / z), Math.max(7, 3.5 / z)).stroke({ width: 2 / z, color: '#ffffff' });
+    if (reg && selected.has(reg.id)) orders.ellipse(p[0], p[1] + 3, Math.max(drake ? 52 : 14, 7 / z), Math.max(drake ? 26 : 7, 3.5 / z)).stroke({ width: 2 / z, color: '#ffffff' });
     // Barre de vie grande et opaque (taille constante à l'écran) + losange à la couleur du commandant au-dessus
     const w = 64 / z;
     const bh = 9 / z;
-    const top = p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 14 / z;
+    const top = drake ? p[1] - (drakeFx.flight(o, performance.now() / 1000)?.alt ?? ALTITUDE) - 62 - 14 / z
+      : p[1] - 32 * KIND_SCALE[HERO] * ANCHOR_Y - 14 / z;
     const frac = Math.max(0, Math.min(1, h.hp / h.hp_max));
     orders.rect(p[0] - w / 2 - 2 / z, top - 2 / z, w + 4 / z, bh + 4 / z).fill(o === me ? '#ffffff' : '#111111');
     orders.rect(p[0] - w / 2, top, w, bh).fill('#2a1010');
@@ -2319,6 +2443,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
+    selected: () => selected, get mine() { return mine; }, taiko, vfxList, drakeFx, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
