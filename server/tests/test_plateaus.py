@@ -347,3 +347,146 @@ def test_a_boss_killed_before_its_first_attack_does_not_crash(monkeypatch):
 def test_chase_map_on_a_huge_window_uses_coarser_cells(monkeypatch):
     monkeypatch.setattr(sim, "CHASE_CELLS", 0)                    # force les cases de 64 px
     test_shot_monsters_go_around_to_reach_the_shooters(monkeypatch, True)
+
+
+# --- L'IA met ses tireurs en hauteur (22/12/2026)
+def test_ai_garrisons_the_plateau_of_its_sector():
+    """Grand carrefour : chaque commandant IA achète des tireurs postés EN HAUT, face à la route, et une mêlée en haut
+    de la rampe, à la place de sa réserve ; en moins de 2 min de jeu, vagues comprises, ils y sont."""
+    w = World(Settings(map="grand-carrefour", waves=20, seed=1))
+    roads = np.array([p for pts, _ in w.map.paths for a, b in zip(pts, pts[1:], strict=False)
+                      for p in np.linspace(a, b, 200)])
+    for o in range(4):
+        shooters, guard = w.high_posts[o]
+        assert w.vacant[o] == [shooters, guard]
+        assert w.ks[shooters[4], sim.REACH] >= 60 > w.ks[guard[4], sim.REACH]
+        assert _cell(w.high, shooters[0], shooters[1]) and _cell(w.high, guard[0], guard[1])
+        d = np.hypot(roads[:, 0] - shooters[0], roads[:, 1] - shooters[1])
+        edge = sim.PATH_LANE * max(width for _, width in w.map.paths)      # la horde marche sur toute la largeur
+        assert d.min() - edge < w.ks[shooters[4], sim.REACH] * HIGH_REACH
+        near = roads[np.argmin(d)] - shooters[:2]
+        assert near @ (math.cos(shooters[2]), math.sin(shooters[2])) > 0      # tournés vers la route
+    seen = np.zeros(4, dtype=bool)
+    for _ in range(120 * TICK_RATE):
+        w.step(DT)
+        for r in np.flatnonzero((w.reg_reserve == sim.POST_HIGH) & (w.reg_state == REG_LINE) & ~w.reg_moving):
+            if w.ks[w.reg_kind[r], sim.REACH] >= 60:
+                men = np.flatnonzero(w.alive & (w.reg == r) & (w.team == 0))
+                seen[w.reg_owner[r]] |= bool(len(men)) and _cell(w.high, w.x[men], w.y[men]).mean() > 0.9
+        if seen.all():
+            return
+    raise AssertionError(f"plateaux occupés : {seen}")
+
+
+def test_ai_ignores_a_useless_or_missing_plateau(monkeypatch):
+    """Pas de plateau, plateau loin de toute route, ou tireurs à trop courte portée : la réserve habituelle."""
+    w = World(Settings(map="classique"))
+    assert not any(w.high_posts) and all(p[5] == sim.POST_RESERVE for v in w.vacant for p in v)
+    w = World(Settings(map="grand-carrefour", factions=("steppes",) * 4))      # arcs de 160 px : la route est trop loin
+    assert not any(w.high_posts) and all(len(v) == sim.AI_RESERVE_N for v in w.vacant)
+    far = {**SPEC, **PATHS, "plateaus": [{**PLAT, "rect": [2560, 2560, 640, 512]}]}
+    assert not any(_world(monkeypatch, far, clear=False).high_posts)
+
+
+def _posts(spec: dict, owner: int = 0, reach: float = 200.0) -> tuple:
+    return sim._plateau_posts(ID["archer"], ID["spear"], parse("essai", spec), reach)[owner]
+
+
+# QG à l'est du plateau, route plein ouest qui le longe par le nord
+WEST = {"size": [6400, 3200], "base": [4800, 1600], "spawns": [[300, 1000, 30, 30]],
+        "sectors": {"facing": 180, "arc": 40},
+        "plateaus": [{"rect": [3200, 1280, 640, 512], "ramps": [{"side": "e", "at": 192, "width": 192}]}]}
+
+
+def _west(**kw) -> list:
+    return [p for o in range(4) for p in _posts({**WEST, **kw}, o)]
+
+
+def test_ai_plateau_posts_follow_the_whole_road_of_the_horde():
+    full = [[300, 1160], [4600, 1160]]
+    assert len(_west()) == 2                                                    # aucun chemin : droite arrivée -> QG
+    assert len(_west(paths=[{"points": full, "width": 160}])) == 2
+    assert len(_west(paths=[{"points": [full[0], [1200, 1160]], "width": 160}])) == 2      # puis tout droit au QG
+    two = {"spawns": [[300, 1000, 30, 30], [300, 3000, 30, 30]],
+           "paths": [{"points": [[300, 3000], [4600, 3000]], "width": 160}]}
+    assert len(_west(**two)) == 2                                               # l'arrivée 0 n'a pas de chemin
+
+
+def test_ai_skips_a_plateau_nobody_can_climb_and_keeps_two_ranks_on_a_wide_ramp():
+    assert not _west(obstacles=[[3840, 1216, 100, 640]])                        # rampe bouchée
+    wide = {"rect": [3200, 640, 640, 1280], "ramps": [{"side": "e", "at": 128, "width": 1024}]}
+    assert _west(plateaus=[wide])[1][3] <= sim.KIND_SIZE[ID["spear"]] // 2
+
+
+def test_ai_plateau_posts_stay_fast_on_a_huge_map():
+    """Calcul dans la boucle du serveur : une carte extrême envoyée par un joueur ne doit pas le figer (5,8 s avant)."""
+    import time
+    zig = [{"points": [[300 + 1700 * k, 300 if k % 2 else 15600] for k in range(9)], "width": 400} for _ in range(8)]
+    plats = [{"rect": [1280 + 1280 * i, 1280 + 2560 * j, 640, 640], "ramps": [{"side": "e", "at": 192, "width": 192}]}
+             for i in range(6) for j in range(3)]
+    m = parse("essai", {"size": [16000, 16000], "base": [8000, 8000], "spawns": [[300, 15600, 30, 30]],
+                        "sectors": {"facing": 0, "arc": 360}, "paths": zig, "plateaus": plats})
+    t = time.perf_counter()
+    sim._plateau_posts(ID["archer"], ID["spear"], m, 200.0)
+    assert time.perf_counter() - t < 2.0
+
+
+def test_only_shooters_take_the_shooter_post():
+    """Trouvé en relisant : 40 lanciers rescapés prenaient le poste des archers, au bord de la falaise."""
+    w = World(Settings(map="grand-carrefour", waves=20, seed=1))
+    shooters, guard = w.high_posts[0]
+    w.gold[0] = 2000
+    w.depot[0, ID["spear"]] = 40
+    for _ in range(40 * TICK_RATE):
+        w.step(DT)
+    at = {p: [int(w.reg_kind[r]) for r in np.flatnonzero((w.reg_owner == 0) & (w.reg_reserve == sim.POST_HIGH))
+              if math.hypot(w.home_x[r] - p[0], w.home_y[r] - p[1]) < 1] for p in (shooters, guard)}
+    assert at == {shooters: [shooters[4]], guard: [guard[4]]}
+    # Un régiment sans poste à sa mesure va en réserve, il ne bloque pas la place d'armes
+    w.vacant[0] = [shooters]
+    r = w._new_regiment(0, ID["spear"], w.bx, w.by - 400, 0.0, REG_LINE)
+    w._on_ready(r)
+    assert w.vacant[0] == [shooters] and w.reg_reserve[r] == sim.POST_RESERVE
+
+
+def test_a_garrison_moved_by_a_player_is_an_ordinary_regiment_again():
+    w = World(Settings(map="grand-carrefour", waves=20, seed=1))
+    w.phase, w.wave = "wave", 3
+    regs = []
+    for p in w.high_posts[0]:
+        r = w._new_regiment(0, p[4], p[0], p[1], p[2], REG_LINE)
+        w._set_home([r])
+        w.reg_reserve[r] = sim.POST_HIGH
+        regs.append(r)
+    w.vacant[0] = []
+    assert w.claim_commander("A") == 0
+    assert not (w.reg_reserve[regs] == sim.POST_HIGH).any()
+    w.reg_tx[regs[1]], w.reg_ty[regs[1]] = w.bx, w.by - 800            # la mêlée redescend, les tireurs restent
+    w.release_commander(0)
+    assert w.reg_reserve[regs].tolist() == [sim.POST_HIGH, sim.POST_LINE]
+    w._ai_garrison(0)
+    assert w.vacant[0] == []
+    w.wave = 4
+    w._ai_garrison(0)
+    assert w.vacant[0] == [w.high_posts[0][1]]                         # seul le poste quitté est racheté
+
+
+def test_a_lost_garrison_is_only_bought_back_next_wave():
+    w = World(Settings(map="grand-carrefour", waves=20, seed=1))
+    w.phase, w.wave = "wave", 3
+    shooters = w.vacant[0].pop(0)
+    r = w._new_regiment(0, shooters[4], shooters[0], shooters[1], shooters[2], REG_LINE)
+    w._set_home([r])
+    w.reg_reserve[r] = sim.POST_HIGH
+    w.gold[:] = 0
+    # En déroute : la ligne ne se dégarnit pas pour la remplacer
+    w.reg_state[r] = sim.REG_ROUT
+    w._update_ai()
+    assert not (w.reg_cover == r).any()
+    w._free_regiment(r)
+    w._update_ai()
+    assert shooters not in w.vacant[0]
+    w.wave = 4
+    w._update_ai()
+    w._update_ai()
+    assert w.vacant[0].count(shooters) == 1 and len(w.vacant[0]) == 2

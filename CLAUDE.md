@@ -291,7 +291,17 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   rampe par côté). 4 plateaux sur `grand-carrefour`. Correctifs au passage : portée du Cracheur (160) enfin respectée, plantage quand un
   boss meurt avant sa 1re attaque. Tests `tests/test_plateaus.py`, `client/test/plateau.test.mjs`. Mesures : 8,4 ms/pas (p95 10,2) à 4 000
   monstres ; 60 orcs au vrai réglage contre 30 archers sur un plateau : il en reste 6 / 0 / 0 / 15 selon le plateau. Vu dans le navigateur :
-  montée, horde qui prend la rampe et déloge les archers en vague 1. PAS fait : l'IA n'utilise pas les plateaux ; équilibre à jouer.
+  montée, horde qui prend la rampe et déloge les archers en vague 1. Équilibre à jouer.
+- L'IA SUR LES PLATEAUX (22/12/2026) : `_plateau_posts` choisit dans le secteur de chaque commandant IA le plateau d'où ses
+  tireurs (type `guard` de la faction) couvrent le plus de route de la horde (< `AI_HIGH_RANGE` du QG, au moins `AI_HIGH_MIN` px),
+  et y met une GARNISON (rang de poste `POST_HIGH`) : tireurs au bord + mêlée en haut de la rampe, À LA PLACE de la réserve. Elle ne
+  bouche pas les brèches ; perdue, elle n'est rachetée qu'à la vague suivante (`_ai_garrison`). Orcs et steppes (portée < 190) : jamais
+  sur Grand carrefour, la route est trop loin. `AI_HIGH=0` la coupe (comparaisons). Jamais de survivants reformés ni de
+  mêlée au poste des tireurs ; plateau sans rampe accessible = réserve habituelle ; calcul gardé en mémoire par carte. Mesures aux
+  réglages du jeu, 15 graines avec / sans : durée tenue 633 / 570 s, 10 meilleures et 5 moins bonnes, mais une seule partie (1 453 s
+  contre 725) fait l'essentiel de l'écart = à peu près NEUTRE ; garnison EN PLUS de la réserve : moins bon. Vu dans le
+  navigateur : archers en poste, gardiens en marche. Double-clic (`doubleClicker`, selection.js) : un 3e clic rapide n'annule plus la
+  sélection élargie (cause de l'échec de l'e2e, étape 5).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

@@ -16,6 +16,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 import tcod.path
@@ -305,6 +306,14 @@ TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - 
 AI_WORKSHOP_AT = AI_RICH + 400.0   # or à partir duquel une IA bâtit son atelier (étape C4), après ses tours
 AI_RESEARCH_AT = AI_RICH       # ... et à partir duquel elle lance une recherche (ordre : research.AI_RESEARCH)
 AI_GUARDS = 2                  # régiments d'archers de la garde du QG qu'une IA riche achète (contre les volants)
+# Garnison d'un plateau par l'IA (22/12/2026) : un régiment de tireurs au bord qui domine la route, un de mêlée en haut
+# de la rampe. Elle REMPLACE la réserve dans les secteurs qui ont un plateau utile (mesuré : en plus de la réserve, les
+# lignes manquent d'or et l'IA perd plus tôt).
+AI_HIGH = int(os.environ.get("AI_HIGH", 1))   # 0 : l'IA ignore les plateaux
+AI_HIGH_RANGE = 2200.0         # px : distance maximale du QG au poste des tireurs
+AI_HIGH_MIN = 256.0            # px de route au moins à portée (une des 5 files), sinon le plateau ne sert à rien
+AI_HIGH_EDGE = CLIFF + 48.0    # px : retrait du centre du régiment de tireurs par rapport au bord du plateau
+POST_LINE, POST_RESERVE, POST_HIGH = 0, 1, 2   # rang d'un poste IA : la ligne, la réserve, la garnison d'un plateau
 GUARD_R = BASE_R + 160         # px : demi-cercle de la garde, derrière le QG (côté opposé à la horde)
 AI_REINFORCE_AT = 8            # l'IA complète un régiment à qui il manque au moins 8 soldats
 AI_REFORM_AT = 20              # l'IA reforme dès que son dépôt compte 20 survivants
@@ -697,22 +706,76 @@ def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
 
 def _reserve_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """Poste de la i-e réserve d'un commandant : entre sa ligne de tir et sa ligne de mêlée, dans son secteur (même
-    déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, réserve)."""
+    déformation de l'arc que la ligne de départ). (x, y, orientation, largeur, type, rang POST_*)."""
     ang = m.angle((owner + (i + 0.5) / AI_RESERVE_N) / OWNERS)
-    return (*m.at(ang, RESERVE_R, 1.6), m.face(ang), FILES, kind, True)
+    return (*m.at(ang, RESERVE_R, 1.6), m.face(ang), FILES, kind, POST_RESERVE)
+
+
+@lru_cache(maxsize=64)
+def _plateau_posts(shooter: int, melee: int, m: MapDef, reach: float) -> tuple[tuple[tuple, ...], ...]:
+    """Garnison IA du plateau le plus utile du secteur de chaque commandant : (poste des tireurs, poste de mêlée en haut
+    de la rampe la plus proche du QG), ou (). Utile = la plus grande longueur de route de la horde à portée d'un tireur
+    posté en haut ; route = chemins tracés, puis tout droit jusqu'au QG (aussi depuis une arrivée sans chemin). Gardé en
+    mémoire : ne dépend que de la carte et des types, alors que le monde est refait à chaque partie."""
+    bx, by = m.base
+    far = reach * HIGH_REACH
+    lines = [*m.paths, *(((pts[-1], (bx, by)), width) for pts, width in m.paths),
+             *((((sx, sy), (bx, by)), 640.0) for i, (sx, sy, *_) in enumerate(m.spawns) if not m.path_starts(i))]
+    road = [np.zeros((0, 2))]                                 # la route sur toute sa largeur : 5 files de points
+    for pts, width in lines:
+        w = np.linspace(-PATH_LANE, PATH_LANE, 5) * width
+        for (ax, ay), (cx, cy) in zip(pts, pts[1:], strict=False):
+            d = math.hypot(cx - ax, cy - ay) or 1.0            # deux points confondus : pas de division par zéro
+            n = max(1, int(d // CELL))
+            k = np.arange(n)[:, None]
+            q = np.stack([ax + (cx - ax) * k / n - (cy - ay) / d * w, ay + (cy - ay) * k / n + (cx - ax) / d * w],
+                         axis=2).reshape(-1, 2)
+            road.append(q[np.hypot(q[:, 0] - bx, q[:, 1] - by) <= AI_HIGH_RANGE + far])   # le reste ne sert jamais
+    road = np.concatenate(road)
+    best, out = [AI_HIGH_MIN / CELL] * OWNERS, [()] * OWNERS
+    climbs = reachable(m, points=[(p.x + p.w / 2, p.y + p.h / 2) for p in m.plateaus])
+    for p, climb in zip(m.plateaus, climbs, strict=True):
+        u = (math.atan2(p.y + p.h / 2 - by, p.x + p.w / 2 - bx) - m.facing) / m.arc + 0.5
+        turn = 2 * math.pi / m.arc
+        o = int((u - math.floor(u / turn) * turn) * OWNERS)   # secteur (même direction, un tour de plus ou de moins)
+        if not climb or not p.ramps or o >= OWNERS:
+            continue
+        near = road[(np.abs(road[:, 0] - p.x - p.w / 2) <= p.w / 2 + far)
+                    & (np.abs(road[:, 1] - p.y - p.h / 2) <= p.h / 2 + far)]
+        if len(near) <= best[o]:
+            continue
+        for x in np.arange(p.x + AI_HIGH_EDGE, p.x + p.w - AI_HIGH_EDGE + 1, CELL):
+            for y in np.arange(p.y + AI_HIGH_EDGE, p.y + p.h - AI_HIGH_EDGE + 1, CELL):
+                if math.hypot(x - bx, y - by) > AI_HIGH_RANGE:
+                    continue
+                seen = np.hypot(near[:, 0] - x, near[:, 1] - y) <= far
+                if seen.sum() <= best[o]:
+                    continue
+                best[o] = float(seen.sum())
+                tx, ty = near[seen].mean(axis=0)
+                side, (rx, ry, rw, rh) = min(
+                    zip([q[0] for q in p.ramps], p.ramp_rects(), strict=True),
+                    key=lambda q: math.hypot(q[1][0] + q[1][2] / 2 - bx, q[1][1] + q[1][3] / 2 - by))
+                ox, oy = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "o": (-1, 0)}[side]
+                back = CLIFF / 2 + SPACING                    # premier rang juste en haut de la rampe
+                files = min(int(max(rw, rh) // SPACING), max(1, int(KIND_SIZE[melee]) // 2))   # deux rangs au moins
+                out[o] = ((float(x), float(y), math.atan2(ty - y, tx - x), FILES, shooter, POST_HIGH),
+                          (rx + rw / 2 - ox * back, ry + rh / 2 - oy * back, math.atan2(oy, ox), files, melee,
+                           POST_HIGH))
+    return tuple(out)
 
 
 def _guard_post(owner: int, i: int, kind: int, m: MapDef = CLASSIC) -> tuple:
     """i-e poste de la garde du QG d'un commandant : demi-cercle derrière le QG (ouest), face à la horde (est).
-    Un poste de la LIGNE (réserve = False) : un régiment de garde perdu est remplacé en priorité."""
+    Un poste de la LIGNE (POST_LINE) : un régiment de garde perdu est remplacé en priorité."""
     if m.full:                                       # QG encerclé : pas de « derrière », la garde reste chez lui
         ang = m.angle((owner + (i + 0.5) / AI_GUARDS) / OWNERS)
         return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), ang, MUSTER_FILES, kind,
-                False)
+                POST_LINE)
     g = owner * AI_GUARDS + i
     ang = m.facing + math.pi / 2 + (g + 0.5) / (OWNERS * AI_GUARDS) * math.pi
     return (m.base[0] + GUARD_R * math.cos(ang), m.base[1] + GUARD_R * math.sin(ang), m.facing, MUSTER_FILES, kind,
-            False)
+            POST_LINE)
 
 
 def _muster(owner: int, slot: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
@@ -930,7 +993,7 @@ class World:
         # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
         self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
         self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
-        self.reg_reserve = np.zeros(n_reg, dtype=bool)        # régiment IA en réserve (poste derrière la ligne)
+        self.reg_reserve = np.zeros(n_reg, dtype=np.int8)     # rang du poste d'un régiment IA (POST_*)
         # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
         self.reg_hero = np.zeros(n_reg, dtype=bool)          # cette place est celle d'un héros
         self.hero_reg = HERO_REGS + np.arange(OWNERS)
@@ -962,12 +1025,17 @@ class World:
         self.gold_earned = np.zeros(OWNERS)
         self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
         self.depot = np.zeros((OWNERS, NK), dtype=np.int64)
-        # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, réserve ?). Au départ, ses postes de
+        # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, rang POST_*). Au départ, ses postes de
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
         # Faction de chaque commandant : gardée d'une partie à l'autre (restart), sinon celle des réglages
         self.faction = list(self.faction) if hasattr(self, "faction") else list(self.s.factions)
         self.vacant: list[list[tuple]] = [[_reserve_post(o, i, FACTIONS[self.faction[o]]["reserve"][i], self.map)
                                            for i in range(AI_RESERVE_N)] for o in range(OWNERS)]
+        self.high_posts = [self._high_posts(o) for o in range(OWNERS)]   # garnison de plateau de chaque IA
+        for o, posts in enumerate(self.high_posts):          # ... à la place de sa réserve
+            if posts:
+                self.vacant[o] = list(posts)
+        self.high_lost = np.full(OWNERS, -1)                 # vague où elle a été perdue
         self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
         self.mustering = np.full((OWNERS, NK), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
@@ -1568,7 +1636,8 @@ class World:
             if not self.hero_flee[owner]:
                 d_hq = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by)
                 front = np.flatnonzero((self.reg_owner == owner) & (self.reg_state == REG_LINE) & ~self.reg_hero
-                                       & (self.reg_alive > 0) & (d_hq > GUARD_R + 100))   # la garde du QG ne compte pas
+                                       & (self.reg_alive > 0) & (d_hq > GUARD_R + 100)   # ni la garde du QG...
+                                       & (self.reg_reserve != POST_HIGH))                # ... ni celle d'un plateau
                 if len(front):
                     mx, my = float(self.reg_cx[front].mean()), float(self.reg_cy[front].mean())
                     d = math.hypot(mx - self.bx, my - self.by)
@@ -1613,16 +1682,18 @@ class World:
         devient vacant ; sinon c'est le poste du disparu. Un régiment IA neuf ira occuper un poste vacant."""
         owner = int(self.reg_owner[r])
         post = (float(self.home_x[r]), float(self.home_y[r]), float(self.home_face[r]), int(self.home_files[r]),
-                int(self.reg_kind[r]), bool(self.reg_reserve[r]))
+                int(self.reg_kind[r]), int(self.reg_reserve[r]))
         for c in np.flatnonzero(self.reg_cover == r):
             post = (float(self.home_x[c]), float(self.home_y[c]), float(self.home_face[c]),
-                    int(self.home_files[c]), int(self.reg_kind[c]), bool(self.reg_reserve[c]))
+                    int(self.home_files[c]), int(self.reg_kind[c]), int(self.reg_reserve[c]))
             owner = int(self.reg_owner[c])
             self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
             self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
             self.reg_reserve[c] = self.reg_reserve[r]        # il hérite du poste : de la ligne (ou de réserve)
         self.regs_lost += 1
-        if owner not in self.humans:
+        if owner not in self.humans and post[5] == POST_HIGH:
+            self.high_lost[owner] = self.wave                # plateau perdu : on n'y renvoie personne de la vague
+        elif owner not in self.humans:
             self.vacant[owner].append(post)
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
         self.reg_reserve[r] = False
@@ -1711,6 +1782,7 @@ class World:
             if owner not in self.humans:
                 self.humans[owner] = name
                 self.reg_cover[self.reg_owner == owner] = -1      # l'IA lâche ce commandant tout de suite
+                self.reg_reserve[(self.reg_owner == owner) & (self.reg_reserve == POST_HIGH)] = POST_LINE
                 if self.picks_open():                             # en cours de partie, on prend ce que l'IA avait
                     if faction in FACTIONS:
                         self.set_faction(owner, faction)
@@ -1727,6 +1799,9 @@ class World:
             self._apply_hero_stats(owner)
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
+        for p in self.high_posts[owner]:                         # garnison : ceux qui sont encore en haut, sinon...
+            self.reg_reserve[mine[np.hypot(self.home_x[mine] - p[0], self.home_y[mine] - p[1]) <= 1.0]] = POST_HIGH
+            self.high_lost[owner] = self.wave                    # ... rachetée à la vague suivante
 
     def picks_open(self) -> bool:
         """Faction, héros et carte ne se choisissent qu'au salon (sans salon : avant la 1re vague)."""
@@ -3214,6 +3289,22 @@ class World:
         self.b_shot_t[towers] = 0.0
         self._shots.append(np.stack([TOWER_SHOT - towers, np.round(self.x[tgt]), np.round(self.y[tgt])], axis=1))
 
+    def _high_posts(self, owner: int) -> list[tuple]:
+        if not AI_HIGH or not self.has_high:
+            return []
+        f = FACTIONS[self.faction[owner]]
+        return list(_plateau_posts(f["guard"], f["reserve"][0], self.map, float(self.ks[f["guard"], REACH]))[owner])
+
+    def _ai_garrison(self, owner: int) -> None:
+        """Vague suivante : la garnison perdue redevient à racheter (après les postes de la ligne)."""
+        if not 0 <= self.high_lost[owner] < self.wave:
+            return
+        self.high_lost[owner] = -1
+        mine = np.flatnonzero((self.reg_owner == owner) & (self.reg_state != REG_EMPTY)
+                              & (self.reg_reserve == POST_HIGH))
+        self.vacant[owner] += [p for p in self.high_posts[owner] if p not in self.vacant[owner] and (
+            np.hypot(self.home_x[mine] - p[0], self.home_y[mine] - p[1]) > 1.0).all()]
+
     def _ai_tower(self, owner: int) -> bool:
         """IA riche : une tour devant son secteur, entre le QG et sa ligne (premier emplacement permis)."""
         _, _, face = hero_spawn(owner, self.map)
@@ -3651,8 +3742,14 @@ class World:
             return
         posts = self.vacant[owner]
         # la ligne d'abord, même type si possible
-        post = min(posts, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
-        posts.remove(post)
+        shoots = self.ks[:, REACH] >= 60
+        fit = [p for p in posts if p[5] != POST_HIGH or (                # plateau : tireurs au bord, mêlée à la rampe
+            not self.reg_mixed[r] and shoots[self._roster_kind(owner, p[4])] == shoots[self.reg_kind[r]])]
+        if fit:
+            post = min(fit, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
+            posts.remove(post)
+        else:                                                # rien pour lui : en réserve (il libère la place d'armes)
+            post = _reserve_post(owner, 0, int(self.reg_kind[r]), self.map)
         self.reg_reserve[r] = post[5]
         self._send(r, post[0], post[1], post[2], post[3])
         self._set_home([r])
@@ -3705,6 +3802,8 @@ class World:
         - Le régiment débandé disparaît (ses rescapés au dépôt) : celui qui le remplaçait garde ce poste ; le sien
           devient vacant (voir _free_regiment), et l'IA rachète de quoi l'occuper. Chaque IA commence avec des
           postes de réserve vacants (AI_RESERVE_N) : elle les achète dès qu'elle a l'or, après les postes de la ligne.
+        - Plateau utile dans son secteur (_plateau_posts) : une GARNISON (tireurs au bord, mêlée en haut de la rampe) à
+          la place de la réserve ; elle ne bouche pas les brèches et, perdue, n'est rachetée qu'à la vague suivante.
         - Un régiment IA qui n'a rien à faire et n'est pas à son poste y retourne (après une déroute par exemple)."""
         ai = np.array([o not in self.humans for o in self.reg_owner]) & ~self.reg_hero   # héros : _update_hero_ai
         melee = self.ks[self.reg_kind, REACH] < 60
@@ -3727,12 +3826,13 @@ class World:
             return int(cand[k]) if d[k] <= reach else -1
 
         for c in np.flatnonzero(self.reg_state == REG_ROUT):
-            if int(c) in covered:
+            if int(c) in covered or self.reg_reserve[c] == POST_HIGH:   # une garnison perdue ne se remplace pas à chaud
                 continue
             same = idle & (melee == melee[c])
-            r = nearest(same & self.reg_reserve, c, AI_RESERVE_RANGE)     # d'abord une réserve (mêlée ou tir)
+            # d'abord une réserve (mêlée ou tir), sinon un voisin de mêlée de la ligne
+            r = nearest(same & (self.reg_reserve == POST_RESERVE), c, AI_RESERVE_RANGE)
             if r < 0 and melee[c]:
-                r = nearest(same & ~self.reg_reserve, c, AI_COVER_RANGE)  # sinon un voisin de mêlée de la ligne
+                r = nearest(same & (self.reg_reserve == POST_LINE), c, AI_COVER_RANGE)
             if r < 0:
                 continue
             self.reg_cover[r] = c
@@ -3746,12 +3846,14 @@ class World:
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
             self._ai_barracks(owner)
+            self._ai_garrison(owner)
             posts = self.vacant[owner]
             if posts:
                 kind = self._roster_kind(owner, posts[0][4])
                 full = int(KIND_SIZE[kind])
-                need = math.ceil(AI_REFORM_AT * full / REG_SIZE) if any(not p[5] for p in posts) else full
-            if posts and self.depot[owner].sum() >= need:
+                need = math.ceil(AI_REFORM_AT * full / REG_SIZE) if any(p[5] == POST_LINE for p in posts) else full
+            # (jamais pour un plateau : il lui faut des tireurs au bord, pas les survivants qui se présentent)
+            if any(p[5] != POST_HIGH for p in posts) and self.depot[owner].sum() >= need:
                 self.form(owner)
             pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
                        + int(self.forming[owner] >= 0))            # déjà en route
