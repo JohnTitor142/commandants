@@ -57,5 +57,16 @@ export function doubleTapper(gap = DOUBLE_TAP) {
   };
 }
 
+/** Détecteur de double-clic sur un même régiment : click(id, t) renvoie true dès le 2e clic à moins de `gap` ms du précédent,
+ * et ENCORE pour les suivants (un 3e clic rapide n'annule pas la sélection élargie). id < 0 : clic à côté, on oublie. */
+export function doubleClicker(gap = DOUBLE_TAP) {
+  let last = { id: -1, t: -Infinity };
+  return (id, t) => {
+    const double = id >= 0 && id === last.id && t - last.t <= gap;
+    last = { id, t };
+    return double;
+  };
+}
+
 /** Couleur de la barre de vie d'un héros selon la part de PV qui lui reste : vert, puis jaune, puis rouge. */
 export const hpColor = (frac) => (frac > 0.5 ? '#4ade80' : frac > 0.25 ? '#facc15' : '#ef4444');

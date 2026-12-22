@@ -1,7 +1,7 @@
 // Sélection mixte (étape C4) : sous-groupes, sous-groupe actif, Tab, Ctrl + clic.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeKind, cycle, MIXED, sameKind, sameKindInView, subgroups } from '../src/selection.js';
+import { activeKind, cycle, doubleClicker, MIXED, sameKind, sameKindInView, subgroups } from '../src/selection.js';
 import { actionFor, conflicts, resolve } from '../src/keybinds.js';
 
 const reg = (id, kind, owner = 0, extra = {}) => ({ id, kind, owner, ...extra });
@@ -56,4 +56,12 @@ test('double-clic : seulement les régiments du même type visibles à l\'écran
   ];
   assert.deepEqual(sameKindInView(regs, 2, 0, [0, 0, 800, 600]), [1]);
   assert.deepEqual(sameKindInView(regs, 2, 0, [0, 0, 6000, 600]), [1, 2]);
+});
+
+test('double-clic : 2e clic rapide sur le même régiment ; un 3e clic rapide n\'annule pas (défaut trouvé par l\'e2e)', () => {
+  const click = doubleClicker(350);
+  assert.deepEqual([click(4, 0), click(4, 330), click(4, 331)], [false, true, true]);
+  assert.equal(click(4, 1000), false);                        // trop tard : clic simple
+  assert.equal(click(5, 1100), false);                        // autre régiment
+  assert.deepEqual([click(-1, 1200), click(-1, 1250), click(5, 1300)], [false, false, false]);   // à côté : on oublie
 });

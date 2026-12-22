@@ -129,6 +129,7 @@ test('5. double-clic sur un régiment : sélectionne ses semblables visibles', a
   await page.waitForTimeout(300);
   await page.mouse.click(640, 350);
   await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length === 1);
+  // Enchaîné exprès : clic puis double-clic = 3 clics rapides, la sélection élargie doit tenir
   await page.mouse.dblclick(640, 350);
   await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length >= 2);
 });

@@ -13,7 +13,7 @@ import { backing, melodyNote } from './heroes/taikomusic.js';
 import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
-import { activeKind, cycle, DOUBLE_TAP, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
+import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
@@ -484,7 +484,7 @@ window.addEventListener('pointerup', (e) => {
     if (document.pointerLockElement === app.canvas) document.exitPointerLock();
   }
   if (e.button === 0 && box) {
-    finishSelection(box);
+    finishSelection(box, e.timeStamp);
     box = null;
   }
   if (e.button === 2 && order) {
@@ -493,8 +493,8 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
-let lastClick = { id: -1, t: 0 };   // pour le double-clic sur un régiment
-function finishSelection(b) {
+const regClick = doubleClicker();   // double-clic sur un régiment (heure de l'ÉVÉNEMENT : une image lente ne le fausse pas)
+function finishSelection(b, t) {
   if (me === null || !state) return;
   const sp = info.spacing;
   const [x0, y0] = toWorld(b.x0, b.y0);
@@ -510,14 +510,13 @@ function finishSelection(b) {
     activeSub = kind;
   }
   // Double-clic sur un régiment (< 350 ms, même régiment) : ses semblables visibles à l'écran
-  const now = performance.now();
-  if (small && ids.length && !b.same && lastClick.id === ids[0] && now - lastClick.t <= DOUBLE_TAP) {
+  const double = regClick(small && ids.length && !b.same ? ids[0] : -1, t);
+  if (double) {
     const kind = state.regById[ids[0]].kind;
     const [vt, vb] = bars();
     ids = sameKindInView(state.regs, kind, me, viewRect(cam, app.screen.width, app.screen.height, vt, vb));
     activeSub = kind;
-    lastClick = { id: -1, t: 0 };
-  } else lastClick = { id: small && ids.length ? ids[0] : -1, t: now };
+  }
   // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
   pickedDep = null;
   pickedHq = false;
@@ -530,7 +529,7 @@ function finishSelection(b) {
   }
   updateEco();
   if (!b.add) selected = new Set(ids);
-  else for (const i of ids) (small && selected.has(i) && !b.same ? selected.delete(i) : selected.add(i));
+  else for (const i of ids) (small && selected.has(i) && !b.same && !double ? selected.delete(i) : selected.add(i));
   renderSelection();
 }
 
