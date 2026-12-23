@@ -41,6 +41,19 @@ const ICONS_FIRE = [
 ];
 
 export const ICONS = {
+  // --- bâtiments (content/buildings.py), boutons de construction d'un ouvrier
+  tower: [
+    '..s.ss.ss.s.', '..ssssssss..', '..kssssssk..', '...ssssss...', '...sskkss...', '...sskkss...',
+    '...ssssss...', '...ssssss...', '...ssssss...', '...sskkss...', '..ssskksss..', '..ssskksss..',
+  ],
+  palisade: [
+    '............', '..n...n...n.', '.nnn.nnn.nnn', '.nkn.nkn.nkn', '.nnn.nnn.nnn', 'nnnnnnnnnnnn',
+    '.nnn.nnn.nnn', '.nnn.nnn.nnn', 'nnnnnnnnnnnn', '.nnn.nnn.nnn', '.nnn.nnn.nnn', '.kkk.kkk.kkk',
+  ],
+  workshop: [
+    '............', '..ssssss....', '.sssssssss..', '.sssssssss..', '..ssssss....', '.....nn.....',
+    '.....nn.....', '.....nn.....', '..kkknnkkk..', '.kkkkkkkkkk.', '...kkkkkk...', '..kkkkkkkk..',
+  ],
   // --- compétences de troupe (content/abilities.py)
   bulwark: SHIELD,
   shield_wall: SWAP(SHIELD, 'b', 'c'),
@@ -227,6 +240,7 @@ export const ICONS = {
 /** Couleur de fond (dégradé) de chaque icône : l'effet d'un coup d'œil (rouge = attaque, bleu = défense, jaune = vitesse,
  * vert = moral / soin, violet = magie). */
 export const TINTS = {
+  tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e', fury: '#7f1d1d', massed_fire: '#7f1d1d', close_ranks: '#14532d',
   precision: '#14532d', blade_dance: '#155e75', rain: '#1e3a8a', nova: '#155e75', ghost_charge: '#14532d',

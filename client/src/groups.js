@@ -1,6 +1,6 @@
 // Groupes de contrôle (étape C3) : comme dans tous les RTS, on range une sélection sous un chiffre pour la rappeler
 // d'une touche. Module pur (aucun DOM), testé sous Node. La sélection reste côté client : le serveur ne reçoit que
-// les ordres, avec la liste des régiments.
+// les ordres, avec la liste des régiments. Un ouvrier y est rangé à WID + numéro d'unité (workers.js).
 //
 //   Ctrl + chiffre        : le groupe devient la sélection
 //   Ctrl + Maj + chiffre  : ajouter la sélection au groupe
@@ -57,7 +57,7 @@ export class ControlGroups {
     const g = new ControlGroups();
     if (Array.isArray(data)) {
       data.slice(0, GROUPS).forEach((ids, n) => {
-        if (Array.isArray(ids)) g.set(n, ids.filter((i) => Number.isInteger(i) && i >= 0 && i < 256));
+        if (Array.isArray(ids)) g.set(n, ids.filter((i) => Number.isInteger(i) && i >= 0 && (i < 256 || (i >= 1000 && i < 20000))));
       });
     }
     return g;

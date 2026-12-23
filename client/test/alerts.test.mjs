@@ -6,7 +6,7 @@ const snap = (over = {}) => ({
   owner: 0,
   buildings: [{ id: 1, owner: 0, type: 0, x: 100, y: 100, hp: 100, done: true }],
   regs: [{ id: 5, owner: 0, kind: 2, cx: 3000, cy: 3000, alive: 40 }],
-  mines: [[0, 100], [-1, 0]], deposits: [[500, 500], [900, 900]], hq: { x: 4000, y: 4000, hp: 300 }, ...over });
+  workers: [{ id: 70, x: 500, y: 500 }, { id: 71, x: 510, y: 500 }], hq: { x: 4000, y: 4000, hp: 300 }, ...over });
 
 test('rien ne change : aucune alerte (le premier état sert de référence)', () => {
   const t = new AlertTracker();
@@ -39,12 +39,12 @@ test('bâtiment détruit = alerte forte ; PV qui baissent = alerte normale ; pal
   const dead = t.update(1000, snap({ buildings: [] }));
   assert.deepEqual(dead.map((a) => [a.cat, a.loud, a.destroyed]), [['building', true, true]]);
 });
-test('mine perdue et QG touché : alertes fortes', () => {
+test('ouvrier tué et QG touché', () => {
   const t = new AlertTracker();
   t.update(0, snap());
-  const a = t.update(500, snap({ mines: [[-1, 0], [-1, 0]], hq: { x: 4000, y: 4000, hp: 290 } }));
-  assert.deepEqual(a.map((x) => x.cat).sort(), ['hq', 'mine']);
-  assert.ok(a.every((x) => x.loud));
+  const a = t.update(500, snap({ workers: [{ id: 71, x: 512, y: 500 }], hq: { x: 4000, y: 4000, hp: 290 } }));
+  assert.deepEqual(a.map((x) => x.cat).sort(), ['hq', 'worker']);
+  assert.equal(a.find((x) => x.cat === 'worker').x, 500);        // là où on l'a vu en dernier
 });
 test('changement de commandant : on repart de zéro', () => {
   const t = new AlertTracker();

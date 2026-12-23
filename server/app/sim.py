@@ -22,6 +22,7 @@ import numpy as np
 import tcod.path
 
 from .content import buildings as bld
+from .content import workers as wk
 from .content.bestiary import bestiary
 from .content.bossattacks import ATTACKS as BOSS_ATTACKS
 from .content.bossattacks import DASH_SPEED as BOSS_DASH_SPEED
@@ -61,7 +62,7 @@ from .content.formations import LABELS as FORM_LABELS
 from .content.formations import NAMES as FORM_NAMES
 from .content.formations import extent as form_extent
 from .content.heroes import DEFAULT_HERO, HEROES
-from .content.maps import CLASSIC, CLIFF, MapDef, catalog, path_warnings, plateau_warnings, reachable
+from .content.maps import CLASSIC, CLIFF, MapDef, catalog, ore_warnings, path_warnings, plateau_warnings, reachable
 from .content.maps import load as load_map
 from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
 from .content.research import info as research_info
@@ -105,6 +106,7 @@ from .content.units import (
     SPLIT_KIND,
     TROOP_SPEED_MULT,
     UNITS,
+    WORKER_KINDS,
     XP_BY_KIND,
     ZONE,
     tuned_stats,
@@ -231,6 +233,8 @@ FACTIONS = {
                 "start": (KHESHIG, LIGHTLANCER, LIGHTLANCER, KHESHIG, HORSEARCHER, WINDSHAMAN),
                 "reserve": (LIGHTLANCER, HORSEARCHER), "guard": HUNTER},
 }
+for _f, _w in zip(FACTIONS, WORKER_KINDS, strict=True):       # l'ouvrier de chaque faction (types 51-58, même ordre)
+    FACTIONS[_f]["worker"] = _w
 ROSTER_MAX = 5
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
 SPLASH_CELL = 48               # px : taille de la zone touchée
@@ -239,23 +243,27 @@ SPLASH_CELL = 48               # px : taille de la zone touchée
 #                                période : SHOT_PERIOD (content/units.py)
 MAX_SHOTS = 600                # tirs envoyés au plus par snapshot (au-delà, les plus anciens sont omis)
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
-BARRACKS_SPAWN = 0.25          # une recrue des casernes toutes les 0,25 s
+REG_TIME = 30.0                # s pour sortir un régiment COMPLET, quel que soit son effectif (22/12) : une recrue
+#                                toutes les REG_TIME / effectif s (30 soldats : 1 s chacun ; 15 cavaliers : 2 s)
 
 # Économie et casernes (étape 1c)
 # Prix d'un régiment par type : REG_COST (content/units.py)
-# Or des IA (15/12/2026) : multiplicateur sur TOUT l'or qu'un commandant IA gagne (monstres tués, mines), pour qu'elles
-# tiennent seules jusqu'à la vague ~10 et peinent jusqu'à ~15 sans fardeau pour 1 à 3 joueurs. Variable AI_GOLD_MULT.
+# Or des IA (15/12/2026) : multiplicateur sur TOUT l'or qu'un commandant IA gagne (monstres tués, ouvriers), pour
+# qu'elles tiennent seules jusqu'à la vague ~10 et peinent jusqu'à ~15 sans fardeau pour 1 à 3 joueurs
+# (variable AI_GOLD_MULT).
 AI_GOLD_MULT = float(os.environ.get("AI_GOLD_MULT", 1.0))
 # PV des IA (15/12/2026) : les soldats (et le héros) d'un commandant IA encaissent 1 / AI_HP_MULT des dégâts, sans
 # toucher à la difficulté des humains ni des monstres. Variable AI_HP_MULT (1 = aucun bonus).
 AI_HP_MULT = float(os.environ.get("AI_HP_MULT", 1.0))
-START_GOLD = 300.0             # de quoi recruter un régiment tout de suite
-# Revenu de base (17/12/2026) : or par seconde versé à chaque commandant pendant la partie (pause et vagues), en plus
-# des monstres tués et des mines. Sans lui, un flanc peu attaqué gagnait ~1 or/s et ne pouvait plus racheter ses
-# régiments perdus (tools.diag). Variable BASE_INCOME (0 dans les tests de mécanique).
-BASE_INCOME = float(os.environ.get("BASE_INCOME", 2.0))
+START_GOLD = 300.0             # de quoi bâtir une première caserne et former quelques ouvriers
+# Revenu de secours (22/12/2026) : or par seconde versé à chaque commandant pendant la partie. Le vrai revenu vient des
+# OUVRIERS (content/workers.py) ; ce filet permet seulement à un commandant qui a perdu tous les siens d'en reformer un.
+# Variable BASE_INCOME (0 dans les tests de mécanique).
+BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
+# Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
+PREBUILT = os.environ.get("PREBUILT", "0") == "1"
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
-QUEUE_MAX = 5                  # régiments en attente dans la file de recrutement d'un commandant
+QUEUE_MAX = 5                  # régiments en attente dans la file d'UNE caserne
 BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
 MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
 MUSTER_SIDE = 62.0             # écart latéral des 2 emplacements d'une rangée (de part et d'autre du milieu)
@@ -297,13 +305,14 @@ PHASE_PAUSE, PHASE_WAVE, PHASE_WON, PHASE_LOST = "pause", "wave", "won", "lost"
 # abandonnée : le suivant arrive au salon, pas au milieu d'une vague.
 PHASE_LOBBY = "lobby"
 EMPTY_RESET = 30.0
-MINE_COST = 250.0              # prix d'une mine
-MINE_HP = 2000.0               # points de vie d'une mine (les monstres l'attaquent ; détruite = plus de revenu)
-MINE_R = 28.0                  # px : rayon du bâtiment (un monstre l'attaque à MINE_R + sa portée)
-AI_MINE_RANGE = 900.0          # px : l'IA ne construit que sur les gisements à moins de cette distance du QG...
-AI_RICH = 800.0                # ... sauf si elle a au moins cet or : elle va alors jusqu'aux flancs
-AI_MINE_RANGE_RICH = 1400.0
-AI_TOWERS = 2                  # tours qu'une IA riche bâtit devant son secteur (étape C2), après garde et mines
+DEP_R = 44.0                   # px : place gardée libre autour d'un gisement (les ouvriers piochent tout autour)
+ORE_RING = 32.0                # px : distance au centre du gisement où se tient un ouvrier qui pioche
+W_STUCK = 1.5                  # s sans s'approcher de son but avant qu'un ouvrier cherche un autre chemin
+AI_WORKERS = 10                # ouvriers qu'une IA cherche à garder
+AI_WORKERS_FIRST = 6           # ... dont tant avant même de remplacer ses régiments perdus
+AI_BARRACKS_AT = 350.0         # or à partir duquel une IA bâtit une caserne dont elle n'a pas besoin tout de suite
+AI_RICH = 800.0                # or à partir duquel une IA est « riche » (garde du QG, 2e caserne, tours, atelier)
+AI_TOWERS = 2                  # tours qu'une IA riche bâtit devant son secteur (étape C2), après la garde
 TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - place du bâtiment (jamais une unité)
 AI_WORKSHOP_AT = AI_RICH + 400.0   # or à partir duquel une IA bâtit son atelier (étape C4), après ses tours
 AI_RESEARCH_AT = AI_RICH       # ... et à partir duquel elle lance une recherche (ordre : research.AI_RESEARCH)
@@ -355,7 +364,7 @@ PATH_LOOK = 120.0              # px : un monstre vise le point du chemin situé 
 PATH_TURN = 40.0               # px : il passe au segment suivant à cette distance du bout du segment
 PATH_END = 40.0                # px : au bout du dernier segment il quitte le chemin (carte fixe vers le QG)
 PATH_LANE = 0.45               # écart latéral de chacun : ± cette part de la largeur du couloir (tirage uniforme)
-AGGRO_R = 360.0                # px : un monstre quitte son chemin pour un soldat en ligne ou une mine à cette distance
+AGGRO_R = 360.0                # px : un monstre quitte son chemin pour un soldat en ligne ou un ouvrier à moins de ça
 AGGRO_CELL = 384               # grille de la recherche d'aggro (>= AGGRO_R : 9 cases suffisent)
 # Poursuite (22/12/2026) : un monstre touché par un tireur (ou qui voit un soldat hors d'atteinte) va le chercher en
 # FAISANT LE TOUR : il descend une carte des distances À PIED vers les soldats en ligne (rampes, contournements)
@@ -457,6 +466,8 @@ class Settings:
     troop_speed: float = TROOP_SPEED_MULT      # x vitesse des troupes et des héros
     ai_gold: float = AI_GOLD_MULT              # x or gagné par les commandants IA
     ai_hp: float = AI_HP_MULT                  # PV des soldats IA (dégâts reçus / ai_hp)
+    workers: int = wk.START_WORKERS            # ouvriers de chaque commandant au départ, déjà à la récolte
+    prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
 
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
@@ -810,7 +821,7 @@ def hero_spawn(owner: int, m: MapDef = CLASSIC) -> tuple[float, float, float]:
 def map_preview(m: MapDef) -> dict:
     """Pour l'éditeur de cartes : où chaque commandant se tient sur la carte `m` (ligne de départ : 2 régiments de
     tir puis 4 de mêlée, mêmes calculs qu'à la création du monde ; casernes ; héros) et les AVERTISSEMENTS (une place
-    hors du terrain ou dans un obstacle, une arrivée de la horde sans chemin vers le QG)."""
+    hors du terrain ou dans un obstacle, une arrivée de la horde sans chemin vers le QG, des gisements mal placés)."""
     pts = []
     for owner in range(OWNERS):
         for i in range(2):
@@ -831,6 +842,15 @@ def map_preview(m: MapDef) -> dict:
             warn.append(msg)
     warn += [f"arrivée {i} : aucun chemin à pied jusqu'au QG" for i, ok in enumerate(reachable(m)) if not ok]
     warn += path_warnings(m) + plateau_warnings(m)
+    # Gisements : distance à pied jusqu'au QG, comme dans la partie (World._ore_loads)
+    blocked = np.zeros((m.w // CELL, m.h // CELL), dtype=bool)
+    for ox, oy, ow, oh in m.walls:
+        blocked[ox // CELL:(ox + ow) // CELL, oy // CELL:(oy + oh) // CELL] = True
+    dist = _flow_field(_nav_cost(blocked), _base_sources(*m.base, blocked.shape))[0]
+    cells = [float(dist[min(int(x // CELL), blocked.shape[0] - 1), min(int(y // CELL), blocked.shape[1] - 1)])
+             for x, y, _ in m.deposits]
+    warn += ore_warnings(m, [max(0.0, (c / 2 + 2.5) * CELL - BASE_R - ORE_RING) if c < 1e8 else math.inf
+                             for c in cells], ORE_RING, CELL)
     return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
                        for k, o, x, y, f in pts], "warnings": warn}
 
@@ -906,6 +926,7 @@ class World:
         # ET les soldats en ligne ; elle est recalculée toutes les FLOW_EVERY ticks.
         dist, self.bdx, self.bdy = _flow_field(self.cost, _base_sources(self.bx, self.by, (self.cols, self.rows)))
         # Cases où la horde à pied ne va jamais : obstacles et poches fermées derrière eux (un héros volant s'y fatigue)
+        self.qg_dist = dist
         self.perch = self.blocked | (dist == np.iinfo(np.int32).max)
         self.fdx, self.fdy = self.bdx.copy(), self.bdy.copy()
         self.flow_ms = 0.0
@@ -928,9 +949,28 @@ class World:
         self.vy = np.zeros(CAP)
         self.hp = np.zeros(CAP)
         self.alive = np.zeros(CAP, dtype=bool)
-        self.team = np.zeros(CAP, dtype=np.int8)       # 0 soldat, 1 monstre
+        self.team = np.zeros(CAP, dtype=np.int8)       # 0 soldat, 1 monstre, 2 ouvrier (ni régiment ni moral)
         self.kind = np.zeros(CAP, dtype=np.int64)
         self.reg = np.full(CAP, -1, dtype=np.int64)
+        # Ouvriers (content/workers.py) : commandant (-1 = pas un ouvrier), tâche, gisement où il retourne (-1 = aucun),
+        # chantier en cours, durée de la tâche, or porté, but et distance d'arrivée, point de passage visé,
+        # meilleure approche de ce point et temps passé sans s'en approcher
+        self.w_owner = np.full(CAP, -1, dtype=np.int64)
+        self.w_task = np.zeros(CAP, dtype=np.int64)
+        self.w_dep = np.full(CAP, -1, dtype=np.int64)
+        self.w_job = np.full(CAP, -1, dtype=np.int64)
+        self.w_t = np.zeros(CAP)
+        self.w_cargo = np.zeros(CAP)
+        self.w_gx, self.w_gy, self.w_ar = np.zeros(CAP), np.zeros(CAP), np.zeros(CAP)
+        self.w_nx, self.w_ny = np.zeros(CAP), np.zeros(CAP)
+        self.w_best, self.w_wait = np.zeros(CAP), np.zeros(CAP)
+        self.w_tries = np.zeros(CAP, dtype=np.int64)
+        self.w_path: dict[int, list[tuple[float, float]]] = {}   # points de passage restants (après celui visé)
+        self.w_jobs: dict[int, list[int]] = {}                   # chantiers promis à cet ouvrier (dont celui en cours)
+        self.w_then: dict[int, tuple[float, float]] = {}         # où aller après le dernier chantier (Maj + clic droit)
+        self.train_n = np.zeros(OWNERS, dtype=np.int64)          # ouvriers en formation au QG (payés)
+        self.train_t = np.zeros(OWNERS)                          # s écoulées pour le premier de la file
+        self.ore_gold = np.zeros(OWNERS)                         # or rapporté par ses ouvriers (bilan, tools.diag)
         self.slot = np.zeros(CAP, dtype=np.int64)
         self.anim = np.zeros(CAP, dtype=np.uint8)
         self.face = np.zeros(CAP)                      # angle en radians
@@ -986,7 +1026,7 @@ class World:
         self.reg_face = np.zeros(n_reg)
         self.reg_pool = np.zeros(n_reg, dtype=np.int64)   # survivants revenus au QG, prêts à se reformer
         self.reg_timer = np.zeros(n_reg)
-        self.reg_interval = np.full(n_reg, BARRACKS_SPAWN)   # intervalle entre deux soldats qui rejoignent
+        self.reg_interval = np.full(n_reg, REG_TIME / REG_SIZE)   # intervalle entre deux soldats qui rejoignent
         self.reg_mixed = np.zeros(n_reg, dtype=bool)         # plusieurs types de soldats (reg_kind = le majoritaire)
         self.reg_speed = self.ks[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
         self.reg_turn = np.full(n_reg, TURN_RATE)
@@ -1055,10 +1095,11 @@ class World:
         self.march_cost = np.where(_dilate(self.blocked, PATH_MARGIN), 0, 1).astype(np.int8)
         self.plain_cost = np.where(self.blocked, 0, 1).astype(np.int8)
         self.humans: dict[int, str] = {}                     # commandant -> nom du joueur qui le tient
-        # Économie : or, file de recrutement (types), dépôt de survivants (par type), postes laissés vacants (IA)
+        # Économie : or, file de recrutement de chaque caserne (bâtiment -> types), dépôt de survivants (par type),
+        # postes laissés vacants (IA)
         self.gold = np.full(OWNERS, START_GOLD)
         self.gold_earned = np.zeros(OWNERS)
-        self.queue: list[list[int]] = [[] for _ in range(OWNERS)]
+        self.b_queue: dict[int, list[int]] = {}
         self.depot = np.zeros((OWNERS, NK), dtype=np.int64)
         # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, rang POST_*). Au départ, ses postes de
         # réserve, qu'il achète dès qu'il a l'or ; un poste de la ligne passe toujours avant un poste de réserve.
@@ -1072,7 +1113,7 @@ class World:
                 self.vacant[o] = list(posts)
         self.high_lost = np.full(OWNERS, -1)                 # vague où elle a été perdue
         self.guards = np.zeros(OWNERS, dtype=np.int64)       # postes de garde du QG déjà créés par chaque IA
-        self.mustering = np.full((OWNERS, NK), -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
+        self.b_reg = np.full(MAX_BUILDINGS, -1, dtype=np.int64)   # régiment en train de sortir de chaque caserne
         self.forming = np.full(OWNERS, -1, dtype=np.int64)  # régiment de survivants en train de se reformer
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
@@ -1086,7 +1127,7 @@ class World:
         self.b_y = np.zeros(MAX_BUILDINGS)
         self.b_hp = np.zeros(MAX_BUILDINGS)
         self.b_prog = np.zeros(MAX_BUILDINGS)
-        self.b_stall = np.zeros(MAX_BUILDINGS, dtype=bool)
+        self.b_stall = np.zeros(MAX_BUILDINGS, dtype=np.int64)   # chantier : 0 avance, 1 faute d'or, 2 sans ouvrier
         self.b_shot_t = np.zeros(MAX_BUILDINGS)              # tours : temps depuis le dernier tir
         self.b_ang = np.zeros(MAX_BUILDINGS)                 # palissades : orientation du tronçon (rad)
         self.b_version = 0                                   # change à chaque bâtiment posé / détruit / terminé
@@ -1101,14 +1142,13 @@ class World:
         self.res_stall = np.zeros(OWNERS, dtype=np.int64)
         self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
-        for o in range(OWNERS):                              # une caserne terminée par type de l'armée de départ
+        for o in range(OWNERS if self.s.prebuilt else 0):    # une caserne terminée par type de l'armée de départ
             for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
                 x, y, _, _ = self.barracks[o * ROSTER_MAX + self._slot(o, k)]
                 self._add_building(BARRACKS, o, x, y, k, done=True)
-        # Mines : une par gisement au plus ; propriétaire (-1 = gisement libre) et points de vie
+        # Gisements d'or (communs à tous) : x, y, or/s ; distance à pied jusqu'au QG et charge d'un ouvrier
         self.dep = np.array(self.map.deposits, dtype=np.float64).reshape(-1, 3)
-        self.mine_owner = np.full(len(self.dep), -1, dtype=np.int64)
-        self.mine_hp = np.zeros(len(self.dep))
+        self.dep_dist, self.dep_load = self._ore_loads()
         # Ligne de front en arc devant le QG (16 régiments de mêlée) ; archers et mages en seconde ligne (8).
         # Chaque commandant tient un secteur de l'arc.
         start_n = OWNERS * REGS_PER_OWNER
@@ -1142,6 +1182,10 @@ class World:
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
         for owner in range(OWNERS):                           # un héros par commandant, près du QG
             self._place_hero(owner)
+
+        for owner in range(OWNERS):                           # ses ouvriers, déjà à la récolte
+            for _ in range(self.s.workers):
+                self._new_worker(owner)
 
         self._set_home(np.arange(n_reg))
         # Effectifs comptés tout de suite : au salon la simulation ne fait aucun pas, et le client n'affiche pas un
@@ -1910,7 +1954,8 @@ class World:
             self.vacant[owner].append(post)
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
         self.reg_reserve[r] = False
-        self.reg_todo[r] = []
+        self._refund_todo(r)
+        self.b_reg[self.b_reg == r] = -1
         self.corpses = self.corpses[self.corpses[:, 2] != r]   # sa place sera reprise : ses morts ne reviennent plus
         self.reg_state[r] = REG_EMPTY
         self.reg_alive[r] = self.reg_pool[r] = 0
@@ -1946,6 +1991,7 @@ class World:
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
+        self.w_owner[i] = -1
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
         self.m_angry[i] = 0.0
@@ -2020,6 +2066,7 @@ class World:
             self._apply_hero_stats(owner)
         mine = np.flatnonzero(self.reg_owner == owner)
         self._set_home(mine)                                     # l'IA garde les positions laissées par le joueur
+        self._ai_sort_sites(owner)
         for p in self.high_posts[owner]:                         # garnison : ceux qui sont encore en haut, sinon...
             self.reg_reserve[mine[np.hypot(self.home_x[mine] - p[0], self.home_y[mine] - p[1]) <= 1.0]] = POST_HIGH
             self.high_lost[owner] = self.wave                    # ... rachetée à la vague suivante
@@ -2197,9 +2244,11 @@ class World:
         x, y = self.x, self.y
         kind = self.kind
 
+        work = np.flatnonzero(a & (self.team == 2))       # ouvriers : des proies, mais ni régiment ni moral
+
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
-        prey = sold[~self.u_air[sold]]                    # un héros en plein vol est hors d'atteinte
+        prey = np.r_[sold[~self.u_air[sold]], work]       # un héros en plein vol est hors d'atteinte
         m_reach = self.ks[kind[mons], REACH]
         m_target = _nearest_in_reach(x, y, mons, m_reach, prey, CELL, self.w, self.h)
         far = np.flatnonzero(m_reach >= 60)               # cracheurs : leur portée dépasse les cases voisines de CELL
@@ -2238,13 +2287,8 @@ class World:
                 self._anger(s_target[sh], np.zeros(len(sh), dtype=bool))
         melee_hit = melee[s_target[melee] >= 0]
         self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
-        # Les monstres qui ne se battent pas contre un soldat attaquent une mine à leur portée
-        m_mine = np.full(len(mons), -1, dtype=np.int64)
-        for d in np.flatnonzero(self.mine_owner >= 0):
-            near = (m_target < 0) & ~frozen & (np.hypot(x[mons] - self.dep[d, 0], y[mons] - self.dep[d, 1])
-                                     < MINE_R + self.ks[kind[mons], REACH])
-            m_mine[near] = d
-        m_bld = self._building_targets(mons, (m_target < 0) & (m_mine < 0) & ~frozen)   # ... ou un bâtiment (C1)
+        # Les monstres qui n'ont personne à leur portée attaquent un bâtiment (C1)
+        m_bld = self._building_targets(mons, (m_target < 0) & ~frozen)
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
 
         # --- 2. Dégâts (continus : dps x dt)
@@ -2307,8 +2351,6 @@ class World:
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
             taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
         self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
-        if (m_mine >= 0).any():
-            self._hit_mines(m_mine, mons, dt)
         if (m_bld >= 0).any():
             self._hit_buildings(m_bld, mons, dt)
         dead = a & (self.hp <= 0)
@@ -2331,6 +2373,9 @@ class World:
             self.kills += int((dead & (self.team == 1)).sum())
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
+            for u in work[dead[work]]:
+                self._worker_lost(int(u))
+            work = work[~dead[work]]
             sold = sold[~dead[sold]]
             mons = mons[~dead[mons]]
 
@@ -2338,12 +2383,12 @@ class World:
             self.spell_by[spelled] = -1
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
         if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
-            self._update_flow(self._lure(sold))
+            self._update_flow(self._lure(sold), work)
         mx, my = x[mons], y[mons]
         fly = self.ks[kind[mons], FLY] > 0
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
-            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold))
+            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold), work)
         elif self.has_high:
             fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
@@ -2362,12 +2407,6 @@ class World:
         mt_full[mons0] = m_target
         tgt_alive = mt_full[mons]
         fighting = (tgt_alive >= 0) & self.alive[np.maximum(tgt_alive, 0)]
-        mm_full = np.full(CAP, -1, dtype=np.int64)
-        mm_full[mons0] = m_mine
-        at_mine = mm_full[mons]
-        if len(self.dep):                                  # (une carte peut n'avoir aucun gisement)
-            at_mine = np.where(self.mine_owner[np.maximum(at_mine, 0)] >= 0, at_mine, -1)   # mine debout
-        fighting |= at_mine >= 0
         mb_full = np.full(CAP, -1, dtype=np.int64)
         mb_full[mons0] = m_bld
         at_bld = mb_full[mons]
@@ -2376,13 +2415,10 @@ class World:
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
         self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
-        dep = self.dep if len(self.dep) else np.zeros((1, 3))
-        tx = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 0],
-                      np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
-                               np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx)))
-        ty = np.where(at_mine >= 0, dep[np.maximum(at_mine, 0), 1],
-                      np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
-                               np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy)))
+        tx = np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
+                      np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx))
+        ty = np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
+                      np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
@@ -2445,7 +2481,7 @@ class World:
             self.face[sold] = face
 
         # --- 5. Écartement de la foule : on pousse chacun vers les cases moins denses (effet « fluide »)
-        act = np.flatnonzero(self.alive)
+        act = np.flatnonzero(self.alive & (self.team != 2))     # (les ouvriers se faufilent : voir _update_workers)
         dcols, drows = self.dcols, self.drows
         dcx = np.clip((x[act] // DCELL).astype(np.int64), 0, dcols - 1)
         dcy = np.clip((y[act] // DCELL).astype(np.int64), 0, drows - 1)
@@ -2556,18 +2592,12 @@ class World:
                 np.add.at(self.depot, (self.reg_owner[self.reg[s_in]], self.kind[s_in]), 1)
                 self.alive[s_in] = False
 
-        # --- 7. Revenu de base (tous les commandants) et des mines (or par seconde, au propriétaire)
+        # --- 7. Économie : revenu de secours, ouvriers (récolte, chantiers), casernes en chantier, recherches
         if BASE_INCOME and self.phase in (PHASE_PAUSE, PHASE_WAVE):
             inc = BASE_INCOME * dt * self._gold_mult()
             self.gold += inc
             self.gold_earned += inc
-        built = self.mine_owner >= 0
-        if built.any():
-            own = self.mine_owner[built]
-            inc = self.dep[built, 2] * dt * self._gold_mult()[own] * self.res_mine[own]   # prospection (C4)
-            np.add.at(self.gold, own, inc)
-            np.add.at(self.gold_earned, own, inc)
-
+        self._update_workers(dt)
         self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
         self._update_research(dt)                           # recherches de l'atelier (étape C4), idem
 
@@ -2609,7 +2639,7 @@ class World:
                 t = target[i]
                 near = (np.hypot(sx - self.x[t], sy - self.y[t]) < SPLASH_R[k[i]]) & (sold != t)
                 dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * self.slow[hit[i]] * dt
-        scary = MORALE_HIT[k] > 0
+        scary = (MORALE_HIT[k] > 0) & (self.team[target] == 0)   # (un ouvrier n'a pas de moral)
         if scary.any():
             r = self.reg[target[scary]]
             drain = np.bincount(r, weights=MORALE_HIT[k[scary]] * dt, minlength=len(self.reg_state))
@@ -2699,7 +2729,7 @@ class World:
     def _flank_pressure(self, mons: np.ndarray, m_target: np.ndarray, dt: float) -> None:
         """Moral perdu par les régiments attaqués de flanc ou de dos : angle entre la face du régiment et la
         direction d'où vient le coup (0 = de face)."""
-        hit = m_target >= 0
+        hit = (m_target >= 0) & (self.team[np.maximum(m_target, 0)] == 0)      # (pas les ouvriers)
         if not hit.any():
             return
         m, t = mons[hit], m_target[hit]
@@ -2757,7 +2787,8 @@ class World:
         shot = self.ks[self.kind[m], REACH] >= 60
         ang = np.abs((np.arctan2(self.y[m] - self.y[t], self.x[m] - self.x[t]) - self.reg_face[r] + np.pi)
                      % (2 * np.pi) - np.pi)
-        return np.where(shot, np.where(ang < np.pi / 2, FORM_SHOT_FRONT[form], FORM_SHOT_BACK[form]), FORM_TAKEN[form])
+        mult = np.where(shot, np.where(ang < np.pi / 2, FORM_SHOT_FRONT[form], FORM_SHOT_BACK[form]), FORM_TAKEN[form])
+        return np.where(self.team[t] == 0, mult, 1.0)          # (un ouvrier n'a pas de formation)
 
     def _update_discipline(self) -> None:
         """Empire : nombre de régiments alliés (de n'importe quel commandant) alignés à côté de chaque régiment
@@ -3099,11 +3130,11 @@ class World:
                 occ[base + off] = True
         return occ
 
-    def _path_steer(self, mons, mx, my, fx, fy, fly, sold):
+    def _path_steer(self, mons, mx, my, fx, fy, fly, sold, work):
         """Cartes à chemins : direction de chaque monstre. Sur un chemin, il vise le point situé PATH_LOOK px devant
         lui sur le segment courant, décalé de son écart latéral ; au bout d'un segment il passe au suivant, au bout du
         dernier il quitte le chemin (puis carte fixe vers le QG, comme les monstres sans chemin). AGGRO : un soldat qui
-        tient la ligne ou une mine à moins de AGGRO_R px l'attire, tout droit s'il est en vue, sinon (falaise, rocher)
+        tient la ligne ou un ouvrier à moins de AGGRO_R px l'attire, tout droit s'il est en vue, sinon (falaise, rocher)
         en faisant le tour ; un monstre touché par un tir poursuit de même son tireur (_chase_steer) ; une
         fois la cible morte ou hors de portée il reprend son chemin là où il l'a laissé."""
         fx, fy = fx.copy(), fy.copy()
@@ -3133,7 +3164,7 @@ class World:
             done[off] |= _clear_part(self.blocked, px[off], py[off], gx[off], gy[off]) < 1.0
             fx[on] = np.where(done, fx[on], dx / n)
             fy[on] = np.where(done, fy[on], dy / n)
-        # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis mines
+        # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis ouvriers
         ground = np.flatnonzero(~fly)
         if len(ground):
             g = mons[ground]
@@ -3142,10 +3173,11 @@ class World:
             angry = self.m_angry[g] > self.tick
             ax = np.where(tgt >= 0, self.x[np.maximum(tgt, 0)], np.nan)
             ay = np.where(tgt >= 0, self.y[np.maximum(tgt, 0)], np.nan)
-            for d in np.flatnonzero(self.mine_owner >= 0):
-                mx0, my0 = self.dep[d, 0], self.dep[d, 1]
-                near = np.isnan(ax) & (np.hypot(mx[ground] - mx0, my[ground] - my0) < AGGRO_R + MINE_R)
-                ax[near], ay[near] = mx0, my0
+            if len(work) and (tgt < 0).any():                 # personne d'armé à portée : un ouvrier fait l'affaire
+                lone = np.flatnonzero(tgt < 0)
+                prey = _nearest_in_reach(self.x, self.y, g[lone], AGGRO_R, work, AGGRO_CELL, self.w, self.h)
+                lone, prey = lone[prey >= 0], prey[prey >= 0]
+                ax[lone], ay[lone] = self.x[prey], self.y[prey]
             has = ~np.isnan(ax)
             if has.any():
                 k = ground[has]
@@ -3302,9 +3334,9 @@ class World:
                     return min(max(x, p.x + m), p.x + p.w - m), min(max(y, p.y + m), p.y + p.h - m)
         return x, y
 
-    def _update_flow(self, sold: np.ndarray) -> None:
-        """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les mines (la cible
-        la plus proche l'emporte), si bien que la marée vient s'écraser sur le front... ou sur une mine exposée."""
+    def _update_flow(self, sold: np.ndarray, work: np.ndarray) -> None:
+        """Recalcule la carte de la horde : elle vise le QG, les soldats qui tiennent la ligne ET les ouvriers (la cible
+        la plus proche l'emporte), si bien que la marée vient s'écraser sur le front... ou sur un gisement exposé."""
         t0 = time.perf_counter()
         src = _base_sources(self.bx, self.by, (self.cols, self.rows))
         hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
@@ -3312,8 +3344,8 @@ class World:
             cx = np.clip((self.x[hold] // CELL).astype(np.int64), 0, self.cols - 1)
             cy = np.clip((self.y[hold] // CELL).astype(np.int64), 0, self.rows - 1)
             src[cx, cy] = True
-        for d in np.flatnonzero(self.mine_owner >= 0):                # les mines attirent aussi la horde
-            src[int(self.dep[d, 0] // CELL), int(self.dep[d, 1] // CELL)] = True
+        if len(work):
+            src[(self.x[work] // CELL).astype(np.int64), (self.y[work] // CELL).astype(np.int64)] = True
         _, self.fdx, self.fdy = _flow_field(self.cost, src)
         self.flow_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -3374,7 +3406,9 @@ class World:
         self.b_x[b], self.b_y[b] = x, y
         self.b_prog[b] = 1.0 if done else 0.0
         self.b_hp[b] = d.hp if done else d.hp * BUILD_HP_START
-        self.b_stall[b] = False
+        self.b_stall[b] = 0
+        self.b_reg[b] = -1
+        self.b_queue.pop(b, None)
         return b
 
     def barracks_of(self, owner: int, kind: int, done: bool = True) -> int:
@@ -3388,11 +3422,8 @@ class World:
         if not (0 <= owner < OWNERS and 0 <= btype < len(BUILDINGS)):
             return "bâtiment inconnu"
         d = BUILDINGS[btype]
-        if d.per_kind:
-            if kind not in FACTIONS[self.faction[owner]]["roster"]:
-                return "type d'unité étranger à votre faction"
-            if self.barracks_of(owner, kind, done=False) >= 0:
-                return "vous avez déjà une caserne de ce type"
+        if d.per_kind and kind not in FACTIONS[self.faction[owner]]["roster"]:
+            return "type d'unité étranger à votre faction"
         if d.limit and int(((self.b_type == btype) & (self.b_owner == owner)).sum()) >= d.limit:
             return f"vous avez déjà {d.limit} bâtiments de ce type"
         if not (self.b_type < 0).any():
@@ -3419,7 +3450,7 @@ class World:
                 t = max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy + 1e-9)))
                 if math.hypot(x - ax - t * vx, y - ay - t * vy) < width / 2 + r:
                     return "sur un chemin de la horde"
-        if len(self.dep) and (np.hypot(self.dep[:, 0] - x, self.dep[:, 1] - y) < MINE_R + r + BUILD_GAP).any():
+        if len(self.dep) and (np.hypot(self.dep[:, 0] - x, self.dep[:, 1] - y) < DEP_R + r + BUILD_GAP).any():
             return "sur un gisement"
         used = self.b_type >= 0
         rad = np.array([BUILDINGS[t].radius for t in self.b_type[used]])
@@ -3438,27 +3469,39 @@ class World:
                     return "sur une place d'armes"
         return None
 
-    def construct(self, owner: int, btype: int, x: float, y: float, kind: int = -1) -> bool:
-        """Poser un chantier (payé au fil de la construction) ; la raison d'un refus est envoyée au joueur."""
-        why = self.can_build(owner, btype, x, y, kind)
+    def construct(self, owner: int, btype: int, x: float, y: float, kind: int = -1, workers: list[int] = (),
+                  queue: bool = False) -> bool:
+        """Des ouvriers posent un chantier et vont le bâtir (payé au fil de la construction) ; `queue` : après les
+        chantiers qu'ils ont déjà. La raison d'un refus est envoyée au joueur."""
+        crew = self.workers_of(owner, workers)
+        why = self.can_build(owner, btype, x, y, kind) if len(crew) else "il faut un ouvrier"
         if why:
             if 0 <= owner < OWNERS:
                 self.notify(owner, f"Construction impossible : {why}.")
             return False
-        return self._add_building(btype, owner, x, y, kind if BUILDINGS[btype].per_kind else -1) >= 0
+        b = self._add_building(btype, owner, x, y, kind if BUILDINGS[btype].per_kind else -1)
+        self._give_jobs(crew, [b], queue)
+        return b >= 0
 
-    def construct_wall(self, owner: int, btype: int, ax: float, ay: float, bx: float, by: float) -> int:
+    def construct_wall(self, owner: int, btype: int, ax: float, ay: float, bx: float, by: float,
+                       workers: list[int] = (), queue: bool = False) -> int:
         """Tracé d'une palissade de A à B : tronçons jointifs de 2 x radius px (au moins un, au plus WALL_MAX_SEGS),
         posés un par un (chaque tronçon est vérifié par can_build ; ceux qui ne passent pas sont sautés : il reste une
-        ouverture). Renvoie le nombre de tronçons posés ; le joueur est prévenu des refus."""
+        ouverture). Les ouvriers `workers` se partagent les tronçons. Renvoie le nombre de tronçons posés ; le joueur
+        est prévenu des refus."""
         if not (0 <= btype < len(BUILDINGS)) or not BUILDINGS[btype].wall:
-            return 1 if self.construct(owner, btype, ax, ay) else 0
+            return 1 if self.construct(owner, btype, ax, ay, -1, workers, queue) else 0
+        crew = self.workers_of(owner, workers)
+        if not len(crew):
+            if 0 <= owner < OWNERS:
+                self.notify(owner, "Construction impossible : il faut un ouvrier.")
+            return 0
         d = BUILDINGS[btype]
         length = math.hypot(bx - ax, by - ay)
         n = max(1, min(WALL_MAX_SEGS, int(length // (2 * d.radius))))
         ux, uy = ((bx - ax) / length, (by - ay) / length) if length > 1e-6 else (1.0, 0.0)
         ang = math.atan2(uy, ux)
-        done, why = 0, None
+        new, why = [], None
         for i in range(n):
             x, y = ax + ux * d.radius * (2 * i + 1), ay + uy * d.radius * (2 * i + 1)
             w = self.can_build(owner, btype, x, y)
@@ -3468,20 +3511,29 @@ class World:
             b = self._add_building(btype, owner, x, y)
             if b >= 0:
                 self.b_ang[b] = ang
-                done += 1
+                new.append(b)
+        if new:                                                  # tout refusé : personne ne quitte son travail
+            self._give_jobs(crew, new, queue)
         if why and 0 <= owner < OWNERS:
-            self.notify(owner, f"{n - done} tronçon(s) sur {n} impossible(s) : {why}.")
-        return done
+            self.notify(owner, f"{n - len(new)} tronçon(s) sur {n} impossible(s) : {why}.")
+        return len(new)
 
     def _update_buildings(self, dt: float) -> None:
-        """Chantiers : chacun avance de dt / build_time et coûte cost x cela à son commandant ; sans assez d'or, il
-        s'arrête (reprend dès qu'il y en a). Ses PV montent avec l'avancement. (Au plus quelques chantiers : boucle.)"""
-        for b in np.flatnonzero((self.b_type >= 0) & (self.b_prog < 1.0)):
+        """Chantiers : ils n'avancent que si des ouvriers y travaillent, de dt / build_time x build_rate(nombre
+        d'ouvriers), et coûtent `cost` x cela à leur commandant ; sans ouvrier (pause) ou sans assez d'or, l'avancement
+        est gardé. Les PV montent avec l'avancement. (Au plus quelques chantiers à la fois : boucle.)"""
+        sites = np.flatnonzero((self.b_type >= 0) & (self.b_prog < 1.0))
+        if not len(sites):
+            return
+        crew = np.bincount(self.w_job[self.alive & (self.team == 2) & (self.w_task == wk.BUILDING)],
+                           minlength=MAX_BUILDINGS)
+        self.b_stall[sites] = 2
+        for b in sites[crew[sites] > 0]:
             d = BUILDINGS[int(self.b_type[b])]
             o = int(self.b_owner[b])
-            step = min(dt / d.build_time, 1.0 - float(self.b_prog[b]))
+            step = min(dt / d.build_time * wk.build_rate(int(crew[b])), 1.0 - float(self.b_prog[b]))
             price = d.cost * step
-            self.b_stall[b] = bool(self.gold[o] < price)
+            self.b_stall[b] = int(self.gold[o] < price)
             if self.b_stall[b]:
                 continue
             self.gold[o] -= price
@@ -3648,7 +3700,7 @@ class World:
     def _research_tables(self) -> None:
         """Multiplicateurs de chaque commandant, refaits à partir des recherches finies : dégâts infligés et reçus
         par type d'unité (res_atk, res_taken : [commandant, type]), dégâts reçus par ses bâtiments, de ses tours,
-        revenu de ses mines. Deux recherches du même effet se multiplient."""
+        or des charges de ses ouvriers. Deux recherches du même effet se multiplient."""
         self.res_atk = np.ones((OWNERS, len(UNITS)))
         self.res_taken = np.ones((OWNERS, len(UNITS)))
         self.res_bld = np.ones(OWNERS)
@@ -3750,8 +3802,8 @@ class World:
                 return
 
     def _building_targets(self, mons: np.ndarray, free: np.ndarray) -> np.ndarray:
-        """Bâtiment frappé par chaque monstre libre (pas de soldat ni de mine à portée) : le plus proche à moins de son
-        rayon + la portée du monstre ; -1 sinon. Grille de CELL px (un bâtiment par case : deux bâtiments dans la même
+        """Bâtiment frappé par chaque monstre libre (pas de soldat ni d'ouvrier à portée) : le plus proche à moins de
+        son rayon + la portée du monstre ; -1 sinon. Grille de CELL px (un bâtiment par case : deux dans la même
         case, l'un des deux seulement est vu ; c'est sans conséquence), lue sur (2 BLD_GRID_RING + 1)² cases."""
         out = np.full(len(mons), -1, dtype=np.int64)
         if not len(mons) or not free.any() or not (self.b_type >= 0).any():
@@ -3828,22 +3880,53 @@ class World:
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
             what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
-            self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
-            self.b_version += 1
-            if t == BARRACKS and k >= 0 and self.barracks_of(o, k, done=False) < 0:
-                n = self.queue[o].count(k)                    # ses recrues payées et pas encore sorties : remboursées
-                if n:
-                    self.queue[o] = [q for q in self.queue[o] if q != k]
-                    self.gold[o] += n * REG_COST[k]
-                    if o in self.humans:
-                        self.notify(o, f"{n} recrue(s) en file remboursée(s) ({n * int(REG_COST[k])} or).")
+            back = self._empty_barracks(int(b))
+            self._free_building(int(b))
             if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
-            self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}.")
+            self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}."
+                        + (f" Recrues en attente remboursées : {back} or." if back else ""))
+
+    def _refund_todo(self, r: int) -> int:
+        """Recrues d'un régiment pas encore sorties de la caserne : rayées et remboursées (or rendu, arrondi)."""
+        k, n = int(self.reg_kind[r]), len(self.reg_todo[r])
+        self.reg_todo[r] = []
+        gold = n * REG_COST[k] / self.reg_cap[r]
+        self.gold[self.reg_owner[r]] += gold
+        return round(gold)
+
+    def _empty_barracks(self, b: int) -> int:
+        """Caserne détruite : sa file et les recrues pas encore sorties sont remboursées ; ceux qui sont dehors
+        forment un régiment incomplet. Renvoie l'or rendu."""
+        q = self.b_queue.pop(b, [])
+        back = int(sum(REG_COST[k] for k in q))
+        self.gold[self.b_owner[b]] += back
+        if self.b_reg[b] >= 0:
+            back += self._refund_todo(int(self.b_reg[b]))
+            self.b_reg[b] = -1
+        return back
+
+    def scrap(self, owner: int, b: int) -> bool:
+        """Abandonner un chantier : il disparaît, SCRAP_REFUND de l'or déjà dépensé est rendu."""
+        if not (0 <= b < MAX_BUILDINGS) or self.b_type[b] < 0 or self.b_owner[b] != owner or self.b_prog[b] >= 1.0:
+            return False
+        self.gold[owner] += BUILDINGS[int(self.b_type[b])].cost * float(self.b_prog[b]) * wk.SCRAP_REFUND
+        self._free_building(b)
+        return True
+
+    def _free_building(self, b: int) -> None:
+        """La place du bâtiment est libérée ; plus aucun ouvrier ne la garde dans sa liste (elle resservira)."""
+        self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
+        self.b_version += 1
+        self.w_job[self.w_job == b] = -1                         # (_update_workers lui donne la suite)
+        for jobs in self.w_jobs.values():
+            if b in jobs:
+                jobs.remove(b)
 
     def buildings_state(self) -> dict:
         """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
-        type d'unité (-1), chantier arrêté (0 / 1), orientation en degrés (palissade)]."""
+        type d'unité (-1), chantier arrêté (0 non / 1 faute d'or / 2 en pause, sans ouvrier), orientation en degrés
+        (palissade)]."""
         out = []
         for b in np.flatnonzero(self.b_type >= 0):
             d = BUILDINGS[int(self.b_type[b])]
@@ -3853,48 +3936,399 @@ class World:
                         round(math.degrees(float(self.b_ang[b])))])
         return {"t": "buildings", "b": out}
 
-    def _ai_barracks(self, owner: int) -> None:
-        """IA : rebâtit les casernes qui lui manquent pour les types qu'elle veut recruter (postes vacants, garde du QG,
-        armée de départ), à leur emplacement par défaut autour du QG (ou à un autre emplacement libre de son
-        secteur)."""
+    def _ai_sort_sites(self, owner: int) -> None:
+        """Un joueur s'en va : l'IA abandonne ses chantiers en trop (palissades, casernes en double ou d'un type
+        dont elle ne se sert pas), sinon elle y mettrait tout son or avant de bâtir ce qui lui manque."""
         f = FACTIONS[self.faction[owner]]
-        want = [self._roster_kind(owner, p[4]) for p in self.vacant[owner]] + list(f["start"]) + [f["guard"]]
-        for k in dict.fromkeys(want):
-            if self.barracks_of(owner, k, done=False) >= 0:
-                continue
-            # son emplacement par défaut, sinon un autre emplacement libre de son secteur
-            slots = [self._slot(owner, k)] + list(range(ROSTER_MAX))
-            for x, y, _, _ in (self.barracks[owner * ROSTER_MAX + i] for i in slots):
-                if self.can_build(owner, BARRACKS, x, y, k) is None:
-                    self._add_building(BARRACKS, owner, x, y, k)
-                    break
+        want = {*f["start"], f["guard"]}
+        own = (self.b_owner == owner) & (self.b_type >= 0)
+        want -= set(self.b_kind[own & (self.b_type == BARRACKS) & (self.b_prog >= 1.0)].tolist())
+        sites = np.flatnonzero(own & (self.b_prog < 1.0))
+        for b in sites[np.argsort(-self.b_prog[sites], kind="stable")].tolist():      # (les plus avancés d'abord)
+            k = int(self.b_kind[b])
+            if BUILDINGS[int(self.b_type[b])].wall or (self.b_type[b] == BARRACKS and k not in want):
+                self.scrap(owner, b)
+            want.discard(k)
 
-    def build_mine(self, owner: int, dep: int) -> bool:
-        """Construire une mine sur le gisement `dep` (payée tout de suite, en service aussitôt). Refusé si le
-        gisement est déjà pris ou sans assez d'or."""
-        if not (0 <= owner < OWNERS and 0 <= dep < len(self.dep)) or self.mine_owner[dep] >= 0:
+    def _ai_barracks(self, owner: int) -> None:
+        """IA : fait bâtir ses casernes, UNE à la fois (l'or manque au début) : d'abord celles des postes à pourvoir,
+        puis celles de son armée et de la garde du QG quand elle a un peu d'avance. Riche et débordée (deux postes à
+        pourvoir, sa caserne du type occupée), elle en ajoute une seconde pour recruter deux fois plus vite."""
+        if ((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_prog < 1.0)).any():
+            return
+        f = FACTIONS[self.faction[owner]]
+        want = [self._roster_kind(owner, p[4]) for p in self.vacant[owner]]
+        if self.gold[owner] >= AI_BARRACKS_AT:
+            want += list(f["start"]) + [f["guard"]]
+        for k in dict.fromkeys(want):
+            have = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == k))
+            more = (len(have) == 1 and self.gold[owner] >= AI_RICH and want.count(k) >= 2 and self.vacant[owner]
+                    and self.b_reg[have[0]] >= 0)
+            if (not len(have) or more) and self._ai_place(owner, BARRACKS, k):
+                return
+
+    def _ai_place(self, owner: int, btype: int, kind: int) -> bool:
+        """Chantier d'une caserne IA : son emplacement par défaut, sinon un autre de son secteur, sinon plus loin."""
+        slots = [self._slot(owner, kind)] + list(range(ROSTER_MAX))
+        spots = [self.barracks[owner * ROSTER_MAX + i][:2] for i in slots]
+        _, _, face = hero_spawn(owner, self.map)
+        spots += [(self.bx + math.cos(face + da) * d, self.by + math.sin(face + da) * d)
+                  for d in (380.0, 560.0, 680.0) for da in (0.45, -0.45, 0.7, -0.7)]
+        # tout est pris (carte aux chemins larges) : partout autour du QG, en s'écartant peu à peu de son secteur
+        spots += [(self.bx + math.cos(face + s * da) * d, self.by + math.sin(face + s * da) * d)
+                  for da in np.arange(0.0, math.pi, 0.2) for s in (1, -1) for d in range(300, 881, 58)]
+        for x, y in spots:
+            if self.can_build(owner, btype, x, y, kind) is None:
+                return self._add_building(btype, owner, x, y, kind) >= 0
+        return False
+
+    # ------------------------------------------------------------------ ouvriers (content/workers.py)
+    def _ore_loads(self) -> tuple[np.ndarray, np.ndarray]:
+        """Par gisement : distance à pied jusqu'au bord du QG et or d'une charge. La charge est telle que ORE_TEAM
+        ouvriers rapportent l'or/s inscrit sur la carte, aller et retour compris."""
+        if not len(self.dep):
+            return np.zeros(0), np.zeros(0)
+        i = np.minimum(self.dep[:, 0] // CELL, self.cols - 1).astype(np.int64)     # (gisement posé pile au bord)
+        j = np.minimum(self.dep[:, 1] // CELL, self.rows - 1).astype(np.int64)
+        cells = self.qg_dist[i, j].astype(np.float64)                 # (Dijkstra : 2 par case)
+        walk = np.where(cells < 1e8, np.maximum(0.0, cells / 2 * CELL + 2.5 * CELL - BASE_R - ORE_RING), np.inf)
+        speed = self.ks[WORKER_KINDS[0], SPEED]
+        load = self.dep[:, 2] * (wk.MINE_TIME + 2 * walk / speed) / wk.ORE_TEAM
+        return walk, np.where(np.isfinite(load), load, 0.0)
+
+    def workers_of(self, owner: int, ids=None) -> np.ndarray:
+        """Ouvriers vivants de ce commandant (parmi `ids` s'il est donné : numéros reçus d'un client, non fiables)."""
+        mine = np.flatnonzero(self.alive & (self.team == 2) & (self.w_owner == owner))
+        return mine if ids is None else mine[np.isin(mine, np.asarray(list(ids), dtype=np.int64))]
+
+    def _home_deposit(self, owner: int) -> int:
+        """Gisement où envoyer un ouvrier par défaut : parmi ceux de la base (les plus proches du QG), le plus près du
+        secteur de ce commandant, en évitant ceux qui ont déjà beaucoup d'ouvriers. -1 s'il n'y en a aucun."""
+        ok = np.flatnonzero(self.dep_load > 0)
+        if not len(ok):
+            return -1
+        ok = ok[self.dep_dist[ok] <= self.dep_dist[ok].min() + wk.HOME_RING]
+        at = self.w_dep[self.alive & (self.team == 2)]
+        busy = np.bincount(at[at >= 0], minlength=len(self.dep))[ok]
+        hx, hy, _ = hero_spawn(owner, self.map)
+        return int(ok[np.argmin(np.hypot(self.dep[ok, 0] - hx, self.dep[ok, 1] - hy) + 60.0 * busy)])
+
+    def _new_worker(self, owner: int) -> int:
+        """Un ouvrier sort du QG, du côté de son gisement, et part récolter. -1 si plus de place d'unité."""
+        d = self._home_deposit(owner)
+        hx, hy, a = hero_spawn(owner, self.map)
+        if d >= 0:
+            a = math.atan2(self.dep[d, 1] - self.by, self.dep[d, 0] - self.bx)
+        a += self.rng.uniform(-0.25, 0.25)
+        r = BASE_R + 8.0 + self.rng.uniform(0.0, 40.0)
+        kind = FACTIONS[self.faction[owner]]["worker"]
+        u = self._spawn(2, kind, self.bx + r * math.cos(a), self.by + r * math.sin(a))
+        if u < 0:
+            return -1
+        self.w_owner[u], self.w_dep[u], self.w_job[u] = owner, -1, -1
+        self.w_cargo[u] = self.w_t[u] = 0.0
+        self.w_task[u] = wk.IDLE
+        self.w_path.pop(u, None)
+        self.w_jobs.pop(u, None)
+        self.face[u] = a
+        if d >= 0:
+            self._mine(u, d)
+        return u
+
+    def _worker_lost(self, u: int) -> None:
+        """Ouvrier tué : sa charge est perdue, ses chantiers restent en pause."""
+        self.w_owner[u] = -1
+        self.w_dep[u] = self.w_job[u] = -1
+        self.w_path.pop(u, None)
+        self.w_jobs.pop(u, None)
+        self.w_then.pop(u, None)
+
+    def _go(self, u: int, task: int, gx: float, gy: float, near: float) -> bool:
+        """L'ouvrier part vers (gx, gy) pour la tâche `task` ; il est arrivé à `near` px. False (il s'arrête) si aucun
+        chemin n'y mène."""
+        path = self._find_path(float(self.x[u]), float(self.y[u]), gx, gy)
+        self.w_wait[u], self.w_best[u], self.w_t[u] = 0.0, np.inf, 0.0
+        if path is None:
+            self.w_task[u] = wk.IDLE
             return False
-        if self.gold[owner] < MINE_COST:
-            return False
-        self.gold[owner] -= MINE_COST
-        self.mine_owner[dep] = owner
-        self.mine_hp[dep] = MINE_HP
+        path = path + [(gx, gy)]
+        self.w_task[u] = task
+        self.w_gx[u], self.w_gy[u], self.w_ar[u] = gx, gy, near
+        self.w_nx[u], self.w_ny[u] = path.pop(0)
+        self.w_path[u] = path
         return True
 
-    def _hit_mines(self, m_mine: np.ndarray, mons: np.ndarray, dt: float) -> None:
-        """Dégâts des monstres sur les mines ; une mine à 0 PV est détruite (le gisement redevient libre)."""
-        att = m_mine >= 0
-        dmg = np.bincount(m_mine[att], weights=self.ks[self.kind[mons[att]], DPS] * self.slow[mons[att]] * dt,
-                          minlength=len(self.dep))
-        self.mine_hp -= dmg
-        gone = (self.mine_owner >= 0) & (self.mine_hp <= 0)
-        self.mine_owner[gone] = -1
-        self.mine_hp[gone] = 0.0
+    def _mine(self, u: int, d: int) -> bool:
+        """L'ouvrier récolte au gisement `d` jusqu'à nouvel ordre (s'il porte déjà de l'or, il le rapporte d'abord)."""
+        self.w_dep[u] = d
+        self.w_job[u] = -1
+        if self.w_cargo[u] > 0:
+            return self._go(u, wk.CARRY, self.bx, self.by, BASE_R)
+        # angle d'or : chacun sa place autour du filon ; bouchée par un rocher, il en essaie d'autres
+        return any(self._go(u, wk.TO_ORE, float(self.dep[d, 0]) + ORE_RING * math.cos(a),
+                            float(self.dep[d, 1]) + ORE_RING * math.sin(a), 6.0)
+                   for a in u * 2.4 + np.arange(0.0, 6.0, 1.05))
 
-    def mines_state(self) -> dict:
-        """État des mines, commun à tous (JSON) : par gisement, [propriétaire ou -1, PV en %]."""
-        return {"t": "mines", "mines": [[int(o), int(round(100 * h / MINE_HP))]
-                                        for o, h in zip(self.mine_owner, self.mine_hp, strict=True)]}
+    def _give_jobs(self, crew: np.ndarray, sites: list[int], queue: bool = False) -> None:
+        """Ces ouvriers bâtiront ces chantiers ; `queue` : après ceux qu'ils ont déjà."""
+        for u in crew.tolist():
+            old = self.w_jobs.get(u, []) if queue else []
+            if not queue:
+                self.w_then.pop(u, None)
+            self.w_jobs[u] = old + [b for b in sites if b not in old]
+            if not old or self.w_job[u] < 0:
+                self._next_job(u)
+
+    def _next_job(self, u: int) -> None:
+        """L'ouvrier prend un chantier de sa liste (où il y a le moins de monde, puis le plus proche) ; plus rien à
+        bâtir : il retourne à son gisement, sinon il est libre."""
+        o = int(self.w_owner[u])
+        self.w_job[u] = -1
+        jobs = [b for b in self.w_jobs.get(u, [])
+                if self.b_type[b] >= 0 and self.b_owner[b] == o and self.b_prog[b] < 1.0]
+        if jobs:
+            at = self.w_job[self.alive & (self.team == 2)]
+            busy = np.bincount(at[at >= 0], minlength=MAX_BUILDINGS)
+            ranks = sorted(jobs, key=lambda b: (int(busy[b]),
+                                                math.hypot(self.b_x[b] - self.x[u], self.b_y[b] - self.y[u])))
+            for b in ranks:
+                bx, by = float(self.b_x[b]), float(self.b_y[b])
+                r = BUILDINGS[int(self.b_type[b])].radius + 12.0
+                a = math.atan2(self.y[u] - by, self.x[u] - bx) + 0.5 * (u % 5 - 2)       # autour, sans s'empiler
+                # (une place contre un rocher peut être bouchée : on vise alors le chantier lui-même)
+                if (self._go(u, wk.TO_SITE, bx + r * math.cos(a), by + r * math.sin(a), 6.0)
+                        or self._go(u, wk.TO_SITE, bx, by, r)):
+                    self.w_job[u] = b
+                    self.w_jobs[u] = jobs
+                    return
+        self.w_jobs.pop(u, None)
+        then = self.w_then.pop(u, None)
+        if then:
+            self.w_dep[u] = -1
+            self._go(u, wk.MOVE, *then, 4.0)
+        elif self.w_dep[u] >= 0:
+            self._mine(u, int(self.w_dep[u]))
+        else:
+            self.w_task[u] = wk.IDLE
+
+    def _wall_run(self, b: int) -> list[int]:
+        """Chantiers à reprendre avec le chantier `b` : pour une palissade, tous les tronçons en chantier qui le
+        touchent de proche en proche (un tracé = un seul ouvrage) ; sinon lui seul."""
+        d = BUILDINGS[int(self.b_type[b])]
+        if not d.wall:
+            return [b]
+        left = np.flatnonzero((self.b_type == self.b_type[b]) & (self.b_owner == self.b_owner[b]) & (self.b_prog < 1.0))
+        left = left[left != b]
+        run, k = [b], 0
+        while k < len(run) and len(left):
+            near = np.hypot(self.b_x[left] - self.b_x[run[k]], self.b_y[left] - self.b_y[run[k]]) <= 3 * d.radius
+            run += left[near].tolist()
+            left = left[~near]
+            k += 1
+        return run
+
+    def order_workers(self, owner: int, ids: list[int], do: str, target: int = -1, x: float = 0.0, y: float = 0.0,
+                      queue: bool = False) -> int:
+        """Ordre d'un joueur à ses ouvriers. `do` : "mine" (gisement `target`), "build" (aider au chantier `target` ou
+        le reprendre), "move" (aller en x, y et y rester), "stop" (tout lâcher : un chantier est mis en PAUSE). Renvoie
+        le nombre d'ouvriers qui obéissent."""
+        crew = self.workers_of(owner, ids)
+        if not len(crew):
+            return 0
+        if do == "build":
+            if not (0 <= target < MAX_BUILDINGS and self.b_type[target] >= 0 and self.b_owner[target] == owner
+                    and self.b_prog[target] < 1.0):
+                return 0
+            self._give_jobs(crew, self._wall_run(target), queue)
+            return len(crew)
+        if do == "mine" and not (0 <= target < len(self.dep) and self.dep_load[target] > 0):
+            return 0
+        if do not in ("mine", "move", "stop"):
+            return 0
+        if do == "move" and self.over_perch(x, y):                # rocher, ou terrain où l'on ne peut pas aller à pied
+            x, y = self.nearest_ground(x, y)
+        n = 0
+        for i, u in enumerate(crew.tolist()):
+            r, a = 13.0 * math.sqrt(i), i * 2.4                   # en tournesol autour du point : pas empilés
+            gx = min(max(x + r * math.cos(a), 2.0), self.w - 2.0)
+            gy = min(max(y + r * math.sin(a), 2.0), self.h - 2.0)
+            if queue and do != "stop" and self.w_jobs.get(u):     # Maj : APRÈS ses chantiers
+                if do == "mine":
+                    self.w_dep[u] = target
+                    self.w_then.pop(u, None)
+                else:
+                    self.w_then[u] = (gx, gy)
+                n += 1
+                continue
+            self.w_jobs.pop(u, None)
+            self.w_then.pop(u, None)
+            if do != "stop" or self.w_job[u] < 0:                 # (chantier en pause : il garde son gisement)
+                self.w_dep[u] = -1
+            self.w_job[u] = -1
+            if do == "mine":
+                n += self._mine(u, target)
+            elif do == "stop":
+                self.w_task[u] = wk.IDLE
+                n += 1
+            else:
+                n += self._go(u, wk.MOVE, gx, gy, 4.0) or self._go(u, wk.MOVE, x, y, 16.0)
+        if n < len(crew):
+            self.notify(owner, "Aucun chemin ne mène là-bas.")
+        return n
+
+    def train(self, owner: int, n: int = 1) -> bool:
+        """Former un ouvrier au QG (payé tout de suite, un à la fois) ; n < 0 : annuler le dernier, remboursé."""
+        if not 0 <= owner < OWNERS:
+            return False
+        if n < 0:
+            if self.train_n[owner] <= 0:
+                return False
+            self.train_n[owner] -= 1
+            self.gold[owner] += wk.WORKER_COST
+            if not self.train_n[owner]:
+                self.train_t[owner] = 0.0
+            return True
+        if (self.train_n[owner] >= wk.TRAIN_QUEUE or self.gold[owner] < wk.WORKER_COST
+                or len(self.workers_of(owner)) + self.train_n[owner] >= wk.WORKERS_MAX):
+            return False
+        self.gold[owner] -= wk.WORKER_COST
+        self.train_n[owner] += 1
+        return True
+
+    def _update_workers(self, dt: float) -> None:
+        """Les ouvriers marchent, piochent, rapportent et bâtissent. Le déplacement est vectorisé ; seuls ceux qui
+        CHANGENT de tâche à ce pas passent par une boucle Python (quelques-uns par seconde, 64 ouvriers au plus)."""
+        for o in np.flatnonzero(self.train_n > 0):
+            self.train_t[o] += dt
+            if self.train_t[o] >= wk.WORKER_TIME and self._new_worker(int(o)) >= 0:
+                self.train_n[o] -= 1
+                self.train_t[o] = 0.0
+        w = np.flatnonzero(self.alive & (self.team == 2))
+        if not len(w):
+            return
+        task = self.w_task[w]
+        # --- marche : droit vers le point de passage ; les ouvriers se faufilent (ni poussés, ni pousseurs)
+        go = w[np.isin(task, wk.WALKING)]
+        if len(go):
+            x, y = self.x[go], self.y[go]
+            dx, dy = self.w_nx[go] - x, self.w_ny[go] - y
+            d = np.hypot(dx, dy) + 1e-9
+            step = np.minimum(self.ks[self.kind[go], SPEED] * dt, d)
+            nx, ny = np.clip(x + dx / d * step, 2, self.w - 2), np.clip(y + dy / d * step, 2, self.h - 2)
+
+            def wall(px, py):
+                return self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
+            stop = wall(nx, ny)                                  # coin de rocher : on glisse le long
+            only_x = stop & ~wall(nx, y)
+            only_y = stop & ~only_x & ~wall(x, ny)
+            nx = np.where(stop & ~only_x, x, nx)
+            ny = np.where(stop & ~only_y, y, ny)
+            self.x[go], self.y[go] = nx, ny
+            self.face[go] = np.arctan2(dy, dx)
+            left = d - step
+            close = left < self.w_best[go] - 0.5
+            self.w_best[go] = np.where(close, left, self.w_best[go])
+            self.w_wait[go] = np.where(close, 0.0, self.w_wait[go] + dt)
+            there = np.hypot(self.w_gx[go] - nx, self.w_gy[go] - ny) <= self.w_ar[go] + 0.5
+            for u in go[there]:
+                self._arrived(int(u))
+            for u in go[~there & (left <= 1.0)].tolist():        # point de passage atteint : le suivant
+                path = self.w_path.get(u)
+                if path:
+                    self.w_nx[u], self.w_ny[u] = path.pop(0)
+                    self.w_best[u], self.w_wait[u] = np.inf, 0.0
+            for u in go[~there & (self.w_wait[go] >= W_STUCK)].tolist():
+                self.w_tries[u] += 1
+                gx, gy = float(self.w_gx[u]), float(self.w_gy[u])
+                if self.w_tries[u] > 2:                          # tout près : ça ira ; sinon il renonce
+                    self.w_tries[u] = 0
+                    if math.hypot(gx - self.x[u], gy - self.y[u]) < self.w_ar[u] + 60.0:
+                        self._arrived(u)
+                    else:
+                        self.w_task[u] = wk.IDLE
+                elif not self._go(u, int(self.w_task[u]), gx, gy, float(self.w_ar[u])):
+                    self.w_job[u] = -1
+        # --- pioche : MINE_SLOTS à la fois par gisement, les autres attendent (le plus ancien d'abord)
+        self.w_t[w] += dt
+        task = self.w_task[w]
+        for d in np.unique(self.w_dep[w[task == wk.WAIT_ORE]]):
+            here = w[(self.w_dep[w] == d)]
+            room = wk.MINE_SLOTS - int((self.w_task[here] == wk.MINING).sum())
+            wait = here[self.w_task[here] == wk.WAIT_ORE]
+            wait = wait[np.argsort(-self.w_t[wait], kind="stable")][:max(0, room)]
+            self.w_task[wait], self.w_t[wait] = wk.MINING, 0.0
+        for u in w[(self.w_task[w] == wk.MINING) & (self.w_t[w] >= wk.MINE_TIME)].tolist():
+            self.w_cargo[u] = self.dep_load[self.w_dep[u]] * self.res_mine[self.w_owner[u]]       # prospection (C4)
+            self._go(u, wk.CARRY, self.bx, self.by, BASE_R)
+        # --- chantier fini, détruit ou abandonné : au suivant
+        on = w[np.isin(self.w_task[w], (wk.TO_SITE, wk.BUILDING))]
+        if len(on):
+            b = np.maximum(self.w_job[on], 0)
+            over = ((self.w_job[on] < 0) | (self.b_type[b] < 0) | (self.b_owner[b] != self.w_owner[on])
+                    | (self.b_prog[b] >= 1.0))
+            for u in on[over].tolist():
+                self._next_job(u)
+        # --- animation (4e = de l'or sur le dos : ANIM_ROUT ne sert pas aux ouvriers)
+        task = self.w_task[w]
+        walk = np.isin(task, wk.WALKING)
+        self.anim[w] = np.where(np.isin(task, (wk.MINING, wk.BUILDING)), ANIM_ATTACK,
+                                np.where(walk, np.where(self.w_cargo[w] > 0, ANIM_ROUT, ANIM_WALK), ANIM_IDLE))
+        still = w[~walk & (task != wk.IDLE)]
+        if len(still):
+            site = self.w_task[still] == wk.BUILDING
+            b, d = np.maximum(self.w_job[still], 0), np.maximum(self.w_dep[still], 0)
+            dep = self.dep if len(self.dep) else np.zeros((1, 3))
+            self.face[still] = np.arctan2(np.where(site, self.b_y[b], dep[d, 1]) - self.y[still],
+                                          np.where(site, self.b_x[b], dep[d, 0]) - self.x[still])
+
+    def _arrived(self, u: int) -> None:
+        """L'ouvrier est arrivé au but de sa marche."""
+        self.w_tries[u] = 0
+        self.w_t[u] = 0.0
+        task = int(self.w_task[u])
+        if task == wk.CARRY:                                     # au QG : l'or est à son commandant
+            o = int(self.w_owner[u])
+            gold = float(self.w_cargo[u]) * float(self._gold_mult()[o])
+            self.gold[o] += gold
+            self.gold_earned[o] += gold
+            self.ore_gold[o] += gold
+            self.w_cargo[u] = 0.0
+            self._next_job(u)
+        else:
+            self.w_task[u] = {wk.TO_ORE: wk.WAIT_ORE, wk.TO_SITE: wk.BUILDING}.get(task, wk.IDLE)
+
+    def workers_state(self, owner: int) -> list[list[int]]:
+        """Ouvriers de ce commandant (dans `me`) : [numéro d'unité, tâche, cible (gisement ou chantier, -1), or porté,
+        chantiers restants]."""
+        out = []
+        for u in self.workers_of(owner).tolist():
+            job = int(self.w_job[u])
+            out.append([u, int(self.w_task[u]), job if job >= 0 else int(self.w_dep[u]), round(float(self.w_cargo[u])),
+                        len(self.w_jobs.get(u, []))])
+        return out
+
+    def _ai_workers(self, owner: int) -> None:
+        """IA : des ouvriers sur chaque chantier (2 au plus, jamais plus de la moitié de ses ouvriers), les autres à la
+        récolte près du QG, et de nouveaux ouvriers tant qu'elle en a moins de AI_WORKERS."""
+        mine = self.workers_of(owner)
+        sites = np.flatnonzero((self.b_type >= 0) & (self.b_owner == owner) & (self.b_prog < 1.0))
+        busy = [u for u in mine.tolist() if self.w_job[u] >= 0]
+        for b in sites.tolist():
+            here = int((self.w_job[mine] == b).sum())
+            free = np.array([u for u in mine.tolist() if self.w_job[u] < 0], dtype=np.int64)
+            want = min(2 - here, max(1, len(mine) // 2) - len(busy), len(free))
+            if want <= 0:
+                continue
+            near = np.argsort(np.hypot(self.x[free] - self.b_x[b], self.y[free] - self.b_y[b]), kind="stable")
+            self._give_jobs(free[near[:want]], [b])
+            busy += free[near[:want]].tolist()
+        for u in mine[self.w_task[mine] == wk.IDLE].tolist():
+            d = self._home_deposit(owner)
+            if d >= 0:
+                self._mine(u, d)
+        if (not self.train_n[owner] and (len(self.dep) or len(mine) < 2)      # (sans gisement : 2 bâtisseurs)
+                and len(mine) < (AI_WORKERS_FIRST if self.vacant[owner] else AI_WORKERS)):
+            self.train(owner)
 
     def reinforce(self, owner: int, regs: list[int]) -> int:
         """Compléter des régiments entamés : les soldats manquants (prix d'un régiment au prorata) sortent un par un
@@ -3905,21 +4339,34 @@ class World:
             if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
                     and not self.reg_hero[r]):                # un héros ne se « complète » pas
                 continue
-            missing = int(self.reg_cap[r]) - int(self.reg_alive[r]) - len(self.reg_todo[r])
+            if self.reg_todo[r]:                              # des renforts sont déjà en route
+                continue
+            missing = int(self.reg_cap[r]) - int(self.reg_alive[r])
             k = int(self.reg_kind[r])
-            b = self.barracks_of(owner, k)
+            b = self._idle_barracks(owner, k)
             unit = REG_COST[k] / self.reg_cap[r]
             n = min(missing, int(self.gold[owner] // unit))
-            if n <= 0 or b < 0:                               # sans caserne de ce type, pas de renfort
+            if n <= 0 or b < 0:                               # pas de caserne de ce type, ou toutes occupées
                 continue
             self.gold[owner] -= n * unit
-            if not self.reg_todo[r]:
-                self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
-                self.reg_interval[r] = BARRACKS_SPAWN
-                self.reg_timer[r] = 0.0
-            self.reg_todo[r] += [k] * n
+            self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME / self.reg_cap[r]
+            self.reg_todo[r] = [k] * n
+            self.b_reg[b] = r                                 # la caserne est occupée jusqu'au dernier renfort
             total += n
         return total
+
+    def _idle_barracks(self, owner: int, kind: int) -> int:
+        """Caserne terminée de ce type qui ne fait rien sortir et n'a rien en file ; -1 s'il n'y en a pas."""
+        for b in np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
+                                & (self.b_prog >= 1.0) & (self.b_reg < 0)):
+            if not self.b_queue.get(int(b)):
+                return int(b)
+        return -1
+
+    def queued(self, owner: int) -> int:
+        """Régiments payés qui attendent dans les files de toutes les casernes de ce commandant."""
+        return sum(len(q) for b, q in self.b_queue.items() if self.b_owner[b] == owner)
 
     def _slot(self, owner: int, kind: int) -> int:
         """Emplacement de caserne d'un type chez ce commandant (0 si sa faction ne l'a pas : vieille troupe)."""
@@ -3947,28 +4394,35 @@ class World:
             self.restart()
         return True
 
-    def recruit(self, owner: int, kind: int) -> bool:
-        """Commander un régiment de `kind` (un type des casernes de sa faction) : payé tout de suite, il sortira de
-        sa caserne dès qu'elle est libre. Refusé sans assez d'or, file pleine, plafond de régiments ou type étranger
-        à sa faction."""
+    def recruit(self, owner: int, kind: int, b: int = -1) -> bool:
+        """Commander un régiment de `kind` (un type des casernes de sa faction) à la caserne `b`, ou, par défaut, à la
+        moins chargée des casernes terminées de ce type : payé tout de suite, il sort dès qu'elle est libre. Refusé sans
+        caserne, sans assez d'or, file de la caserne pleine ou plafond de régiments atteint."""
         if not (0 <= owner < OWNERS and 0 <= kind < NK and kind in FACTIONS[self.faction[owner]]["roster"]):
             return False
-        if self.barracks_of(owner, kind, done=False) < 0:   # il faut une caserne de ce type (au moins en chantier)
+        ok = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
+                            & (self.b_prog >= 1.0))
+        if b >= 0:
+            ok = ok[ok == b]
+        if not len(ok):
             return False
-        used = self._used_regs(owner)
-        if (len(self.queue[owner]) >= QUEUE_MAX or used + len(self.queue[owner]) >= MAX_REGS_PER_OWNER
+        load = [len(self.b_queue.get(int(i), [])) + (self.b_reg[i] >= 0) for i in ok]
+        b = int(ok[int(np.argmin(load))])
+        q = self.b_queue.setdefault(b, [])
+        if (len(q) >= QUEUE_MAX or self._used_regs(owner) + self.queued(owner) >= MAX_REGS_PER_OWNER
                 or self.gold[owner] < REG_COST[kind]):
             return False
         self.gold[owner] -= REG_COST[kind]
-        self.queue[owner].append(kind)
+        q.append(kind)
         return True
 
-    def cancel_recruit(self, owner: int, i: int) -> bool:
-        """Annuler la recrue n° `i` de la file (clic droit) : remboursée, la file diminue d'une. Une recrue déjà sortie
-        de sa caserne n'est plus dans la file : rien à annuler."""
-        if not (0 <= owner < OWNERS and 0 <= i < len(self.queue[owner])):
+    def cancel_recruit(self, owner: int, b: int, i: int) -> bool:
+        """Annuler le régiment n° `i` de la file de la caserne `b` (clic droit) : remboursé. Un régiment qui a commencé
+        à sortir n'est plus dans la file : rien à annuler."""
+        q = self.b_queue.get(b, [])
+        if not (0 <= owner < OWNERS and 0 <= i < len(q)) or self.b_owner[b] != owner:
             return False
-        self.gold[owner] += REG_COST[self.queue[owner].pop(i)]
+        self.gold[owner] += REG_COST[q.pop(i)]
         return True
 
     def _free_muster(self, owner: int, slot: int) -> tuple[float, float, float] | None:
@@ -3994,33 +4448,27 @@ class World:
         return None
 
     def _update_recruits(self) -> None:
-        """Chaque caserne libre prend le premier régiment de la file qui la concerne et commence à le faire sortir."""
-        for owner in range(OWNERS):
-            q = self.queue[owner]
-            for kind in list(q):
-                if self.mustering[owner, kind] >= 0:
-                    continue
-                b = self.barracks_of(owner, kind)
-                if b < 0:
-                    continue                                 # caserne en chantier, ou détruite : la file attend
-                slot = self._slot(owner, kind)
-                bx, by = float(self.b_x[b]), float(self.b_y[b])
-                spot = self._free_muster(owner, slot)
-                if spot is None:                             # plus aucune place : recrue remboursée, jamais bloquée
-                    q.remove(kind)
-                    self.gold[owner] += REG_COST[kind]
-                    self.notify(owner, "Plus de place pour sortir la recrue : remboursée.")
-                    continue
-                mx, my, face = spot
-                r = self._new_regiment(owner, kind, mx, my, face)
-                if r < 0:
-                    continue                                 # plus de place de régiment : on réessaie au pas suivant
-                self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
-                self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
-                self.reg_interval[r] = BARRACKS_SPAWN
-                self.reg_door[r] = (bx, by)
-                self.mustering[owner, kind] = r
-                q.remove(kind)
+        """Chaque caserne terminée et libre prend le premier régiment de SA file et commence à le faire sortir : deux
+        casernes du même type font donc sortir deux régiments à la fois."""
+        for b, q in list(self.b_queue.items()):
+            if not q or self.b_reg[b] >= 0:
+                continue
+            owner, kind = int(self.b_owner[b]), q[0]
+            spot = self._free_muster(owner, self._slot(owner, kind))
+            if spot is None:                                 # plus aucune place : recrue remboursée, jamais bloquée
+                q.pop(0)
+                self.gold[owner] += REG_COST[kind]
+                self.notify(owner, "Plus de place pour sortir la recrue : remboursée.")
+                continue
+            r = self._new_regiment(owner, kind, *spot)
+            if r < 0:
+                continue                                     # plus de place de régiment : on réessaie au pas suivant
+            self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
+            self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME / KIND_SIZE[kind]
+            self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
+            self.b_reg[b] = r
+            q.pop(0)
 
     def form(self, owner: int) -> bool:
         """Reformer un régiment avec les survivants du dépôt : au plus REG_SIZE, en commençant par le type le plus
@@ -4082,13 +4530,19 @@ class World:
 
     def player_state(self, owner: int) -> dict:
         """Ce que seul ce commandant voit (envoyé en JSON, hors snapshot commun)."""
-        return {"t": "me", "gold": int(self.gold[owner]), "queue": list(self.queue[owner]),
+        bar = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_prog >= 1.0))
+        # Casernes terminées : [bâtiment, type, file (types), recrues pas encore sorties (-1 = rien en cours), bloquée]
+        shops = []
+        for b in bar.tolist():
+            r, q = int(self.b_reg[b]), self.b_queue.get(b, [])
+            shops.append([b, int(self.b_kind[b]), list(q), len(self.reg_todo[r]) if r >= 0 else -1,
+                          int(bool(q) and r < 0)])
+        return {"t": "me", "gold": int(self.gold[owner]), "barracks": shops, "regs": self._used_regs(owner),
+                "workers": self.workers_state(owner),
+                "yield": round(float(self.res_mine[owner] * self._gold_mult()[owner]), 3),   # x prospection
+                "train": [int(self.train_n[owner]), int(100 * self.train_t[owner] / wk.WORKER_TIME)],
                 "depot": self.depot[owner].tolist(),
-                "mustering": [int(self.reg_pool[r]) if r >= 0 else -1 for r in self.mustering[owner]],
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
-                "blocked": [k for k in dict.fromkeys(self.queue[owner])
-                            if self.mustering[owner, k] < 0 and self.barracks_of(owner, k) >= 0],
-                "waiting": [k for k in dict.fromkeys(self.queue[owner]) if self.barracks_of(owner, k) < 0],
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
                 "research": self.research_state(owner)}
 
@@ -4172,6 +4626,7 @@ class World:
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
             self._ai_barracks(owner)
+            self._ai_workers(owner)
             self._ai_garrison(owner)
             posts = self.vacant[owner]
             if posts:
@@ -4181,10 +4636,12 @@ class World:
             # (jamais pour un plateau : il lui faut des tireurs au bord, pas les survivants qui se présentent)
             if any(p[5] != POST_HIGH for p in posts) and self.depot[owner].sum() >= need:
                 self.form(owner)
-            pending = (len(self.queue[owner]) + int((self.mustering[owner] >= 0).sum())
+            coming = self.b_reg[(self.b_owner == owner) & (self.b_reg >= 0)]
+            pending = (self.queued(owner) + int((self.reg_state[coming] == REG_REFORM).sum())
                        + int(self.forming[owner] >= 0))            # déjà en route
             for post in self.vacant[owner][pending:]:
-                if not self.recruit(owner, self._roster_kind(owner, post[4])):
+                k = self._roster_kind(owner, post[4])
+                if self.barracks_of(owner, k) >= 0 and not self.recruit(owner, k):
                     break
             if self.vacant[owner] or pending:
                 continue
@@ -4192,8 +4649,7 @@ class World:
             mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving & ~self.reg_hero
                                   & ((self.reg_cap - self.reg_alive) * REG_SIZE >= AI_REINFORCE_AT * self.reg_cap))
             mine = [int(r) for r in mine[np.argsort(self.reg_alive[mine], kind="stable")] if not self.reg_todo[r]]
-            if mine:
-                self.reinforce(owner, mine)
+            if mine and self.reinforce(owner, mine):
                 continue
             # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
             used = self._used_regs(owner)
@@ -4203,14 +4659,6 @@ class World:
                 self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard, self.map))
                 self.guards[owner] += 1
                 continue
-            # ... puis une mine sur le gisement libre le plus proche du QG (à l'abri, ou sur les flancs si riche)
-            if self.gold[owner] >= MINE_COST:
-                reach = AI_MINE_RANGE_RICH if self.gold[owner] >= AI_RICH else AI_MINE_RANGE
-                free = np.flatnonzero(self.mine_owner < 0)
-                d = np.hypot(self.dep[free, 0] - self.bx, self.dep[free, 1] - self.by)
-                if len(free) and d.min() < reach:
-                    self.build_mine(owner, int(free[np.argmin(d)]))
-                    continue
             # ... puis, très riche, des tours devant son secteur (étape C2)
             towers = int(((self.b_type == TOWER) & (self.b_owner == owner)).sum())
             if towers < AI_TOWERS and self.gold[owner] >= AI_RICH + BUILDINGS[TOWER].cost:
@@ -4235,11 +4683,16 @@ class World:
             return
         sx, sy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
+        self.reg_path[r] = self._find_path(sx, sy, tx, ty) or []
+
+    def _find_path(self, sx: float, sy: float, tx: float, ty: float) -> list[tuple[float, float]] | None:
+        """Points de passage de (sx, sy) à (tx, ty) autour des obstacles (tcod), sans le but lui-même : large d'abord
+        (loin des rochers), sinon au plus juste. [] = tout droit, None = aucun chemin."""
         for grid in (self.march_cost, self.plain_cost):
             if _line_clear(grid, sx, sy, tx, ty):
-                return
-            start = (min(int(sx // CELL), self.cols - 1), min(int(sy // CELL), self.rows - 1))
-            goal = (min(int(tx // CELL), self.cols - 1), min(int(ty // CELL), self.rows - 1))
+                return []
+            start = (min(max(int(sx // CELL), 0), self.cols - 1), min(max(int(sy // CELL), 0), self.rows - 1))
+            goal = (min(max(int(tx // CELL), 0), self.cols - 1), min(max(int(ty // CELL), 0), self.rows - 1))
             if grid[start] == 0 or grid[goal] == 0:
                 continue
             cells = tcod.path.path2d(grid, start_points=[start], end_points=[goal], cardinal=2, diagonal=3)
@@ -4259,8 +4712,8 @@ class World:
                 path.append(pts[far])
                 cur = pts[far]
                 k = far + (1 if far == k else 0)
-            self.reg_path[r] = path
-            return
+            return path
+        return None
 
     def _march(self, r: int, dt: float, boxes: dict) -> None:
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
@@ -4397,10 +4850,7 @@ class World:
         self._on_rout(np.flatnonzero(broke))
         self._update_charges(dt, sold)
         for r in np.flatnonzero(broke):                      # renforts pas encore sortis : remboursés
-            if self.reg_todo[r]:
-                k = int(self.reg_kind[r])
-                self.gold[self.reg_owner[r]] += len(self.reg_todo[r]) * REG_COST[k] / self.reg_cap[r]
-                self.reg_todo[r] = []
+            self._refund_todo(int(r))
         # Plus personne sur le terrain (déroute terminée, ou anéanti) : le régiment disparaît ; ses rescapés sont au
         # dépôt de survivants de son commandant
         for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line) & ~self.reg_hero):
@@ -4426,9 +4876,11 @@ class World:
             if not todo and self.reg_state[r] == REG_REFORM:
                 self.reg_state[r] = REG_LINE                 # au complet : il attend les ordres
                 self.reg_morale[r] = self.reg_max_morale[r]
-                self.mustering[self.mustering == r] = -1
                 self.forming[self.forming == r] = -1
                 self._on_ready(int(r))
+        for b in np.flatnonzero(self.b_reg >= 0):            # dernier soldat sorti : la caserne est libre
+            if not self.reg_todo[self.b_reg[b]]:
+                self.b_reg[b] = -1
         # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
         # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
         # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
@@ -4470,11 +4922,14 @@ class World:
                 "build_gap": BUILD_GAP,
                 "musters": [[round(v) for v in _muster(o, k, self.map)[:2]] for o in range(OWNERS)
                             for k in range(ROSTER_MAX)],
-                "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX,
+                "costs": REG_COST.tolist(), "roster_max": ROSTER_MAX, "reg_time": REG_TIME,
+                "worker": {"kinds": {f: d["worker"] for f, d in FACTIONS.items()}, "cost": wk.WORKER_COST,
+                           "time": wk.WORKER_TIME, "max": wk.WORKERS_MAX, "queue": wk.TRAIN_QUEUE,
+                           "team": wk.ORE_TEAM, "base": BASE_INCOME, "refund": wk.SCRAP_REFUND},
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
-                "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits], "mine_cost": MINE_COST,
-                "mine_r": MINE_R, "bestiary": bestiary(self.ks),
+                "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits],
+                "loads": [round(float(v), 1) for v in self.dep_load], "dep_r": DEP_R, "bestiary": bestiary(self.ks),
                 "params": {k: [getattr(self.s, k), *PARAM_LIMITS[k]] for k in PARAM_LIMITS},
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
@@ -4504,7 +4959,8 @@ class World:
 
     def _flags(self, idx: np.ndarray) -> np.ndarray:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8
-        owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)], 0)
+        owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)],
+                         np.maximum(self.w_owner[idx], 0))         # ouvriers : pas de régiment, leur commandant
         return (d8 | (self.anim[idx].astype(np.int64) << 3) | (owner << 5)).astype(np.uint8)
 
     def _records(self, idx: np.ndarray, jump: np.ndarray | None = None) -> bytes:

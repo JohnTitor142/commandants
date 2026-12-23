@@ -1,12 +1,12 @@
 // Décor de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
-// public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
-// Tout est statique (créé une fois par carte), sauf les mines, qui apparaissent quand on les construit.
+// public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes au toit du commandant, tas de minerai d'or sur les gisements.
+// Tout est statique (créé une fois par carte), sauf les bâtiments (buildingSprite, posés par main.js).
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { CLIFF, tiles } from './plateau.js';
 import { discCells, forestCells, pathCells } from './terrain.js';
 import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
-const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Resources', 'RedResources', 'Tower', 'Rocks', 'Trees', 'PineTrees',
+const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Tower', 'Rocks', 'Trees', 'PineTrees',
   'TexturedGrass', 'PunyWorld'];
 const T = 16;                             // la plupart des cases MiniWorld font 16 x 16
 
@@ -26,6 +26,17 @@ function texOf(src) {
   return t;
 }
 
+/** Rochers d'or : les rochers moussus du pack, dont la mousse est repeinte en or (la pierre reste grise). */
+function goldRocks(img) {
+  const d = pixels(img);
+  const lum = (i) => (d.data[i] * 3 + d.data[i + 1] * 5 + d.data[i + 2] * 2) / 10;
+  for (let i = 0; i < d.data.length; i += 4) {
+    const [r, g, b, a] = d.data.subarray(i, i + 4);
+    if (a && Math.max(r, g, b) - Math.min(r, g, b) > 40) d.data.set(lum(i) > 185 ? [255, 238, 120] : [240, 182, 36], i);
+  }
+  return texOf(d);
+}
+
 const sub = (tex, x, y, w = T, h = T) => new Texture({ source: tex.source, frame: new Rectangle(x, y, w, h) });
 
 /** Charge les planches du décor et prépare les textures (dont les versions aux couleurs des commandants). */
@@ -34,6 +45,8 @@ export async function loadDecor() {
   const tex = Object.fromEntries(NAMES.map((n) => [n, texOf(img[n])]));
   // Toits aux couleurs des commandants (même méthode que les soldats : pixels qui diffèrent entre bois et rouge)
   const owned = (a, b, x, y) => OWNER_COLORS.map((c) => sub(texOf(recolor(pixels(img[a]), pixels(img[b]), c)), x, y));
+
+  const gold = goldRocks(img.Rocks);
 
   // Sol : une tuile de 256 px répétée sur toute la carte, tirée au hasard parmi les cases d'herbe du pack Puny World
   // (une unie pour 55 %, le reste avec des touffes) ; en (col, ligne) de 16 px : unie (0,0), touffes (1,0) (2,0) (0..2, 1..2)
@@ -65,8 +78,7 @@ export async function loadDecor() {
     tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
     barracks: owned('Barracks', 'RedBarracks', T, T),
     workshop: owned('Barracks', 'RedBarracks', 3 * T, T),   // atelier (étape C4) : bâtisse à grande ouverture
-    shed: owned('Resources', 'RedResources', 0, 32),
-    ore: sub(tex.Resources, 0, 64),
+    ore: [0, 1, 2].map((c) => sub(gold, c * T, T)),     // minerai d'or : 3 formes de rocher
     rocks: [0, 1].flatMap((r) => [0, 1, 2].map((c) => sub(tex.Rocks, c * T, r * T))),
     trees: [sub(tex.Trees, T, 0), sub(tex.Trees, 3 * T, 0), sub(tex.PineTrees, T, 0), sub(tex.Trees, 2 * T, 0)],
   };
@@ -82,12 +94,24 @@ function put(layer, texture, x, y, scale, ay = 0.5) {
   return s;
 }
 
+/** Place des blocs de minerai d'un gisement, du fond vers l'avant : [forme, dx, dy, échelle] ; `rich` = son or/s sur la
+ * carte (2 à 6 : 3 à 8 blocs). Le tas reste dans un rayon de ORE_R px : les ouvriers se tiennent autour, à 32 px. */
+export const ORE_R = 26;
+const ORE_SPOTS = [[2, 0, -0.1, 1], [0, -0.55, 0.42, 0.8], [1, 0.55, 0.45, 0.8], [2, 0.05, 0.62, 0.7],
+  [1, -0.5, -0.32, 0.8], [0, 0.55, -0.3, 0.8], [2, 0, -0.62, 0.7], [1, -0.05, 0.2, 0.75]];
+export function orePile(rich) {
+  const t = Math.min(1, Math.max(0, (rich - 2) / 4));
+  const size = 1.2 + 0.7 * t;                                    // échelle des blocs (images de 16 px)
+  const r = (ORE_R - 8 * size) * (0.6 + 1.1 * t);                // rayon vérifié par test/decor.test.mjs
+  return ORE_SPOTS.slice(0, 3 + Math.round(5 * t)).map(([shape, x, y, k]) => [shape, x * r, y * r, size * k])
+    .sort((a, b) => a[2] - b[2]);
+}
+
 const labelStyle = (fill, size) => ({ fill, fontSize: size, fontWeight: '700', stroke: { color: '#14100a', width: 4 } });
 
 /**
  * Construit le décor de la carte `h` (message « hello ») : `groundLayer` reçoit le sol, `layer` les bâtiments et la
- * nature (triés de haut en bas pour que ce qui est devant passe devant). Renvoie les sprites des mines (un par
- * gisement, cachés tant que la mine n'est pas construite).
+ * nature (triés de haut en bas pour que ce qui est devant passe devant).
  */
 export function buildDecor(D, h, groundLayer, layer) {
   for (const c of [...groundLayer.removeChildren(), ...layer.removeChildren()]) c.destroy();
@@ -149,21 +173,30 @@ export function buildDecor(D, h, groundLayer, layer) {
   for (const [dx, dy] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) put(layer, D.tower, bx + dx, by + dy + 20, 2.6, 0.75);
   put(layer, D.keep, bx, by, 4.4);
   // (les casernes sont des BÂTIMENTS depuis l'étape C1 : buildingSprite, posés par main.js au fil du message buildings)
-  // Gisements : filon d'or ; la mine (hangar au toit du propriétaire) s'affiche quand elle est construite
-  const mines = [];
+  // Gisements (communs à tous, 22/12/2026) : tas de minerai d'autant plus gros que le gisement est riche ; les ouvriers
+  // le piochent debout tout autour. L'étiquette donne l'or/s que rapporte une équipe (workers.ORE_TEAM).
   for (const [x, y, g] of h.deposits || []) {
-    put(layer, D.ore, x, y, 4);
-    const m = put(layer, D.shed[0], x, y - 6, 3.6);
-    m.visible = false;
-    m.zIndex = y + 1;                     // devant le filon
-    mines.push(m);
-    const label = new Text({ text: `+${String(g).replace('.', ',')} or/s`, style: labelStyle('#f3d36b', 22) });
+    const pile = new Container();
+    pile.position.set(x, y);
+    pile.zIndex = y;
+    const shade = new Graphics();
+    const w = Math.min(ORE_R, 14 + 2 * g);
+    shade.ellipse(0, 6, w, w * 0.6).fill({ color: 0x1c1408, alpha: 0.3 });
+    pile.addChild(shade);
+    for (const [shape, dx, dy, scale] of orePile(g)) {
+      const s = new Sprite(D.ore[shape]);
+      s.anchor.set(0.5);
+      s.position.set(dx, dy);
+      s.scale.set(scale);
+      pile.addChild(s);
+    }
+    layer.addChild(pile);
+    const label = new Text({ text: `${String(g).replace('.', ',')} or/s`, style: labelStyle('#f3d36b', 22) });
     label.anchor.set(0.5, 0);
-    label.position.set(x, y + 46);
+    label.position.set(x, y + 52);        // sous l'anneau des ouvriers
     label.zIndex = 1e6;
     layer.addChild(label);
   }
-  return mines;
 }
 
 /** Sprite d'un bâtiment (étapes C1 à C4) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;

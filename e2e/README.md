@@ -1,7 +1,7 @@
 # Test de bout en bout
 
 Lance le **vrai serveur** (uvicorn) et le **vrai client** (Vite) puis pilote Chromium comme un joueur :
-rejoindre, recruter / annuler (clic droit), bâtir (clic et raccourcis), panneau d'une caserne, double-clic, bestiaire et annonce de vague.
+rejoindre, choisir un ouvrier et bâtir (clic, raccourcis, pause, reprise), file d'une caserne, double-clic, bestiaire et annonce de vague.
 Échoue s'il y a une erreur JavaScript dans la page.
 
 ```bash

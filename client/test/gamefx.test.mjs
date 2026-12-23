@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CUES, EVENTS, SPELL_CUES, abilityFamily, abilityFx, deathEvent, heroEvents, mineEvents, regenStarts, spellCue }
+import { CUES, EVENTS, SPELL_CUES, abilityFamily, abilityFx, deathEvent, heroEvents, regenStarts, spellCue }
   from '../src/gamefx.js';
 import { CUE_RECIPES } from '../src/audio.js';
 import { SPELL_ANIMS } from '../src/vfx.js';
@@ -47,8 +47,6 @@ test('événements : héros (niveau, mort, retour), mines, régénération, gros
   const b = [{ owner: 0, level: 4, dead: false }, { owner: 1, level: 2, dead: false }, { owner: 2, level: 1, dead: true }];
   assert.deepEqual(heroEvents(a, b), [{ owner: 0, ev: 'levelUp' }, { owner: 1, ev: 'heroBack' }, { owner: 2, ev: 'heroDeath' }]);
   assert.deepEqual(heroEvents(null, b), []);
-  assert.deepEqual(mineEvents([[-1, 0], [2, 80], [1, 50]], [[0, 100], [-1, 0], [1, 40]]),
-    [{ dep: 0, ev: 'mineUp' }, { dep: 1, ev: 'mineDown' }]);
   assert.deepEqual(regenStarts({ 3: [1, 1, 1, 7.9], 4: [1, 0.5, 1, 0] }, { 3: [1, 1, 1, 7.5], 4: [1, 0.5, 1, 8], 5: [1, 1, 1, 8] }), [4, 5]);
   assert.equal(deathEvent(16), 'bossDeath');
   assert.equal(deathEvent(14), 'bigDeath');

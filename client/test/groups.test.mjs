@@ -60,10 +60,10 @@ test('double appui : même groupe, assez vite ; un triple appui ne compte qu\'un
 });
 
 test('relecture depuis le stockage : forme invalide ignorée', () => {
-  const g = ControlGroups.from([[3, 1], 'x', [2.5, -1, 300, 9]]);
+  const g = ControlGroups.from([[3, 1], 'x', [2.5, -1, 300, 9, 1450]]);
   assert.deepEqual(g.get(0), [1, 3]);
   assert.deepEqual(g.get(1), []);
-  assert.deepEqual(g.get(2), [9]);
+  assert.deepEqual(g.get(2), [9, 1450]);                    // 1000 + n : un ouvrier (workers.js WID)
   assert.equal(ControlGroups.from(null).get(0).length, 0);
   assert.deepEqual(JSON.parse(JSON.stringify(g))[0], [1, 3]);
 });

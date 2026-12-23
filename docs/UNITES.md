@@ -127,6 +127,11 @@ Identités de faction (valeurs = premiers jets, à régler en jouant ; règles d
 
 Sprites : dessinés par code (`tools/build_orcs.py`, `tools/build_factions.py`), pixel art original CC0.
 
+## 4 ter. Ouvriers (22/12/2026) — un par faction, récolteur ET bâtisseur
+
+Mêmes stats pour tous (vitesse 100, 80 PV, 50 or, 12 s, ne se battent pas) : Paysans (Royaume), Mineurs nains, Cueilleurs sylvains (elfes),
+Sapeurs (moderne), Péons (orcs), Serfs squelettes (morts-vivants), Bâtisseurs (Empire), Nomades (steppes). Les différencier : à décider.
+
 ## 5. Héros
 
 Un héros par commandant, défini à part dans `server/app/content/heroes/` (stats par niveau, sorts, talents).

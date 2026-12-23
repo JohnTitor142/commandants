@@ -49,6 +49,9 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
   `/api/v1/deploy`.
 
+- **Ouvriers** (22/12/2026) : récolte sur des gisements communs, bâtiments bâtis à la main, une file par caserne ; les mines ont
+  disparu (docs/PLAN.md § 8).
+
 ### Défauts connus
 1. (1b) La horde suit encore les couloirs entre les rochers et quelques filets le long des bords de la carte
    (étalement mesuré 0,44 -> 0,54 cases par monstre) ; pistes : apparition étalée sur tout le bord, cohésion.

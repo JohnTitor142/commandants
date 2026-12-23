@@ -1,6 +1,6 @@
 """Chemins de la horde tracés à la main (`paths` des cartes) : format et validation, avertissements de l'éditeur,
-monstres qui suivent leur couloir, aggro vers une mine proche (pas vers une mine lointaine), plus aucun recalcul de la
-carte de flux en partie."""
+monstres qui suivent leur couloir, aggro vers un ouvrier proche (pas vers un lointain), plus aucun recalcul de la carte
+de flux en partie."""
 from __future__ import annotations
 
 import math
@@ -10,7 +10,7 @@ import pytest
 
 from app import sim
 from app.content.maps import load, parse, path_warnings
-from app.sim import MINE_HP, TICK_RATE, Settings, World, map_preview
+from app.sim import TICK_RATE, Settings, World, map_preview
 
 # Arrivée en haut à droite ; le chemin descend le long du bord droit puis tourne vers le QG.
 SPEC = {"base": [2400, 1600], "spawns": [[4500, 300, 30, 30]],
@@ -79,14 +79,18 @@ def test_monsters_follow_their_corridor_and_spread_across_it(monkeypatch):
     assert np.abs(w.x[first] - 4500).max() < 140
 
 
-def test_aggro_pulls_monsters_to_a_close_mine_but_not_to_a_far_one(monkeypatch):
+def test_aggro_pulls_monsters_to_a_close_worker_but_not_to_a_far_one(monkeypatch):
     w = _world(monkeypatch, monsters=150)
-    w.gold[:] = 1000
-    assert w.build_mine(0, 0) and w.build_mine(0, 1)
+    w.humans = {o: f"j{o}" for o in range(sim.OWNERS)}          # (une IA renverrait ses ouvriers à la récolte)
+    near, far = w._new_worker(0), w._new_worker(0)
+    assert w.order_workers(0, [near, far], "stop") == 2
+    for u, d in ((near, 0), (far, 1)):
+        w.x[u], w.y[u] = w.dep[d, 0], w.dep[d, 1]
+    hp = float(w.hp[far])
     for _ in range(int(25 * TICK_RATE)):
         w.step(1 / TICK_RATE)
-    assert w.mine_hp[0] < MINE_HP                               # à 200 px du couloir : attaquée
-    assert w.mine_hp[1] == MINE_HP                              # à 800 px : jamais vue par la horde
+    assert near not in w.workers_of(0)                          # à 200 px du couloir : attrapé
+    assert far in w.workers_of(0) and w.hp[far] == hp           # à 800 px : jamais vu par la horde
 
 
 def test_a_map_with_paths_never_recomputes_the_flow_field(monkeypatch):

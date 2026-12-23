@@ -3,7 +3,8 @@
 // suit la souris (vert / rouge) et dire pourquoi.
 //
 // Message `buildings` (toutes les 0,5 s) : b = [[place, type, commandant, x, y, PV %, avancement %, type d'unité,
-// chantier arrêté], …]. hello : buildings (catalogue), build_r, build_near, build_gap, musters, deposits, mine_r,
+// chantier arrêté (1 = plus d'or, 2 = en pause, personne n'y travaille), angle], …].
+// hello : buildings (catalogue), build_r, build_near, build_gap, musters, deposits, dep_r,
 // base [x, y, r], obstacles [[x, y, l, h], …], paths [{points, width}, …].
 
 import { edgeAt } from './plateau.js';
@@ -17,12 +18,12 @@ const MUSTER_CLEAR = 70;
 /** Lignes du message `buildings` en objets. */
 export function parseBuildings(rows) {
   return (rows || []).map(([id, type, owner, x, y, hp, prog, kind, stall, ang = 0]) => ({
-    id, type, owner, x, y, hp, prog, kind, stall: !!stall, done: prog >= 100, ang: (ang * Math.PI) / 180 }));
+    id, type, owner, x, y, hp, prog, kind, stall, done: prog >= 100, ang: (ang * Math.PI) / 180 }));
 }
 
-/** Caserne de ce type chez ce commandant (terminée si `done`, sinon même en chantier), ou null. */
+/** Casernes de ce type chez ce commandant (terminées si `done`, sinon chantiers compris). */
 export function barracksOf(list, owner, kind, done = true) {
-  return list.find((b) => b.type === BARRACKS && b.owner === owner && b.kind === kind && (b.done || !done)) ?? null;
+  return list.filter((b) => b.type === BARRACKS && b.owner === owner && b.kind === kind && (b.done || !done));
 }
 
 /** Nombre de bâtiments de ce type chez ce commandant (chantiers compris). */
@@ -30,9 +31,31 @@ export function countOf(list, owner, type) {
   return list.filter((b) => b.owner === owner && b.type === type).length;
 }
 
-/** Types de sa faction sans caserne (ni terminée, ni en chantier) : ce qu'on peut encore bâtir. */
-export function missingBarracks(roster, list, owner) {
-  return roster.filter((k) => !barracksOf(list, owner, k, false));
+/** Type de la prochaine caserne à bâtir au clavier : le premier de la faction qui en a le moins (chantiers compris). */
+export function nextBarracks(roster, list, owner) {
+  const n = (k) => barracksOf(list, owner, k, false).length;
+  return roster.reduce((a, k) => (a < 0 || n(k) < n(a) ? k : a), -1);
+}
+
+/** Boutons de construction d'un ouvrier : une caserne par type de la faction (autant qu'on veut), puis les autres
+ * bâtiments. [{ b, kind, label, n (déjà bâtis ou en chantier), limit, cost, why ('' = permis), tip }] */
+export function buildMenu(info, roster, list, owner, gold, names) {
+  const poor = (d) => (gold < d.cost ? 'pas assez d’or' : '');
+  const out = [];
+  info.buildings.forEach((d, b) => {
+    if (d.per_kind) {
+      for (const k of roster) {
+        out.push({ b, kind: k, label: names(k), n: barracksOf(list, owner, k, false).length, limit: 0, cost: d.cost, why: poor(d),
+          tip: `Caserne : ${names(k).toLowerCase()}. ${d.desc} (${d.time} s à un ouvrier, plus vite à plusieurs)` });
+      }
+      return;
+    }
+    const n = countOf(list, owner, b);
+    out.push({ b, kind: -1, label: d.name, n, limit: d.limit, cost: d.cost, wall: d.wall,
+      why: d.limit && n >= d.limit ? 'limite atteinte' : poor(d),
+      tip: `${d.desc} (${d.time} s${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})` });
+  });
+  return out;
 }
 
 function segDist(x, y, [ax, ay], [bx, by]) {
@@ -43,10 +66,9 @@ function segDist(x, y, [ax, ay], [bx, by]) {
 }
 
 /** Raison pour laquelle ce placement sera refusé (null = il sera accepté), jumeau approché de World.can_build. */
-export function placeProblem(info, list, owner, type, x, y, kind = -1) {
+export function placeProblem(info, list, owner, type, x, y) {
   const def = info?.buildings?.[type];
   if (!def) return 'bâtiment inconnu';
-  if (def.per_kind && barracksOf(list, owner, kind, false)) return 'vous avez déjà une caserne de ce type';
   if (def.limit && countOf(list, owner, type) >= def.limit) return `vous avez déjà ${def.limit} bâtiments de ce type`;
   const r = def.r;
   if (x < r || y < r || x > info.w - r || y > info.h - r) return 'hors de la carte';
@@ -66,7 +88,7 @@ export function placeProblem(info, list, owner, type, x, y, kind = -1) {
       if (segDist(x, y, points[i], points[i + 1]) < width / 2 + r) return 'sur un chemin de la horde';
     }
   }
-  if ((info.deposits || []).some(([dx, dy]) => Math.hypot(dx - x, dy - y) < info.mine_r + r + info.build_gap)) {
+  if ((info.deposits || []).some(([dx, dy]) => Math.hypot(dx - x, dy - y) < info.dep_r + r + info.build_gap)) {
     return 'sur un gisement';
   }
   for (const b of list) {

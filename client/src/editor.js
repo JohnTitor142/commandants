@@ -6,8 +6,8 @@
 import { authToken, mountAccount } from './account.js';
 import { OWNER_COLORS } from './atlas.js';
 import {
-  BASE_R, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts, placeItem,
-  removeItem, resizeMap, sectorEdges, snap, toJSON,
+  BASE_R, dims, emptyMap, fromJSON, hitTest, HOME_DEPOSIT_R, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts,
+  placeItem, removeItem, resizeMap, sectorEdges, snap, toJSON,
 } from './mapedit.js';
 import { cleanPlateau, CLIFF, middleRamp, newPlateau, rampRect, SIDE_NAMES, SIDES } from './plateau.js';
 
@@ -21,9 +21,9 @@ const TOOLS = [
   { id: 'base', key: 'KeyQ', label: 'QG (Q)', hint: 'Cliquer pour placer le QG (un seul).' },
   { id: 'obstacle', key: 'KeyO', label: 'Obstacle (O)', hint: 'Glisser pour tracer une forêt ou un rocher (rectangle infranchissable).' },
   { id: 'plateau', key: 'KeyP', label: 'Plateau (P)', hint: 'Glisser pour tracer un plateau (terrain en hauteur, 320 px de côté au moins) : falaises infranchissables tout autour, on n’y monte que par ses rampes (réglables une fois sélectionné). Les tireurs postés en haut tirent plus loin.' },
-  { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or (valeur réglable une fois sélectionné)." },
+  { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or, commun à tous les commandants et inépuisable (richesse réglable une fois sélectionné). En mettre au moins 3 ou 4 près du QG, à la même distance : tous les ouvriers y commencent." },
   { id: 'spawn', key: 'KeyA', label: 'Arrivée horde (A)', hint: 'Cliquer pour poser un point d’arrivée de la horde (au bord, loin du QG).' },
-  { id: 'path', key: 'KeyC', label: 'Chemin horde (C)', hint: 'Facultatif. Cliquer point par point, de l’arrivée vers le QG (le 1er point se colle à l’arrivée) ; double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Les monstres suivent le couloir (largeur réglable une fois sélectionné) et ne le quittent que pour attaquer un soldat ou une mine tout proche.' },
+  { id: 'path', key: 'KeyC', label: 'Chemin horde (C)', hint: 'Facultatif. Cliquer point par point, de l’arrivée vers le QG (le 1er point se colle à l’arrivée) ; double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Les monstres suivent le couloir (largeur réglable une fois sélectionné) et ne le quittent que pour attaquer un soldat ou un ouvrier tout proche.' },
 ];
 
 let map = emptyMap();
@@ -38,7 +38,7 @@ let checkSeq = 0;
 let canSave = false;
 let localSave = false;
 let catalogMaps = [];                  // cartes du serveur (id, nom, builtin = carte du jeu, non remplaçable en ligne)
-let lastGold = 3;
+let lastGold = 2.5;
 let lastWidth = PATH_W;                // largeur du dernier chemin réglé (reprise pour le suivant)
 let trace = null;                      // chemin en cours de tracé : liste de points
 let mouse = [0, 0];                    // position de la souris (terrain), pour l'aperçu du tracé
@@ -159,7 +159,9 @@ function renderProps() {
   } else if (sel.kind === 'deposit') {
     const [x, y, g] = map.deposits[sel.i];
     el.innerHTML = `<b>Gisement ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}</div>`
-      + `${num('g', 'or par seconde (1,5 près du QG, 3 au milieu, 5 loin)', g, 0.5)}`;
+      + `${num('g', 'or par seconde pour 4 ouvriers', g, 0.5)}`
+      + '<p class="small">Trajet compris, 8 ouvriers au plus piochent en même temps. Près du QG = sûr ; loin = risqué, '
+      + 'donc plus riche : 2 près du QG, puis 2,5, 3,5, 4,5 et 6 au plus loin.</p>';
   } else {
     const [x, y, dx, dy] = map.spawns[sel.i];
     el.innerHTML = `<b>Arrivée de la horde ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
@@ -428,11 +430,13 @@ function draw() {
     ctx.fillStyle = alpha(OWNER_COLORS[o], 0.13);
     ctx.fill();
   }
-  // Distances minimales : obstacles à 400 px du QG, arrivées à 1 000 px
+  // Distances : obstacles à 400 px du QG au moins, gisements « à l'abri » à moins de 700 px, arrivées à 1 000 px
   ctx.setLineDash([12 * px, 10 * px]);
   ctx.lineWidth = 1.5 * px;
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   circle(bx, by, 400, false, true);
+  ctx.strokeStyle = 'rgba(250,204,21,0.4)';
+  circle(bx, by, HOME_DEPOSIT_R, false, true);
   ctx.strokeStyle = 'rgba(248,113,113,0.45)';
   circle(bx, by, 1000, false, true);
   ctx.setLineDash([]);

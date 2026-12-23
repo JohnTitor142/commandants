@@ -47,11 +47,13 @@ class RecruitMsg(_Msg):
     """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
     kind: Annotated[int, Field(ge=0, le=255)]  # World.recruit vérifie qu'il est dans les casernes de sa faction
+    b: Annotated[int, Field(ge=-1, le=1023)] = -1     # caserne précise ; -1 = la moins chargée de ce type
 
 
 class CancelRecruitMsg(_Msg):
-    """Annuler la recrue n° `i` de sa file (clic droit) : remboursée, la file diminue d'une."""
+    """Annuler le régiment n° `i` de la file de la caserne `b` (clic droit) : remboursé."""
     t: Literal["cancel_recruit"]
+    b: Annotated[int, Field(ge=0, le=1023)]
     i: Annotated[int, Field(ge=0, le=15)]
 
 
@@ -75,16 +77,39 @@ class FormMsg(_Msg):
     t: Literal["form"]
 
 
-class BuildMsg(_Msg):
-    """Construire une mine sur un gisement (numéro dans la liste `deposits` du message hello)."""
-    t: Literal["build"]
-    dep: Annotated[int, Field(ge=0, le=63)]
+Workers = Annotated[list[Annotated[int, Field(ge=0, le=65535)]], Field(min_length=1, max_length=64)]
+
+
+class WorkMsg(_Msg):
+    """Ordre à des ouvriers (numéros d'unités `u`) : récolter au gisement `id`, bâtir ou reprendre le chantier `id`,
+    aller en (x, y), ou tout arrêter (un chantier est mis en pause). Vérifié par sim.World.order_workers."""
+    t: Literal["work"]
+    do: Literal["mine", "build", "move", "stop"]
+    u: Workers
+    id: Annotated[int, Field(ge=-1, le=1023)] = -1
+    x: Annotated[float, Field(ge=0, le=20000)] = 0.0
+    y: Annotated[float, Field(ge=0, le=20000)] = 0.0
+    queue: bool = False              # Maj : après les chantiers déjà prévus
+
+
+class TrainMsg(_Msg):
+    """Former un ouvrier au QG (n = 1) ou annuler le dernier commandé (n = -1)."""
+    t: Literal["train"]
+    n: Literal[1, -1] = 1
+
+
+class ScrapMsg(_Msg):
+    """Abandonner un chantier (une partie de l'or dépensé est rendue)."""
+    t: Literal["scrap"]
+    b: Annotated[int, Field(ge=0, le=1023)]
 
 
 class ConstructMsg(_Msg):
-    """Poser un chantier (étape C1) : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ; `kind` = type
-    d'unité d'une caserne. Le placement est vérifié par sim.World.can_build."""
+    """Faire poser un chantier par les ouvriers `u` : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ;
+    `kind` = type d'unité d'une caserne. Le placement est vérifié par sim.World.can_build."""
     t: Literal["construct"]
+    u: Workers
+    queue: bool = False              # Maj : après les chantiers déjà prévus
     b: Annotated[int, Field(ge=0, le=15)]
     x: Annotated[float, Field(ge=0, le=20000)]
     y: Annotated[float, Field(ge=0, le=20000)]
@@ -199,8 +224,8 @@ class Bestiary(_Msg):
     seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg | BuildMsg
-          | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
+AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
+          | WorkMsg | TrainMsg | ScrapMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

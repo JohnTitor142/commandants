@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  clampSize, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, pathPoint, pathStarts, placeItem, removeItem,
+  HOME_DEPOSIT_R, clampSize, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, pathPoint, pathStarts, placeItem, removeItem,
   resizeMap, sectorEdges, snap, toJSON,
 } from '../src/mapedit.js';
 
@@ -17,7 +17,7 @@ test("on attrape le QG, une arrivée, un gisement ou l'obstacle du dessus", () =
   const m = { ...emptyMap(), obstacles: [[1000, 1000, 400, 400], [1200, 1200, 400, 400]] };
   assert.deepEqual(hitTest(m, 2450, 1650), { kind: 'base', i: 0 });
   assert.deepEqual(hitTest(m, 2420, 80), { kind: 'spawn', i: 0 });
-  assert.deepEqual(hitTest(m, 2010, 1190), { kind: 'deposit', i: 0 });
+  assert.deepEqual(hitTest(m, 2410, 1150), { kind: 'deposit', i: 0 });
   assert.deepEqual(hitTest(m, 1300, 1300), { kind: 'obstacle', i: 1 });
   assert.deepEqual(hitTest(m, 1100, 1100), { kind: 'obstacle', i: 0 });
   assert.equal(hitTest(m, 4000, 3000), null);
@@ -32,6 +32,15 @@ test('déplacer et supprimer renvoient une copie (annuler reste possible)', () =
   assert.equal(removeItem(m, { kind: 'spawn', i: 0 }).spawns.length, 3);
   assert.equal(m.spawns.length, 4);
   assert.equal(removeItem(m, { kind: 'base', i: 0 }), m);
+});
+
+test('nouvelle carte : 4 gisements de richesse 2 à 440 px du QG, un par côté, dans le terrain', () => {
+  for (const [w, h] of [[4800, 3200], [2400, 1600], [16000, 16000]]) {
+    const m = emptyMap(w, h), [bx, by] = m.base;
+    assert.deepEqual(m.deposits.map(([x, y, g]) => [x - bx, y - by, g]),
+      [[0, -440, 2], [440, 0, 2], [0, 440, 2], [-440, 0, 2]]);
+    assert.ok(440 < HOME_DEPOSIT_R && m.deposits.every(([x, y]) => x > 64 && y > 64 && x < w - 64 && y < h - 64));
+  }
 });
 
 test('secteurs : 4 parts égales de l’arc autour de facing', () => {

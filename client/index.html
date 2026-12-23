@@ -11,7 +11,7 @@
 
   <!-- Barre du haut : ressources et QG à gauche, vague au centre, joueurs et menus à droite -->
   <header id="topbar">
-    <div class="res" title="Or : recruter, construire des mines"><i class="coin"></i><b id="gold">—</b>
+    <div class="res" title="Or : récolté par vos ouvriers, il compte quand il arrive au château"><i class="coin"></i><b id="gold">—</b>
       <small id="income"></small></div>
     <div class="res" id="hq" title="Points de vie du QG : à 0, la partie est perdue"></div>
     <div id="wavebox"><div id="wave"></div><div id="dayclock" hidden><canvas></canvas><span></span></div></div>
@@ -44,21 +44,19 @@
       <div id="hud">—</div>
     </section>
     <section id="recruit-panel">
-      <h3>Casernes <small id="queue"></small></h3>
+      <h3>Recruter <button id="next-worker" title="Choisir un ouvrier : sans travail d'abord, sinon un récolteur">Ouvriers</button> <small id="queue"></small></h3>
       <div id="recruit"></div>
       <div class="reform"><button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide)">Reformer</button>
         <span class="small" id="depot"></span></div>
     </section>
-    <section id="build-panel">
-      <h3><span id="tabs"><button data-tab="build" class="on" title="Cliquez un bâtiment, puis posez-le sur la carte (clic droit ou Échap : annuler). Mine : cliquez un gisement.">Bâtir</button><button data-tab="research">Recherches</button></span>
-        <small id="build-hint"></small></h3>
-      <div id="build-list" class="build-grid"></div>
-      <div id="research-list" class="build-grid research" hidden></div>
-    </section>
+    <!-- Panneau de contexte : ordres de l'armée, construction (ouvriers choisis) ou fiche du bâtiment choisi -->
     <section id="actions-panel">
       <h3><span id="ctx-title">Ordres</span> <span id="forms"></span><span id="halts"></span></h3>
       <div id="abil"></div>
-      <div id="actions"></div>
+      <div id="hint" class="small">Choisissez un ouvrier pour bâtir ou récolter, un régiment pour lui donner des ordres, un bâtiment ou le château pour sa fiche.</div>
+      <div id="build-list" class="build-grid" hidden></div>
+      <div id="actions" hidden></div>
+      <div id="research-list" class="build-grid research" hidden></div>
     </section>
   </footer>
 

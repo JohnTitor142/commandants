@@ -30,7 +30,7 @@ def reg_of(w: World, kind: int, owner: int = 0) -> int:
 def test_the_data_is_valid_and_every_troop_has_abilities():
     assert abilities.validate() == []
     for u, ab in zip(UNITS, KIND_ABILITIES, strict=True):
-        assert (len(ab) == 2) == (u.role not in ("monster", "hero")), u.id
+        assert (len(ab) == 2) == (u.role not in ("monster", "hero", "worker")), u.id
         if ab:
             assert ab[1].id == "close_ranks"                   # la case 2 est commune à toutes les troupes
 

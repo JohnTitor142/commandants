@@ -1,6 +1,6 @@
 // Alertes de jeu (pur, testé : test/alerts.test.mjs) : « on m'attaque » détecté par les DIFFÉRENCES entre deux états
 // (le serveur n'envoie pas d'événement) : bâtiment qui perd des PV ou disparaît, régiment qui perd des soldats,
-// mine touchée ou détruite, QG touché. Chaque alerte = position + gravité ; limitées dans le temps et l'espace pour
+// ouvrier tué, QG touché. Chaque alerte = position + gravité ; limitées dans le temps et l'espace pour
 // ne pas couvrir l'écran pendant une mêlée.
 
 export const PING_MS = 3500;               // durée du cercle sur la mini-carte
@@ -21,7 +21,7 @@ export class AlertTracker {
 
   /**
    * snap = { owner, buildings: [{id, owner, type, x, y, hp, done, wall}], regs: [{id, owner, kind, cx, cy, alive, hero}],
-   * mines: [[owner, hp %], …], deposits: [[x, y], …], hq: { x, y, hp } }. Renvoie les NOUVELLES alertes
+   * workers: [{id, x, y}] (les miens), hq: { x, y, hp } }. Renvoie les NOUVELLES alertes
    * [{cat, x, y, loud, what, destroyed}] ; `what` = ce qui est touché, pour le texte.
    */
   update(now, snap) {
@@ -49,13 +49,8 @@ export class AlertTracker {
       const n = regs.get(r.id);
       if (n && n.kind === r.kind && n.alive < r.alive) push('regiment', n.cx, n.cy, false, n.kind);
     }
-    (snap.mines || []).forEach((m, i) => {
-      const o = p.mines?.[i];
-      if (!o || o[0] !== me || !snap.deposits?.[i]) return;
-      const [x, y] = snap.deposits[i];
-      if (m[0] !== me) push('mine', x, y, true, -1, true);
-      else if (m[1] <= o[1] - BLD_HP_STEP) push('mine', x, y, false, -1);
-    });
+    const crew = new Set((snap.workers || []).map((w) => w.id));      // un ouvrier ne disparaît que tué
+    for (const w of p.workers || []) if (!crew.has(w.id)) push('worker', w.x, w.y, false, -1, true);
     if (snap.hq && p.hq && snap.hq.hp < p.hq.hp) push('hq', snap.hq.x, snap.hq.y, true, -1);
     return out;
   }

@@ -32,7 +32,6 @@ from app.sim import (
     FACTIONS,
     MAX_REGS_PER_OWNER,
     OWNERS,
-    QUEUE_MAX,
     REG_EMPTY,
     REG_LINE,
     REG_REFORM,
@@ -64,15 +63,17 @@ def blocked_reason(w: World, owner: int) -> str | None:
     racheter). Même logique que World._update_ai / World.recruit."""
     if owner in w.humans:
         return None
-    pending = len(w.queue[owner]) + int((w.mustering[owner] >= 0).sum()) + int(w.forming[owner] >= 0)
+    coming = w.b_reg[(w.b_owner == owner) & (w.b_reg >= 0)]
+    pending = w.queued(owner) + int((w.reg_state[coming] == REG_REFORM).sum()) + int(w.forming[owner] >= 0)
     want = w.vacant[owner][pending:]
     if not want:
         return None
-    if w._used_regs(owner) + len(w.queue[owner]) >= MAX_REGS_PER_OWNER:
+    if w._used_regs(owner) + w.queued(owner) >= MAX_REGS_PER_OWNER:
         return "plafond"
-    if len(w.queue[owner]) >= QUEUE_MAX:
-        return "file"
-    if w.gold[owner] < REG_COST[w._roster_kind(owner, want[0][4])]:
+    kind = w._roster_kind(owner, want[0][4])
+    if w.barracks_of(owner, kind) < 0:
+        return "caserne"
+    if w.gold[owner] < REG_COST[kind]:
         return "or"
     return "autre"
 
@@ -198,7 +199,7 @@ def main() -> None:
                 cw.writerow([round(t, 1), w.wave, w.phase, round(w.base_hp), n_mons, int(leaked.sum()),
                              fmt_kinds(leaked), o, w.faction[o], int(line.sum()),
                              int((mine & (w.reg_state == REG_ROUT)).sum()),
-                             int((mine & (w.reg_state == REG_REFORM)).sum()), w._used_regs(o), len(w.queue[o]),
+                             int((mine & (w.reg_state == REG_REFORM)).sum()), w._used_regs(o), w.queued(o),
                              sum(not p[5] for p in vac), sum(bool(p[5]) for p in vac), round(w.gold[o]),
                              round(w.gold_earned[o]), int(w.depot[o].sum()), int(w.reg_alive[mine].sum()),
                              int((w.reg_cap[line] - w.reg_alive[line]).clip(0).sum()),

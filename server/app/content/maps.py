@@ -13,11 +13,14 @@ de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, h�
 CHEMINS DE LA HORDE (facultatifs, `paths`) : des lignes brisées tracées à la main, de l'arrivée vers le QG, chacune
 avec la largeur de son couloir. Un monstre sorti d'une arrivée prend un des chemins qui partent à moins de
 PATH_SNAP px d'elle et s'y tient à un écart latéral qui lui est propre ; il ne le quitte que pour attaquer un soldat ou
-une mine tout proche (aggro), puis le reprend. Au bout du chemin, ou sans chemin, il suit la carte fixe vers le QG.
+un ouvrier tout proche (aggro), puis le reprend. Au bout du chemin, ou sans chemin, il suit la carte fixe vers le QG.
 Une carte AVEC chemins ne recalcule plus jamais sa carte de flux en partie : le coût ne dépend plus de sa taille.
 
 PLATEAUX (facultatifs, `plateaus`, 22/12/2026) : terrain en hauteur, un rectangle bordé de FALAISES (bande de CLIFF px,
 infranchissable à pied) percées de RAMPES. Tout est en multiples de CLIFF px. Règles de combat : sim.py (HIGH_*).
+
+GISEMENTS (`deposits` : [x, y, or/s]) : communs à tous les commandants, inépuisables ; l'or/s est ce qu'y gagnent
+ORE_TEAM ouvriers, trajet compris (content/workers.py).
 """
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
+
+from .workers import HOME_DEPOSIT_R, HOME_RING, MINE_SLOTS
 
 W, H = 4800, 3200                 # taille par défaut (carte sans champ "size")
 SIZE_STEP = 160                   # largeur et hauteur : multiples de 160 px (les grilles de sim.py tombent juste)
@@ -43,6 +48,7 @@ CLIFF = 64                        # px : épaisseur des falaises, et pas de la g
 PLATEAU_MIN = 320                 # px : plus petit côté d'un plateau (il reste 192 px à l'intérieur)
 RAMP_MIN = 192                    # px : plus petite largeur d'une rampe (le centre d'un régiment y passe)
 MAX_PLATEAUS, MAX_RAMPS = 24, 8
+HOME_PLACES = 20                  # places de pioche conseillées près du QG : les 5 ouvriers de départ des 4 commandants
 SIDES = ("n", "e", "s", "o")
 
 
@@ -345,6 +351,37 @@ def plateau_warnings(m: MapDef) -> list[str]:
     mid = [(p.x + p.w / 2, p.y + p.h / 2) for p in m.plateaus]
     return [f"plateau {i} : aucune rampe accessible depuis le QG"
             for i, ok in enumerate(reachable(m, points=mid)) if not ok]
+
+
+def ore_warnings(m: MapDef, walk: list[float], ring: float, cell: int = 32) -> list[str]:
+    """Avertissements (carte jouable quand même) sur les gisements : inaccessible depuis le QG, collé à un obstacle ou
+    au bord, aucun à l'abri du QG, trop peu de places pour les ouvriers de départ (tous y commencent).
+
+    `walk` : distance à pied de chaque gisement au QG (inf = aucun chemin) ; `ring` : distance au centre du gisement où
+    se tiennent les ouvriers qui piochent ; `cell` : case de navigation (un obstacle est calé sur cette grille)."""
+    out = []
+    walls = [(ox // cell * cell, oy // cell * cell, (ox + ow) // cell * cell, (oy + oh) // cell * cell)
+             for ox, oy, ow, oh in m.walls]
+    for i, (x, y, _) in enumerate(m.deposits):
+        if not math.isfinite(walk[i]):
+            out.append(f"gisement {i} : aucun chemin à pied depuis le QG, personne ne pourra le récolter")
+        elif (min(x, y, m.w - x, m.h - y) <= ring
+              or any(x1 > x0 and y1 > y0 and math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) <= ring
+                     for x0, y0, x1, y1 in walls)):
+            out.append(f"gisement {i} : trop près d'un obstacle, d'une falaise ou du bord, des ouvriers n'y auront pas "
+                       "leur place (laisser 64 px)")
+    bx, by = m.base
+    if not any(math.isfinite(d) and math.hypot(x - bx, y - by) <= HOME_DEPOSIT_R
+               for d, (x, y, _) in zip(walk, m.deposits, strict=True)):
+        out.append(f"aucun gisement accessible à moins de {HOME_DEPOSIT_R:.0f} px du QG : les ouvriers de départ "
+                   "seront loin de tout abri")
+    else:                                                        # mêmes gisements que World._home_deposit
+        places = MINE_SLOTS * sum(d <= min(walk) + HOME_RING for d in walk)
+        if places < HOME_PLACES:
+            out.append(f"près du QG, {places} places de pioche seulement pour les ouvriers des 4 commandants "
+                       f"({MINE_SLOTS} par gisement, {HOME_PLACES} conseillées) : ajouter des gisements à la même "
+                       "distance du QG")
+    return out
 
 
 def path_warnings(m: MapDef) -> list[str]:

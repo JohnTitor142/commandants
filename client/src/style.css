@@ -104,7 +104,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 /* ---- Barre de commandes du bas */
 #bottombar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--bottom-h); display: grid;
-  grid-template-columns: 204px minmax(150px, 0.8fr) minmax(260px, 1.2fr) minmax(270px, 1fr) minmax(230px, 300px); gap: 0; z-index: 5;
+  grid-template-columns: 204px minmax(150px, 0.8fr) minmax(300px, 1.1fr) minmax(430px, 1.5fr); gap: 0; z-index: 5;
   background: linear-gradient(#1a1712, #100e0b); border-top: 2px solid var(--edge);
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.55); }
 #bottombar section { padding: 8px 12px; overflow: hidden; border-left: 1px solid #2e281f; }
@@ -236,10 +236,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rc.dead .n { font-size: 10px; }
 .rc.off { opacity: 0.45; }
 #feed .lvl { color: #fcd34d; }
-#recruit { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.card { width: 76px; height: 84px; padding: 4px; display: flex; flex-direction: column; align-items: center;
+#recruit { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
+.card { flex: 1 1 50px; min-width: 50px; max-width: 76px; height: 84px; padding: 4px; display: flex; flex-direction: column; align-items: center;
   justify-content: space-between; font-size: 12px; position: relative; }
 .card canvas { width: 40px; height: 40px; image-rendering: pixelated; }
+.card > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .cost { color: #facc15; }
 .card .q { position: absolute; top: 2px; right: 4px; color: var(--gold); font-weight: 600; }
 #actions { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
@@ -365,61 +366,69 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 #abil .slot.cooling { filter: grayscale(0.7) brightness(0.7); }
 #abil .slot.active { border-color: var(--gold); box-shadow: 0 0 10px var(--gold), inset 0 0 14px rgba(0, 0, 0, 0.55); }
 
-/* Construction (étape C1) : liste « Construire » du château, bulle sous la souris pendant le placement */
-#actions .build-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-#actions .build-list button { font-size: 13px; padding: 5px 9px; }
-/* Château : Reformer + Construire + Recherches dépassent la barre du bas (150 px) : la boîte défile */
-#actions #hq-box { max-height: calc(var(--bottom-h) - 42px); overflow-y: auto; padding-right: 4px; flex-wrap: nowrap; }
-#actions .research button { font-size: 12px; padding: 3px 7px; }
-/* Recherches (étape C4) : faite = verte, en cours = barre d'avancement dans le bouton (orange si arrêtée) */
-#actions .research button.done { color: #86efac; border-color: #166534; opacity: 1; }
-#actions .research button.cur { background: linear-gradient(90deg, rgba(234, 179, 8, 0.45) var(--p), transparent var(--p));
-  border-color: var(--gold); }
-#actions .research button.cur.stall { background: linear-gradient(90deg, rgba(249, 115, 22, 0.5) var(--p), transparent var(--p));
-  border-color: #f97316; }
+/* Construction : bulle sous la souris pendant le placement */
 #place-tip { position: fixed; z-index: 50; pointer-events: none; padding: 3px 8px; font-size: 13px; color: #f5ecd8;
   background: rgba(8, 7, 5, 0.85); border: 1px solid #4ade80; border-radius: 3px; }
 #place-tip.bad { border-color: #ef4444; color: #fecaca; }
 #place-tip[hidden] { display: none; }
 .card.nobarracks { opacity: 0.45; }
 
-/* ---- Panneau « Bâtir » permanent (façon StarCraft II : plus besoin de cliquer le château) */
-#tabs { display: inline-flex; gap: 4px; }
-#tabs button { font-size: 11px; padding: 1px 8px; letter-spacing: 0.08em; text-transform: uppercase; }
-#tabs button.on { border-color: var(--gold); color: var(--gold); }
-#build-panel .build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px;
-  max-height: calc(var(--bottom-h) - 44px); overflow-y: auto; align-content: start; }
-#build-panel .build-grid[hidden] { display: none; }
-#build-panel .build-grid button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: 40px; padding: 3px; font-size: 12px; line-height: 1.15; text-align: center; }
-#build-panel .build-grid button b { color: var(--gold); font-weight: normal; }
-#build-panel .build-grid button em { font-style: normal; font-size: 10px; color: #fca5a5; }
-#build-panel .build-grid button:disabled { opacity: 0.45; }
-#build-panel .build-grid .cat { grid-column: 1 / -1; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
-#build-panel .research button.done { color: #86efac; border-color: #166534; opacity: 1; }
-#build-panel .research button.cur { background: linear-gradient(90deg, rgba(234, 179, 8, 0.45) var(--p), transparent var(--p)); }
-#build-panel .research button.cur.stall { background: linear-gradient(90deg, rgba(249, 115, 22, 0.5) var(--p), transparent var(--p)); }
+/* ---- Panneau de contexte : construction (ouvriers choisis), fiche d'un bâtiment, recherches de l'atelier */
+.build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px;
+  max-height: calc(var(--bottom-h) - 40px); overflow-y: auto; align-content: start; }
+.build-grid[hidden], #hint[hidden] { display: none; }
+.build-grid button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-height: 52px; padding: 2px; font-size: 11px; line-height: 1.1; text-align: center; }
+.build-grid button img, .build-grid button .ic { width: 28px; height: 28px; image-rendering: pixelated; background-size: contain; background-repeat: no-repeat; }
+.build-grid button b { position: absolute; right: 4px; top: 2px; color: #facc15; font-weight: normal; }
+.build-grid button em { position: absolute; right: 4px; top: 16px; font-style: normal; font-size: 10px; color: #93c5fd; }
+.build-grid button kbd { position: absolute; left: 3px; top: 2px; padding: 0 3px; font: bold 10px/14px inherit; color: #111; background: var(--gold); border-radius: 2px; }
+.build-grid button:disabled { opacity: 0.45; }
+.research.build-grid button { min-height: 26px; }
+.research button.done { color: #86efac; border-color: #166534; opacity: 1; }
+.research button.cur { background: linear-gradient(90deg, rgba(234, 179, 8, 0.45) var(--p), transparent var(--p)); border-color: var(--gold); }
+.research button.cur.stall { background: linear-gradient(90deg, rgba(249, 115, 22, 0.5) var(--p), transparent var(--p)); border-color: #f97316; }
+#actions .btns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+#actions .qi { padding: 1px !important; line-height: 0; }
+#actions .qi img { width: 28px; height: 28px; image-rendering: pixelated; }
+#next-worker { font-size: 11px; line-height: 16px; padding: 0 6px 0 2px; letter-spacing: 0; text-transform: none; }
+#next-worker kbd { margin-right: 4px; padding: 0 3px; font: bold 10px/14px inherit; color: #111; background: var(--gold); border-radius: 2px; }
+#next-worker.alert { border-color: #f59e0b; color: #fcd34d; }
+.tipline { font-size: 11px; color: var(--dim); text-transform: none; letter-spacing: 0; font-weight: normal; }
+.card.worker { border-color: #8a7444; overflow: hidden; }
+.card .tp { position: absolute; left: 0; bottom: 0; height: 4px; background: #facc15; }
+.rc.man .tk { font-size: 9px; line-height: 10px; text-align: center; color: #d6c7a1; overflow: hidden; }
+.rc.man .n { color: #facc15; }
+.rc.man.idle { border-color: #f59e0b; }
 .reform { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .reform button { padding: 2px 10px; font-size: 12px; }
-#build-panel .research .small { grid-column: 1 / -1; }
+#research-list .small { grid-column: 1 / -1; }
+#actions-panel { display: flex; flex-direction: column; }
+#actions-panel > * { flex: none; }
+#actions-panel > #research-list { flex: 1 1 0; min-height: 0; max-height: none; margin-top: 4px; }
+#actions .lines { display: flex; flex-direction: column; gap: 3px; }
 #actions #bld-box { gap: 5px; }
 #actions #bld-box button { font-size: 13px; padding: 5px 10px; }
 
 /* ---- Fenêtres étroites (< 1150 px, jusqu'à 800 px) : barre du bas compacte, rien ne déborde */
+@media (max-width: 1600px) {
+  #recruit { gap: 3px; }
+  .card { padding: 4px 1px; font-size: 10.5px; letter-spacing: -0.02em; }
+}
 @media (max-width: 1150px) {
-  #bottombar { grid-template-columns: 124px minmax(96px, 0.7fr) minmax(150px, 1fr) minmax(170px, 1fr) minmax(150px, 170px); }
+  #bottombar { grid-template-columns: 124px minmax(96px, 0.7fr) minmax(180px, 1.2fr) minmax(250px, 1.5fr); }
   #bottombar section { padding: 6px 7px; }
   #bottombar h3 { font-size: 10px; letter-spacing: 0.08em; margin-bottom: 4px; }
   #minimap-panel { padding: 2px !important; }
   #minimap { width: 118px; height: 78px; }
-  .card { width: 56px; height: 78px; padding: 3px; font-size: 10px; }
+  .card { height: 78px; padding: 3px; font-size: 10px; }
   .card canvas { width: 30px; height: 30px; }
   #recruit { gap: 4px; }
   #abil { gap: 4px; }
   #abil .slot { width: 36px; height: 78px; font-size: 9px; }
-  #build-panel .build-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 3px; }
-  #build-panel .build-grid button { font-size: 10px; min-height: 36px; }
-  #tabs button { font-size: 10px; padding: 1px 5px; letter-spacing: 0.04em; }
+  .build-grid { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 3px; }
+  .build-grid button { font-size: 10px; min-height: 46px; }
+  .tipline { display: none; }
   #hud { font-size: 11px; }
   .reform button { padding: 2px 6px; font-size: 11px; }
   #actions-panel h3 { display: flex; align-items: center; gap: 4px; white-space: nowrap; }

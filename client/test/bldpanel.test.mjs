@@ -16,22 +16,26 @@ test('buildingAt : seulement les miens, dans leur rayon', () => {
   assert.equal(buildingAt(list, 0, 300, 300, defs), null);
   assert.equal(buildingAt(list, 1, 100, 100, defs).id, 2);
 });
-test('caserne : file, recruter et annuler', () => {
-  const mine = { queue: [2, 3, 2], mustering: [-1, -1, 7], gold: 500, research: null };
+test('caserne : SA file (une case par recrue), recruter', () => {
+  const mine = { barracks: [[1, 2, [2, 2], 7, 0], [9, 2, [2], -1, 1]], gold: 500, research: null };
   const s = bldSummary(list[0], defs[0], mine, info, names);
   assert.equal(s.title, 'Caserne : T2');
   assert.match(s.lines[1], /En file : 2.*encore 7/);
-  assert.deepEqual(s.buttons.map((b) => [b.act, b.disabled]), [['recruit', false], ['cancel', false]]);
-  const poor = bldSummary(list[0], defs[0], { ...mine, gold: 10, queue: [] }, info, names);
-  assert.deepEqual(poor.buttons.map((b) => b.disabled), [true, true]);
+  assert.deepEqual(s.queue, [2, 2]);
+  assert.deepEqual(s.buttons.map((b) => [b.act, b.disabled]), [['recruit', false]]);
+  assert.deepEqual(bldSummary(list[0], defs[0], { ...mine, gold: 10 }, info, names).buttons.map((b) => b.disabled), [true]);
+  const full = { ...mine, barracks: [[1, 2, [2, 2, 2, 2, 2], 7, 0]] };
+  assert.equal(bldSummary(list[0], defs[0], full, info, names).buttons[0].disabled, true);
 });
-test('chantier arrêté : avancement et raison, pas de boutons', () => {
-  const s = bldSummary(list[2], defs[2], { queue: [], mustering: [], gold: 0 }, info, names);
-  assert.match(s.lines.join(' '), /Chantier : 40 %.*arrêté/);
-  assert.equal(s.buttons.length, 0);
+test('chantier : avancement, raison de l\'arrêt, reprendre ou abandonner', () => {
+  const at = (stall) => bldSummary({ ...list[2], stall }, defs[2], { gold: 0 }, info, names);
+  assert.match(at(1).lines.join(' '), /Chantier : 40 %.*arrêté faute d’or/);
+  assert.match(at(2).lines.join(' '), /en pause/);
+  assert.deepEqual(at(2).buttons.map((b) => [b.act, b.label]), [['help', 'Reprendre'], ['scrap', 'Abandonner']]);
+  assert.equal(at(0).buttons[0].label, 'Un ouvrier de plus');
 });
 test('atelier terminé : recherche en cours', () => {
   const b = { ...list[2], done: true, prog: 100 };
-  const s = bldSummary(b, defs[2], { queue: [], mustering: [], gold: 0, research: { cur: 0, prog: 30, stall: 0 } }, info, names);
+  const s = bldSummary(b, defs[2], { gold: 0, research: { cur: 0, prog: 30, stall: 0 } }, info, names);
   assert.match(s.lines.join(' '), /Maçonnerie · 30 %/);
 });

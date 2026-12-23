@@ -9,7 +9,7 @@ Effets = multiplicateurs par commandant, lus par sim.py (`World.res_*`) :
 - "taken" : dégâts reçus par ses soldats du groupe (x mult : 0,9 = 10 % de moins) ;
 - "bld"   : dégâts reçus par ses bâtiments (x mult) ;
 - "tower" : dégâts de ses tours (x mult) ;
-- "mine"  : revenu de ses mines (x mult).
+- "mine"  : or de chaque charge de ses ouvriers (x mult).
 Groupes (rôle des unités, content/units.py) : "all" (tous les soldats), "melee" (mêlée et tanks), "ranged" (tireurs
 SANS dégâts de zone : archers, arquebusiers...), "zone" (tireurs à dégâts de zone : mages, chamans, grenadiers...).
 Deux recherches du même effet se multiplient.
@@ -58,7 +58,7 @@ RESEARCH: tuple[ResearchDef, ...] = (
     ResearchDef("ballistics", "Balistique", 400.0, 45.0, "tower", 1.25,
                 desc="+25 % de dégâts pour vos tours."),
     ResearchDef("prospecting", "Prospection", 400.0, 50.0, "mine", 1.20,
-                desc="+20 % de revenu pour vos mines."),
+                desc="+20 % d'or par charge rapportée par vos ouvriers."),
 )
 RESEARCH_INDEX = {r.id: i for i, r in enumerate(RESEARCH)}
 REQUIRES = tuple(RESEARCH_INDEX[r.requires] if r.requires else -1 for r in RESEARCH)

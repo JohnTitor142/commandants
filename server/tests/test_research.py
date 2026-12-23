@@ -1,6 +1,6 @@
 """Atelier et recherches (étape C4, 18/12/2026) : il faut un atelier terminé, une recherche à la fois payée au fil de
 l'avancement (arrêtée sans or, en attente sans atelier), prérequis, abandon ; effets (dégâts infligés et reçus par
-groupe, bâtiments, tours, mines) ; IA riche qui bâtit son atelier et cherche ; messages."""
+groupe, bâtiments, tours, charges des ouvriers) ; IA riche qui bâtit son atelier et cherche ; messages."""
 import math
 
 import numpy as np
@@ -206,22 +206,27 @@ def test_masonry_ballistics_and_prospecting():
     # (les soldats voisins frappent aussi l'orc, autant dans les deux mondes : seule la part de la tour change)
     (d0, n0), (d1, n1) = dealt
     assert n0 == n1 >= 3 and d1 - d0 == pytest.approx(0.25 * BUILDINGS[TOWER].damage * n0, rel=1e-3)
-    # prospection : +20 % de revenu de ses mines
+    # prospection : +20 % d'or par charge de ses ouvriers
     gain = []
     for res in ([], ["prospecting"]):
         w = _with(res)
-        w.gold[0] = sim.MINE_COST
-        assert w.build_mine(0, 0)
-        _run(w, 5.0)
+        w.gold[0] = 0.0
+        u = w._new_worker(0)
+        assert w.order_workers(0, [u], "mine", 0) == 1
+        for _ in range(60 * sim.TICK_RATE):
+            w.step(DT)
+            if w.gold[0] > 0:                                     # une charge livrée au QG
+                break
         gain.append(float(w.gold[0]))
     assert gain[0] > 0 and gain[1] / gain[0] == pytest.approx(1.2, rel=1e-3)
 
 
 def test_rich_ai_builds_a_workshop_and_researches():
-    w = sim.World(sim.Settings(monsters=0))
-    for o in range(sim.OWNERS):
-        w.gold[o] = 20_000.0
-    _run(w, SHOP.build_time + 45.0)                               # (l'atelier vient après les tours)
+    w = sim.World(sim.Settings(monsters=0, workers=6))
+    w.vacant, w.guards[:] = [[] for _ in range(sim.OWNERS)], sim.AI_GUARDS   # réserves et garde du QG déjà là
+    w.gold[:] = 20_000.0
+    # (l'atelier vient après les tours, et des ouvriers doivent s'y rendre)
+    _run(w, SHOP.build_time + 45.0)
     for o in range(sim.OWNERS):
         assert w.has_workshop(o)
         assert w.res_cur[o] == RESEARCH_INDEX[rs.AI_RESEARCH[0]] or w.res_done[o].any()

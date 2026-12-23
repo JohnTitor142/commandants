@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ICONS, PALETTE, SIZE, iconUrl, tintOf } from '../src/icons.js';
 
-const IDS = ['bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 'fury', 'massed_fire', 'close_ranks',
+const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 'fury', 'massed_fire', 'close_ranks',
   'whirl', 'rally', 'leap', 'smite', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
   'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',

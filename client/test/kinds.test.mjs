@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLOOD, KIND_NAMES, KIND_PLURAL, KIND_SCALE, FACTION_NAMES, SIGIL } from '../src/atlas.js';
+import {
+  atlasSize, BLOOD, deathLength, falls, KIND_NAMES, KIND_PLURAL, KIND_SCALE, FACTION_NAMES, SIGIL, WORKER_KINDS,
+} from '../src/atlas.js';
 
 // Un type serveur de plus (server/app/content/units.py) = un nom, un pluriel, une échelle, un sigle et une tache ici.
-const SERVER_TYPES = 51;
+const SERVER_TYPES = 59;
 
 test('chaque type du serveur a un nom, un pluriel, une échelle, un sigle et une tache', () => {
   assert.equal(KIND_NAMES.length, SERVER_TYPES);
@@ -23,5 +25,23 @@ test('un sigle est une forme de base (le losange reste réservé aux régiments 
 test('chaque faction du serveur a un nom', () => {
   for (const f of ['royaume', 'nains', 'elfes', 'moderne', 'orcs', 'undead', 'empire', 'steppes']) {
     assert.ok(FACTION_NAMES[f], f);
+  }
+});
+
+test('ouvriers : un type par faction, à la fin du registre, avec sa planche', () => {
+  assert.deepEqual([...WORKER_KINDS], [51, 52, 53, 54, 55, 56, 57, 58]);
+  for (const k of WORKER_KINDS) {
+    assert.ok(falls(k) && deathLength(k) === 3, KIND_NAMES[k]);       // sans planche, ces appels sautent
+    assert.ok(KIND_SCALE[k] < KIND_SCALE[0], KIND_NAMES[k]);           // plus petit qu'un soldat
+  }
+});
+
+test("l'atlas tient dans 4 096 x 4 096 et aucune feuille n'en recouvre une autre", () => {
+  const { w, h, sheets } = atlasSize();
+  assert.ok(w <= 4096 && h <= 4096, `${w} x ${h}`);
+  const rects = sheets.map((s) => [s.x, s.y, s.x + s.k.cols * 32, s.y + s.k.rows * 32]);
+  for (const [i, a] of rects.entries()) {
+    assert.ok(a[2] <= w && a[3] <= h);
+    for (const b of rects.slice(i + 1)) assert.ok(a[0] >= b[2] || b[0] >= a[2] || a[1] >= b[3] || b[1] >= a[3]);
   }
 });

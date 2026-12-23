@@ -44,12 +44,13 @@ export const ACTIONS = [
   { id: 'orderHold', label: 'Ordre : tenir position', keys: ['Shift+KeyH'] },
   // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
   { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
-  // Construction (HUD) : bâtiments sans passer par la souris. B = tour, Maj+B = palissade, Y = atelier, Maj+Y = la
-  // prochaine caserne manquante (places physiques, comme la grille ZXCV).
+  // Ouvriers : N = le suivant sans travail (sinon un récolteur). Construction, ouvriers choisis : B = tour, Maj+B =
+  // palissade, Y = atelier, Maj+Y = une caserne du type qui en a le moins (places physiques, comme la grille ZXCV).
+  { id: 'nextWorker', label: 'Ouvrier sans travail suivant', keys: ['KeyN'], mnemonic: true },
   { id: 'buildTower', label: 'Bâtir : tour', keys: ['KeyB'] },
   { id: 'buildWall', label: 'Bâtir : palissade', keys: ['Shift+KeyB'] },
   { id: 'buildWorkshop', label: 'Bâtir : atelier', keys: ['KeyY'] },
-  { id: 'buildBarracks', label: 'Bâtir : prochaine caserne manquante', keys: ['Shift+KeyY'] },
+  { id: 'buildBarracks', label: 'Bâtir : prochaine caserne', keys: ['Shift+KeyY'] },
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),

@@ -68,77 +68,47 @@ const aim = (x, y, sx, sy, z) => page.evaluate(([x, y, sx, sy, z]) => {
   const c = window.__commandants.cam; c.z = z; c.x = sx - x * z; c.y = sy - y * z;
 }, [x, y, sx, sy, z]);
 
-test('1. rejoindre la partie : le HUD apparaît avec 300 or et le panneau Bâtir', async () => {
+/** Clique au milieu de l'écran sur le point monde (x, y). */
+async function clickAt(x, y, opts = {}, z = 0.8) {
+  await aim(x, y, 640, 300, z);
+  await page.waitForTimeout(250);
+  await page.mouse.click(640, 300, opts);
+}
+const mineOf = (what) => page.evaluate((k) => window.__commandants.mine[k], what);
+
+test('1. rejoindre la partie : 300 or, des ouvriers déjà là, aucune caserne', async () => {
   await page.waitForFunction(() => window.__commandants, null, { timeout: 60000 });   // PixiJS initialisé
   await page.getByRole('button', { name: /Rejoindre la partie/ }).click();
-  await page.waitForFunction(() => window.__commandants && window.__commandants.me !== null);
+  await page.waitForFunction(() => window.__commandants && window.__commandants.me !== null && window.__commandants.mine);
   await page.keyboard.press('Escape');                                  // ferme le menu : le salon reste ouvert
-  await page.waitForSelector('#build-list button');
   assert.equal(await gold(), 300);
+  assert.ok((await mineOf('workers')).length >= 4, 'on commence avec plusieurs ouvriers');
+  assert.deepEqual(await mineOf('barracks'), []);
+  assert.equal(await page.locator('#recruit button[data-kind]:not(.worker):not([disabled])').count(), 0, 'rien à recruter');
+  assert.equal(await page.locator('#build-list').isVisible(), false, 'pas de construction sans ouvrier choisi');
+});
+
+test('2. raccourcis : sans ouvrier, B ne pose rien ; N en choisit un, le panneau « Bâtir » s\'ouvre', async () => {
+  const wiggle = async () => { await page.mouse.move(600, 280); await page.mouse.move(640, 300, { steps: 3 }); };
+  const tipHidden = () => page.evaluate(() => document.getElementById('place-tip').hidden);
+  await page.keyboard.press('b');
+  await wiggle();
+  assert.equal(await tipHidden(), true);
+  await page.keyboard.press('n');
+  await page.waitForSelector('#build-list button');
   assert.match(await text('#build-list'), /Tour/);
   assert.match(await text('#build-list'), /Palissade/);
-});
-
-test('2. recruter par la carte, puis annuler par clic droit : file et or reviennent', async () => {
-  const enabled = '#recruit button[data-kind]:not([disabled])';
-  await page.waitForSelector(enabled);
-  const kind = await page.locator(enabled).first().getAttribute('data-kind');
-  const card = page.locator(`#recruit button[data-kind="${kind}"]`);
-  const before = await gold();
-  await card.click();
-  await page.waitForFunction((k) => document.querySelector(`#recruit button[data-kind="${k}"] .q`)?.textContent === '×1', kind);
-  assert.ok(await gold() < before, 'le régiment est payé tout de suite');
-  await card.click({ button: 'right', force: true });   // la carte est grisée (plus assez d'or) : le clic droit marche quand même
-  await page.waitForFunction((k) => document.querySelector(`#recruit button[data-kind="${k}"] .q`)?.textContent === '', kind);
-  await page.waitForFunction((g) => Number(document.getElementById('gold').innerText.replace(/\D/g, '')) === g, before);
-});
-
-test('3. raccourcis de construction : B lance le placement de la tour, Échap l\'annule', async () => {
-  await page.mouse.move(640, 300);
   await page.keyboard.press('b');
-  await page.mouse.move(600, 280); await page.mouse.move(640, 300, { steps: 3 });
+  await wiggle();
   await page.waitForFunction(() => !document.getElementById('place-tip').hidden);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('place-tip').hidden);
   await page.keyboard.press('y');                                       // l'atelier coûte 400 : refusé avec 300 or
-  await page.mouse.move(600, 280); await page.mouse.move(640, 300, { steps: 3 });
-  assert.equal(await page.evaluate(() => document.getElementById('place-tip').hidden), true);
+  await wiggle();
+  assert.equal(await tipHidden(), true);
 });
 
-test('4. clic sur ma caserne : son panneau permet de recruter et d\'annuler', async () => {
-  const { me, buildings } = await game();
-  const br = buildings.find((b) => b.owner === me && b.type === 0);
-  await aim(br.x, br.y, 640, 350, 0.8);
-  await page.waitForTimeout(300);
-  await page.mouse.click(640, 350);
-  await page.waitForSelector('#bld-box button[data-act=recruit]:not([hidden])');
-  assert.match(await text('#ctx-title'), /caserne/i);
-  // Le bouton ne doit pas être recréé quand rien ne change : un clic à cheval sur deux boutons serait perdu
-  await page.evaluate(() => { window.__btn = document.querySelector('#bld-box button[data-act=recruit]'); });
-  await page.waitForTimeout(1500);
-  assert.ok(await page.evaluate(() => window.__btn.isConnected), 'le panneau recrée ses boutons sans raison');
-  await page.locator('#bld-box button[data-act=recruit]').click();
-  await page.waitForFunction(() => /En file : 1/.test(document.getElementById('bld-box').innerText));
-  await page.locator('#bld-box button[data-act=cancel]').click();
-  await page.waitForFunction(() => /En file : 0/.test(document.getElementById('bld-box').innerText));
-  assert.equal(await gold(), 300);
-});
-
-test('5. double-clic sur un régiment : sélectionne ses semblables visibles', async () => {
-  const { me, regs } = await game();
-  const mine = regs.filter((r) => r.owner === me && r.kind !== 12);
-  const twin = mine.find((r) => mine.filter((o) => o.kind === r.kind).length >= 2);
-  assert.ok(twin, 'le Royaume démarre avec 2 régiments d\'un même type');
-  await aim(twin.cx, twin.cy, 640, 350, 0.3);
-  await page.waitForTimeout(300);
-  await page.mouse.click(640, 350);
-  await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length === 1);
-  // Enchaîné exprès : clic puis double-clic = 3 clics rapides, la sélection élargie doit tenir
-  await page.mouse.dblclick(640, 350);
-  await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length >= 2);
-});
-
-test('6. bestiaire (I) puis vague annoncée : les vignettes totalisent les ennemis attendus', async () => {
+test('3. bestiaire (I) puis vague annoncée : les vignettes totalisent les ennemis attendus', async () => {
   await page.keyboard.press('i');
   await page.waitForSelector('#bestiary:not([hidden]) .mobtile');
   assert.match(await text('#bestiary .head'), /0 \/ \d+ rencontrés/);       // invité neuf : rien de découvert
@@ -151,6 +121,73 @@ test('6. bestiaire (I) puis vague annoncée : les vignettes totalisent les ennem
     .reduce((n, b) => n + Number(b.textContent.replace(/\D/g, '')), 0));
   const announced = Number((await text('#wave .wm span')).replace(/\D/g, ''));
   assert.ok(announced > 0 && sum === announced, `${sum} dans les vignettes, ${announced} annoncés`);
+});
+
+test('4. un ouvrier pose une caserne et la bâtit ; arrêté, le chantier est en pause ; un autre le reprend', async () => {
+  await page.keyboard.press('n');
+  await page.locator('#build-list button[data-kind]').first().click();
+  const [bx, by] = await page.evaluate(() => window.__commandants.info.base);
+  let spot = null;
+  for (const [dx, dy] of [[275, -206], [-275, -206], [330, 130], [-330, 130], [230, 260], [-230, 260], [0, 330]]) {
+    await aim(bx + dx, by + dy, 640, 300, 0.8);
+    await page.mouse.move(630, 300); await page.mouse.move(640, 300);
+    await page.waitForTimeout(200);
+    if (await page.evaluate(() => { const t = document.getElementById('place-tip'); return !t.hidden && t.className === ''; })) { spot = [bx + dx, by + dy]; break; }
+  }
+  assert.ok(spot, 'aucun emplacement permis près du château');
+  await page.mouse.click(640, 300);
+  const site = () => page.evaluate(() => { const c = window.__commandants; return c.buildings.find((b) => b.owner === c.me && b.type === 0); });
+  await page.waitForFunction(() => { const c = window.__commandants; return c.buildings.some((b) => b.owner === c.me && b.prog > 3); }, null, { timeout: 20000 });
+  await page.keyboard.press('Shift+S');                                 // arrêter = mettre en pause
+  await page.waitForFunction(() => { const c = window.__commandants; return c.buildings.some((b) => b.owner === c.me && b.stall === 2); });
+  const paused = (await site()).prog;
+  await page.waitForTimeout(1200);
+  assert.ok(Math.abs((await site()).prog - paused) <= 1, 'un chantier en pause n\'avance pas');
+  await clickAt(...spot);
+  await page.waitForSelector('#bld-box button[data-act=help]');
+  assert.match(await text('#bld-box'), /en pause/);
+  await page.evaluate(() => {                                            // tous les ouvriers : plus vite
+    const c = window.__commandants;
+    c.crew.clear();
+    for (const w of c.workers) c.crew.add(w.id);
+  });
+  await clickAt(...spot, { button: 'right' });
+  await page.waitForFunction(() => { const c = window.__commandants; return c.buildings.some((b) => b.owner === c.me && b.done); }, null, { timeout: 40000 });
+});
+
+test('5. la caserne finie recrute dans SA file ; clic droit sur la carte = annuler', async () => {
+  const b = await page.evaluate(() => { const c = window.__commandants; return c.buildings.find((x) => x.owner === c.me && x.done); });
+  await page.keyboard.press('Escape');
+  await clickAt(b.x, b.y);
+  await page.waitForSelector('#bld-box button[data-act=recruit]');
+  assert.match(await text('#ctx-title'), /caserne/i);
+  // Assez d'or pour deux régiments : les ouvriers en rapportent, mais on n'attend pas si longtemps ici
+  const cost = await page.evaluate((k) => window.__commandants.info.costs[k], b.kind);
+  await page.evaluate(() => { const c = window.__commandants; c.net.send({ t: 'work', do: 'mine', id: 0, u: c.workers.map((w) => w.id) }); });
+  await page.waitForFunction((n) => window.__commandants.mine.gold >= n, cost, { timeout: 60000 });
+  // Le bouton ne doit pas être recréé quand rien ne change : un clic à cheval sur deux boutons serait perdu
+  await page.waitForSelector('#bld-box button[data-act=recruit]:not([disabled])');
+  await page.evaluate(() => { window.__btn = document.querySelector('#bld-box button[data-act=recruit]'); });
+  await page.waitForTimeout(1500);
+  assert.ok(await page.evaluate(() => window.__btn.isConnected), 'le panneau recrée ses boutons sans raison');
+  await page.locator('#bld-box button[data-act=recruit]').click();
+  await page.waitForFunction(() => window.__commandants.mine.barracks[0]?.[3] >= 0);       // un régiment sort, homme par homme
+  await page.waitForFunction((k) => document.querySelector(`#recruit button[data-kind="${k}"] .q`)?.textContent === '×1', b.kind);
+  await page.locator('#recruit button.worker').click({ button: 'right', force: true });    // rien en formation : sans effet
+});
+
+test('6. double-clic sur un régiment : sélectionne ses semblables visibles', async () => {
+  const { me, regs } = await game();
+  const mine = regs.filter((r) => r.owner === me && r.kind !== 12);
+  const twin = mine.find((r) => mine.filter((o) => o.kind === r.kind).length >= 2);
+  assert.ok(twin, 'le Royaume démarre avec 2 régiments d\'un même type');
+  await aim(twin.cx, twin.cy, 640, 350, 0.3);
+  await page.waitForTimeout(300);
+  await page.mouse.click(640, 350);
+  await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length === 1);
+  // Enchaîné exprès : clic puis double-clic = 3 clics rapides, la sélection élargie doit tenir
+  await page.mouse.dblclick(640, 350);
+  await page.waitForFunction(() => document.querySelectorAll('#hud .rc').length >= 2);
 });
 
 test('7. aucune erreur JavaScript pendant tout le parcours', () => {

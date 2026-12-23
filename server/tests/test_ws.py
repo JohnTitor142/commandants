@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import math
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main, sim
+from app.content.buildings import TOWER
 from app.main import app, world
 from app.sim import HEADER, NK
 
@@ -35,9 +37,8 @@ def test_ws_sends_hello_then_keyframe_then_deltas():
         hello = ws.receive_json()
         assert hello["t"] == "hello"
         assert hello["w"] > 0 and hello["obstacles"]
-        assert hello["deposits"] and hello["mine_cost"] > 0
+        assert hello["deposits"] and hello["worker"]["cost"] > 0 and hello["reg_time"] > 0
         assert ws.receive_json()["t"] == "players"
-        assert ws.receive_json()["t"] == "mines"
         assert ws.receive_json()["t"] == "buildings"
         game = ws.receive_json()
         assert game["t"] == "game" and game["hq"] > 0 and game["waves"] == 20 and game["events"] == []
@@ -83,22 +84,37 @@ def test_recruit_spends_gold_and_player_state_is_private():
         me = _next_json(ws, "me")
         while me["gold"] != 750:
             me = _next_json(ws, "me")
-        assert me["queue"] == [2] or me["mustering"][2] >= 0
+        (shop,) = [s for s in me["barracks"] if s[1] == 2]         # [bâtiment, type, file, recrues à sortir, bloquée]
+        assert shop[2] == [2] or shop[3] > 0
         assert len(me["depot"]) == NK                             # un compteur par type d'unité (héros compris)
 
 
-def test_build_a_mine_is_seen_by_everyone():
-    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
-        ws.send_json({"t": "join", "name": "Mineur"})
+def test_a_building_site_is_seen_by_everyone():
+    """Un joueur fait poser un chantier par son ouvrier : un spectateur le voit, puis voit son abandon."""
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws, client.websocket_connect("/ws") as other:
+        ws.send_json({"t": "join", "name": "Bâtisseur"})
         owner = _next_json(ws, "you")["owner"]
         world.gold[owner] = 1000
-        free = int(np.flatnonzero(world.mine_owner < 0)[0])
-        ws.send_json({"t": "build", "dep": 99})                             # invalide : ignoré
-        ws.send_json({"t": "build", "dep": free})
-        mines = _next_json(ws, "mines")["mines"]
-        while mines[free][0] != owner:
-            mines = _next_json(ws, "mines")["mines"]
-        assert mines[free][1] == 100                                        # PV en %
+        u = world._new_worker(owner)
+        ring = [(world.bx + r * math.cos(a), world.by + r * math.sin(a)) for r in (420, 560, 680)
+                for a in np.linspace(0, 2 * math.pi, 24, endpoint=False)]
+        x, y = next((round(p), round(q)) for p, q in ring if world.can_build(owner, TOWER, round(p), round(q)) is None)
+        order = {"t": "construct", "b": TOWER, "x": x, "y": y}
+
+        def sites(sock):
+            return [s for s in _next_json(sock, "buildings")["b"] if s[1] == TOWER and s[2] == owner]
+        ws.send_json(order)                                                 # sans ouvrier : ignoré
+        ws.send_json({**order, "u": [65535]})                               # ouvrier inconnu : refusé
+        assert "il faut un ouvrier" in _next_json(ws, "notice")["text"]
+        assert not sites(ws)
+        ws.send_json({**order, "u": [u]})
+        while not (seen := sites(other)):
+            pass
+        assert seen[0][3:5] == [x, y] and seen[0][6] < 100                  # au bon endroit, en chantier
+        ws.send_json({"t": "scrap", "b": seen[0][0]})
+        while sites(other):
+            pass
+        world.hp[u] = -1.0                                                  # (le monde est partagé par les tests)
 
 
 def test_refresh_resumes_the_same_commander():

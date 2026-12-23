@@ -96,7 +96,8 @@ def test_the_hero_does_not_count_in_the_regiment_cap():
     assert w._used_regs(0) == 6
     accepted = [w.recruit(0, 0) for _ in range(5)]
     assert accepted == [True, True, True, True, False]          # 6 + 4 = 10 = MAX_REGS_PER_OWNER (héros en plus)
-    w.queue[0].clear()
+    assert w.queued(0) == 4
+    w.b_queue.clear()
     new = [w._new_regiment(0, 0, 900, 900 + 60 * k, 0.0) for k in range(5)]
     assert all(r >= 0 for r in new[:4]) and new[4] == -1
     used = (w.reg_state != REG_EMPTY) & (w.reg_owner == 0)

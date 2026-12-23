@@ -25,7 +25,6 @@ from .models import (
     AbilityMsg,
     AuthMsg,
     Bestiary,
-    BuildMsg,
     CancelRecruitMsg,
     CastMsg,
     ConstructMsg,
@@ -45,9 +44,12 @@ from .models import (
     RecruitMsg,
     ReinforceMsg,
     ResearchMsg,
+    ScrapMsg,
     SessionMsg,
     StopMsg,
     TalentMsg,
+    TrainMsg,
+    WorkMsg,
     client_msg,
 )
 from .seats import Seats
@@ -146,13 +148,13 @@ async def game_loop() -> None:
             if owners:
                 await asyncio.gather(*[_send_text(ws, dumps(world.player_state(o))) for ws, o in list(owners.items())])
             g_state = world.game_state()
-            mines, game = dumps(world.mines_state()), dumps(g_state)   # communs à tous (spectateurs compris)
+            game = dumps(g_state)                               # communs à tous (spectateurs compris)
             if account_of and g_state["present"]:
                 task = asyncio.create_task(record_bestiary(g_state["present"]))   # en tâche de fond, comme les profils
                 background.add(task)
                 task.add_done_callback(background.discard)
             blds = dumps(world.buildings_state())
-            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (mines, blds, game)])
+            await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (blds, game)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -190,7 +192,6 @@ async def ws_endpoint(ws: WebSocket) -> None:
         return
     await ws.send_text(dumps(world.static_info()))
     await ws.send_text(dumps(players_msg()))
-    await ws.send_text(dumps(world.mines_state()))
     await ws.send_text(dumps(world.buildings_state()))
     await ws.send_text(dumps(world.game_state()))
     need_key.add(ws)
@@ -298,20 +299,26 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await ws.send_text(dumps(world.player_state(owner)))
                 await broadcast_players()
             elif isinstance(msg, RecruitMsg) and owner is not None:
-                world.recruit(owner, msg.kind)
+                world.recruit(owner, msg.kind, msg.b)
                 await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, CancelRecruitMsg) and owner is not None:
-                world.cancel_recruit(owner, msg.i)
+                world.cancel_recruit(owner, msg.b, msg.i)
                 await ws.send_text(dumps(world.player_state(owner)))
-            elif isinstance(msg, BuildMsg) and owner is not None:
-                world.build_mine(owner, msg.dep)
+            elif isinstance(msg, WorkMsg) and owner is not None:
+                world.order_workers(owner, msg.u, msg.do, msg.id, msg.x, msg.y, msg.queue)
                 await ws.send_text(dumps(world.player_state(owner)))
-                await ws.send_text(dumps(world.mines_state()))
+            elif isinstance(msg, TrainMsg) and owner is not None:
+                world.train(owner, msg.n)
+                await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, ScrapMsg) and owner is not None:
+                world.scrap(owner, msg.b)
+                await ws.send_text(dumps(world.player_state(owner)))
+                await ws.send_text(dumps(world.buildings_state()))
             elif isinstance(msg, ConstructMsg) and owner is not None:
                 if msg.x2 is not None and msg.y2 is not None:
-                    world.construct_wall(owner, msg.b, msg.x, msg.y, msg.x2, msg.y2)
+                    world.construct_wall(owner, msg.b, msg.x, msg.y, msg.x2, msg.y2, msg.u, msg.queue)
                 else:
-                    world.construct(owner, msg.b, msg.x, msg.y, msg.kind)
+                    world.construct(owner, msg.b, msg.x, msg.y, msg.kind, msg.u, msg.queue)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.buildings_state()))
             elif isinstance(msg, ResearchMsg) and owner is not None:

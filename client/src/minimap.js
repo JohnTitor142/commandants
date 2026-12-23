@@ -3,9 +3,10 @@ import { CLIFF, rampRect } from './plateau.js';
 // Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
 // 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
-// commandants (les miens cerclés de blanc), mines, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
+// commandants (les miens cerclés de blanc), ouvriers, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
 import { MONSTER_KINDS as MONSTERS } from './impacts.js';   // bestiaire et bêtes compris (avant : 4-7 seulement)
+const [WORKER_MIN, WORKER_MAX] = [51, 58];       // types des ouvriers (content/units.py)
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
 const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
 
@@ -64,13 +65,18 @@ export class Minimap {
     g.beginPath();
     g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = '#5c4a1c';
-    for (const [x, y] of info.deposits || []) g.fillRect(x * k - 2, y * k - 2, 4, 4);
+    for (const [x, y, rich] of info.deposits || []) {     // gisements : carrés d'or, plus gros s'ils sont plus riches
+      const s = Math.min(3.5, 1.5 + rich * 0.35);
+      g.fillStyle = '#14110b';
+      g.fillRect(x * k - s - 1, y * k - s - 1, 2 * s + 2, 2 * s + 2);
+      g.fillStyle = '#facc15';
+      g.fillRect(x * k - s, y * k - s, 2 * s, 2 * s);
+    }
     this.bg = bg;
   }
 
   /** Redessine si le dernier dessin date de plus de `every` ms. view = [x0, y0, x1, y1] (monde). */
-  draw(now, state, mines, me, view, every = 120, pings = []) {
+  draw(now, state, me, view, every = 120, pings = []) {
     if (!this.bg || now - this.last < every) return;
     this.last = now;
     const { ctx, canvas, info } = this;
@@ -94,7 +100,8 @@ export class Minimap {
           d[o + 1] >>= 1;
           d[o + 2] >>= 1;
         } else {
-          d[o] = 200; d[o + 1] = 200; d[o + 2] = 185;
+          const wk = state.kind[i] >= WORKER_MIN && state.kind[i] <= WORKER_MAX;     // ouvrier : point jaune pâle
+          d[o] = wk ? 255 : 200; d[o + 1] = wk ? 236 : 200; d[o + 2] = wk ? 130 : 185;
         }
       }
       ctx.putImageData(img, 0, 0);
@@ -139,18 +146,6 @@ export class Minimap {
         ctx.stroke();
       }
     }
-    // Mines construites : losange à la couleur du propriétaire
-    (info.deposits || []).forEach(([x, y], i) => {
-      const o = mines?.[i]?.[0] ?? -1;
-      if (o < 0) return;
-      ctx.fillStyle = this.colors[o] || '#ccc';
-      ctx.beginPath();
-      ctx.moveTo(x * k, y * k - 4);
-      ctx.lineTo(x * k + 4, y * k);
-      ctx.lineTo(x * k, y * k + 4);
-      ctx.lineTo(x * k - 4, y * k);
-      ctx.fill();
-    });
     // Côté attaqué en priorité par la vague (ou la prochaine, pendant la pause)
     if (this.focus) {
       ctx.strokeStyle = `rgba(255, 70, 50, ${0.55 + 0.45 * Math.sin(now / 160)})`;

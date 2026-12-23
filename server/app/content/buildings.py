@@ -1,14 +1,14 @@
 """Bâtiments des commandants (étape C1, 17/12/2026 ; plan : docs/PLAN.md § 5) : données PURES.
 
 Un commandant bâtit dans un RAYON autour du QG (BUILD_R), ou près d'un de ses bâtiments terminés (BUILD_NEAR) ; jamais
-sur un obstacle, un chemin de la horde, un gisement, la place d'armes ni un autre bâtiment. Le chantier prend l'or AU
-FIL de la construction (cost / build_time par seconde) : sans or, il s'arrête, et reprend dès qu'il y en a. Ses PV
-montent avec l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée (comme les
-mines).
+sur un obstacle, un chemin de la horde, un gisement, la place d'armes ni un autre bâtiment. Il faut un OUVRIER
+(content/workers.py) : le chantier n'avance que si quelqu'un y travaille, plus vite à plusieurs, et prend l'or AU FIL
+de la construction (`cost` au total) : sans or, il s'arrête, et reprend dès qu'il y en a. Ses PV montent avec
+l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée.
 
 Types (le numéro = la position dans BUILDINGS : il circule dans les messages, ne jamais le changer) :
-- CASERNE : permet de recruter UN type d'unité de sa faction (`kind`), une seule par type et par commandant ; les
-  recrues sortent de sa porte. Chaque commandant commence avec une caserne terminée par type de son armée de départ.
+- CASERNE : recrute UN type d'unité de sa faction (`kind`), un régiment à la fois, un soldat après l'autre par sa porte.
+  Elle a sa propre file ; en bâtir plusieurs du même type = plusieurs régiments en même temps. Aucune au départ.
 - TOUR (étape C2) : tire seule sur le monstre le plus proche à portée (volants compris), toutes les `period` s ;
   au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
 - PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
@@ -34,7 +34,7 @@ class BuildingDef:
     id: str              # identifiant stable (messages, client)
     name: str            # nom affiché
     cost: float          # or au total, prélevé au fil du chantier
-    build_time: float    # s de chantier (avec assez d'or)
+    build_time: float    # s de chantier pour UN ouvrier (avec assez d'or)
     hp: float            # PV une fois terminé
     radius: float        # px : emprise (cercle) ; un monstre le frappe à radius + sa portée
     desc: str = ""
@@ -50,7 +50,8 @@ class BuildingDef:
 
 BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 30.0,
-                "Permet de recruter un type d'unité ; les recrues sortent de sa porte.", per_kind=True),
+                "Recrute un type d'unité, un régiment à la fois. Plusieurs casernes du même type recrutent en "
+                "parallèle.", per_kind=True),
     # Premier jet (17/12) : ~55 dégâts/s, un peu plus loin que les archers (200) ; une compagnie d'archers fait ~210.
     BuildingDef("tower", "Tour", 300.0, 25.0, 1500.0, 24.0,
                 "Tire seule sur le monstre le plus proche (volants compris), plus loin que les archers.",

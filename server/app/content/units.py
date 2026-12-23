@@ -7,7 +7,8 @@ sa position : les numéros existants ne doivent JAMAIS changer, ils circulent da
 
 Rôles (`role`) : forme de l'icône du régiment (docs/HEROES_DESIGN.md § 10) — "tank" bouclier, "melee" épée,
 "ranged" arc, "support" croix, "monster" pour la horde, "hero" pour le héros d'un commandant (étape H2 : un
-régiment d'un seul homme, sans prix, immunisé au moral).
+régiment d'un seul homme, sans prix, immunisé au moral), "worker" pour l'OUVRIER d'une faction (22/12/2026 : ni soldat
+ni monstre, il récolte et bâtit ; règles : content/workers.py).
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import numpy as np
 
 from .abilities import TROOP_ABILITIES
 from .formations import NAMES as FORM_NAMES
+from .workers import WORKER_COST
 
 CHARGE_MULT = 3.0              # dégâts multipliés pendant une charge (valeur par défaut d'un type)
 RANGED_REACH = 60.0            # px : à partir de cette portée, une unité est un tireur (ligne de tir, cible lointaine)
@@ -181,11 +183,18 @@ UNITS: tuple[UnitDef, ...] = (
     # la horde), l'ARAIGNÉE est fragile mais mord fort (à tuer avant qu'elle n'atteigne les rangs).
     UnitDef("warg", "Loup", "monster", 125.0, 60.0, 8.0, 20.0, gold=3.0, base_dmg=3.0),
     UnitDef("spider", "Araignée", "monster", 85.0, 35.0, 10.0, 18.0, gold=2.0, base_dmg=2.0),
+    # 51-58 : OUVRIERS, un par faction (22/12/2026), dans l'ordre de sim.FACTIONS. Mêmes statistiques pour tous
+    # (premier jet) : ils ne se battent pas, et une bête qui les attrape les tue vite.
+    *(UnitDef(i, n, "worker", 100.0, 80.0, 0.0, 20.0, cost=WORKER_COST, size=1) for i, n in (
+        ("peasant", "Paysans"), ("miner", "Mineurs nains"), ("gatherer", "Cueilleurs sylvains"),
+        ("sapper", "Sapeurs"), ("peon", "Péons"), ("thrall", "Serfs squelettes"), ("fabri", "Bâtisseurs"),
+        ("nomad", "Nomades"))),
 )
 
 NK = len(UNITS)
 KIND_INDEX: dict[str, int] = {u.id: i for i, u in enumerate(UNITS)}
 MONSTER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "monster")
+WORKER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "worker")
 HERO_KIND = KIND_INDEX["hero"]         # type du héros (12) : un régiment d'un seul homme par commandant
 
 # Tableaux lus par la simulation (une ligne / case par type)
@@ -216,7 +225,7 @@ def _dps(u: UnitDef) -> float:
 
 def _power(u: UnitDef) -> float:
     """Multiplicateur de PV et de dégâts d'un soldat dont le régiment compte moins que STD_SIZE (troupes seulement)."""
-    return 1.0 if u.role in ("monster", "hero") else STD_SIZE / u.size
+    return 1.0 if u.role in ("monster", "hero", "worker") else STD_SIZE / u.size
 
 
 KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u in UNITS],
@@ -272,7 +281,7 @@ def validate() -> list[str]:
     if len(set(ids)) != len(ids):
         errors.append("identifiants en double")
     for u in UNITS:
-        if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero"):
+        if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero", "worker"):
             errors.append(f"{u.id} : rôle inconnu {u.role!r}")
         if not u.name or u.speed <= 0 or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
             errors.append(f"{u.id} : statistiques invalides")

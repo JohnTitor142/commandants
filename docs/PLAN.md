@@ -124,6 +124,9 @@ Pas mesuré : la discipline (il faut plusieurs régiments côte à côte : parti
 
 ## 5. Construction des commandants — plan (choix de l'utilisateur le 17/12)
 
+> Remplacé en partie par le § 8 (22/12/2026) : seuls les ouvriers bâtissent, aucune caserne au départ, plusieurs casernes
+> par type, chacune avec sa file.
+
 Choix faits (docs/UNITES.md § 6) : on bâtit dans un RAYON autour du QG (ou d'un bâtiment à soi déjà debout), jamais
 sur un obstacle ni sur un chemin de la horde ; bâtiments : CASERNES par type, TOURS de défense, MURS / palissades,
 ATELIER (recherches) ; le chantier prend l'or AU FIL DE LA CONSTRUCTION (arrêté sans or, reprend dès qu'il y en a) ;
@@ -343,3 +346,23 @@ Aujourd'hui chaque commandant a son or, ses casernes, ses régiments : on peut j
    frappent) : c'est le meilleur levier et il vient avec V2 ;
 2. don d'or entre commandants ;
 3. des capacités de faction qui aident les ALLIÉS (soin, aura de discipline étendue aux régiments voisins des autres).
+
+## 8. Ouvriers, chantiers et casernes à file propre (22/12/2026) — FAIT
+
+Demande : retrouver l'économie d'un RTS classique (villageois d'Age of Empires, VCS de StarCraft). Règles dans
+`server/app/content/workers.py` et CLAUDE.md (« OUVRIERS »).
+
+| Réglage | Valeur | Où |
+|---|---|---|
+| Ouvriers de départ | 5 par commandant | `START_WORKERS` |
+| Former un ouvrier | 50 or, 12 s, 16 au plus | `WORKER_*` |
+| Gisement | 5 s de pioche, 8 ouvriers à la fois, or/s de la carte pour 4 ouvriers | `MINE_TIME`, `MINE_SLOTS`, `ORE_TEAM` |
+| Entraide sur un chantier | vitesse x (n + 2) / 3 | `build_rate` |
+| Abandon d'un chantier | 75 % de l'or dépensé rendu | `SCRAP_REFUND` |
+| Sortie d'un régiment | 30 s, quel que soit l'effectif | `REG_TIME` (sim.py) |
+
+À faire ensuite (demandé, hors de cette étape) : **plusieurs types d'unités par caserne** (caserne de mêlée : épéistes et
+lanciers ; archerie ; écurie ; atelier de siège selon la faction). Aujourd'hui `b_kind` = le seul type d'une caserne ; sa file
+`b_queue[b]` contient déjà des TYPES : il suffira de remplacer `b_kind` par une liste de types permis.
+
+À régler en jouant : valeurs ci-dessus, richesse des gisements lointains, exposition des ouvriers à la horde.

@@ -20,7 +20,8 @@ export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Rat', 'Gob
   'Brute', 'Chevaucheur de loup', 'Lanceur de javelots', 'Ogre', 'Chaman de guerre',
   'Squelette', 'Lancier squelette', 'Goule', 'Revenant', 'Nécromancien', 'Légionnaire', 'Archer auxiliaire', 'Baliste',
   'Cataphractaire', 'Prétorien', 'Chasseur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent',
-  'Loup', 'Araignée'];
+  'Loup', 'Araignée',
+  'Paysan', 'Mineur nain', 'Cueilleur sylvain', 'Sapeur', 'Péon', 'Serf squelette', 'Bâtisseur', 'Nomade'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
   'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre', 'Sentinelles', 'Gardes-lames', 'Veilleurs', 'Arcanistes',
@@ -28,13 +29,15 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats'
   'Brutes', 'Chevaucheurs de loups', 'Lanceurs de javelots', 'Ogres', 'Chamans de guerre',
   'Squelettes', 'Lanciers squelettes', 'Goules', 'Revenants', 'Nécromanciens', 'Légionnaires', 'Archers auxiliaires', 'Balistes',
   'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent',
-  'Loups', 'Araignées'];
+  'Loups', 'Araignées',
+  'Paysans', 'Mineurs nains', 'Cueilleurs sylvains', 'Sapeurs', 'Péons', 'Serfs squelettes', 'Bâtisseurs', 'Nomades'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
   1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
   1.25, 1.15, 1.25, 2.2, 1.25,
   1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25,
-  1.4, 1.2];   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
+  1.4, 1.2,
+  1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1];   // 51-58 : ouvriers, un peu plus petits qu'un soldat   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
 function mountedFrames(dir, anim) {
   const b = KNIGHT_BLOCK[dir] * 3;
@@ -50,11 +53,15 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   29: 30, 30: 34, 31: 31, 32: 33, 33: 32,
   34: 35, 35: 36, 36: 37, 37: 38, 38: 39, 39: 40, 40: 41, 41: 42, 42: 44, 43: 43,
   44: 45, 45: 46, 46: 47, 47: 48, 48: 49,
-  49: 51, 50: 52, 104: 54 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
+  49: 51, 50: 52, 104: 54,
+  51: 57, 52: 58, 53: 59, 54: 60, 55: 61, 56: 62, 57: 63, 58: 64,   // ouvriers
+};   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18]);
+/** Ouvriers (un type par faction, dans l'ordre de sim.FACTIONS) : ils récoltent l'or et bâtissent, sans régiment. */
+export const WORKER_KINDS = new Set([51, 52, 53, 54, 55, 56, 57, 58]);
 /** Type du héros (un par commandant). */
 export const HERO = 12;
 /** Les tireurs (les autres frappent au corps à corps) ; MAGE = sorts, GUN = balles. */
@@ -68,17 +75,19 @@ export const BLOOD = [RED, RED, RED, RED, RED, DARK, DARK, DARK, RED, RED, RED, 
   BONE, BONE, DARK, BONE, RED,                           // 34-38 : légions des morts
   RED, RED, RED, RED, RED,                               // 39-43 : empire du soleil
   RED, RED, RED, RED, RED,                               // 44-48 : clans des steppes
-  RED, SLIME];                                           // 49-50 : loup, araignée
+  RED, SLIME,                                            // 49-50 : loup, araignée
+  RED, RED, RED, RED, RED, BONE, RED, RED];              // 51-58 : ouvriers (le serf squelette : des os)
 /** Sigle du régiment (pastille au-dessus du drapeau, `drawSigil` dans main.js) : chaque type reprend l'une des
  * formes de base 0 épée, 1 lance, 2 arc, 3 étoile (mage), 8 chevrons (cavalerie), 9 bouclier, 10 hache,
- * 11 arquebuse (arme à feu) ; un régiment mixte (255) a le losange. Monstres et héros : sans objet. */
+ * 11 arquebuse (arme à feu) ; un régiment mixte (255) a le losange. Monstres, héros et ouvriers : sans objet. */
 export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0,
   2, 0, 2, 3, 8, 11, 11, 11, 11, 9,          // 19-28 : elfes, armée moderne (le char : blindé)
   10, 8, 1, 9, 3,                            // 29-33 : horde orque
   0, 1, 10, 9, 3,                            // 34-38 : légions des morts
   9, 2, 2, 8, 0,                             // 39-43 : empire du soleil
   2, 8, 1, 8, 3,                             // 44-48 : clans des steppes
-  0, 0];                                     // 49-50 : loup, araignée (monstres)
+  0, 0,                                      // 49-50 : loup, araignée (monstres)
+  0, 0, 0, 0, 0, 0, 0, 0];                   // 51-58 : ouvriers (pas de régiment)
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
 export const GUNS = new Set([11, 24, 25, 26, 27, 28]);
@@ -92,12 +101,13 @@ export const FACTION_NAMES = { royaume: 'Royaume', nains: 'Nains de la Forteress
   steppes: 'Clans des steppes' };
 /** Point d'accroche vertical dans l'image (le personnage n'occupe pas le centre exact de sa case de 32 px). */
 export const ANCHOR_Y = 0.42;
-/** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). */
+/** Animations côté client : 0-3 = valeurs ANIM du protocole, puis la mort (jouée par le client). La 3 (déroute) d'un
+ * OUVRIER veut dire « il porte de l'or » : lignes 8-11 de sa planche. */
 export const DEATH = 4;
 
 const CELL = 32;
 const BIG_COLS = 5;          // grandes planches (768 x 256) par ligne
-const ATLAS_W = 4096;        // largeur ET hauteur <= 4 096 px (limite sûre des cartes graphiques ; ~3 400 de haut au 22/12)
+const ATLAS_W = 4096;        // largeur ET hauteur <= 4 096 px (limite sûre des cartes graphiques ; hauteur vérifiée par test/kinds.test.mjs)
 let base = [];   // base[kind][owner] = index de la première image de la feuille de ce type (et de ce commandant)
 
 // Puny Characters (Shade, CC0) : 24 colonnes x 8 lignes. Lignes = directions, en partant de « bas » puis dans le
@@ -126,6 +136,16 @@ const mw = (src, alt, cols, rows, walkN, atkN, extra = {}) => ({
     return range(0, walkN - 1).map((c) => [r, c]);
   },
   ...extra,
+});
+// Ouvriers (tools/build_workers.py) : 12 lignes = marche, travail (pioche, marteau), marche avec une hotte pleine d'or
+const worker = (name) => mw(`Worker${name}`, `Worker${name}Alt`, 5, 12, 5, 4, {
+  carries: true,                   // anim 3 du protocole = il porte de l'or (voir frameIndex)
+  frames(dir, anim) {
+    const r = MW_ROW[dir];
+    if (anim === 0 || anim === DEATH) return [[r, 0]];
+    if (anim === 2) return range(0, 3).map((c) => [r + 4, c]);
+    return range(0, 4).map((c) => [r + (anim === 3 ? 8 : 0), c]);
+  },
 });
 // Hache (MiniWorld) : les attaques tiennent sur 2 lignes, colonnes 0-2 vers le bas puis droite, haut, gauche
 const AXE_ATTACK = [[[4, 3], [5, 3]], [[4, 0], [5, 1], [5, 2]], [[4, 5], [5, 5]], [[4, 4], [5, 4]]];
@@ -238,6 +258,14 @@ const KINDS = [
   mw('Basile', 'BasileAlt', 5, 8, 5, 4),   // KINDS[54] : héros Basile (tools/build_basile.py)
   mw('Helior', 'HeliorAlt', 5, 8, 5, 4),   // KINDS[55] : héros Hélior (tools/build_tide.py)
   mw('Dracula', 'DraculaAlt', 5, 8, 5, 4), // KINDS[56] : héros Dracula (idem)
+  worker('Peasant'),    // KINDS[57] : type 51, Paysans (Royaume)
+  worker('Miner'),      // KINDS[58] : type 52, Mineurs nains
+  worker('Gatherer'),   // KINDS[59] : type 53, Cueilleurs sylvains
+  worker('Sapper'),     // KINDS[60] : type 54, Sapeurs (armée moderne)
+  worker('Peon'),       // KINDS[61] : type 55, Péons (orcs)
+  worker('Thrall'),     // KINDS[62] : type 56, Serfs squelettes
+  worker('Fabri'),      // KINDS[63] : type 57, Bâtisseurs (empire)
+  worker('Nomad'),      // KINDS[64] : type 58, Nomades (steppes)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -396,6 +424,38 @@ export async function loadTeamSheet(name) {
   });
 }
 
+/** Range les feuilles (`k` = entrée de KINDS) en étagères : leur donne `x` et `y`, renvoie la hauteur de l'atlas. Les
+ * grandes planches d'abord, BIG_COLS par ligne ; puis les petites, de la plus haute à la plus basse, chacune dans la
+ * première étagère où elle tient (bouts de lignes des grandes compris). */
+export function packSheets(sheets) {
+  const shelves = [];                           // { x (prochaine place libre), y, h }
+  let height = 0;
+  const open = (h) => { shelves.push({ x: 0, y: height, h }); height += h; return shelves.at(-1); };
+  const big = sheets.filter((s) => s.k.cols === 24);
+  const small = sheets.filter((s) => s.k.cols !== 24).sort((a, b) => b.k.rows - a.k.rows);
+  big.forEach((s, i) => {
+    const row = i % BIG_COLS ? shelves.at(-1) : open(256);
+    s.x = row.x;
+    s.y = row.y;
+    row.x += 768;
+  });
+  for (const s of small) {
+    const w = s.k.cols * CELL;
+    const h = s.k.rows * CELL;
+    const row = shelves.find((r) => r.h >= h && r.x + w <= ATLAS_W) || open(h);
+    s.x = row.x;
+    s.y = row.y;
+    row.x += w + 4;
+  }
+  return height;
+}
+
+/** Taille de l'atlas complet, sans charger d'image (test : elle doit rester sous 4 096 px). */
+export function atlasSize() {
+  const sheets = KINDS.flatMap((k) => Array.from({ length: k.alt || k.tint ? 4 : 1 }, () => ({ k })));
+  return { w: ATLAS_W, h: packSheets(sheets), sheets };
+}
+
 /**
  * Charge les planches et compose l'atlas. Retourne { canvas, frames } ; `frames` = rectangles des images,
  * à indexer avec frameIndex().
@@ -405,7 +465,6 @@ export async function buildAtlas() {
   const imgs = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await loadImage(n)])));
 
   // Une « feuille » = une planche, recolorée pour un commandant (soldats : 4 feuilles) ou telle quelle (monstres).
-  // Rangement : cases de 768 x 256 sur BIG_COLS colonnes, puis les petites planches sur une dernière bande.
   const sheets = [];
   KINDS.forEach((k, kind) => {
     const fit = (d) => (k.cell === 16 ? pad16(d, k) : d);
@@ -419,27 +478,11 @@ export async function buildAtlas() {
     } else if (k.cell === 16) sheets.push({ kind, owner: 0, k, data: fit(pixels(imgs[k.src])) });
     else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
   });
-  const big = sheets.filter((s) => s.k.cols === 24);
-  const small = sheets.filter((s) => s.k.cols !== 24);
-  const bigRows = Math.ceil(big.length / BIG_COLS);
-  big.forEach((s, i) => { s.x = (i % BIG_COLS) * 768; s.y = Math.floor(i / BIG_COLS) * 256; });
-  // Petites planches rangées en étagères sous les grandes (on passe à l'étagère suivante quand la ligne est pleine)
-  let sx = 0;
-  let sy = bigRows * 256;
-  let shelf = 0;
-  small.sort((a, b) => b.k.rows - a.k.rows);   // par hauteur décroissante : peu de place perdue dans chaque étagère
-  for (const s of small) {
-    const w = s.k.cols * CELL;
-    if (sx + w > ATLAS_W) { sx = 0; sy += shelf; shelf = 0; }
-    s.x = sx;
-    s.y = sy;
-    sx += w + 4;
-    shelf = Math.max(shelf, s.k.rows * CELL);
-  }
+  const height = packSheets(sheets);
 
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_W;
-  canvas.height = sy + shelf;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   const frames = [];
   base = [];
@@ -457,7 +500,7 @@ export async function buildAtlas() {
 /**
  * Index de l'image dans `frames`.
  * @param kind type d'unité ; @param owner commandant (ignoré pour les monstres) ; @param d8 orientation (0-7)
- * @param anim ANIM du protocole (0 repos, 1 marche, 2 attaque, 3 déroute) ou DEATH
+ * @param anim ANIM du protocole (0 repos, 1 marche, 2 attaque, 3 déroute, ou or porté pour un ouvrier) ou DEATH
  * @param phase compteur qui avance avec le temps (sa partie entière choisit l'image de l'animation)
  */
 export function frameIndex(kind, owner, d8, anim, phase) {
@@ -466,7 +509,7 @@ export function frameIndex(kind, owner, d8, anim, phase) {
   const b = base[kind];
   const first = b[owner] ?? b[0];
   if (k.frames) {
-    const seq = k.frames(((d8 + 1) >> 1) & 3, anim === 3 ? 1 : anim);
+    const seq = k.frames(((d8 + 1) >> 1) & 3, anim === 3 && !k.carries ? 1 : anim);
     const [row, col] = seq[anim === DEATH ? 0 : Math.floor(phase) % seq.length];
     return first + row * k.cols + col;
   }

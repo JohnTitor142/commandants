@@ -25,7 +25,7 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
 import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
 import {
   ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
-  KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER,
+  KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
@@ -40,7 +40,7 @@ import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloo
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, loadDecor } from './decor.js';
-import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
+import { barracksOf, buildingEvents, buildMenu, countOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
@@ -50,7 +50,8 @@ import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.
 import { onHigh } from './plateau.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { AlertTracker, PING_MS } from './alerts.js';
-import { lastQueued } from './recruit.js';
+import { lastQueued, recruitState } from './recruit.js';
+import * as wk from './workers.js';
 import { bldSummary, buildingAt } from './bldpanel.js';
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
@@ -61,8 +62,9 @@ recruitEl.addEventListener('contextmenu', (e) => {
   const b = e.target.closest('button[data-kind]');
   if (!b) return;
   e.preventDefault();
-  const i = mine ? lastQueued(mine.queue, Number(b.dataset.kind)) : -1;
-  if (i >= 0) net.send({ t: 'cancel_recruit', i });
+  if (b.classList.contains('worker')) { net.send({ t: 'train', n: -1 }); return; }
+  const last = lastQueued(mine?.barracks, Number(b.dataset.kind));
+  if (last) net.send({ t: 'cancel_recruit', ...last });
 });
 const actionsEl = document.getElementById('actions');
 const menuEl = document.getElementById('menu');
@@ -99,7 +101,6 @@ const world = new Container();
 const grassLayer = new Container();       // sol (herbe répétée)
 const ground = new Graphics();            // emprises : terre des obstacles, dalles du QG, gisements
 const decor = new Container();            // bâtiments, rochers, arbres (triés de haut en bas)
-let mineSprites = [];
 const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
@@ -200,17 +201,26 @@ function centerOnRegs(ids) {
     app.screen.width, app.screen.height, top, bottom);
 }
 function useGroup(n, mode, now) {
-  const mineSel = [...selected].filter((i) => state.regById[i]?.owner === me);
+  const mineSel = [...[...selected].filter((i) => state.regById[i]?.owner === me), ...[...crew].map((i) => wk.WID + i)];
   if (mode === 'set') { if (mineSel.length) groups.set(n, mineSel); }
   else if (mode === 'add') groups.add(n, mineSel);
-  else if (mode === 'merge') for (const i of groups.get(n)) selected.add(i);
-  else if (mode === 'recall' && groups.get(n).length) {
-    selected = new Set(groups.get(n));
-    if (groups.tap(n, now)) centerOnRegs(groups.get(n));      // double appui : la caméra va au groupe
+  else if ((mode === 'merge' || mode === 'recall') && groups.get(n).length) {
+    const regs = groups.get(n).filter((i) => i < wk.WID);
+    const men = groups.get(n).filter((i) => i >= wk.WID).map((i) => i - wk.WID);
+    const add = mode === 'merge';
+    // l'armée d'abord : un groupe mêlé rappelle ses régiments, ses ouvriers seulement s'il n'a pas de régiment
+    // ajouter (Maj) ne mêle pas les deux : la sélection en cours garde son camp
+    if (regs.length && !(add && crew.size)) selectArmy(add ? [...selected, ...regs] : regs);
+    else if (men.length && !(add && selected.size)) selectCrew(add ? [...crew, ...men] : men);
+    if (!add && groups.tap(n, now)) {                          // double appui : la caméra va au groupe
+      if (regs.length) centerOnRegs(regs);
+      else centerOnWorkers(men);
+    }
   }
   saveGroups();
   updateGroups();
   renderSelection();
+  updateEco();
 }
 function updateGroups() {
   const el = document.getElementById('groups');
@@ -219,13 +229,15 @@ function updateGroups() {
     const b = document.createElement('button');
     b.className = 'grp';
     b.textContent = `${groupLabel(n)}`;
-    b.title = `Groupe ${groupLabel(n)} : ${ids.length} régiment${ids.length > 1 ? 's' : ''} (double clic : y aller)`;
-    b.classList.toggle('on', ids.every((i) => selected.has(i)));
+    b.title = `Groupe ${groupLabel(n)} : ${ids[0] >= wk.WID ? `${ids.length} ouvrier` : `${ids.length} régiment`}${ids.length > 1 ? 's' : ''} (double clic : y aller)`;
+    b.classList.toggle('on', ids.every((i) => (i >= wk.WID ? crew.has(i - wk.WID) : selected.has(i))));
     b.addEventListener('click', () => useGroup(n, 'recall', performance.now()));
     return [b];
   }));
 }
-let mine = null;          // état privé de mon commandant : { gold, queue, depot, mustering, hero }
+let mine = null;          // état privé de mon commandant : { gold, barracks, workers, train, depot, hero }
+let workers = [];         // mes ouvriers (workers.js parseWorkers de me.workers)
+let crew = new Set();     // ouvriers CHOISIS (numéros d'unité) ; jamais en même temps que des régiments
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
 let aiming = null;        // numéro du sort en visée, ou null
 const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
@@ -254,8 +266,7 @@ let spellSig = '';         // barre de sorts : signature des boutons affichés
 let spellBarAt = 0;
 let myHeroPrev = null;    // dernier `me.hero` reçu (pour repérer les montées de niveau)
 const localFeed = [];     // messages du fil propres à ce joueur : { html, until (ms, performance.now) }
-let mines = [];           // par gisement : [propriétaire ou -1, PV en %] (message « mines », commun à tous)
-let pickedHq = false;     // château choisi d'un clic : le panneau propose « Reformer » (les survivants y arrivent)
+let pickedHq = false;     // château choisi d'un clic : le panneau propose de former des ouvriers
 const alerts = new AlertTracker();   // « on m'attaque » (différences d'états, voir alerts.js)
 let pings = [];                      // cercles de la mini-carte : { x, y, loud, t }
 let lastAlert = null;                // { x, y } de la dernière alerte (touche « dernière alerte »)
@@ -263,27 +274,28 @@ let alertAt = 0;
 function alertTick(now) {
   if (me === null || !state?.synced || !info || now - alertAt < 250) return;
   alertAt = now;
+  if (game?.phase === 'lobby') { alerts.reset(); return; }        // un choix de faction refait la partie : pas des morts
   const snap = {
     owner: me,
     buildings: buildings.map((b) => ({ id: b.id, owner: b.owner, type: b.type, x: b.x, y: b.y, hp: b.hp, done: b.done,
       wall: !!info.buildings?.[b.type]?.wall })),
     regs: state.regs.map((r) => ({ id: r.id, owner: r.owner, kind: r.kind, cx: r.cx, cy: r.cy, alive: r.alive })),
-    mines, deposits: info.deposits, hq: info.base && game ? { x: info.base[0], y: info.base[1], hp: game.hq } : null,
+    workers: workersAt(), hq: info.base && game ? { x: info.base[0], y: info.base[1], hp: game.hq } : null,
   };
   for (const a of alerts.update(now, snap)) {
     pings.push({ x: a.x, y: a.y, loud: a.loud, t: now });
     lastAlert = { x: a.x, y: a.y };
     sound.alert(a.loud);
-    const name = a.cat === 'regiment' ? KIND_PLURAL[a.what] : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'mine' ? 'Mine' : 'Château';
+    const name = a.cat === 'regiment' ? KIND_PLURAL[a.what] : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'worker' ? 'Ouvrier' : 'Château';
     if (a.cat === 'building' && a.destroyed) continue;          // le serveur le dit déjà (« Votre … est détruit »)
     const text = a.cat === 'regiment' ? `${name} attaqués` : a.cat === 'hq' ? 'Le château est attaqué !'
-      : a.cat === 'mine' ? (a.destroyed ? 'Une de vos mines est détruite' : 'Une de vos mines est attaquée') : `${name} attaqué`;
+      : a.cat === 'worker' ? 'Un de vos ouvriers est mort' : `${name} attaqué`;
     localFeed.push({ html: `<span class="lvl">⚠ ${escape(text)}</span>`, until: now + 6000 });
   }
   pings = pings.filter((p) => now - p.t < PING_MS);
 }
 let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
-let pickedDep = null;     // gisement choisi d'un clic (pour y construire une mine)
+let pickedDep = null;     // gisement choisi d'un clic (le panneau dit ce qu'il rapporte)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
 let placing = null;       // bâtiment en cours de placement : { type, kind, from? } (fantôme ; palissade : from = début du tracé)
 const bldSprites = new Map();   // place du bâtiment -> { c: Container, key } (sprites dans la couche du décor)
@@ -294,7 +306,7 @@ function drawMap(h) {
   ground.clear();
   // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
   // chemins, obstacles, place du QG et gisements : posés en cases pixel art par buildDecor (decor.js, terrain.js)
-  mineSprites = buildDecor(decorTex, h, grassLayer, decor);
+  buildDecor(decorTex, h, grassLayer, decor);
   bldSprites.clear();                       // (buildDecor a vidé la couche du décor)
   placeGhost = null;
   syncBuildings();
@@ -319,10 +331,68 @@ function syncBuildings() {
   }
   for (const [id, e] of bldSprites) if (!seen.has(id)) { e.c.destroy({ children: true }); bldSprites.delete(id); }
 }
+/** Mes ouvriers vivants et leur position affichée : [{ id, x, y }]. */
+function workersAt() {
+  if (!state || me === null) return [];
+  return workers.filter((w) => state.alive[w.id] && WORKER_KINDS.has(state.kind[w.id]) && ((state.flags[w.id] >> 5) & 3) === me)
+    .map((w) => ({ id: w.id, x: sprites[w.id].x, y: sprites[w.id].y }));
+}
+function selectArmy(ids) {
+  selected = new Set(ids);
+  crew.clear();
+  unpick();
+}
+function selectCrew(ids) {
+  crew = new Set(ids);
+  selected.clear();
+  unpick();
+}
+function unpick() {
+  pickedDep = null;
+  pickedHq = false;
+  pickedBld = null;
+}
+function centerOnWorkers(ids) {
+  const at = workersAt().filter((w) => ids.includes(w.id));
+  if (!at.length) return;
+  const mean = (k) => at.reduce((a, w) => a + w[k], 0) / at.length;
+  centerOn(cam, mean('x'), mean('y'), app.screen.width, app.screen.height, ...bars());
+}
+/** Ouvriers choisis disparus (tués, partie finie) : hors de la sélection ; plus personne pour bâtir = placement annulé. */
+function pruneCrew() {
+  if (!crew.size) return;
+  const live = new Set(workersAt().map((w) => w.id));
+  const n = crew.size;
+  for (const id of crew) if (!live.has(id)) crew.delete(id);
+  if (crew.size === n) return;
+  if (!crew.size) stopPlacing();
+  renderSelection();
+}
+/** Ouvrier suivant (touche N, bouton « Ouvrier ») : sans travail d'abord ; la caméra va sur lui. */
+function selectNextWorker() {
+  const id = wk.nextWorker(workers, crew.size === 1 ? [...crew][0] : -1);
+  if (id < 0) return;
+  selectCrew([id]);
+  centerOnWorkers([id]);
+  updateGroups();
+  renderSelection();
+}
+/** Clic droit avec des ouvriers choisis : récolter, aider un chantier ou s'y rendre (workers.js orderAt). */
+function orderCrew(x, y, queue) {
+  const o = wk.orderAt(x, y, me, info.deposits, buildings, info.buildings, info.dep_r);
+  net.send({ t: 'work', u: [...crew], queue, ...o });
+  const at = o.do === 'mine' ? info.deposits[o.id] : o.do === 'build' ? buildings.find((b) => b.id === o.id) : null;
+  const [px, py] = !at ? [x, y] : Array.isArray(at) ? at : [at.x, at.y];
+  vfx.spawn(vfxList, 'burst', px, py, performance.now() / 1000, { r: at ? 40 : 18 / Math.min(1, cam.z),
+    color: o.do === 'mine' ? 0xfacc15 : o.do === 'build' ? 0x4ade80 : 0xffffff });
+}
 function startPlacing(type, kind) {
   stopPlacing();
+  if (!crew.size) {                                    // seuls les ouvriers bâtissent
+    localFeed.push({ html: '<span class="lvl">Choisissez d’abord un ouvrier (touche N)</span>', until: performance.now() + 4000 });
+    return;
+  }
   placing = { type, kind };
-  pickedHq = false;
   updateEco();
 }
 /** Raccourcis de construction : lance le placement s'il est permis (même règle que les boutons grisés du panneau). */
@@ -332,14 +402,14 @@ function buildHotkey(act) {
   let b = -1;
   let kind = -1;
   if (act === 'buildBarracks') {
-    kind = missingBarracks(roster, buildings, me)[0] ?? -1;
+    kind = nextBarracks(roster, buildings, me);
     b = kind >= 0 ? 0 : -1;
   } else {
     b = defs.findIndex((d) => !d.per_kind && (act === 'buildWall' ? d.wall : act === 'buildTower' ? d.dps && !d.wall
       : act === 'buildWorkshop' ? !d.wall && !d.dps : false));
   }
   const d = defs[b];
-  if (!d || (mine?.gold ?? 0) < d.cost || (d.limit && countOf(buildings, me, b) >= d.limit)) return;
+  if (!d || (crew.size && (mine?.gold ?? 0) < d.cost) || (d.limit && countOf(buildings, me, b) >= d.limit)) return;
   startPlacing(b, kind);
 }
 function stopPlacing() {
@@ -355,6 +425,7 @@ function setup(h) {
   info = h;
   tideFx.clear();
   nightVeil.clear().rect(-VEIL, -VEIL, h.w + 2 * VEIL, h.h + 2 * VEIL).fill(0xffffff);
+  unpick();                                          // (carte changée : ni les mêmes gisements, ni les mêmes bâtiments)
   basileFx.clear();                                  // (reconnexion : l'effet en cours revient par `me`)
   alerts.reset();
   state = new WorldState(h.cap);
@@ -462,7 +533,8 @@ minimapEl.addEventListener('pointerdown', (e) => {
     minimapEl.setPointerCapture(e.pointerId);
     const [top, bottom] = bars();
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
-  } else if (e.button === 2 && selected.size && me !== null) {
+  } else if (e.button === 2 && crew.size && me !== null) orderCrew(wx, wy, e.shiftKey);
+  else if (e.button === 2 && selected.size && me !== null) {
     net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
   }
 });
@@ -486,7 +558,9 @@ app.canvas.addEventListener('pointerdown', (e) => {
     }
     if (e.button === 0) {
       const [x, y] = toWorld(e.clientX, e.clientY);
-      net.send({ t: 'construct', b: placing.type, x: Math.round(x), y: Math.round(y), kind: placing.kind });
+      net.send({ t: 'construct', b: placing.type, x: Math.round(x), y: Math.round(y), kind: placing.kind, u: [...crew],
+        queue: e.shiftKey || !!placing.next });
+      if (e.shiftKey) { placing.next = true; return; }                // Maj : à la suite, et on continue à poser
     }
     stopPlacing();
     return;
@@ -508,6 +582,7 @@ app.canvas.addEventListener('pointerdown', (e) => {
   else if (e.button === 0) {
     box = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, add: e.shiftKey, same: e.ctrlKey };
   }
+  else if (e.button === 2 && crew.size && me !== null) orderCrew(...toWorld(e.clientX, e.clientY), e.shiftKey);
   else if (e.button === 2 && selected.size) {
     const [x, y] = toWorld(e.clientX, e.clientY);
     order = { ax: x, ay: y, bx: x, by: y };
@@ -530,10 +605,11 @@ window.addEventListener('pointerup', (e) => {
   if (e.button === 0 && placing?.from) {           // fin du tracé d'une palissade
     const [ax, ay] = placing.from;
     const [bx, by] = toWorld(e.clientX, e.clientY);
-    net.send({ t: 'construct', b: placing.type, x: Math.round(ax), y: Math.round(ay), x2: Math.round(bx), y2: Math.round(by) });
-    const again = e.shiftKey ? { type: placing.type, kind: -1 } : null;   // Maj : on continue à tracer
+    net.send({ t: 'construct', b: placing.type, x: Math.round(ax), y: Math.round(ay), x2: Math.round(bx), y2: Math.round(by),
+      u: [...crew], queue: e.shiftKey || !!placing.next });
+    const again = e.shiftKey ? placing.type : -1;                         // Maj : on continue à tracer, à la suite
     stopPlacing();
-    if (again) startPlacing(again.type, again.kind);
+    if (again >= 0) { startPlacing(again, -1); if (placing) placing.next = true; }
     return;
   }
   if (e.button === 1) {
@@ -550,6 +626,7 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
+const workClick = doubleClicker();  // … et sur un ouvrier
 const regClick = doubleClicker();   // double-clic sur un régiment (heure de l'ÉVÉNEMENT : une image lente ne le fausse pas)
 /** Mon Drake sous le point (il est dessiné bien plus grand que sa case, et plus haut), ou -1. */
 function pickDrake(x, y) {
@@ -580,31 +657,45 @@ function finishSelection(b, t) {
     ids = sameKindInView(state.regs, kind, me, viewRect(cam, app.screen.width, app.screen.height, vt, vb));
     activeSub = kind;
   }
-  // Un clic sur un gisement (sans régiment dessous) le choisit : le panneau propose d'y construire une mine
-  pickedDep = null;
-  pickedHq = false;
-  pickedBld = null;
-  if (small && !ids.length) {
-    pickedBld = buildingAt(buildings, me, x1, y1, info.buildings)?.id ?? null;
-    const d = pickedBld !== null ? -1 : (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < 50);
-    if (d >= 0) pickedDep = d;
-    else if (info.base && Math.hypot(info.base[0] - x1, info.base[1] - y1) < info.base[2] + 30) pickedHq = true;
+  // Ouvriers : un clic dessus le choisit (double clic : tous ceux à l'écran) ; un rectangle ne les prend que s'il ne
+  // contient aucun régiment (l'armée d'abord, comme dans tout RTS)
+  const at = workersAt();
+  let men = [];
+  if (small) {
+    const w = ids.length && pickSigil(state.regs, x1, y1, me, cam.z) === ids[0] ? -1 : wk.pickWorker(at, x1, y1, Math.max(16, 12 / cam.z));
+    if (w >= 0) {
+      ids = [];
+      men = [w];
+      if (workClick(w, t) || b.same) {
+        const [vx0, vy0, vx1, vy1] = viewRect(cam, app.screen.width, app.screen.height, ...bars());
+        men = wk.boxWorkers(at, vx0, vy0, vx1, vy1);
+      }
+    }
+  } else if (!ids.length) men = wk.boxWorkers(at, x0, y0, x1, y1);
+  if (men.length) {
+    if (!b.add || !crew.size) selectCrew(men);
+    else { unpick(); for (const i of men) (small && men.length === 1 && crew.has(i) ? crew.delete(i) : crew.add(i)); }
+    updateEco();
+    renderSelection();
+    return;
   }
-  updateEco();
+  unpick();
+  if (b.add && !ids.length) return;                 // Maj + clic à côté : la sélection reste
+  crew.clear();
+  if (small && !ids.length) {                       // ni troupe ni ouvrier : un de mes bâtiments, un gisement, le château
+    pickedBld = buildingAt(buildings, me, x1, y1, info.buildings)?.id ?? null;
+    const d = pickedBld !== null ? -1 : (info.deposits || []).findIndex(([dx, dy]) => Math.hypot(dx - x1, dy - y1) < info.dep_r + 6);
+    if (d >= 0) pickedDep = d;
+    else if (pickedBld === null && info.base && Math.hypot(info.base[0] - x1, info.base[1] - y1) < info.base[2] + 30) pickedHq = true;
+  }
   if (!b.add) selected = new Set(ids);
   else for (const i of ids) (small && selected.has(i) && !b.same && !double ? selected.delete(i) : selected.add(i));
+  updateEco();
   renderSelection();
 }
 
-// Panneau « Bâtir » : onglets et bouton « Reformer » (permanents, plus besoin de cliquer le château)
 document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
-for (const t of document.querySelectorAll('#tabs button')) {
-  t.addEventListener('click', () => {
-    for (const o of document.querySelectorAll('#tabs button')) o.classList.toggle('on', o === t);
-    document.getElementById('build-list').hidden = t.dataset.tab !== 'build';
-    document.getElementById('research-list').hidden = t.dataset.tab !== 'research';
-  });
-}
+document.getElementById('next-worker').addEventListener('click', selectNextWorker);
 
 // Son : le navigateur n'en autorise qu'après une action de l'utilisateur
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => sound.unlock());
@@ -719,7 +810,7 @@ window.addEventListener('keydown', (e) => {
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
-    else if (selected.size || order) { selected.clear(); order = null; }
+    else if (selected.size || crew.size || order) { selected.clear(); crew.clear(); order = null; updateEco(); renderSelection(); }
     else showMenu(true);
     return;
   }
@@ -736,6 +827,7 @@ window.addEventListener('keydown', (e) => {
   if (act === 'sound') sound.toggle();
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
+  else if (act === 'nextWorker') { if (state && me !== null) selectNextWorker(); }
   else if (act === 'talents') showTalents(talentsEl.hidden);
   else if (act === 'bestiary') showBestiary(bestiaryEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
@@ -752,9 +844,11 @@ window.addEventListener('keydown', (e) => {
   else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
+  else if (act === 'orderStop' && crew.size) stopCrew();
   else if (act === 'orderStop' || act === 'orderHold') sendHalt(act === 'orderHold');
   else if (act === 'selectAll' && state && me !== null) {
-    selected = new Set(state.regs.filter((r) => r.owner === me).map((r) => r.id));
+    selectArmy(state.regs.filter((r) => r.owner === me).map((r) => r.id));
+    updateEco();
     renderSelection();
   } else if (act === 'selectHero' && state && me !== null) selectMyHero(performance.now());
 });
@@ -765,7 +859,8 @@ const heroTap = doubleTapper();
 function selectMyHero(now) {
   const h = myHero(state.regs, me);
   if (!h) return;
-  selected = new Set([h.id]);
+  selectArmy([h.id]);
+  updateEco();
   activeSub = h.kind;
   if (heroTap(now) && h.alive) centerOnRegs([h.id]);
   updateGroups();
@@ -804,7 +899,7 @@ const net = connect({
       applyPendingMap();
     }
     else if (msg.t === 'me') {
-      mine = msg; mineAt = performance.now(); updateEco(); heroProgress(msg.hero); renderTalents();
+      mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); updateEco(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
       if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
         sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
       } else if (!taiko.active && sound.songBus) sound.taikoStop();
@@ -865,15 +960,6 @@ const net = connect({
       syncBuildings();
       updateEco();
     }
-    else if (msg.t === 'mines') {
-      if (info?.deposits && game && game.phase !== 'lobby') {
-        for (const { dep, ev } of gamefx.mineEvents(mines, msg.mines)) {
-          const [x, y] = info.deposits[dep];
-          eventFx(ev, x, y, { loud: (ev === 'mineUp' ? msg.mines[dep][0] : mines[dep]?.[0]) === me ? 1.4 : 0.8 });
-        }
-      }
-      mines = msg.mines; updateEco();
-    }
     else if (msg.t === 'game') {
       if (game && msg.games !== game.games) resetBattlefield();   // nouvelle partie / retour au salon : table rase
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
@@ -908,7 +994,7 @@ const net = connect({
   },
   onStatus(s) {
     document.getElementById('status').textContent = s;
-    if (s !== 'connecté') { me = null; mine = null; selected.clear(); buildEco(); updateMenu(); }
+    if (s !== 'connecté') { me = null; mine = null; workers = []; crew.clear(); stopPlacing(); selected.clear(); buildEco(); updateMenu(); }
   },
 });
 
@@ -1163,7 +1249,7 @@ for (const id of ['bestiary-btn', 'menu-bestiary']) {
   document.getElementById(id).addEventListener('click', () => showBestiary(bestiaryEl.hidden));
 }
 
-// --- Barre de commandes du bas : casernes (recrutement) et ordres (reformer, compléter, mines)
+// --- Barre de commandes du bas : recrutement, et panneau de CONTEXTE à droite (ordres, construction, bâtiment choisi)
 function unitIcon(kind, owner = me ?? 0) {
   // une image de l'atlas (marche, vers le bas), agrandie sans lissage
   const c = document.createElement('canvas');
@@ -1225,10 +1311,20 @@ function buildEco() {
     document.getElementById('gold').textContent = '—';
     document.getElementById('income').textContent = '';
     document.getElementById('queue').textContent = '';
+    updateContext();
     return;
   }
   recruitEl.innerHTML = '';
+  document.getElementById('build-list').dataset.sig = '';
   const roster = info.factions?.[factions[me] || myFaction] || [0, 1, 2, 3];
+  const wkind = workerKind();
+  const card = document.createElement('button');        // l'ouvrier de la faction, formé au château
+  card.className = 'card worker';
+  card.dataset.kind = wkind;
+  card.append(unitIcon(wkind));
+  card.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[wkind]}</span><span class="cost">${info.worker.cost}</span><span class="q"></span><i class="tp"></i>`);
+  card.addEventListener('click', () => net.send({ t: 'train' }));
+  recruitEl.append(card);
   for (const k of roster) {
     const b = document.createElement('button');
     b.className = 'card';
@@ -1239,120 +1335,153 @@ function buildEco() {
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
     recruitEl.append(b);
   }
-  actionsEl.innerHTML = `
-    <div id="dep-box" class="ctx" hidden>
-      <button id="build" hidden title="La mine rapporte de l’or chaque seconde ; elle attire les monstres, qui peuvent la détruire">Construire une mine · ${info.mine_cost}</button>
-      <span class="small" id="dep"></span></div>
-    <div id="bld-box" class="ctx" hidden></div>`;
+  actionsEl.innerHTML = '<div id="bld-box" class="ctx" hidden><div class="btns"></div><div class="lines"></div></div>';
   document.getElementById('bld-box').addEventListener('click', (e) => {
-    const act = e.target.closest('button[data-act]')?.dataset.act;
+    const el = e.target.closest('button[data-act]');
+    if (!el) return;
+    const { act, i } = el.dataset;
+    if (act === 'train') { net.send({ t: 'train' }); return; }
+    if (act === 'untrain') { net.send({ t: 'train', n: -1 }); return; }
     const b = buildings.find((x) => x.id === pickedBld);
-    if (!act || !b || b.kind < 0) return;
-    if (act === 'recruit') net.send({ t: 'recruit', kind: b.kind });
-    else if (act === 'cancel') {
-      const i = lastQueued(mine.queue, b.kind);
-      if (i >= 0) net.send({ t: 'cancel_recruit', i });
+    if (!b) return;
+    if (act === 'recruit') net.send({ t: 'recruit', kind: b.kind, b: b.id });
+    else if (act === 'cancel') net.send({ t: 'cancel_recruit', b: b.id, i: Number(i) });
+    else if (act === 'scrap') net.send({ t: 'scrap', b: b.id });
+    else if (act === 'help') {
+      const w = wk.helperFor(workers, workersAt(), b.x, b.y);
+      if (w >= 0) net.send({ t: 'work', do: 'build', id: b.id, u: [w] });
     }
   });
-  document.getElementById('build').addEventListener('click', () => pickedDep !== null && net.send({ t: 'build', dep: pickedDep }));
   updateEco();
 }
+/** Type de l'ouvrier de ma faction. */
+const workerKind = () => info.worker.kinds[factions[me] || myFaction] ?? 51;
+
 function updateEco() {
   if (me === null || !mine || !info) return;
-  // Le panneau « Ordres » montre les ordres de ce qui est choisi : régiments (compétences), château ou gisement
-  const pb = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
-  if (pickedBld !== null && !pb) pickedBld = null;               // détruit ou disparu
-  const ctx = pickedDep !== null ? 'dep' : pb ? 'bld' : null;
-  if (pb) {
-    const sm = bldSummary(pb, info.buildings[pb.type], mine, info, (k) => KIND_PLURAL[k]);
-    const box = document.getElementById('bld-box');
-    const html = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('')
-      + sm.buttons.map((bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`).join('');
-    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }   // inchangé : un clic en cours aboutit
-    document.getElementById('ctx-title').textContent = sm.title;
-  }
-  document.getElementById('abil').hidden = ctx !== null;
-  renderFormations();
-  actionsEl.hidden = ctx === null;
-  document.getElementById('dep-box').hidden = ctx !== 'dep';
-  document.getElementById('bld-box').hidden = ctx !== 'bld';
-  if (ctx !== 'bld') document.getElementById('ctx-title').textContent = ctx === 'dep' ? 'Mine' : 'Ordres';
+  updateContext();
   document.getElementById('gold').textContent = mine.gold;
-  for (const b of recruitEl.querySelectorAll('button[data-kind]')) {
+  const reg = (k) => `un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()} (${info.reg_time} s)`;
+  for (const b of recruitEl.querySelectorAll('button[data-kind]:not(.worker)')) {
     const k = Number(b.dataset.kind);
-    const hall = barracksOf(buildings, me, k, false);
-    b.classList.toggle('nobarracks', !hall);
-    b.title = hall ? `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`
-      + (hall.done ? '' : ' (la caserne est en chantier : il sortira à la fin)') + ' · clic droit : annuler une recrue en file'
-      : `Pas de caserne de ${KIND_PLURAL[k].toLowerCase()} : cliquez le château pour en bâtir une`;
-    b.disabled = !hall || mine.gold < info.costs[k] || mine.queue.length >= info.queue_max;
-    const n = mine.queue.filter((q) => q === k).length + (mine.mustering[k] >= 0 ? 1 : 0);
-    b.querySelector('.q').textContent = n ? `×${n}` : '';
+    const st = recruitState(mine.barracks, k, info.queue_max);
+    const site = !st.halls && barracksOf(buildings, me, k, false).length > 0;
+    b.classList.toggle('nobarracks', !st.halls);
+    b.title = st.halls ? `Recruter ${reg(k)} · ${st.halls} caserne${st.halls > 1 ? 's' : ''} : la moins chargée le forme · clic droit : annuler le dernier en file`
+      : site ? 'Caserne en chantier : le recrutement ouvre quand elle est finie'
+        : `Pas de caserne : ${KIND_PLURAL[k].toLowerCase()}. Choisissez un ouvrier (N) pour en bâtir une`;
+    b.disabled = !st.halls || mine.gold < info.costs[k] || st.full;
+    b.querySelector('.q').textContent = st.queued ? `×${st.queued}` : '';
   }
-  const out = mine.mustering.map((n, k) => (n >= 0 ? `${KIND_PLURAL[k]} : encore ${n}` : null)).filter(Boolean);
+  // Ouvriers : effectif, formation en cours, combien sont sans travail
+  const [tn, tp] = mine.train;
+  const w = info.worker;
+  const card = recruitEl.querySelector('button.worker');
+  if (card) {
+    card.disabled = mine.gold < w.cost || tn >= w.queue || workers.length + tn >= w.max;
+    card.title = `Former un ouvrier au château (${w.time} s) : il récolte l’or et bâtit. ${workers.length} / ${w.max} · clic droit : annuler`;
+    card.querySelector('.q').textContent = tn ? `×${tn}` : '';
+    card.querySelector('.tp').style.width = `${tn ? tp : 0}%`;
+  }
+  const idle = workers.filter((x) => x.task === wk.IDLE).length;
+  const next = document.getElementById('next-worker');
+  next.classList.toggle('alert', idle > 0);
+  const nk = binds.nextWorker?.[0] ? keyLabel(binds.nextWorker[0], layout) : '—';
+  const label = `<kbd>${nk}</kbd>${idle ? `${idle} sans travail` : `Ouvriers ${workers.length}/${w.max}`}`;
+  if (next.dataset.html !== label) { next.innerHTML = label; next.dataset.html = label; }
+  const out = mine.barracks.filter((s) => s[3] >= 0).map((s) => `${KIND_PLURAL[s[1]]} : encore ${s[3]}`);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
-  const blocked = (mine.blocked.length ? ' · place d’armes occupée : déplacez le régiment qui y est' : '')
-    + (mine.waiting?.length ? ` · attendent leur caserne : ${mine.waiting.map((k) => KIND_PLURAL[k].toLowerCase()).join(', ')}` : '');
+  const blocked = mine.barracks.some((s) => s[4]) ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
   const total = mine.depot.reduce((a, b) => a + b, 0);
   document.getElementById('form').disabled = !total || mine.forming >= 0;
   document.getElementById('depot').textContent = total
     ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${(n > 1 ? KIND_PLURAL : KIND_NAMES)[k].toLowerCase()}` : null)).filter(Boolean).join(', ')}`
     : 'Aucun survivant au QG';
-  renderBuildList();
-  renderResearch();
-  // Mines : les miennes (revenu) et le gisement choisi
-  const owned = mines.map((m, d) => [m, d]).filter(([m]) => m[0] === me);
-  const income = owned.reduce((a, [, d]) => a + info.deposits[d][2], 0);
-  document.getElementById('income').textContent = income ? `+${fmt(income)}/s · ${owned.length} mine${owned.length > 1 ? 's' : ''}` : '';
-  const build = document.getElementById('build');
-  const dep = document.getElementById('dep');
-  if (pickedDep === null) {
-    build.hidden = true;
-    dep.textContent = '';
-  } else {
-    const [o, hp] = mines[pickedDep] || [-1, 0];
-    const g = info.deposits[pickedDep][2];
-    build.hidden = o >= 0;
-    build.disabled = mine.gold < info.mine_cost;
-    dep.textContent = o < 0 ? `Gisement libre : +${fmt(g)} or/s`
-      : `Mine ${o === me ? 'à vous' : `du commandant ${OWNER_NAMES[o]}`} : +${fmt(g)} or/s · ${hp} % de PV`;
+  const gain = wk.income(workers, info.deposits, w.team, mine.yield ?? 1, w.base ?? 0);
+  const miners = workers.filter(wk.isHarvesting).length;
+  const incomeEl = document.getElementById('income');
+  incomeEl.textContent = gain > 0 ? `+${fmt(gain.toFixed(1))}/s` : '';
+  incomeEl.title = `${miners} ouvrier${miners > 1 ? 's' : ''} à la récolte (l’or compte quand il arrive au château)`;
+}
+/** Panneau de droite, selon ce qui est choisi : des ouvriers = construction ; un bâtiment, le château ou un gisement = sa
+ * fiche ; sinon = ordres des régiments (compétences, formations). */
+function updateContext() {
+  const pb = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
+  if (pickedBld !== null && !pb) pickedBld = null;               // détruit ou disparu
+  const ctx = me === null ? 'none' : crew.size ? 'work' : pb ? 'bld' : pickedHq ? 'hq' : info.deposits[pickedDep] ? 'dep' : 'army';
+  const show = (id, on) => { document.getElementById(id).hidden = !on; };
+  const box = document.getElementById('bld-box');
+  const def = pb && info.buildings[pb.type];
+  show('build-list', ctx === 'work');
+  show('research-list', ctx === 'bld' && pb.done && def.research);
+  show('abil', ctx === 'army');
+  show('hint', ctx === 'army' && !selected.size);
+  actionsEl.hidden = !['bld', 'hq', 'dep'].includes(ctx);
+  if (box) box.hidden = actionsEl.hidden;
+  let title = 'Ordres';
+  if (ctx === 'work') { title = 'Bâtir'; renderBuildList(); }
+  else if (!actionsEl.hidden && box && mine) {
+    const sm = ctx === 'bld' ? bldSummary(pb, def, mine, info, (k) => KIND_PLURAL[k]) : ctx === 'hq' ? hqSummary() : depSummary();
+    title = sm.title;
+    const btn = (bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`;
+    const html = `${sm.buttons.map(btn).join('')}${(sm.queue ?? []).map((k, i) => `<button class="qi" data-act="cancel" data-i="${i}"
+      title="Annuler ${escape(KIND_PLURAL[k].toLowerCase())} (remboursé)"><img src="${iconSrc(k, me)}" alt=""></button>`).join('')}`;
+    // boutons à part des lignes (pourcentages qui changent) : pas recréés sous la souris, un clic en cours aboutit
+    const [btns, lines] = box.children;
+    if (btns.dataset.html !== html) { btns.innerHTML = html; btns.dataset.html = html; }
+    lines.innerHTML = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('');
+    if (def?.research) renderResearch();
   }
+  document.getElementById('ctx-title').textContent = title;
+  renderFormations();
+}
+/** Château choisi : former des ouvriers. */
+function hqSummary() {
+  const w = info.worker;
+  const [n, p] = mine.train;
+  const full = workers.length + n >= w.max;
+  return { title: 'Château', buttons: [
+    { act: 'train', label: `Former un ouvrier · ${w.cost}`, disabled: full || n >= w.queue || mine.gold < w.cost,
+      title: full ? `${w.max} ouvriers au plus` : `${w.time} s ; il part tout seul récolter le gisement le plus proche` },
+    { act: 'untrain', label: 'Annuler', disabled: !n, title: 'Annule le dernier ouvrier en formation (remboursé)' }],
+  lines: [`Ouvriers : ${workers.length} / ${w.max}${n ? ` · en formation : ${n} (${p} %)` : ''}`, 'Les ouvriers de tous les commandants y rapportent leur or.'] };
+}
+/** Gisement choisi : ce qu'il rapporte. */
+function depSummary() {
+  const g = info.deposits[pickedDep][2];
+  const here = workers.filter((w) => wk.isHarvesting(w) && w.target === pickedDep).length;
+  return { title: 'Gisement d’or', buttons: [], lines: [`${fmt(info.loads[pickedDep])} or par voyage · +${fmt(g)}/s pour ${info.worker.team} ouvriers`,
+    `Vos ouvriers ici : ${here}. Commun à tous les commandants, inépuisable.`, 'Pour récolter : choisissez des ouvriers, clic droit sur le gisement.'] };
 }
 const fmt = (v) => String(v).replace('.', ',');
-// Château choisi : « Construire » une caserne pour chaque type de sa faction qui n'en a pas (étape C1)
+// Ouvriers choisis : une case par bâtiment, une caserne par type d'unité (buildings.js buildMenu)
 function renderBuildList() {
   const el = document.getElementById('build-list');
   if (!el || !info?.buildings || me === null) return;
   const roster = info.factions?.[factions[me] || myFaction] || [];
-  const kinds = missingBarracks(roster, buildings, me);
-  const items = [];   // { cat, label, cost, b, kind, why, tip }
-  const gold = mine?.gold ?? 0;
-  const def = info.buildings[0];
-  for (const k of kinds) {
-    items.push({ cat: 'Casernes', label: KIND_PLURAL[k], cost: def.cost, b: 0, kind: k, why: gold < def.cost ? 'pas assez d’or' : '',
-      tip: `${def.desc} (${def.time} s)` });
-  }
-  info.buildings.forEach((d, i) => {
-    if (d.per_kind) return;
-    const n = countOf(buildings, me, i);
-    const why = d.limit && n >= d.limit ? 'limite atteinte' : gold < d.cost ? 'pas assez d’or' : '';
-    items.push({ cat: d.wall || d.dps ? 'Défense' : 'Économie et atelier', label: `${d.name}${d.limit ? ` ${n}/${d.limit}` : ''}`,
-      cost: `${d.cost}${d.wall ? '/tronçon' : ''}`, b: i, kind: -1, why,
-      tip: `${d.desc} (${d.time} s${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})` });
-  });
-  const sig = JSON.stringify(items.map((x) => [x.label, x.cost, x.why]));
+  const items = buildMenu(info, roster, buildings, me, mine?.gold ?? 0, (k) => KIND_PLURAL[k]);
+  const keyOf = (x) => {
+    const d = info.buildings[x.b];
+    const a = x.kind >= 0 ? null : d.wall ? 'buildWall' : d.dps ? 'buildTower' : 'buildWorkshop';
+    return a && binds[a]?.[0] ? keyLabel(binds[a][0], layout) : '';
+  };
+  const sig = JSON.stringify(items.map((x) => [x.label, x.cost, x.why, x.n, keyOf(x)]));
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.innerHTML = items.map((x) => {
+    const id = info.buildings[x.b].id;
+    const face = x.kind >= 0 ? `<img src="${iconSrc(x.kind, me)}" alt="">` : `<i class="ic" style="background-image:${iconUrl(id)}"></i>`;
+    const key = keyOf(x);
     return `<button data-b="${x.b}" ${x.kind >= 0 ? `data-kind="${x.kind}"` : ''} ${x.why ? 'disabled' : ''}`
-      + ` title="${escape(`${x.cat} : ` + x.tip + (x.why ? ` — ${x.why}` : ''))}">${escape(x.label)}<b>${x.cost}</b>${x.why ? `<em>${x.why}</em>` : ''}</button>`;
-  }).join('') || '<span class="small">Tout est déjà bâti.</span>';
+      + ` title="${escape(x.tip + (x.why ? ` — ${x.why}` : ''))}">${key ? `<kbd>${key}</kbd>` : ''}${face}`
+      + `<span>${escape(x.label)}</span><b>${x.cost}</b>${x.n ? `<em>${x.n}${x.limit ? `/${x.limit}` : ''}</em>` : ''}</button>`;
+  }).join('');
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
     () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
 }
 
-// Château choisi : « Recherches » de l'atelier (étape C4) : une à la fois, payée au fil de l'avancement
+// Atelier choisi : ses « Recherches » (étape C4) : une à la fois, payée au fil de l'avancement
 function renderResearch() {
   const el = document.getElementById('research-list');
   if (!el || !info?.research || !mine?.research) return;
@@ -1621,6 +1750,15 @@ banner.addEventListener('click', (e) => {
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 // Cartes du panneau de sélection : clic = ne garder que ce régiment, Maj+clic = le retirer, double clic = caméra dessus
 hud.addEventListener('click', (e) => {
+  const man = e.target.closest('[data-w]');
+  if (man) {                                              // carte d'ouvrier : ne garder que lui, Maj = le retirer
+    const w = Number(man.dataset.w);
+    if (e.shiftKey) crew.delete(w);
+    else crew = new Set([w]);
+    updateEco();
+    renderSelection();
+    return;
+  }
   const id = Number(e.target.closest('[data-reg]')?.dataset.reg);
   if (!Number.isInteger(id) || !state?.regById[id]) return;
   if (e.shiftKey) selected.delete(id);
@@ -1628,6 +1766,8 @@ hud.addEventListener('click', (e) => {
   renderSelection();
 });
 hud.addEventListener('dblclick', (e) => {
+  const man = e.target.closest('[data-w]');
+  if (man) { centerOnWorkers([Number(man.dataset.w)]); return; }
   const id = Number(e.target.closest('[data-reg]')?.dataset.reg);
   if (Number.isInteger(id) && state?.regById[id]) centerOnRegs([id]);
 });
@@ -1719,9 +1859,22 @@ function renderSelection() {
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
-  }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment, ou tracez un rectangle.</span>');
+  }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment ou un ouvrier, ou tracez un rectangle.</span>');
+  if (crew.size) { renderCrew(); return; }
   if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
   renderAbilities(subs);
+}
+/** Ouvriers choisis : une carte chacun (portrait, tâche, or porté). */
+const TASK_SHORT = ['libre', 'marche', 'récolte', 'attend', 'récolte', 'rapporte', 'chantier', 'bâtit'];
+function renderCrew() {
+  const kind = workerKind();
+  const nameOf = (id) => { const b = buildings.find((x) => x.id === id); return b ? info.buildings[b.type].name.toLowerCase() : ''; };
+  const html = workers.filter((w) => crew.has(w.id)).map((w) => `<div class="rc man${w.task === wk.IDLE ? ' idle' : ''}" data-w="${w.id}"
+    title="${escape(`${KIND_NAMES[kind]} : ${wk.taskText(w, nameOf)}`)}"><img src="${iconSrc(kind, me)}" alt="">
+    ${w.cargo ? `<span class="n">${w.cargo}</span>` : ''}<span class="tk">${TASK_SHORT[w.task] ?? ''}</span></div>`).join('');
+  hud.classList.add('cards');
+  if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }
+  renderAbilities([]);
 }
 // Carte de commandes : les compétences du sous-groupe actif (étape H6), sur la grille de touches Z X C V (places
 // physiques). Le serveur décide (recharge, droits) ; les cases affichent la recharge reçue dans `me.abil`.
@@ -1735,6 +1888,7 @@ function renderAbilities(subs) {
   const el = document.getElementById('abil');
   if (!el) return;
   const { s, defs } = activeDefs();
+  document.getElementById('hint').hidden = me === null || selected.size > 0 || crew.size > 0 || !actionsEl.hidden;
   const name = !s ? 'Rien de choisi' : s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
   const keys = [1, 2, 3, 4].map((n) => binds[`ability${n}`]?.[0]);
   const sig = name + keys.join() + defs.map((d) => d?.id).join();
@@ -1762,8 +1916,8 @@ function renderFormations() {
   renderHalts();
   const el = document.getElementById('forms');
   if (!el) return;
-  const castleOrMine = pickedDep !== null || pickedBld !== null;         // le panneau montre alors le château ou la mine
-  const choices = me === null || castleOrMine ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
+  const other = !actionsEl.hidden || crew.size > 0;                      // le panneau montre autre chose que l'armée
+  const choices = me === null || other ? [] : formChoices(selectedRegs(), info?.formations?.kinds);
   const keys = [1, 2, 3, 4, 5].map((n) => binds[`formation${n}`]?.[0]);
   const sig = keys.join() + choices.map((c) => `${c.form}${c.allowed}${c.current}`).join();
   if (el.dataset.sig === sig) return;
@@ -1776,6 +1930,7 @@ function renderFormations() {
 }
 // Ordres classiques : « Arrêter » (s'immobiliser sur place) et « Tenir position » (en plus : ne plus reculer de soi-même).
 // Maj + clic droit (file d'ordres) : voir `order` plus bas.
+function stopCrew() { if (me !== null && crew.size) net.send({ t: 'work', do: 'stop', u: [...crew] }); }
 function sendHalt(hold) {
   const regs = selectedRegs().map((r) => r.id);
   if (me === null || !regs.length) return;
@@ -1784,17 +1939,19 @@ function sendHalt(hold) {
 function renderHalts() {
   const el = document.getElementById('halts');
   if (!el) return;
-  const show = me !== null && pickedDep === null && pickedBld === null && selectedRegs().length > 0;
+  const work = me !== null && crew.size > 0;
+  const show = work || (me !== null && actionsEl.hidden && selectedRegs().length > 0);
   const keys = ['orderStop', 'orderHold'].map((a) => binds[a]?.[0]);
-  const sig = `${show}${keys.join()}`;
+  const sig = `${show}${work}${keys.join()}`;
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.hidden = !show;
   const k = (i) => (keys[i] ? keyLabel(keys[i], layout) : '—');
-  el.innerHTML = show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
+  el.innerHTML = work ? `<button data-hold="0" title="Arrêter : l'ouvrier lâche ce qu'il fait ; son chantier est mis en PAUSE (rien n'est perdu, un ouvrier peut le reprendre)">
+    <kbd>${k(0)}</kbd>Arrêter</button><span class="tipline">clic droit : gisement = récolter · chantier = aider</span>` : show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
     <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
     <kbd>${k(1)}</kbd>Tenir</button>` : '';
-  el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => sendHalt(b.dataset.hold === '1')));
+  el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => (crew.size ? stopCrew() : sendHalt(b.dataset.hold === '1'))));
 }
 function setFormation(form) {
   const regs = selectedRegs().filter((r) => !r.hero).map((r) => r.id);
@@ -1863,23 +2020,15 @@ function drawMarks(t, alpha = 1) {
   for (const r of state.regs) if (!r.hero) moraleTrend.sample(r, now);
   const z = cam.z;
   const lw = 2 / z;
-  // Mines : bâtiment à la couleur du propriétaire, barre de PV ; gisement choisi entouré de blanc
-  (info.deposits || []).forEach(([x, y], d) => {
-    const [o, hp] = mines[d] || [-1, 0];
-    const ms = mineSprites[d];
-    if (ms) {
-      ms.visible = o >= 0;
-      if (o >= 0) ms.texture = decorTex.shed[o];
+  if (pickedDep !== null && info.deposits[pickedDep]) {
+    const [x, y] = info.deposits[pickedDep];
+    marks.circle(x, y, info.dep_r + 8).stroke({ width: lw * 1.5, color: '#ffffff' });
+  }
+  if (crew.size) {                                        // ouvriers choisis : anneau aux pieds
+    for (const w of workersAt()) {
+      if (crew.has(w.id)) marks.ellipse(w.x, w.y + 2, Math.max(11, 7 / z), Math.max(6, 4 / z)).stroke({ width: lw, color: '#ffffff' });
     }
-    if (o >= 0) {
-      const r = info.mine_r;
-      if (o === me) marks.circle(x, y, r + 6).stroke({ width: lw * 1.2, color: '#ffffff', alpha: 0.7 });
-      const w = 2 * r;
-      marks.rect(x - r, y + r + 4, w, 6).fill('#111111');
-      marks.rect(x - r, y + r + 4, (w * hp) / 100, 6).fill(hp > 50 ? '#4ade80' : hp > 25 ? '#facc15' : '#ef4444');
-    }
-    if (d === pickedDep) marks.circle(x, y, 52).stroke({ width: lw * 1.5, color: '#ffffff' });
-  });
+  }
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
   const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
   if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
@@ -1956,7 +2105,7 @@ function setupCorpses(h) {
 
 /** Nouvelle partie (le serveur garde son compteur de pas, `state.tick` ne recule donc pas) : on efface tout ce que le
  * client avait gardé de la précédente : cadavres, tirs en vol, sorts, effets, sélection. */
-// Bâtiments : barre d'avancement (chantier, orange s'il est arrêté faute d'or) ou de PV (abîmé) ; placement en cours :
+// Bâtiments : barre d'avancement (chantier ; orange : plus d'or, grise : en pause) ou de PV (abîmé) ; placement en cours :
 // zone constructible et fantôme vert / rouge sous la souris
 function drawBuildings(lw) {
   for (const b of buildings) {
@@ -1965,7 +2114,10 @@ function drawBuildings(lw) {
     const y = b.y + r + 6;
     if (!b.done) {
       marks.rect(b.x - r, y, w, 6).fill('#111111');
-      marks.rect(b.x - r, y, (w * b.prog) / 100, 6).fill(b.stall ? '#f59e0b' : '#e8d27a');
+      marks.rect(b.x - r, y, (w * b.prog) / 100, 6).fill(b.stall === 1 ? '#f59e0b' : b.stall === 2 ? '#9ca3af' : '#e8d27a');
+      if (b.stall === 2) {                                // en pause (personne n'y travaille) : deux barres
+        marks.rect(b.x - 9, b.y - 12, 6, 20).rect(b.x + 3, b.y - 12, 6, 20).fill({ color: '#ffffff', alpha: 0.85 });
+      }
     } else if (b.hp < 100) {
       marks.rect(b.x - r, y, w, 6).fill('#111111');
       marks.rect(b.x - r, y, (w * b.hp) / 100, 6).fill(b.hp > 50 ? '#4ade80' : b.hp > 25 ? '#facc15' : '#ef4444');
@@ -1980,7 +2132,7 @@ function drawBuildings(lw) {
   const [x, y] = toWorld(mouse.x, mouse.y);
   const def = info.buildings[placing.type];
   if (def.wall) { drawWallPreview(def, x, y, lw); return; }
-  const why = placeProblem(info, buildings, me, placing.type, x, y, placing.kind);
+  const why = placeProblem(info, buildings, me, placing.type, x, y);
   const r = def.r;
   if (def.reach) marks.circle(x, y, def.reach).stroke({ width: lw * 1.5, color: '#ffffff', alpha: 0.45 });
   marks.circle(x, y, r + 6).fill({ color: why ? '#ef4444' : '#4ade80', alpha: 0.3 })
@@ -1997,7 +2149,7 @@ function drawBuildings(lw) {
   if (tip) {
     tip.hidden = false;
     const what = def.per_kind ? `${def.name} : ${KIND_PLURAL[placing.kind] ?? ''}` : def.name;
-    tip.textContent = why ? `Impossible : ${why}` : `${what} · clic : bâtir · clic droit : annuler`;
+    tip.textContent = why ? `Impossible : ${why}` : `${what} · clic : bâtir · Maj + clic : à la suite · clic droit : annuler`;
     tip.className = why ? 'bad' : '';
     tip.style.left = `${mouse.x + 16}px`;
     tip.style.top = `${mouse.y + 16}px`;
@@ -2041,6 +2193,11 @@ function resetBattlefield() {
   pendingBooms.length = 0;
   hitUntil.fill(0);
   selected.clear();
+  crew.clear();
+  workers = [];
+  unpick();
+  stopPlacing();
+  alerts.reset();
   order = null;
   moraleTrend = new MoraleTrend();
 }
@@ -2285,6 +2442,7 @@ function frameFailed(e) {
   if (t - lastFrameError > 1000) console.error('image ignorée :', e);
   lastFrameError = t;
 }
+const liveWorker = (id) => !!state.alive[id] && WORKER_KINDS.has(state.kind[id]) && ((state.flags[id] >> 5) & 3) === me;
 function frame(ticker) {
   const now = performance.now();
   const step = (700 * ticker.deltaMS) / 1000;
@@ -2292,8 +2450,9 @@ function frame(ticker) {
   // ne serve à un nouveau régiment
   if (state) {
     for (const i of selected) if (!state.regById[i]) selected.delete(i);
-    if (me !== null && groups.prune((i) => state.regById[i]?.owner === me)) { saveGroups(); updateGroups(); }
+    if (me !== null && groups.prune((i) => (i >= wk.WID ? liveWorker(i - wk.WID) : state.regById[i]?.owner === me))) { saveGroups(); updateGroups(); }
   }
+  pruneCrew();
   if (held(binds, 'camLeft', pressed)) cam.x += step;
   if (held(binds, 'camRight', pressed)) cam.x -= step;
   if (held(binds, 'camUp', pressed)) cam.y += step;
@@ -2306,8 +2465,9 @@ function frame(ticker) {
     cam.y -= dy * edgeStep;
   }
   if (info) clampCamera(cam, app.screen.width, app.screen.height, top, bottom, info.w, info.h);
+  if (placing && !crew.size) stopPlacing();                       // plus d'ouvrier choisi : rien à poser
   alertTick(now);
-  minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom), 120, pings);
+  minimap.draw(now, state, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom), 120, pings);
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
   const dtDay = Math.min(0.1, ticker.deltaMS / 1000);
@@ -2371,17 +2531,18 @@ function frame(ticker) {
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
-    const fps = a === ANIM.ROUT ? 12 : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
+    const work = WORKER_KINDS.has(k);                                // « déroute » d'un ouvrier = il porte de l'or
+    const fps = a === ANIM.ROUT ? (work ? 8 : 12) : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
     s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, fl & 7, a, (frozen.has(id) ? 0 : t * fps) + id * 0.37)];
     if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
-    if (a === ANIM.ATTACK && !RANGED.has(k) && inView(s.x, s.y, v)) {
+    if (a === ANIM.ATTACK && !work && !RANGED.has(k) && inView(s.x, s.y, v)) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
     s.tint = hitUntil[id] > t ? HIT_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
-    s.alpha = anim === ANIM.ROUT ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : 1;
+    s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : 1;
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     const roll = k === HERO && heroPicks[owner] === 'boutefeu' ? boutefeuFx.roll(owner, t) : null;
@@ -2951,6 +3112,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, dayTime, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

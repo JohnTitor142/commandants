@@ -6,7 +6,7 @@ obligatoire. On crédite quand même l'auteur.
 | Fichiers | Pack | Auteur | Source | Licence |
 |---|---|---|---|---|
 | Soldier-*, Warrior-*, Archer-*, Mage-*, Orc-Peon-Red, Orc-Grunt, Slime | Puny Characters (archive « orcs included », 511 Ko) | Shade | https://opengameart.org/content/puny-characters | CC0 |
-| RedDragon, Keep, Tower, Barracks, RedBarracks, Resources, RedResources, Rocks, Trees, PineTrees, TexturedGrass, SwordsmanRed/Cyan, AxemanRed/Cyan, MusketeerRed/Cyan, RedKnight, CyanKnight (copiés le 11/12/2026 pour l'étape 4a) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
+| RedDragon, Keep, Tower, Barracks, RedBarracks, Resources, RedResources (ces deux-là ne servent plus depuis le 22/12/2026), Rocks, Trees, PineTrees, TexturedGrass, SwordsmanRed/Cyan, AxemanRed/Cyan, MusketeerRed/Cyan, RedKnight, CyanKnight (copiés le 11/12/2026 pour l'étape 4a) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | Arthax (Characters/Champions, héros de l'étape H2, copié le 12/12/2026 ; tunique bleue repeinte à la couleur du commandant au chargement) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | Okomo (héros Taiko), Zhinja (héros Gambler) (Characters/Champions, copiés le 12/12/2026 ; tunique orange / écharpe rouge repeintes à la couleur du commandant) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | OrcShaman, Yeti, ArcherGoblin, SlimeBlue, ArmouredRedDemon (Characters/Monsters, copiés le 12/12/2026 : chaman gobelin, troll briseur, cracheur, Mère-Gelée, Seigneur de guerre) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
@@ -21,6 +21,7 @@ obligatoire. On crédite quand même l'auteur.
 | Drake, DrakeAlt (dragon du héros Drake, 22/12/2026) | Création originale du projet (`tools/build_drake.py`) | — | — | CC0 (donnée au domaine public) |
 | Boutefeu, BoutefeuBits (+ Alt) (héros Boutefeu et ses explosifs, 22/12/2026) | Création originale du projet (`tools/build_boutefeu.py`) | — | — | CC0 (donnée au domaine public) |
 | Helior, HeliorAlt, Dracula, DraculaAlt (héros Hélior et Dracula, 22/12/2026) | Création originale du projet (`tools/build_tide.py`) | — | — | CC0 (donnée au domaine public) |
+| WorkerPeasant, WorkerMiner, WorkerGatherer, WorkerSapper, WorkerPeon, WorkerThrall, WorkerFabri, WorkerNomad (+ Alt) (ouvriers des huit factions, 22/12/2026) | Création originale du projet (`tools/build_workers.py`) | — | — | CC0 (donnée au domaine public) |
 | Basile, BasileAlt (héros Basile l'Herboriste, 22/12/2026) | Création originale du projet (`tools/build_basile.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la

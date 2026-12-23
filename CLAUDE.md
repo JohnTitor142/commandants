@@ -60,7 +60,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   carte de flux ~4,9 ms toutes les 10 pas. Monstres arrivés au QG : 54 / 38 / 38 -> **5 / 12 / 5**. Ce sont presque
   tous des CHAUVES-SOURIS (volants : seuls archers et mages les touchent), qui passent quand le centre s'effondre
   vers 80-90 s sous une horde de 2 000 monstres réalimentée sans pause. ~2 500 or gagnés par minute (4 commandants).
-- MINES (étape 1c-bis, 10/12) : 6 gisements (`DEPOSITS` dans sim.py : x, y, or/s) : 2 à l'abri derrière le QG
+- MINES (étape 1c-bis, 10/12 ; REMPLACÉES le 22/12 par les OUVRIERS, voir plus bas) : 6 gisements (`DEPOSITS` dans sim.py : x, y, or/s) : 2 à l'abri derrière le QG
   (+1,5/s), 2 sur les flancs (+3/s), 2 dans le no man's land (+5/s). Mine = 250 or, 2 000 PV, revenu continu à son
   propriétaire ; la carte de flux la vise (comme le QG et les soldats) et les monstres à portée l'attaquent ;
   détruite = plus de revenu, gisement libre. Message `{"t":"build","dep"}` ; état commun `{"t":"mines","mines":
@@ -159,7 +159,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   connexion ; `?map=carrefour` choisi au salon). Diag IA graine 1 : classique vague 6 -> 11 ; Grand carrefour : vague 4
   (percée d'orcs, plus aucune chauve-souris).
 - ÉCONOMIE ET CÔTÉS (17/12, nuit) : diag = les flancs ne rachetaient pas faute d'or (pas un bug de décision : ~60 or/min,
-  et l'IA ne bâtit une mine que si rien n'est vacant, et jamais au-delà de 900 px). REVENU DE BASE `BASE_INCOME` 2 or/s
+  et l'IA ne bâtit une mine que si rien n'est vacant, et jamais au-delà de 900 px). REVENU DE BASE `BASE_INCOME` 2 or/s (0,5 depuis le 22/12)
   à chaque commandant pendant pause et vagues (x `ai_gold` pour une IA ; 0 dans les tests, conftest). CÔTÉ PRINCIPAL :
   chaque vague tire une arrivée (`next_focus`, jamais la même deux fois de suite, `focus_rng` à part pour ne rien
   changer aux autres tirages) d'où sortent `WAVE_FOCUS` 65 % des bouffées ; `game.focus` = {spawn, x, y, dir} annoncé
@@ -195,7 +195,8 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche physique G. Cartes de faction du salon
   (`FACTION_HINT`) décrivent les identités. Pas fait : IA qui passe en tortue, prêtres soigneurs, retour visuel de la rage.
 
-- CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
+- CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5 ; depuis le 22/12 seuls les OUVRIERS bâtissent, plus de caserne d'office, plusieurs
+  casernes par type : voir plus bas) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
   l'instant la CASERNE seule, une par type d'unité : `per_kind`) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
   350 (autour d'un de ses bâtiments terminés), `BUILD_GAP`, `MAX_BUILDINGS` 96. sim.py : tableaux `b_type` (-1 = libre),
   `b_owner`, `b_kind`, `b_x`, `b_y`, `b_hp`, `b_prog`, `b_stall` ; `can_build` (raison du refus, en français), `construct`
@@ -203,7 +204,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   PV qui montent avec l'avancement depuis 10 %), monstres libres qui frappent un bâtiment à portée (`_building_targets`,
   `_hit_buildings`, comme les mines), état commun `buildings_state` toutes les 0,5 s. Casernes de l'ARMÉE DE DÉPART bâties
   d'office à l'anneau d'avant ; recruter / compléter exige la caserne du type (une recrue attend la fin du chantier :
-  `me.waiting`) ; IA : `_ai_barracks` rebâtit ce qui lui manque. `hello` : `buildings`, `build_r`, `build_near`, `build_gap`,
+  `me.waiting`, devenu `me.barracks` le 22/12) ; IA : `_ai_barracks` rebâtit ce qui lui manque. `hello` : `buildings`, `build_r`, `build_near`, `build_gap`,
   `musters` (remplace `barracks`). Client : `src/buildings.js` (pur, testé : `placeProblem` = jumeau approché de
   `can_build`), `decor.buildingSprite` ; clic sur le château = liste « Construire » (types sans caserne), fantôme vert / rouge
   + bulle (raison du refus) + cercles de la zone constructible, clic = poser, clic droit / Échap = annuler ; barres
@@ -236,7 +237,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   [commandant, type], `res_bld`, `res_tower`, `res_mine` lues dans `step` (dégâts, zone, tours, bâtiments frappés, mines) ;
   à 1 tant qu'aucune recherche n'est faite. Message `{"t":"research","r"}`, `me.research` {cur, prog %, stall, done, shop},
   `hello.research`. IA : `_ai_research` (atelier derrière le QG dès `AI_WORKSHOP_AT`, recherches dès `AI_RESEARCH_AT` dans
-  l'ordre `AI_RESEARCH`). Client : `src/research.js` (pur, testé), liste « Recherches » dans la boîte du château (défilante),
+  l'ordre `AI_RESEARCH`). Client : `src/research.js` (pur, testé), liste « Recherches » (depuis le 22/12 : en choisissant l'atelier),
   atelier = bâtisse de `Barracks.png` + marteau. Tests `tests/test_research.py`, `client/test/research.test.mjs`. Vérifié dans
   le navigateur (Grand carrefour, 1280 x 800) : atelier posé puis terminé, Maçonnerie lancée, avancée et finie (message du
   fil), prérequis grisés, arrêt faute d'or affiché. PAS vu : l'effet des recherches ressenti en partie, l'abandon par le bouton.
@@ -302,6 +303,25 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   contre 725) fait l'essentiel de l'écart = à peu près NEUTRE ; garnison EN PLUS de la réserve : moins bon. Vu dans le
   navigateur : archers en poste, gardiens en marche. Double-clic (`doubleClicker`, selection.js) : un 3e clic rapide n'annule plus la
   sélection élargie (cause de l'échec de l'e2e, étape 5).
+
+- OUVRIERS (22/12/2026, docs/PLAN.md § 8) : UNE unité par faction (types 51-58, `WORKER_KINDS`, rôle "worker"), à la fois récolteur et
+  bâtisseur ; règles et réglages dans `content/workers.py`, `World._update_workers`. Dans la simulation : `team == 2`, `reg == -1`, tableaux
+  `w_*` ; pas un soldat (ni ligne, ni collision, ni densité), mais une proie pour la horde (aggro, carte de flux). Anim 3 = porte de l'or.
+  RÉCOLTE : gisements (`deposits` : [x, y, or/s pour `ORE_TEAM` 4 ouvriers]) communs, inépuisables, `MINE_SLOTS` 8 à la fois ; la charge est
+  calculée d'après le trajet, l'or n'est crédité qu'AU QG (tué en route = perdu). 4 gisements à l'abri par carte, les autres plus loin et plus riches.
+  Maj + clic droit sur un gisement ou le sol = après les chantiers prévus ; reprendre un tronçon = reprendre toute la palissade.
+  Départ : `START_WORKERS` 5 par commandant, déjà à la récolte (~2,5 or/s) ; `BASE_INCOME` 2 -> 0,5. Former : 50 or, 12 s, 16 au plus (`train`).
+  CHANTIER : `construct(owner, b, x, y, kind, workers, queue)` exige des ouvriers ; il ne monte que si l'un d'eux y travaille ; `order_workers(…, "stop")`
+  = PAUSE (avancement gardé, `b_stall` 0 avance / 1 plus d'or / 2 personne) ; à n ouvriers : vitesse x (n + 2) / 3 ; `scrap` = abandonner, 75 % rendus ;
+  fini, l'ouvrier retourne à son gisement. Maj = chantiers à la suite ; une palissade se partage entre les bâtisseurs.
+  CASERNES : aucune au départ (`PREBUILT=1` dans les tests), autant qu'on veut par type, une FILE CHACUNE (`b_queue[b]`, `b_reg[b]`) : deux casernes = deux
+  régiments à la fois. Tout régiment sort en `REG_TIME` 30 s, quel que soit son effectif.
+  Messages : `work {do: mine|build|move|stop, u, id|x,y, queue}`, `train {n}`, `scrap {b}`, `construct {…, u, queue}`, `recruit {kind, b?}`, `cancel_recruit {b, i}` ;
+  `me.workers`, `me.train`, `me.barracks` ; plus de message `mines` ni `build`. IA : `_ai_workers`, `_ai_barracks` (un chantier à la fois).
+  Client : `src/workers.js` (pur, testé) ; `crew` = ouvriers choisis (jamais avec des régiments ; dans un rectangle, l'armée passe d'abord) ; clic droit =
+  gisement / chantier / sol ; N = ouvrier sans travail suivant ; panneau de droite selon la sélection (`updateContext` : construction, bâtiment, château,
+  gisement, ordres). Sprites : `tools/build_workers.py`. Tests : `tests/test_workers.py`, `test_map_ore.py`, `client/test/workers.test.mjs`, e2e.
+  PAS fait (demandé pour plus tard) : plusieurs types d'unités par caserne (mêlée, archerie, écurie, siège).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -750,7 +770,7 @@ Factions (étape 4a, 11/12/2026) : `sim.FACTIONS` (casernes, armée de départ, 
 0-3 Royaume, 4-7 monstres (numéros inchangés), 8 cavalier, 9 gardien, 10 brise-fer, 11 arquebusier, 12 héros
 (H2 : format binaire INCHANGÉ ; héros mort = régiment à l'état 2 avec 0 vivant ; PV et compte à rebours dans le
 JSON `game.heroes`) ; `hello` envoie `costs` par type (13), `factions` (casernes de chaque faction), `roster_max` (5 casernes par commandant) ;
-`me.depot` / `me.mustering` ont une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
+`me.depot` a une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
 `BONUS[attaquant, cible]` (contres). Le serveur réel mélange les factions des IA (`FACTIONS=royaume,nains,…`) ;
 `Settings()` reste « tout Royaume » pour les tests. Sprites des nouvelles troupes : MiniWorld (cases de 16 px,
 4 directions, voir `atlas.js`).

@@ -27,7 +27,7 @@ test('en haut / sur le bord', () => {
 });
 
 test('tour refusée sur une falaise ou une rampe, palissade permise sur la rampe, tour permise en haut', () => {
-  const info = { w: 4800, h: 3200, base: [1700, 1600, 180], plateaus: [P], build_r: 2000, build_near: 350, build_gap: 10, mine_r: 28,
+  const info = { w: 4800, h: 3200, base: [1700, 1600, 180], plateaus: [P], build_r: 2000, build_near: 350, build_gap: 10, dep_r: 44,
     buildings: [{ r: 30 }, { r: 24 }, { r: 16, wall: true }] };
   assert.equal(placeProblem(info, [], 0, 1, 660, 1500), 'sur une falaise');
   assert.equal(placeProblem(info, [], 0, 1, 1248, 1568), 'sur une rampe');

@@ -95,18 +95,6 @@ export function heroEvents(prev, next) {
   return out;
 }
 
-/** Mines construites / détruites entre deux messages `mines` ([[propriétaire | -1, PV %], …]) : [{ dep, ev }]. */
-export function mineEvents(prev, next) {
-  if (!prev || !next) return [];
-  const out = [];
-  next.forEach(([o], d) => {
-    const before = prev[d]?.[0] ?? -1;
-    if (before < 0 && o >= 0) out.push({ dep: d, ev: 'mineUp' });
-    else if (before >= 0 && o < 0) out.push({ dep: d, ev: 'mineDown' });
-  });
-  return out;
-}
-
 /** Régiments qui COMMENCENT à régénérer (4e valeur de game.buffs > 0, absente ou nulle avant). */
 export function regenStarts(prev, next) {
   const out = [];

@@ -13,6 +13,8 @@ export const PATH_W = 240;           // largeur par défaut du couloir d'un chem
 export const PATH_SNAP = 800;        // un chemin « part » d'une arrivée si son 1er point est à moins de cela
 export const GRID = 20;              // pas de la grille d'accroche (px du terrain)
 export const BASE_R = 180;           // rayon du QG (sim.py)
+export const HOME_ORE = 440;         // px : distance au QG des gisements d'une nouvelle carte (un de chaque côté)
+export const HOME_DEPOSIT_R = 700;   // px : il faut un gisement à l'abri, plus près du QG que cela (content/workers.py)
 
 export function snap(v, g = GRID) {
   return Math.round(v / g) * g;
@@ -20,12 +22,14 @@ export function snap(v, g = GRID) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** Carte de départ : QG au centre, une arrivée de la horde de chaque côté, secteurs tout autour. */
+/** Carte de départ : QG au centre, 4 gisements à l'abri et une arrivée de la horde de chaque côté, secteurs
+ *  tout autour. */
 export function emptyMap(w = W, h = H) {
   const cx = w / 2, cy = h / 2;
   return {
     name: 'Nouvelle carte', desc: '', size: [w, h],
-    base: [cx, cy], obstacles: [], deposits: [[cx - 400, cy - 400, 1.5], [cx + 400, cy + 400, 1.5]],
+    base: [cx, cy], obstacles: [],
+    deposits: [[cx, cy - HOME_ORE, 2], [cx + HOME_ORE, cy, 2], [cx, cy + HOME_ORE, 2], [cx - HOME_ORE, cy, 2]],
     spawns: [[cx, 60, 360, 40], [w - 60, cy, 40, 360], [cx, h - 60, 360, 40], [60, cy, 40, 360]],
     paths: [], plateaus: [],
     sectors: { facing: 45, arc: 360, ellipse: false, fan: 1.0 },
