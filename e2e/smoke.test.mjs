@@ -174,10 +174,18 @@ test('5. la caserne finie montre ses troupes à venir, s\'améliore, recrute dan
   // Améliorer puis annuler : remboursé en entier, la file attend pendant ce temps
   const up = () => page.evaluate((id) => window.__commandants.buildings.find((x) => x.id === id).up, b.id);
   const spent = await gold();
-  await page.locator('#bld-box button[data-act=upgrade]').click();
-  await page.waitForFunction((id) => window.__commandants.buildings.find((x) => x.id === id).up >= 0, b.id);
-  assert.ok(await gold() < spent);
-  await page.locator('#bld-box button[data-act=upgrade]').click();      // tout de suite = double-clic : ignoré
+  // Double-clic : le 2e clic part dès que l'amélioration est vue en cours. Fait DANS la page : un clic de Playwright peut
+  // prendre plus d'une seconde sur une machine lente (GitHub), et ce ne serait plus un double-clic
+  const after = await page.evaluate(async (id) => {
+    const c = window.__commandants;
+    const click = () => document.querySelector('#bld-box button[data-act=upgrade]').click();
+    click();
+    while (c.buildings.find((x) => x.id === id).up < 0) await new Promise((r) => { setTimeout(r, 5); });
+    const left = c.mine.gold;
+    click();
+    return left;
+  }, b.id);
+  assert.ok(after < spent);
   await page.waitForTimeout(1100);
   assert.ok(await up() >= 0, 'un double-clic ne doit pas annuler');
   await page.locator('#bld-box button[data-act=upgrade]').click();
