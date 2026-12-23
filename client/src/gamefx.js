@@ -54,8 +54,8 @@ const ABILITY_FX = {
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
   // escouades modernes (la grenade et les obus ont en plus leur vol et leur explosion : factions/moderne.js)
-  frag: { anim: 'cdx/puff', cue: 'whoosh' }, sweep: { anim: 'cdx/aura', cue: 'power' }, suppress: { anim: 'cdx/puff', cue: 'crit' },
-  headshot: { anim: 'cdx/puff', cue: 'crit' }, shelling: { anim: 'cdx/puff', cue: 'fuse' }, breakthrough: { anim: 'cdx/quake', cue: 'tumble' },
+  frag: { anim: 'cdx/puff', cue: 'whoosh', size: 44 }, sweep: { anim: 'cdx/aura', cue: 'power' }, suppress: { anim: 'cdx/puff', cue: 'crit', size: 44 },
+  headshot: { anim: 'cdx/puff', cue: 'crit', size: 44 }, shelling: { anim: 'cdx/puff', cue: 'fuse', size: 44 }, breakthrough: { anim: 'cdx/quake', cue: 'tumble' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -95,7 +95,7 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
   const own = ABILITY_FX[a?.ability];
-  if (own) return { ...own, size: Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)) };
+  if (own) return { ...own, size: own.size ?? Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)) };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }

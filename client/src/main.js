@@ -1408,6 +1408,8 @@ function updateEco() {
         : st.low ? `${regName(k)} : améliorez votre bâtiment « ${from} » au niveau T${st.need.tier} (cliquez dessus)`
         : site ? `« ${from} » en chantier : ${st.need.tier > 1 ? `une fois fini, améliorez-le au niveau T${st.need.tier}` : 'le recrutement ouvre quand le bâtiment est fini'}`
           : `${regName(k)} : il faut le bâtiment « ${from} »${st.need?.tier > 1 ? ` au niveau T${st.need.tier}` : ''}. Choisissez un ouvrier (N) pour le bâtir`;
+    const men = st.halls ? '' : mod.squadText(info, k, KIND_NAMES, KIND_PLURAL);
+    if (men) b.title += `\nEscouade : ${men}`;
     b.querySelector('.tier').textContent = !st.halls && st.need?.tier > 1 ? `T${st.need.tier}` : '';
     b.disabled = !st.halls || mine.gold < info.costs[k] || st.full;
     b.querySelector('.q').textContent = st.queued ? `×${st.queued}` : '';

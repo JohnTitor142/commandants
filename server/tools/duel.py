@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from app.content.squads import men_of
 from app.content.units import REG_COST, UNITS
 from app.sim import (
     CELL,
@@ -83,8 +84,8 @@ def duel(kind: int, monster: int, count: int, seed: int, neutral: bool, map_id: 
     w.hero_respawn[:] = 1e9
     cx, cy, face = clear_spot(w)
     r = w._new_regiment(0, kind, cx, cy, face, state=REG_LINE)
-    for s in range(int(w.reg_cap[r])):
-        w._spawn(0, kind, *w._slot_pos(r, s), reg=r, slot=s)
+    for s, k in enumerate(men_of(kind)):         # (une escouade a plusieurs types)
+        w._spawn(0, k, *w._slot_pos(r, s), reg=r, slot=s)
     size = int(w.reg_cap[r])
     # Paquet de monstres : disque devant le régiment (densité ~ une horde tassée)
     rng = np.random.default_rng(seed)
