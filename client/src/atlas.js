@@ -66,8 +66,8 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   51: 57, 52: 58, 53: 59, 54: 60, 55: 61, 56: 62, 57: 63, 58: 64,   // ouvriers
   59: 65,   // archers squelettes
   60: 66, 61: 67, 62: 68,   // nains
-  // 63-72 : PROVISOIRE (planches existantes) en attendant les sprites de chaque faction
-  63: 26, 64: 26, 65: 27, 66: 28, 67: 43, 68: 41, 69: 3, 70: 23, 71: 47, 72: 31,
+  // 63-66, 70-72 : PROVISOIRE (planches existantes) en attendant les sprites de chaque faction
+  63: 26, 64: 26, 65: 27, 66: 28, 67: 69, 68: 70, 69: 71, 70: 23, 71: 47, 72: 31,
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
@@ -289,6 +289,15 @@ const KINDS = [
   mw('DwarfHammer', 'DwarfHammerAlt', 5, 8, 5, 4),       // KINDS[66..68] : types 60-62 (tools/build_dwarves.py)
   mw('DwarfEngineer', 'DwarfEngineerAlt', 5, 8, 5, 4),
   mw('DwarfCannon', 'DwarfCannonAlt', 5, 8, 5, 4),
+  mw('EmpireCommissar', 'EmpireCommissarAlt', 5, 8, 5, 4),   // KINDS[69] : type 67, Commissaires (tools/build_empire.py)
+  mw('EmpireCrier', 'EmpireCrierAlt', 5, 8, 5, 4, {          // KINDS[70] : type 68, Crieurs : sur leur podium à l'arrêt
+    frames(dir, anim) {
+      const r = MW_ROW[dir];
+      if (anim === 2) return range(0, 3).map((c) => [r + 4, c]);
+      if (anim === 0) return [[r, 0]];
+      return (anim === DEATH ? [1] : range(1, 4)).map((c) => [r, c]);
+    } }),
+  mw('RoyalCleric', 'RoyalClericAlt', 5, 8, 5, 4),           // KINDS[71] : type 69, Clercs (tools/build_royaume.py)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.

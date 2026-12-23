@@ -141,10 +141,12 @@ def crier(p, d, attack, frame, team):
             put(p, [(11, 12), (11, 13)], FLASH)
             put(p, [(10, 13), (12, 13)], FLASH2)
         else:
-            put(p, [(x, y) for x in (6, 7, 8, 9) for y in (5, 6)], BRASS)
-            put(p, [(x, 7) for x in range(5, 11)], BRASS_L)
-            put(p, [(7, 6), (8, 6)], WOOD_D)
-            p[(10, 8)] = SKIN
+            # levé devant la bouche, tourné vers le côté : pavillon ouvert vers nous, cerné de sombre, la chemise dégagée
+            put(p, [(8, 4), (9, 4), (10, 4), (8, 6), (9, 6), (10, 6), (7, 5), (11, 3), (11, 7), (12, 2), (13, 2), (12, 8), (13, 8)], K)
+            put(p, [(8, 5), (9, 5), (10, 5), (11, 4), (11, 5), (11, 6)], BRASS)
+            put(p, [(12, y) for y in range(3, 8)] + [(13, 3), (13, 7)] + [(14, y) for y in (4, 5, 6)], BRASS_L)
+            put(p, [(13, 4), (13, 5), (13, 6)], WOOD_D)
+            put(p, [(10, 7), (10, 8)], SKIN)                 # la main sous le tube
     elif act:
         put(p, [(4, 7)], SKIN)
         put(p, [(4, 6), (4, 5)], STEEL_D)
