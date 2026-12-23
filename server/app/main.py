@@ -51,6 +51,7 @@ from .models import (
     ScrapMsg,
     SessionMsg,
     StopMsg,
+    SupplyMsg,
     TalentMsg,
     TrainMsg,
     UpgradeMsg,
@@ -379,6 +380,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, ReinforceMsg) and owner is not None:
                 world.reinforce(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, SupplyMsg) and owner is not None:
+                world.supply(owner, msg.regs, msg.auto)
+                await ws.send_text(dumps(world.game_state()))
             elif isinstance(msg, FormMsg) and owner is not None:
                 world.form(owner)
                 await ws.send_text(dumps(world.player_state(owner)))

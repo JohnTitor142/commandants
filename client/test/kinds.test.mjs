@@ -36,6 +36,11 @@ test('ouvriers : un type par faction, à la fin du registre, avec sa planche', (
   }
 });
 
+test('escouades modernes : chaque soldat a sa planche', () => {
+  const srcs = new Set(atlasSize().sheets.map((s) => s.k.src));
+  for (const n of ['Sergeant', 'Rifle', 'Lmg', 'Sniper', 'Mortar', 'Smg', 'Gren', 'Tank']) assert.ok(srcs.has(`Modern${n}`), n);
+});
+
 test("l'atlas tient dans 4 096 x 4 096 et aucune feuille n'en recouvre une autre", () => {
   const { w, h, sheets } = atlasSize();
   assert.ok(w <= 4096 && h <= 4096, `${w} x ${h}`);

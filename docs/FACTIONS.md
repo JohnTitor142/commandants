@@ -128,7 +128,8 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
 - [x] Orcs codés (23/12/2026). **Reste : les jouer.**
 - [x] Morts-vivants codés (23/12/2026). **Reste : les jouer** (les Revenants, 380 or, perdent en duel même contre les rats).
 - [x] Elfes codés (23/12/2026). **Reste : les jouer.**
-- [ ] En cours, en parallèle : moderne ; Empire et Royaume.
+- [x] Armée moderne codée (23/12/2026). **Reste : la jouer.**
+- [ ] En cours : Empire et Royaume.
 
 ## Le socle : où écrire une faction
 

@@ -58,8 +58,12 @@ import { onHigh } from './plateau.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued, recruitState } from './recruit.js';
+import * as mod from './factions/moderne.js';
 import * as wk from './workers.js';
 import { bldSummary, buildingAt } from './bldpanel.js';
+
+/** Nom d'un régiment de ce type (escouade moderne : son nom ; sinon le pluriel du type). */
+const regName = (k) => mod.regName(info, k, KIND_PLURAL);
 
 const OWNER_NAMES = ['Bleu', 'Rouge', 'Vert', 'Jaune'];
 const hud = document.getElementById('hud');
@@ -309,7 +313,7 @@ function alertTick(now) {
     pings.push({ x: a.x, y: a.y, loud: a.loud, t: now });
     lastAlert = { x: a.x, y: a.y };
     sound.alert(a.loud);
-    const name = a.cat === 'regiment' ? KIND_PLURAL[a.what] : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'worker' ? 'Ouvrier' : 'Château';
+    const name = a.cat === 'regiment' ? regName(a.what) : a.cat === 'building' ? info.buildings[a.what]?.name : a.cat === 'worker' ? 'Ouvrier' : 'Château';
     if (a.cat === 'building' && a.destroyed) continue;          // le serveur le dit déjà (« Votre … est détruit »)
     const text = a.cat === 'regiment' ? `${name} attaqués` : a.cat === 'hq' ? 'Le château est attaqué !'
       : a.cat === 'worker' ? 'Un de vos ouvriers est mort' : `${name} attaqué`;
@@ -892,6 +896,7 @@ window.addEventListener('keydown', (e) => {
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
   else if (act === 'orderStop' && crew.size) stopCrew();
+  else if (act === 'orderSupply') sendSupply(false);
   else if (act === 'orderStop' || act === 'orderHold') sendHalt(act === 'orderHold');
   else if (act === 'orderHarass') startHarass();
   else if (act === 'selectAll' && state && me !== null) {
@@ -982,6 +987,7 @@ const net = connect({
       if (LATE.has(msg.spell)) msg.delay = DRAKE_DELAY;
       if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
       if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
+      if (msg.spell === 'modern_shell') modernShells(msg, performance.now() / 1000 + DRAKE_DELAY);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       if (msg.spell === 'drake_meteor') msg.delay += DRAKE_DELAY;          // son et monstres touchés : quand la météorite AFFICHÉE tombe
       if (BOUTEFEU_FX.has(msg.spell)) startBoutefeuFx(msg, performance.now() / 1000);
@@ -1225,7 +1231,7 @@ const FACTION_HINT = {
   royaume: 'Ligne solide, archers, mages et cavalerie de charge',
   nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
   elfes: 'MARQUE : désigner un groupe, concentrer les tirs dessus, puis faire éclater les marques. Peu nombreux, chers, faibles contre ce qui n\'est pas marqué. Les alliés profitent aussi des marques',
-  moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
+  moderne: 'MUNITIONS : des escouades de 3 à 10 soldats, très fortes de loin, muettes à sec ; elles vont se ravitailler au QG ou à leurs casernes. Mortiers, tireurs d\'élite, chars',
   orcs: 'FUREUR : mous à froid, ils deviennent plus forts, plus rapides et presque sans peur tant qu\'ils se battent ; une pause les refroidit, sauf près des tambours',
   undead: 'CADAVRES : tout ce qui meurt laisse un corps à dépenser une seule fois : le relever en squelette, l\'exploser, le dévorer, en faire un mur ou une armure. Sans nécromanciens, plus de relève',
   empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
@@ -1520,9 +1526,8 @@ function buildEco() {
     const b = document.createElement('button');
     b.className = 'card';
     b.dataset.kind = k;
-    b.title = `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`;
     b.append(unitIcon(k));
-    b.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[k]}</span><span class="cost">${info.costs[k]}</span><span class="tier"></span><span class="q"></span>`);
+    b.insertAdjacentHTML('beforeend', `<span>${regName(k)}</span><span class="cost">${info.costs[k]}</span><span class="tier"></span><span class="q"></span>`);
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
     recruitEl.append(b);
   }
@@ -1559,7 +1564,11 @@ function updateEco() {
   if (me === null || !mine || !info) return;
   updateContext();
   document.getElementById('gold').textContent = mine.gold;
-  const reg = (k) => `un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()} (${info.reg_time} s)`;
+  const reg = (k) => {
+    const men = mod.squadText(info, k, KIND_NAMES, KIND_PLURAL);
+    return men ? `l’escouade « ${regName(k)} » : ${men} (${info.reg_time} s)`
+      : `un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${regName(k).toLowerCase()} (${info.reg_time} s)`;
+  };
   for (const b of recruitEl.querySelectorAll('button[data-kind]:not(.worker)')) {
     const k = Number(b.dataset.kind);
     const st = recruitState(mine.barracks, buildings, info.halls, k, info.queue_max);
@@ -1567,10 +1576,12 @@ function updateEco() {
     const from = info.halls[st.need?.hall]?.name ?? 'caserne';
     b.classList.toggle('nobarracks', !st.halls);
     b.title = st.halls ? `Recruter ${reg(k)} · ${from}${st.halls > 1 ? ` (${st.halls} : la moins chargée le forme)` : ''} · clic droit : annuler le dernier en file`
-      : st.rising ? `${KIND_PLURAL[k]} : « ${from} » passe au niveau T${st.need.tier}, recrutement ouvert à la fin de l'amélioration`
-        : st.low ? `${KIND_PLURAL[k]} : améliorez votre bâtiment « ${from} » au niveau T${st.need.tier} (cliquez dessus)`
+      : st.rising ? `${regName(k)} : « ${from} » passe au niveau T${st.need.tier}, recrutement ouvert à la fin de l'amélioration`
+        : st.low ? `${regName(k)} : améliorez votre bâtiment « ${from} » au niveau T${st.need.tier} (cliquez dessus)`
         : site ? `« ${from} » en chantier : ${st.need.tier > 1 ? `une fois fini, améliorez-le au niveau T${st.need.tier}` : 'le recrutement ouvre quand le bâtiment est fini'}`
-          : `${KIND_PLURAL[k]} : il faut le bâtiment « ${from} »${st.need?.tier > 1 ? ` au niveau T${st.need.tier}` : ''}. Choisissez un ouvrier (N) pour le bâtir`;
+          : `${regName(k)} : il faut le bâtiment « ${from} »${st.need?.tier > 1 ? ` au niveau T${st.need.tier}` : ''}. Choisissez un ouvrier (N) pour le bâtir`;
+    const men = st.halls ? '' : mod.squadText(info, k, KIND_NAMES, KIND_PLURAL);
+    if (men) b.title += `\nEscouade : ${men}`;
     b.querySelector('.tier').textContent = !st.halls && st.need?.tier > 1 ? `T${st.need.tier}` : '';
     b.disabled = !st.halls || mine.gold < info.costs[k] || st.full;
     b.querySelector('.q').textContent = st.queued ? `×${st.queued}` : '';
@@ -1591,7 +1602,7 @@ function updateEco() {
   const nk = binds.nextWorker?.[0] ? keyLabel(binds.nextWorker[0], layout) : '—';
   const label = `<kbd>${nk}</kbd>${idle ? `${idle} sans travail` : `Ouvriers ${workers.length}/${w.max}`}`;
   if (next.dataset.html !== label) { next.innerHTML = label; next.dataset.html = label; }
-  const out = mine.barracks.filter((s) => s[3] >= 0).map((s) => `${KIND_PLURAL[s[5]]} : encore ${s[3]}`);
+  const out = mine.barracks.filter((s) => s[3] >= 0).map((s) => `${regName(s[5])} : encore ${s[3]}`);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
   const blocked = mine.barracks.some((s) => s[4]) ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
@@ -1624,11 +1635,11 @@ function updateContext() {
   let title = 'Ordres';
   if (ctx === 'work') { title = 'Bâtir'; renderBuildList(); }
   else if (!actionsEl.hidden && box && mine) {
-    const sm = ctx === 'bld' ? bldSummary(pb, def, mine, info, (k) => KIND_PLURAL[k]) : ctx === 'hq' ? hqSummary() : depSummary();
+    const sm = ctx === 'bld' ? bldSummary(pb, def, mine, info, regName) : ctx === 'hq' ? hqSummary() : depSummary();
     title = sm.title;
     const btn = (bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`;
     const html = `${sm.buttons.map(btn).join('')}${(sm.queue ?? []).map((k, i) => `<button class="qi" data-act="cancel" data-i="${i}"
-      title="Annuler ${escape(KIND_PLURAL[k].toLowerCase())} (remboursé)"><img src="${iconSrc(k, me)}" alt=""></button>`).join('')}`;
+      title="Annuler ${escape(regName(k).toLowerCase())} (remboursé)"><img src="${iconSrc(k, me)}" alt=""></button>`).join('')}`;
     // boutons à part des lignes (pourcentages qui changent) : pas recréés sous la souris, un clic en cours aboutit
     const [troops, btns, lines] = box.children;
     renderTroops(troops, sm);
@@ -1643,7 +1654,7 @@ function updateContext() {
 function renderTroops(el, sm) {
   const up = sm.upgrade;
   const cards = (sm.troops ?? []).map((c) => `<button class="troop${c.locked ? ' locked' : ''}" data-act="recruit" data-kind="${c.kind}"
-    ${c.disabled ? 'disabled' : ''} title="${escape(c.title)}"><img src="${iconSrc(c.kind, me)}" alt=""><span>${escape(KIND_PLURAL[c.kind])}</span>
+    ${c.disabled ? 'disabled' : ''} title="${escape(c.title)}"><img src="${iconSrc(c.kind, me)}" alt=""><span>${escape(regName(c.kind))}</span>
     <b>${c.cost}</b>${c.tier > 1 || c.locked ? `<em>T${c.tier}</em>` : ''}</button>`);
   if (up) {
     cards.push(`<button class="upg${up.running ? ' on' : ''}" data-act="upgrade" ${up.disabled ? 'disabled' : ''} title="${escape(up.title)}">
@@ -1681,7 +1692,7 @@ const fmt = (v) => String(v).replace('.', ',');
 function renderBuildList() {
   const el = document.getElementById('build-list');
   if (!el || !info?.buildings || me === null) return;
-  const items = buildMenu(info, myHalls(), buildings, me, mine?.gold ?? 0, (k) => KIND_PLURAL[k]);
+  const items = buildMenu(info, myHalls(), buildings, me, mine?.gold ?? 0, regName);
   const keyOf = (x) => {
     const d = info.buildings[x.b];
     const a = x.hall >= 0 ? null : d.wall ? 'buildWall' : d.dps ? 'buildTower' : 'buildWorkshop';
@@ -1852,7 +1863,7 @@ function renderFeed() {
   const recent = g ? (g.events || []).filter((e) => g.tick - e.tick < 20 * g.tick_rate).reverse() : [];
   document.getElementById('feed').innerHTML = [...localFeed].reverse().map((m) => `<div>${m.html}</div>`).join('')
     + recent.map((e) => `<div>⚑ <span style="color:${OWNER_COLORS[e.owner]}">${
-      e.kind === 255 ? 'Mixtes' : KIND_PLURAL[e.kind]} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
+      e.kind === 255 ? 'Mixtes' : regName(e.kind)} ${OWNER_NAMES[e.owner]}</span> en déroute : ${e.reason}</div>`).join('');
 }
 
 // Héros (étape H3) : montée de niveau de MON héros = un son court + un message dans le fil
@@ -1878,7 +1889,10 @@ function abilityFx(msg) {
   if (msg.lasso) lassos.add(msg, mx, my, performance.now() / 1000);
   for (const b of bodyFx(msg)) vfx.spawn(vfxList, 'anim', b.x, b.y, performance.now() / 1000, { anim: b.anim, size: screenFloor(b.size, cam.z), delay: b.delay, alpha: b.alpha ?? 1 });
   const pts = gamefx.abilityShape(msg.ability === 'bloodletting' ? { x: mx, y: my, ring: fx.size / 2 + 20 } : msg);
-  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : msg.ring || msg.ability === 'bloodletting' ? 0xef4444 : 0xfbbf24 });
+  const area = mod.abilityArea(msg);
+  const color = msg.ability === 'shockwave' ? 0x67e8f9 : msg.ring || msg.ability === 'bloodletting' ? 0xef4444 : 0xfbbf24;
+  const base = { t0: performance.now(), ms: area?.ms ?? ABIL_SHAPE_MS, color: area?.color ?? color };
+  for (const p of [pts, ...(area?.polys ?? [])]) if (p) abilShapes.push({ ...base, pts: p });
 }
 // Cadavres utilisables (joueur mort-vivant) : un anneau vert pâle chacun, redessiné seulement si la liste ou le zoom change ;
 // pendant la visée d'une explosion, ceux de la zone sont remplis (drawAbilityAim).
@@ -1922,7 +1936,7 @@ const ABIL_SHAPE_MS = 700;
 function drawAbilityShapes(now) {
   for (let i = abilShapes.length - 1; i >= 0; i--) {
     const s = abilShapes[i];
-    const t = (now - s.t0) / ABIL_SHAPE_MS;
+    const t = (now - s.t0) / s.ms;
     if (t >= 1) { abilShapes.splice(i, 1); continue; }
     groundFx.poly(s.pts.flat()).fill({ color: s.color, alpha: 0.38 * (1 - t) })
       .stroke({ width: 2 / cam.z, color: s.color, alpha: 0.9 * (1 - t) });
@@ -2087,7 +2101,7 @@ function renderSelection() {
   subsEl.replaceChildren(...(subs.length > 1 ? subs : []).map((s) => {
     const b = document.createElement('button');
     b.className = `sub${s.kind === activeSub ? ' on' : ''}`;
-    const name = s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
+    const name = s.kind === MIXED ? 'Mixtes' : regName(s.kind);
     b.title = `${name} : ${s.ids.length} régiment${s.ids.length > 1 ? 's' : ''} (clic : activer · Maj : retirer · Ctrl : ne garder qu'eux)`;
     if (s.kind !== MIXED) b.append(unitIcon(s.kind));
     b.append(`${s.kind === MIXED ? 'Mixtes ' : ''}×${s.ids.length}`);
@@ -2126,22 +2140,25 @@ function renderSelection() {
         <span class="n">${dead ? `${Math.ceil(h?.respawn ?? 0)} s` : `N${lvl}`}</span>${detail?.points ? '<span class="pts">+</span>' : ''}
         <div class="bar"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div>${mana}${xp}</div>`;
     }
-    const name = r.kind === MIXED ? 'Mixtes' : KIND_PLURAL[r.kind];
+    const name = r.kind === MIXED ? 'Mixtes' : regName(r.kind);
     const d = cardData(r, regCap(r), moraleTrend.level(r, now));
     const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
     const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const gauge = gaugeOf(r);
-    const pips = gauge ? `<div class="gauge">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
+    const pips = gauge ? `<div class="gauge${gauge.low ? ' low' : ''}">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
+    const trip = mod.supplyView(game, r.id);
+    const squad = mod.squadText(info, r.kind, KIND_NAMES, KIND_PLURAL);
     const note = FURY_NOTE[game?.fury?.[r.id] ?? 0];
-    const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}` : '';
+    const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}${trip?.step ? ` · ${trip.text}` : ''}` : '';
+    const squadTip = squad ? `\nAu complet : ${squad}` : '';
     const nb = bodyCount(r, game?.bodies, info?.corpse);     // morts-vivants : cadavres à portée, armure d'os
     const bone = game?.bone?.[r.id];
     const bodyTag = nb ? `<span class="bodies${nb.ok ? ' ok' : ''}">☠${nb.n}</span>` : '';
     const boneBar = bone ? `<div class="bar bone"><i style="width:${bone}%"></i></div>` : '';
     const boneTip = `${nb ? `\n${nb.tip}` : ''}${bone ? `\nArmure d'os : ${bone} %` : ''}`;
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip + boneTip)}">${tags}${face}${bodyTag}${high ? '<span class="hi">⛰</span>' : ''}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip + squadTip + boneTip)}">${tags}${face}${bodyTag}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}${boneBar}</div>`;
@@ -2175,7 +2192,7 @@ function renderAbilities(subs) {
   if (!el) return;
   const { s, defs } = activeDefs();
   document.getElementById('hint').hidden = me === null || selected.size > 0 || crew.size > 0 || !actionsEl.hidden;
-  const name = !s ? 'Rien de choisi' : s.kind === MIXED ? 'Mixtes' : KIND_PLURAL[s.kind];
+  const name = !s ? 'Rien de choisi' : s.kind === MIXED ? 'Mixtes' : regName(s.kind);
   const keys = [1, 2, 3, 4].map((n) => binds[`ability${n}`]?.[0]);
   const sig = name + keys.join() + defs.map((d) => d?.id).join();
   if (el.dataset.sig !== sig) {                        // rien n'a changé : on ne recrée pas les boutons
@@ -2243,15 +2260,20 @@ function drawHarass(t, z) {
   if (!radii.length) aimHarass = false;
   else if (mouse.x >= 0) for (const r of radii) drawBasile(orders, harassShapes(...toWorld(mouse.x, mouse.y), r, t), z);
 }
+function sendSupply(auto) {
+  const s = me === null ? null : mod.supplyButtons(game, selectedRegs().map((r) => r.id));
+  if (s) net.send({ t: 'supply', regs: s.ids, ...(auto ? { auto: !s.auto } : {}) });
+}
 function renderHalts() {
   const el = document.getElementById('halts');
   if (!el) return;
   const work = me !== null && crew.size > 0;
   const show = work || (me !== null && actionsEl.hidden && selectedRegs().length > 0);
-  const keys = ['orderStop', 'orderHold', 'orderHarass'].map((a) => binds[a]?.[0]);
+  const keys = ['orderStop', 'orderHold', 'orderHarass', 'orderSupply'].map((a) => binds[a]?.[0]);
   const circling = show && !work ? harassers(selectedRegs(), info) : [];
   const harass = circling.length ? (circling.every((r) => game?.harass?.[r.id]) ? 'on' : 'off') : '';
-  const sig = `${show}${work}${harass}${keys.join()}`;
+  const sup = show && !work ? mod.supplyButtons(game, selectedRegs().map((r) => r.id)) : null;     // escouades modernes
+  const sig = `${show}${work}${harass}${keys.join()}${sup ? `${sup.auto}${sup.busy}` : ''}`;
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.hidden = !show;
@@ -2260,8 +2282,10 @@ function renderHalts() {
     <kbd>${k(0)}</kbd>Arrêter</button><span class="tipline">clic droit : gisement = récolter · chantier = aider</span>` : show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
     <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
     <kbd>${k(1)}</kbd>Tenir</button>${harass ? `<button data-harass class="${harass}" title="Harceler : cliquez une zone, le régiment tourne autour à portée de tir et s'écarte de la horde, jusqu'au prochain ordre">
-    <kbd>${k(2)}</kbd>Harceler</button>` : ''}` : '';
+    <kbd>${k(2)}</kbd>Harceler</button>` : ''}${sup ? `<button data-supply="go" ${sup.busy ? 'disabled' : ''} title="Se ravitailler : l'escouade va au dépôt le plus proche (QG ou caserne moderne terminée), refait le plein à l'arrêt (${info.supply?.secs} s de 0 à 100 %) puis revient à son poste">
+    <kbd>${k(3)}</kbd>Ravitailler</button><button data-supply="auto" class="${sup.auto ? 'on' : ''}" title="Auto : à sec (0 %), l'escouade part se ravitailler d'elle-même puis revient. Clic : ${sup.auto ? 'couper' : 'activer'} pour les escouades choisies">Auto ${sup.auto ? '✓' : '✗'}</button>` : ''}` : '';
   el.querySelector('button[data-harass]')?.addEventListener('click', startHarass);
+  el.querySelectorAll('button[data-supply]').forEach((b) => b.addEventListener('click', () => sendSupply(b.dataset.supply === 'auto')));
   el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => (crew.size ? stopCrew() : sendHalt(b.dataset.hold === '1'))));
 }
 function setFormation(form) {
@@ -2315,7 +2339,9 @@ function drawAbilityAim(z) {
   const [x, y] = clampToRange(r.cx, r.cy, mx, my, aimAbil.def.range);
   const a = Math.atan2(y - r.cy, x - r.cx) + Math.PI / 2;
   if (aimAbil.def.radius) {                         // zone visée au sol : un cercle, rouge si personne n'est prêt
-    const color = ready.length ? '#fcd34d' : '#ef4444';
+    const least = mod.aimLeast(info, aimAbil.def.id);
+    if (least) orders.circle(r.cx, r.cy, least).stroke({ width: 1.5 / z, color: '#ef4444', alpha: 0.6 });
+    const color = ready.length && Math.hypot(x - r.cx, y - r.cy) >= least ? '#fcd34d' : '#ef4444';
     if (aimAbil.def.id === 'corpse_blast') for (const [bx, by] of bodies.within(x, y, aimAbil.def.radius)) orders.circle(bx, by, Math.max(7, 4 / z)).fill({ color: '#a7f3b0', alpha: 0.8 });
     orders.circle(x, y, aimAbil.def.radius).fill({ color, alpha: 0.18 }).stroke({ width: 2 / z, color, alpha: 0.9 });
     return;
@@ -2393,6 +2419,7 @@ function drawMarks(t, alpha = 1) {
   const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
   if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
   drawBuildings(lw);
+  drawDepots(lw);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
     const mine = reg.owner === me;
@@ -2468,6 +2495,15 @@ function setupCorpses(h) {
  * client avait gardé de la précédente : cadavres, tirs en vol, sorts, effets, sélection. */
 // Bâtiments : barre d'avancement (chantier ; orange : plus d'or, grise : en pause) ou de PV (abîmé) ; placement en cours :
 // zone constructible et fantôme vert / rouge sous la souris
+// Dépôts de munitions de l'armée moderne : une caisse au pied du QG et de chaque caserne moderne ; leur rayon quand une
+// escouade est choisie
+function drawDepots(lw) {
+  const near = [...selected].some((id) => mod.supplyView(game, id));
+  for (const [x, y, r] of mod.depots(info, game, buildings)) {
+    for (const [cx, cy, w, h, color] of mod.crateRects(x + r * 0.75, y + r + 14)) marks.rect(cx, cy, w, h).fill(color);
+    if (near) marks.circle(x, y, info.supply.r).stroke({ width: lw, color: '#e8c94a', alpha: 0.55 });
+  }
+}
 function drawBuildings(lw) {
   for (const b of buildings) {
     const r = info.buildings?.[b.type]?.r ?? 30;
@@ -2693,6 +2729,8 @@ const BULLET_SPEED = 1800;                // balle d'arquebuse : en ligne droite
 const MAX_FLYING = 1500;
 const flying = [];                        // { sx, sy, tx, ty, t0, dur, mage, gun, spit, lob }
 const GRENADIER = 27;                     // grenade : lancée en cloche, explose à l'arrivée (impacts.js)
+const MORTAR = 66;                        // mortier : obus de 1,5 s de vol (factions/moderne.js)
+const shells = [];                        // obus et grenades de l'armée moderne en vol
 let attackX = 0;                          // sons d'attaque : position moyenne des attaquants visibles (panoramique)
 let attackN = 0;
 
@@ -2710,6 +2748,7 @@ function updateShots(t, alpha) {
     const k = kind[id] & KIND_MASK;
     const seen = inView(sh.x, sh.y, v);
     if (seen) { attackKinds[k]++; attackX += sh.x; attackN++; }
+    if (k === MORTAR) continue;                                      // son obus vole à part (message modern_shell)
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
     const mage = MAGES.has(k);
@@ -2768,6 +2807,7 @@ function updateShots(t, alpha) {
     const k = 10 / len;
     fx.moveTo(ax - (ax - bx) * k, ay - (ay - by) * k).lineTo(ax, ay).stroke({ width: Math.max(1.8, zw), color: '#f5edd6' });
   }
+  drawShells(t);
 }
 
 // Impact d'un tir visible (impacts.js) : à l'heure où le projectile arrive, les unités du camp visé autour du point
@@ -2786,8 +2826,29 @@ function towerShot(sh, t, v) {
   flying.push(f);
   if (inView(sh.x, sh.y, v)) { attackKinds[ARCHER]++; attackX += sh.x; attackN++; shotImpact(ARCHER, f, t); }
 }
-function shotImpact(k, f, t, vamp = 0) {
-  const imp = impactOf(k);
+function modernShells(msg, t) {
+  if (shells.length > 200) return;
+  for (const s of mod.shellsOf(msg, t)) {
+    shells.push(s);
+    shotImpact(s.frag ? GRENADIER : MORTAR, s, t, 0, s.r);
+  }
+}
+function drawShells(t) {
+  const zw = 1 / cam.z;
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    const u = (t - s.t0) / s.dur;
+    if (u < 0) continue;
+    if (u >= 1) { shells.splice(i, 1); continue; }
+    const p = mod.shellAt(s, u);
+    if (!s.frag) fx.circle(s.tx, s.ty, s.r).stroke({ width: Math.max(1.5, zw), color: '#fb923c', alpha: 0.25 + 0.5 * u });   // où il tombe
+    fx.ellipse(p.x, p.gy, 5, 2.5).fill({ color: '#000000', alpha: 0.3 });
+    for (const [x, y, r, a] of mod.shellTrail(s, u)) fx.circle(x, y, Math.max(r, zw)).fill({ color: '#d6d3c8', alpha: a });
+    fx.circle(p.x, p.y, Math.max(4, 1.6 * zw)).fill('#24261a').circle(p.x - 1, p.y - 1, Math.max(1.6, 0.7 * zw)).fill('#fbbf24');
+  }
+}
+function shotImpact(k, f, t, vamp = 0, hitR = 0) {
+  const imp = hitR ? { ...impactOf(k), hitR } : impactOf(k);
   const at = t + f.dur;
   pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !MONSTER_KINDS.has(k) || vamp > 0 });
   if (imp.boom) pendingBooms.push({ at, x: f.tx, big: imp.boom > 1 });
@@ -3160,7 +3221,9 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   if (gauge) {                                             // jauge de faction : ses cases sous le moral
     const y1 = y0 + 2 * bh + 3 * s;
     const cw = (w - (gauge.fill.length - 1) * s) / gauge.fill.length;
-    marks.rect(x0 - 2 * s, y1 - s, w + 4 * s, bh + 3 * s).fill('#111111');
+    const trip = mod.supplyView(game, r.id)?.step;
+    marks.rect(x0 - 2 * s, y1 - s, w + 4 * s, bh + 3 * s).fill(gauge.low && now % 600 < 300 ? '#ef4444' : '#111111');
+    if (trip) for (const [cx, cy, cw2, ch, c] of mod.crateRects(x0 + w + 12 * s, y1 + bh + s, s)) marks.rect(cx, cy, cw2, ch).fill(c);   // en ravitaillement
     gauge.fill.forEach((f, i) => {
       const cx = x0 + i * (cw + s);
       marks.rect(cx, y1, cw, bh).fill('#2a2622');
@@ -3254,7 +3317,7 @@ function drawHalos(t, alpha) {
     if (!alive[id] || kind[id] & VAMPIRE) continue;                 // un vampire traverse les rangs sans en être
     const owner = (flags[id] >> 5) & 3;
     for (const h of list) {
-      if (h.reg.owner !== owner || (h.reg.kind !== 255 && h.reg.kind !== kind[id])) continue;
+      if (h.reg.owner !== owner || !mod.memberOf(info, h.reg.kind, kind[id])) continue;
       const ux = (px[id] + (x[id] - px[id]) * alpha) * scale;
       const uy = (py[id] + (y[id] - py[id]) * alpha) * scale - 3;
       if (!inFormation(h.reg, sp, ux, uy)) continue;
@@ -3415,7 +3478,7 @@ function drawBiteAim(sp, p, now) {
   const at = b.reg ? middle(b.reg, info.spacing) : [b.x, b.y];
   const open = preys(state.regs, p[0], p[1], sp.range, info.spacing).filter((c) => !c.far && c.reg !== b.reg).map((c) => pts(c.reg));
   drawBasile(orders, biteShapes({ ...b, pts: b.reg && pts(b.reg), x: at[0], y: at[1] }, open, sp, p[0], p[1], now / 1000), cam.z);
-  const who = b.reg && `${b.reg.kind === 255 ? 'Mixtes' : KIND_PLURAL[b.reg.kind]} (${b.reg.owner === me ? 'à vous' : OWNER_NAMES[b.reg.owner]})`;
+  const who = b.reg && `${b.reg.kind === 255 ? 'Mixtes' : regName(b.reg.kind)} (${b.reg.owner === me ? 'à vous' : OWNER_NAMES[b.reg.owner]})`;
   const tip = document.getElementById('place-tip');
   tip.hidden = false;
   biteTip = true;

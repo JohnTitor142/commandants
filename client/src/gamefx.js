@@ -48,7 +48,7 @@ export function abilityFamily(a) {
   if ((a.speed ?? 1) > 1) return 'gallop';
   return 'horn';
 }
-// Compétences instantanées des nains : leur propre image et leur propre son (la forme touchée est dessinée à part)
+// Compétences propres à une faction (nains, armée moderne) : leur propre image et leur propre son (la forme touchée est dessinée à part)
 const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
@@ -66,6 +66,9 @@ const ABILITY_FX = {
   // elfes : la marque (éclats, cercles et sève : factions/elfes.js)
   designate: { anim: 'cdx/verdant', cue: 'chime' }, precision: { anim: 'cdx/aura', cue: 'crit' },
   detonation: { anim: 'cdx/surge', cue: 'boom' }, sap: { anim: 'cdx/verdant', cue: 'regen' },
+  // escouades modernes (la grenade et les obus ont en plus leur vol et leur explosion : factions/moderne.js)
+  frag: { anim: 'cdx/puff', cue: 'whoosh', size: 44 }, sweep: { anim: 'cdx/aura', cue: 'power' }, suppress: { anim: 'cdx/puff', cue: 'crit', size: 44 },
+  headshot: { anim: 'cdx/puff', cue: 'crit', size: 44 }, shelling: { anim: 'cdx/puff', cue: 'fuse', size: 44 }, breakthrough: { anim: 'cdx/quake', cue: 'tumble' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -106,7 +109,7 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
   const own = ABILITY_FX[a?.ability];
-  if (own) return { ...own, size: a.at && a.r ? a.r * 2 : Math.max(own.k ? 50 : 80, width * (own.k ?? (a.ability === 'salvo' ? 0.6 : 1))) };
+  if (own) return { ...own, size: own.size ?? (a.at && a.r ? a.r * 2 : Math.max(own.k ? 50 : 80, width * (own.k ?? (a.ability === 'salvo' ? 0.6 : 1)))) };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }

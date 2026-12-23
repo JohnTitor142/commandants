@@ -15,6 +15,7 @@ obligatoire. On crédite quand même l'auteur.
 
 | Tank, TankAlt (char de l'armée moderne, 15/12/2026) | Création originale du projet (`tools/build_tank.py`) | — | — | CC0 (donnée au domaine public) |
 | ModernPistol, ModernSmg, ModernHmg, ModernGren (+ Alt) (infanterie moderne, 15/12/2026) | Création originale du projet (`tools/build_moderns.py`) | — | — | CC0 (donnée au domaine public) |
+| ModernTank, ModernSergeant, ModernRifle, ModernLmg, ModernSniper, ModernMortar (+ Alt) (escouades modernes, 23/12/2026) | Créations originales du projet (`tools/build_modern_tank.py`, `tools/build_modern_squads.py`) | — | — | CC0 (donnée au domaine public) |
 | HordeGrunt, HordeJavelin, HordeShaman, HordeOgre, HordeWolfRider (+ Alt) (horde orque, 15/12/2026) | Création originale du projet (`tools/build_orcs.py`) | — | — | CC0 (donnée au domaine public) |
 | Skeleton, BoneSpear, Ghoul, Revenant, Necromancer, Legionary, Auxiliary, Ballista, Praetorian, Cataphract, Hunter, HorseArcher, LightLancer, Kheshig, WindShaman (+ Alt) (15/12/2026), BoneArcher (+ Alt) (23/12/2026) | Création originale du projet (`tools/build_factions.py`) | — | — | CC0 (donnée au domaine public) |
 | ElfSentinel, ElfBlade, ElfWatcher, ElfArcanist, ElfStagRider (+ Alt) (elfes, 15/12/2026) | Création originale du projet (`tools/build_elves.py`) | — | — | CC0 (donnée au domaine public) |

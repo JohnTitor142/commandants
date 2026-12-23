@@ -43,6 +43,7 @@ export const ACTIONS = [
   { id: 'orderStop', label: 'Ordre : arrêter', keys: ['Shift+KeyS'] },
   { id: 'orderHold', label: 'Ordre : tenir position', keys: ['Shift+KeyH'] },
   { id: 'orderHarass', label: 'Ordre : harceler une zone (steppes)', keys: ['Shift+KeyG'] },
+  { id: 'orderSupply', label: 'Ordre : se ravitailler (armée moderne)', keys: ['Shift+KeyR'] },
   // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
   { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
   // Pings aux alliés, sous la souris (Alt + clic gauche = « Ici », Alt + clic droit = « À l'aide » marchent aussi)

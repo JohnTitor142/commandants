@@ -169,6 +169,13 @@ class RoomRequest(_Msg):
     public: bool = False
 
 
+class SupplyMsg(_Msg):
+    """Armée moderne : envoyer ces escouades se ravitailler, ou (`auto` donné) régler leur départ automatique à sec."""
+    t: Literal["supply"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    auto: bool | None = None
+
+
 class AuthMsg(_Msg):
     """Le joueur vient de se connecter à son compte (ou de s'en déconnecter : token None) sans quitter la partie."""
     t: Literal["auth"]
@@ -265,7 +272,7 @@ class Bestiary(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
-          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
+          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | SupplyMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

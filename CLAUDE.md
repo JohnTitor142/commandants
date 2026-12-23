@@ -395,6 +395,17 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   `drawElves` dans main.js. Sprite : `tools/build_treewarden.py`, `KINDS[71]`. Vu dans Chromium (orcs posés à la main) : marques, 6 compétences, Gardiens.
   Ligne avec Sentinelles ou Arcanistes plus forte que le Royaume au banc (Royaume sans compétences), partie IA à peu près neutre : à rééquilibrer.
   PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- ARMÉE MODERNE (23/12/2026 ; fiche 1 de docs/FICHES_FACTIONS.md ; tests `tests/test_moderne.py`, `client/test/moderne.test.mjs`) : ESCOUADES à composition
+  fixe (`content/squads.py` : `SQUADS`, `men_of(type)` ; le type PORTEUR = `reg_kind`, prix, effectif, compétence ; pas un mixte) : Fusiliers 64, Assaut 25,
+  Appui 26, Tireurs d'élite 65, Mortiers 66, Chars 28 ; membres 27 grenadier, 63 sergent ; 24 pistolier retiré. Plafond 14 régiments (`FACTIONS[..]["max_regs"]`,
+  `World.max_regs(owner)`, `hello.max_regs` par faction). MUNITIONS (jauge `ammo`, `factions/moderne.py`) : dépensées en tirant, 0 = muet ; plein en 8 s à
+  l'arrêt à < 300 px du QG ou d'une caserne moderne ; aller-retour `supply {regs, auto?}` (Maj+R, « Auto » d'office), état `game.supply` {régiment: [étape,
+  auto]} ; `reg_away` = l'IA ne le rappelle pas. Sergent vivant : munitions x 0,8, moral perdu x 0,7. `UnitDef.settle` (s d'immobilité avant de tirer), `burst`
+  (tir par coups : crochets `aim_burst`, `burst`, `fire_step` de `FactionRules`), obus de 1,5 s (fx `modern_shell`). Compétences payées en munitions
+  (`TroopAbility.ammo`) : frag, sweep, suppress, headshot, shelling, breakthrough. IA : ravitaillement sous 35 % (80 % en pause), jamais plus d'un tiers absent.
+  Client : `src/factions/moderne.js`, `KINDS[72..74]`. Sprites originaux : `tools/build_modern_tank.py`, `build_modern_squads.py`. Mesures : IA seule encore en
+  jeu vague 8 à 1 200 s (nains pareil, Royaume battu vague 3-4) ; une escouade isolée se débande en 3 à 14 s (duels). Vu dans Chromium (monstres posés à la
+  main). PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

@@ -26,10 +26,11 @@ class GaugeDef:
     morale: tuple[float, ...] = ()     # moral PERDU
     speed: tuple[float, ...] = ()      # vitesse
     unit: str = ""             # unité affichée après la valeur dans l'infobulle (« s », « % »)
+    low: float = 0.0           # la jauge CLIGNOTE sous cette valeur (munitions) ; 0 = jamais
 
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "at": list(self.at), "colors": list(self.colors),
-                "labels": list(self.labels), "unit": self.unit}
+                "labels": list(self.labels), "unit": self.unit, "low": self.low}
 
 
 FACTORS = ("atk", "taken", "reach", "morale", "speed")
@@ -52,6 +53,10 @@ GAUGES: tuple[GaugeDef, ...] = (
               "enragé (dégâts x 1,35, vitesse x 1,15, moral perdu x 0,5)",
               "déchaîné (dégâts x 1,7, vitesse x 1,25, moral perdu x 0,25)"),
              atk=(0.85, 1.1, 1.35, 1.7), speed=(1.0, 1.05, 1.15, 1.25), morale=(1.2, 1.0, 0.5, 0.25)),
+    # Armée moderne : munitions, de 100 (plein) à 0 (plus aucun tir) (content/factions/moderne.py)
+    GaugeDef("ammo", "Munitions", (33.0, 66.0, 100.0), ("#c9b458", "#d9c46a", "#f0dc8c"),
+             ("moins d'un tiers ; à 0, plus aucun tir", "plus d'un tiers", "plus des deux tiers", "plein"),
+             unit="%", low=25.0),
 )
 GAUGE_INDEX: dict[str, int] = {g.id: i for i, g in enumerate(GAUGES)}
 

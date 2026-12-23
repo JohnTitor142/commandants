@@ -68,6 +68,9 @@ class UnitDef:
     min_reach: float = 0.0     # px : ne vise rien de plus près (canons)
     march_fire: float | None = None    # tireur : part de ses dégâts et de sa cadence quand son régiment MARCHE (None =
                                # MARCH_FIRE_DEFAULT ; 1 = tire en courant ; 0 = arme lourde, muette en marche)
+    settle: float = 0.0        # s d'immobilité avant de pouvoir tirer (fusil-mitrailleur, mortier : content/squads.py)
+    burst: bool = False        # tire par COUPS (dps x shot_period toutes les shot_period s) au lieu de dégâts
+                               # continus ; sa cible est choisie par la règle de sa faction (crochet `aim`)
     spread: float = 1.0        # écart entre soldats du régiment, x SPACING (pièces d'artillerie plus larges)
 
 
@@ -140,14 +143,17 @@ UNITS: tuple[UnitDef, ...] = (
             formations=CAVALRY),
     # 24-28 : ARMÉE MODERNE : armes à feu, mitraille, blindé
     UnitDef("pistol", "Pistoliers", "ranged", 75.0, 63.75, 9.0, 120.0, cost=250.0, shot_period=0.8, size=30),
-    UnitDef("smg", "Mitrailleurs légers", "ranged", 72.0, 67.5, 15.0, 110.0, cost=320.0, shot_period=0.3, size=30,
-            march_fire=1.0),
-    UnitDef("hmg", "Mitrailleurs lourds", "ranged", 40.0, 75.0, 20.625, 240.0, cost=450.0, shot_period=0.2, size=15,
-            march_fire=0.0),
-    UnitDef("grenadier", "Grenadiers", "ranged", 60.0, 48.75, 9.375, 170.0, cost=380.0, shot_period=1.8, size=15,
+    # Armée moderne revue le 23/12/2026 : des ESCOUADES de plusieurs types (content/squads.py). Prix et effectif = ceux
+    # de l'escouade dont le type est le porteur ; PV et dps = valeur d'UN soldat x effectif / 40. Les pistoliers (24) ne
+    # sont plus formés nulle part : le sergent (63) les remplace.
+    UnitDef("smg", "Mitrailleurs légers", "ranged", 76.0, 45.0, 7.5, 110.0, cost=280.0, shot_period=0.3, size=10,
+            march_fire=1.0, gauge="ammo"),
+    UnitDef("hmg", "Fusils-mitrailleurs", "ranged", 62.0, 34.0, 9.0, 240.0, cost=320.0, shot_period=0.2, size=8,
+            march_fire=0.0, settle=1.0, gauge="ammo"),
+    UnitDef("grenadier", "Grenadiers", "ranged", 68.0, 37.5, 6.25, 170.0, cost=380.0, shot_period=1.8, size=10,
             zone=True),
-    UnitDef("tank", "Chars", "ranged", 50.0, 150.0, 7.0, 240.0, cost=700.0, shot_period=1.5, morale_taken=0.4,
-            bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
+    UnitDef("tank", "Chars", "ranged", 50.0, 112.5, 5.25, 240.0, cost=600.0, shot_period=1.5, morale_taken=0.4,
+            bonus={"orc": 1.5}, size=3, gauge="ammo", spread=2.5),
     # 29-33 : HORDE ORQUE (15/12/2026) : charge énorme, tireurs médiocres, forts quand leur FUREUR est montée. Stats
     # « par soldat telles que le jeu les applique », stockées divisées par 40 / size comme les elfes.
     UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7,
@@ -216,13 +222,15 @@ UNITS: tuple[UnitDef, ...] = (
             size=4, zone=True, formations=("line",), gauge="root", root_min=1, min_reach=130.0, spread=2.5),
     # 63-72 : RÉSERVÉS (23/12/2026, docs/FICHES_FACTIONS.md) : une place par unité nouvelle des sept fiches. Ébauches :
     # elles ne sont dans aucune caserne tant que le chantier de leur faction ne les a pas finies.
-    UnitDef("sergeant", "Sergents", "ranged", 68.0, 40.0, 4.5, 120.0, cost=220.0, shot_period=0.4, size=10,
+    # 63-66 : armée moderne (codée) : sergent (bonus d'escouade), fusilier, tireur d'élite, servant de mortier
+    UnitDef("sergeant", "Sergents", "ranged", 76.0, 40.0, 4.5, 120.0, cost=220.0, shot_period=0.4, size=10,
             march_fire=1.0),
-    UnitDef("rifleman", "Fusiliers", "ranged", 64.0, 37.5, 5.5, 220.0, cost=220.0, shot_period=0.8, size=10),
-    UnitDef("sniper", "Tireurs d'élite", "ranged", 58.0, 18.0, 12.0, 480.0, cost=380.0, shot_period=3.5, size=6,
-            march_fire=0.0),
-    UnitDef("mortar", "Mortiers", "ranged", 45.0, 24.0, 8.0, 700.0, cost=450.0, shot_period=4.0, size=8, zone=True,
-            march_fire=0.0, min_reach=250.0),
+    UnitDef("rifleman", "Fusiliers", "ranged", 66.0, 37.5, 5.5, 220.0, cost=220.0, shot_period=0.8, size=10,
+            gauge="ammo"),
+    UnitDef("sniper", "Tireurs d'élite", "ranged", 62.0, 18.0, 12.0, 480.0, cost=380.0, shot_period=3.5, size=6,
+            march_fire=0.0, burst=True, gauge="ammo"),
+    UnitDef("mortar", "Mortiers", "ranged", 55.0, 24.0, 8.0, 700.0, cost=450.0, shot_period=4.0, size=8, zone=True,
+            march_fire=0.0, settle=2.0, burst=True, min_reach=250.0, gauge="ammo"),
     UnitDef("commissar", "Commissaires", "melee", 62.0, 36.0, 4.0, 24.0, cost=300.0, size=8),
     UnitDef("crier", "Crieurs", "ranged", 60.0, 24.0, 1.6, 120.0, cost=320.0, shot_period=1.5, size=8),
     UnitDef("cleric", "Clercs", "ranged", 60.0, 39.0, 2.4, 140.0, cost=380.0, shot_period=1.6, size=12),
@@ -300,6 +308,8 @@ GAUGE_AT, GAUGE_MULT = _gauge_tables()
 ROOT_MIN = np.array([u.root_min for u in UNITS], dtype=np.int64)
 MIN_REACH = np.array([u.min_reach for u in UNITS])
 KIND_SPREAD = np.array([u.spread for u in UNITS])
+SETTLE = np.array([u.settle for u in UNITS])
+BURST = np.array([u.burst for u in UNITS])
 
 
 def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, troop_speed: float) -> np.ndarray:
@@ -380,6 +390,8 @@ def validate() -> list[str]:
             errors.append(f"{u.id} : jauge inconnue {u.gauge!r}")
         if u.march_fire is not None and (u.role != "ranged" or not 0 <= u.march_fire <= 1):
             errors.append(f"{u.id} : tir en marche invalide")
+        if (u.settle or u.burst) and u.role != "ranged" or u.settle < 0 or (u.burst and not u.shot_period):
+            errors.append(f"{u.id} : mise en place ou tir par coups invalides")
         if u.root_min and not u.gauge or not 0 <= u.min_reach < u.reach or u.spread < 1.0:
             errors.append(f"{u.id} : enracinement, portée minimale ou écart invalides")
         if u.role in ("monster", "hero") and forms != ("line",):
