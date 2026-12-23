@@ -39,6 +39,7 @@ import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import * as empire from './factions/empire.js';
+import { bondTip, CLERIC, linkEnds, previewLinks } from './factions/royaume.js';
 import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
@@ -950,6 +951,10 @@ const net = connect({
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
     else if (msg.t === 'revolt') revoltMessage(msg);
+    else if (msg.t === 'rupture') {       // Royaume : un régiment lié s'est débandé ou est mort
+      eventFx('rupture', msg.x, msg.y, { loud: msg.owner === me ? 1 : 0.4 });
+      floatTexts.push({ text: `lien rompu : −${msg.lost} moral`, x: msg.x, y: msg.y, color: '#ff8f7a', t0: performance.now() });
+    }
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
       localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
@@ -1072,7 +1077,7 @@ function updateMenu() {
 }
 // Choix de la faction : une carte par faction (nom, troupes, particularité)
 const FACTION_HINT = {
-  royaume: 'Ligne solide, archers, mages et cavalerie de charge',
+  royaume: 'LIGNE COMBINÉE : deux régiments d\'armes différentes côte à côte ou l\'un derrière l\'autre se lient (trait doré) et se partagent bonus et compétences. Lanciers, épéistes, archers, mages, cavaliers, clercs',
   nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
@@ -1727,6 +1732,43 @@ function abilityFx(msg) {
   const pts = gamefx.abilityShape(msg);
   if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
 }
+// Textes qui montent et s'effacent au-dessus d'un point de la carte
+const floatTexts = [];
+const FLOAT_MS = 2200;
+function drawFloatTexts(now, z) {
+  for (let i = floatTexts.length - 1; i >= 0; i--) {
+    const f = floatTexts[i];
+    const k = (now - f.t0) / FLOAT_MS;
+    if (k >= 1) floatTexts.splice(i, 1);
+    else mapText(f.text, f.x, f.y - (34 + 26 * k) / z, f.color);
+  }
+}
+// Royaume (factions/royaume.js) : trait doré entre deux régiments liés ; pointillé = lien qui se fera à l'arrivée
+function drawLinks(alpha, z, t) {
+  for (const [a, b] of game?.links ?? []) {
+    const [p, q] = [state.regById[a], state.regById[b]];
+    if (!p?.alive || !q?.alive || p.state !== REG_STATE.LINE || q.state !== REG_STATE.LINE) continue;
+    const [ax, ay, bx, by] = linkEnds({ ...p, ...regPose(p, alpha) }, { ...q, ...regPose(q, alpha) }, info.spacing);
+    orders.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 7 / z, color: '#3b2a08', alpha: 0.75, cap: 'round' });
+    orders.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 3.5 / z, color: '#fcd34d', alpha: 0.8 + 0.2 * Math.sin(t * 3 + a), cap: 'round' });
+    orders.circle(ax, ay, 4.5 / z).circle(bx, by, 4.5 / z).fill({ color: '#fde68a' });
+  }
+}
+function drawLinkPreview(plan, z) {
+  for (const l of previewLinks(state.regs, plan, info?.royaume, info.spacing)) {
+    const [ax, ay, bx, by] = linkEnds(l.pa, l.pb, info.spacing);
+    const d = Math.hypot(bx - ax, by - ay);
+    const [ux, uy] = [(bx - ax) / d, (by - ay) / d];
+    orders.moveTo(ax, ay).lineTo(bx, by).stroke({ width: 7 / z, color: '#3b2a08', alpha: 0.6, cap: 'round' });
+    for (let k = 0; k < d; k += 12 / z) {
+      const e = Math.min(d, k + 7 / z);
+      orders.moveTo(ax + ux * k, ay + uy * k).lineTo(ax + ux * e, ay + uy * e);
+    }
+    orders.stroke({ width: 3.5 / z, color: '#fde047' });
+    orders.circle(ax, ay, 5 / z).circle(bx, by, 5 / z).fill({ color: '#fde047' });
+    mapText('lien', (ax + bx) / 2, (ay + by) / 2 - 8 / z, '#fde047');
+  }
+}
 // Empire (factions/empire.js) : révolte annoncée, écrasée, ou consommée
 const tensionOf = (r) => game?.gauges?.[r.id]?.[0] ?? 0;
 function revoltMessage(msg) {
@@ -1748,7 +1790,8 @@ function drawSpeech(z) {
 function riskTag(r, amount, z) {
   const revolting = game?.revolt?.[r.id] > 0;
   const l = empire.riskLabel(r, tensionOf(r), amount, info.empire, revolting && amount === info.empire.repress);
-  mapText(l.text, r.cx, r.cy - 46 / z, l.color);
+  const [x, y] = sigilAt(r, z);
+  mapText(l.text, x, y - 15 / z, l.color);
 }
 // Zone touchée par une compétence instantanée : une tache au sol qui s'efface
 const abilShapes = [];
@@ -1970,9 +2013,12 @@ function renderSelection() {
     const revolt = game?.revolt?.[r.id];
     const steady = game?.steady?.[r.id];
     const gaugeTip = (gauge ? `\n${gauge.tip}` : '') + (risk ? `\n${risk.tip}` : '')
-      + (revolt ? `\nVA SE RÉVOLTER dans ${Math.ceil(revolt)} s` : '') + (steady ? `\nNe peut pas se débander : ${Math.ceil(steady)} s` : '');
-    const extra = revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
-      : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '';
+      + (revolt ? `\nVA SE RÉVOLTER dans ${Math.ceil(revolt)} s` : '') + (steady ? `\nNe peut pas se débander : ${Math.ceil(steady)} s` : '')
+      + (game?.bonds?.[r.id] ? `\n${bondTip(game.bonds[r.id], info?.royaume, KIND_PLURAL)}` : '');
+    const arms = game?.bonds?.[r.id];
+    const bonds = arms ? `<span class="bonds">${arms.map((k) => `<img src="${iconSrc(k, r.owner)}" alt="">`).join('')}</span>` : '';
+    const extra = bonds + (revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
+      : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '');
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
     return `<div class="rc${off}${st}${revolt ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${extra}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
@@ -2202,6 +2248,8 @@ function drawMarks(t, alpha = 1) {
   const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
   if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
   drawBuildings(lw);
+  drawLinks(alpha, z, t);
+  drawFloatTexts(now, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
     const mine = reg.owner === me;
@@ -2236,7 +2284,9 @@ function drawMarks(t, alpha = 1) {
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
     const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
-    for (const p of planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus)) drawGhosts(orders, p, sp, z, 0.6);
+    const plan = planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus);
+    for (const p of plan) drawGhosts(orders, p, sp, z, 0.6);
+    drawLinkPreview(plan, z);
   }
 }
 
@@ -2518,7 +2568,8 @@ function updateShots(t, alpha) {
     if (seen) { attackKinds[k]++; attackX += sh.x; attackN++; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
-    const mage = MAGES.has(k);
+    const holy = k === CLERIC;                             // lumière dorée, sans zone
+    const mage = MAGES.has(k) || holy;
     const gun = GUNS.has(k);
     const spit = k === SPITTER;
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
@@ -2527,7 +2578,7 @@ function updateShots(t, alpha) {
     const lob = k === GRENADIER;
     const f = { sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
       dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : lob ? 420 : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)),
-      mage, gun: gun && !lob, spit: spit || lob, lob };
+      mage, holy, gun: gun && !lob, spit: spit || lob, lob };
     flying.push(f);
     if (seen) shotImpact(k, f, t, isFoe(kind[id]));
   }
@@ -2545,8 +2596,8 @@ function updateShots(t, alpha) {
     if (f.mage) {
       const cx = f.sx + (f.tx - f.sx) * u;
       const cy = f.sy + (f.ty - f.sy) * u;
-      fx.circle(cx, cy, Math.max(6, 3 * zw)).fill({ color: '#38bdf8', alpha: 0.25 });
-      fx.circle(cx, cy, Math.max(2.5, 1.2 * zw)).fill('#e0f2ff');
+      fx.circle(cx, cy, Math.max(6, 3 * zw)).fill({ color: f.holy ? '#facc15' : '#38bdf8', alpha: 0.25 });
+      fx.circle(cx, cy, Math.max(2.5, 1.2 * zw)).fill(f.holy ? '#fffbe0' : '#e0f2ff');
       continue;
     }
     if (f.spit) {                                         // boule de bave (verte) ou grenade (sombre) : en cloche

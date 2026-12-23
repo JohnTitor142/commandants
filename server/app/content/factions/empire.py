@@ -191,7 +191,7 @@ class Empire(FactionRules):
         if not len(hit):
             return "aucun monstre à portée"
         self._throw(r, hit, a, np.column_stack([w.x[hit], w.y[hit]]))
-        return {"line": [round(ax), round(ay), round(bx), round(by)], "zone": a.zone,
+        return {"line": [round(ax), round(ay), round(bx), round(by)], "zone": a.zone, "ahead": True,
                 "ang": round(float(w.reg_face[r]), 2)}
 
     def _piercing(self, r: int, a, x: float, y: float) -> dict | str:

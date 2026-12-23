@@ -53,7 +53,8 @@ const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
-  pila: { anim: 'cdx/puff', cue: 'whoosh' }, piercing: { anim: 'impacts/crit-hit', cue: 'crit' },
+  pila: { anim: 'cdx/puff', cue: 'whoosh', size: 60 }, piercing: { anim: 'impacts/crit-hit', cue: 'crit' },
+  prayer: { anim: 'cdx/verdant', cue: 'holy' },
   discourse: { anim: 'pfx/rally', cue: 'horn' }, repression: { anim: 'px/hit-spark-fire-24', cue: 'keg' },
 };
 /**
@@ -75,6 +76,13 @@ export function abilityShape(m) {
     }
     return pts;
   }
+  if (m.line && m.ahead) {                                // devant le premier rang seulement (pilums)
+    const [ax, ay, bx, by] = m.line;
+    const turn = Math.sign((bx - ax) * Math.sin(m.ang) - (by - ay) * Math.cos(m.ang)) || 1;    // de b vers l'avant
+    const arc = (x, y, from) => Array.from({ length: 7 }, (_, i) => from + turn * (Math.PI / 12) * i)
+      .map((a) => [x + Math.cos(a) * m.zone, y + Math.sin(a) * m.zone]);
+    return [[ax, ay], [bx, by], ...arc(bx, by, m.ang - turn * Math.PI / 2), ...arc(ax, ay, m.ang)];
+  }
   if (m.line) {
     const [ax, ay, bx, by] = m.line;
     const a0 = Math.hypot(bx - ax, by - ay) > 1 ? Math.atan2(by - ay, bx - ax) : m.ang + Math.PI / 2;
@@ -94,7 +102,7 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
   const own = ABILITY_FX[a?.ability];
-  if (own) return { ...own, size: Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)) };
+  if (own) return { size: Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)), ...own };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }
@@ -108,6 +116,7 @@ export const EVENTS = {
   revoltWarn: { anim: 'pfx/power', size: 130, cue: 'roar' },       // Empire : un régiment va se révolter
   revolt: { anim: 'cdx/burn', size: 150, cue: 'defeat' },          // il passe à l'ennemi
   revoltCrushed: { anim: 'cdx/barrier', size: 130, cue: 'keg' },   // ou la Répression l'en empêche
+  rupture: { anim: 'impacts/crit-hit', size: 70, cue: 'collapse' }, // Royaume : un régiment lié est tombé, le lien se rompt
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },

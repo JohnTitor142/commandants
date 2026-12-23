@@ -11,7 +11,7 @@ const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'ove
   'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',
   'precision', 'blade_dance', 'rain', 'nova', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor',
   'thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot',
-  'pila', 'piercing', 'discourse', 'repression'];
+  'pila', 'piercing', 'discourse', 'repression', 'prayer'];
 
 test('chaque compétence et chaque sort a une icône 12 x 12 aux couleurs connues', () => {
   for (const id of IDS) {

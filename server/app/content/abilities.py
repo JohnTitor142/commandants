@@ -54,6 +54,9 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                             cooldown=30, duration=5, atk=2.0),),
     "mage": (TroopAbility("overload", "Surcharge arcanique", "5 s : dégâts x 2,5.",
                           cooldown=45, duration=5, atk=2.5),),
+    "cleric": (TroopAbility("prayer", "Prière", "6 s : rend 20 % de leurs PV à vos clercs, "
+                            "et 10 % à chaque régiment lié.",
+                            cooldown=35, duration=6, rule="royaume"),),
     "knight": (TroopAbility("gallop", "Galop", "5 s : vitesse x 1,6.",
                             cooldown=30, duration=5, speed=1.6),),
     "warden": (TroopAbility("shield_wall", "Mur de boucliers", "10 s : dégâts reçus x 0,35, mais vitesse x 0,5.",

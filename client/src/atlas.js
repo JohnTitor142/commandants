@@ -109,7 +109,7 @@ export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0
   11, 11, 11, 11, 0, 2, 3, 3, 8, 10];                                        // 59 : archers squelettes
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48, 59, 61, 62, 63, 64, 65, 66, 68, 69, 70, 71, 72]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
-export const GUNS = new Set([11, 24, 25, 26, 27, 28, 61, 62, 63, 64, 65, 66]);
+export const GUNS = new Set([11, 24, 25, 26, 27, 28, 61, 62, 63, 64, 65, 66, 68]);
 export const MAGES = new Set([3, 22, 33, 38, 48]);
 /** Cracheur : tire une boule de bave verte. */
 export const SPITTER = 15;

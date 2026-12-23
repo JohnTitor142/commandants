@@ -230,7 +230,8 @@ CONE_BACK = 60.0               # px : le sommet de l'éventail est derrière les
 # Factions (étape 4a) : chaque commandant en a une ; elle donne ses casernes (ROSTER_MAX au plus), son armée de
 # départ (4 régiments de mêlée devant, 2 de tir derrière), la réserve achetée par l'IA et la garde du QG.
 FACTIONS = {
-    "royaume": {"roster": (SWORD, SPEAR, ARCHER, MAGE, KNIGHT), "start": (SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE),
+    "royaume": {"roster": (SWORD, SPEAR, ARCHER, MAGE, KNIGHT, CLERIC),
+                "start": (SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE),
                 "reserve": (SPEAR, ARCHER), "guard": ARCHER},
     "nains": {"roster": (WARDEN, AXE, GUN, HAMMER, ENGINEER, CANNON),
               "start": (WARDEN, AXE, HAMMER, WARDEN, GUN, CANNON),
@@ -1247,6 +1248,9 @@ class World:
             for s in range(int(self.reg_cap[r])):
                 sx, sy = self._slot_pos(r, s)
                 self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
+        for owner in range(OWNERS):
+            if rule := self.rules.get(self.faction[owner]):
+                rule.start(owner, range(owner * REGS_PER_OWNER, (owner + 1) * REGS_PER_OWNER))
         for owner in range(OWNERS):                           # un héros par commandant, près du QG
             self._place_hero(owner)
 
@@ -1904,6 +1908,8 @@ class World:
             self.emit_fx({"t": "fx", "spell": "ability", "ability": a.id, "owner": owner, "reg": int(r),
                           "x": round(float(self.reg_cx[r])), "y": round(float(self.reg_cy[r])),
                           "atk": a.atk, "taken": a.taken, "speed": a.speed, "morale": a.morale, **extra})
+            for rule in self.rules.values():
+                rule.cast(int(r), a)
             n += 1
         if why and not n:
             self.notify(owner, f"{a.name} : {why}.")
@@ -4498,19 +4504,25 @@ class World:
     def _ai_todo(self, owner: int) -> list[int]:
         """À recruter maintenant : un type par poste vide que l'IA PEUT pourvoir, sauf ceux déjà servis par un régiment
         en route (de ce type, sinon de même catégorie, sinon n'importe lequel)."""
-        kinds = [k for k in (self._ai_kind(owner, p[4]) for p in self.vacant[owner]) if k >= 0]
+        kinds = [k for k in (self._ai_kind(owner, p[4], p) for p in self.vacant[owner]) if k >= 0]
         shoots = self.ks[:, REACH] >= 60
         for c in self._ai_coming(owner):
             if kinds:
                 kinds.remove(min(kinds, key=lambda k: (k != c, shoots[k] != shoots[c])))
         return kinds
 
-    def _ai_kind(self, owner: int, kind: int) -> int:
+    def _ai_kind(self, owner: int, kind: int, post: tuple | None = None) -> int:
         """Ce que l'IA peut recruter MAINTENANT pour un poste de ce type : lui, sinon le meilleur type débloqué de la
-        même catégorie (mêlée ou tir) ; -1 si rien ne convient."""
+        même catégorie (mêlée ou tir) ; -1 si rien ne convient. `post` : sa faction peut préférer un autre type de
+        cette catégorie à cet endroit (liens du Royaume)."""
         k = self._roster_kind(owner, kind)
         if self.barracks_of(owner, k) >= 0:
-            return k
+            rule = self.rules.get(self.faction[owner]) if post else None
+            if rule is None:
+                return k
+            shoots = self.ks[:, REACH] >= 60
+            return rule.ai_kind(owner, post, k, [x for x in FACTIONS[self.faction[owner]]["roster"]
+                                                 if shoots[x] == shoots[k] and self.barracks_of(owner, x) >= 0])
         ranged = self.ks[k, REACH] >= 60
         ok = [x for x in FACTIONS[self.faction[owner]]["roster"]
               if (self.ks[x, REACH] >= 60) == ranged and self.barracks_of(owner, x) >= 0]
