@@ -106,18 +106,25 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
     "warshaman": (TroopAbility("spirit_fury", "Fureur des esprits", "5 s : dégâts x2 ; rend 10 de moral.",
                                cooldown=40, duration=5, atk=2.0, morale=10),),
     # Morts-vivants, Empire, Steppes (15/12/2026) : premiers jets
-    "skeleton": (TroopAbility("bone_tide", "Marée d'os", "5 s : vitesse x1,3, dégâts x1,5.",
-                              cooldown=35, duration=5, atk=1.5, speed=1.3),),
-    "bonespear": (TroopAbility("bristle", "Hérissement", "6 s : dégâts x1,7.",
-                               cooldown=35, duration=6, atk=1.7),),
-    "ghoul": (TroopAbility("frenzy", "Frénésie", "6 s : dégâts x1,8, vitesse x1,3, dégâts reçus x1,2.",
-                           cooldown=40, duration=6, atk=1.8, taken=1.2, speed=1.3),),
-    "revenant": (TroopAbility("iron_will", "Volonté de fer", "8 s : dégâts reçus x0,4, vitesse x0,7.",
-                              cooldown=40, duration=8, taken=0.4, speed=0.7),),
+    # (morts-vivants : content/factions/undead.py, 23/12/2026 ; ils dépensent les cadavres du champ de bataille)
+    "skeleton": (TroopAbility("sacrifice", "Sacrifice", "10 squelettes des derniers rangs tombent en poussière d'os : "
+                              "10 cadavres de plus à dépenser, sans perte de moral.",
+                              cooldown=30, rule="undead"),),
+    "bonespear": (TroopAbility("bone_wall", "Mur d'os", "Dépense 10 cadavres à moins de 250 px : cliquez où dresser un "
+                               "mur de 160 px qui arrête les monstres au sol pendant 45 s.",
+                               cooldown=30, wall=5, range=260, rule="undead"),),
+    "ghoul": (TroopAbility("feast", "Festin", "Chaque goule dévore un cadavre à moins de 250 px : + 40 % de ses PV, "
+                           "puis 6 s de dégâts x 1,6 (moins s'il n'y en a pas pour toutes).",
+                           cooldown=30, duration=6, atk=1.6, rule="undead"),),
+    "revenant": (TroopAbility("bone_armor", "Armure d'os", "Dépense 8 cadavres à moins de 250 px : pendant 12 s, le "
+                              "régiment ne sent pas les 2 000 premiers dégâts.",
+                              cooldown=40, duration=12, rule="undead"),),
     "bonearcher": (TroopAbility("bone_hail", "Grêle d'os", "4 s : dégâts x2.",
                                 cooldown=30, duration=4, atk=2.0),),
-    "necromancer": (TroopAbility("plague", "Épidémie", "5 s : dégâts x2,3.",
-                                 cooldown=45, duration=5, atk=2.3),),
+    "necromancer": (TroopAbility("corpse_blast", "Explosion de cadavres", "Cliquez une zone : tous ses cadavres "
+                                 "explosent, chacun blesse de 70 les monstres à moins de 50 px (5 explosions au plus "
+                                 "par monstre).",
+                                 cooldown=20, range=300, radius=150, rule="undead"),),
     # (la tortue des légionnaires est devenue une FORMATION le 17/12 : content/formations.py)
     "legionary": (TroopAbility("pila", "Volée de pilums", "4 s : dégâts x2.",
                                cooldown=35, duration=4, atk=2.0),),
@@ -154,7 +161,8 @@ def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> li
                 errors.append(f"{a.id} : valeurs invalides")
             if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time) < 0 or a.slow <= 0:
                 errors.append(f"{a.id} : effet instantané invalide")
-            if bool(a.wall) != (a.range > 0) or (a.damage and not (a.zone or a.cone)):
+            if (a.wall and not a.range) or (a.range and not (a.wall or a.rule)) \
+                    or (a.damage and not (a.zone or a.cone)):
                 errors.append(f"{a.id} : portée ou zone manquante")
             if a.duration == 0 and a.morale == 0 and not a.instant:
                 errors.append(f"{a.id} : aucun effet")

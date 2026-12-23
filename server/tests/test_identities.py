@@ -1,5 +1,5 @@
 """Identités de faction (17/12/2026, docs/UNITES.md § 4 bis) : rage des orcs, tir parthe et flancs des steppes, tortue
-et discipline de l'Empire. (La relève des morts-vivants est dans test_raise.py.)"""
+et discipline de l'Empire. (La relève des morts-vivants est dans test_undead.py.)"""
 import math
 
 import numpy as np

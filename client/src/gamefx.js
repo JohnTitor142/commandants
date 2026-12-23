@@ -53,6 +53,9 @@ const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
+  sacrifice: { anim: 'cdx/puff', cue: 'collapse' }, bone_wall: { anim: 'cdx/puff', cue: 'build' },
+  bone_armor: { anim: 'cdx/barrier', cue: 'shield' }, corpse_blast: { anim: 'cdx/venom', cue: 'boom' },
+  feast: { anim: 'cdx/venom', cue: 'crit' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
