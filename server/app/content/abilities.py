@@ -84,6 +84,8 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                            cooldown=40, duration=6, atk=1.8, taken=1.2, speed=1.3),),
     "revenant": (TroopAbility("iron_will", "Volonté de fer", "8 s : dégâts reçus x0,4, vitesse x0,7.",
                               cooldown=40, duration=8, taken=0.4, speed=0.7),),
+    "bonearcher": (TroopAbility("bone_hail", "Grêle d'os", "4 s : dégâts x2.",
+                                cooldown=30, duration=4, atk=2.0),),
     "necromancer": (TroopAbility("plague", "Épidémie", "5 s : dégâts x2,3.",
                                  cooldown=45, duration=5, atk=2.3),),
     # (la tortue des légionnaires est devenue une FORMATION le 17/12 : content/formations.py)

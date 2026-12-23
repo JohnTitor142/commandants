@@ -95,6 +95,7 @@ effets temporaires (comme les premiers jets des elfes) ; les mécaniques d'ident
 | | Ogres | 8 | 700 | 30 | 28 | 50 | 450 | x0,5 | Fracas : dégâts x1,8, reçus x0,7 |
 | | Chamans de guerre | 10 | 150 | 20 | 170 | 60 | 420 | x1 | Fureur des esprits : dégâts x2 + moral (zone) |
 | **Légions des morts** (`undead`) | Squelettes | 40 | 60 | 10 | 22 | 68 | 150 | x0,25 | Marée d'os : vitesse x1,3, dégâts x1,5 |
+| | Archers squelettes | 30 | 45 | 5 | 170 | 66 | 220 | x0,25 | Grêle d'os : dégâts x2 |
 | | Lanciers squelettes | 40 | 55 | 9 | 32 | 64 | 170 | x0,25 | Hérissement : dégâts x1,7 (contre orc x1,4) |
 | | Goules | 20 | 140 | 16 | 22 | 105 | 300 | x1 | Frénésie : dégâts x1,8, vitesse x1,3, reçus x1,2 |
 | | Revenants | 15 | 330 | 14 | 26 | 52 | 380 | x0 | Volonté de fer : reçus x0,4, vitesse x0,7 |

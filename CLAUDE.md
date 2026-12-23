@@ -335,6 +335,11 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   + `tools/halls_<faction>.py` -> `Halls.png` / `HallsAlt.png` (cases de 72 px, dessinées x 2, `decor.js`). « Serrez les rangs » SUPPRIMÉ : une compétence par
   type, aucune pour un mixte (peut-être un jour le sort principal d'UNE troupe). Les unités de chaque faction restent à revoir (changer un `tiers` suffit).
 
+- RÉVISION DES FACTIONS (23/12/2026) : plan validé avec l'utilisateur dans **docs/FACTIONS.md** (une boucle de jeu par
+  faction ; une fiche validée AVANT de coder chaque faction ; pilote = nains). Étape 1 faite : toute faction touche les
+  volants dès le niveau 1 d'une caserne (`halls.validate`) ; type 59 « Archers squelettes » (Crypte T1, nécromanciens T2,
+  goules T3, garde IA des morts-vivants) ; `ROSTER_MAX` 6.
+
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
 - Serveur (`python -m tools.bench --seconds 120`) : ~2 860 unités, **4,5 ms par pas** en moyenne, p95 6,3 ms

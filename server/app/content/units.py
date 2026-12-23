@@ -189,6 +189,10 @@ UNITS: tuple[UnitDef, ...] = (
         ("peasant", "Paysans"), ("miner", "Mineurs nains"), ("gatherer", "Cueilleurs sylvains"),
         ("sapper", "Sapeurs"), ("peon", "Péons"), ("thrall", "Serfs squelettes"), ("fabri", "Bâtisseurs"),
         ("nomad", "Nomades"))),
+    # 59 : ARCHER SQUELETTE (23/12/2026) : le tir anti-volants des morts-vivants dès le niveau 1 (les nécromanciens ne
+    # viennent qu'au niveau 2). Peu cher, fragile ; il se relève comme les autres os.
+    UnitDef("bonearcher", "Archers squelettes", "ranged", 66.0, 33.75, 3.75, 170.0, cost=220.0, shot_period=1.6,
+            morale_taken=0.25, size=30),
 )
 
 NK = len(UNITS)

@@ -24,6 +24,7 @@ export const ATTACK_VOICE = [
   ['bow', 1.08, 1], ['bow', 1.15, 0.9], ['thrust', 1.1, 1], ['hooves', 1, 1], ['wind', 1, 1],             // 44-48 steppes
   null, null,                                                               // 49-50 loup, araignée (monstres)
   null, null, null, null, null, null, null, null,                           // 51-58 ouvriers : ils ne se battent pas
+  ['bow', 0.9, 0.9],                                                        // 59 archers squelettes
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

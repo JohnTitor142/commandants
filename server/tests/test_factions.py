@@ -40,4 +40,4 @@ def test_start_army_and_ai_posts_use_the_roster(faction):
     f = sim.FACTIONS[faction]
     assert set(f["start"]) <= set(f["roster"])
     assert set(f["reserve"]) <= set(f["roster"]) and f["guard"] in f["roster"]
-    assert len(f["start"]) == 6 and len(f["roster"]) == sim.ROSTER_MAX
+    assert len(f["start"]) == 6 and len(f["roster"]) <= sim.ROSTER_MAX

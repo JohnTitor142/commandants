@@ -147,6 +147,7 @@ GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN = range(29, 34)      # horde orque (29-33)
 SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # morts-vivants
 LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
+BONEARCHER = 59                                                    # archers squelettes, après les ouvriers
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
@@ -170,7 +171,7 @@ MORALE_REGEN = 1.0             # par seconde
 # son cadavre CORPSE_TTL s ; un régiment de nécromanciens en ligne de son commandant, à moins de RAISE_R px, le relève :
 # il revient dans SON régiment (encore en ligne, avec une place libre) là où il est tombé, à RAISE_HP de ses PV.
 # Chaque régiment de nécromanciens relève au plus RAISE_N cadavres toutes les RAISE_EVERY s. Message `raise` (effet).
-RAISABLE = (SKELETON, BONESPEAR, GHOUL, REVENANT)
+RAISABLE = (SKELETON, BONESPEAR, GHOUL, REVENANT, BONEARCHER)
 RAISE_R = 420.0                 # px : les nécromanciens de départ sont à ~350 px des régiments de mêlée
 RAISE_EVERY = 3.0
 RAISE_N = 3
@@ -225,9 +226,9 @@ FACTIONS = {
     "orcs": {"roster": (GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN),
              "start": (OGRE, GRUNT, GRUNT, WOLF, JAVELIN, WARSHAMAN),
              "reserve": (GRUNT, JAVELIN), "guard": JAVELIN},
-    "undead": {"roster": (SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER),
+    "undead": {"roster": (SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER, BONEARCHER),
                "start": (REVENANT, SKELETON, BONESPEAR, GHOUL, NECROMANCER, NECROMANCER),
-               "reserve": (SKELETON, NECROMANCER), "guard": NECROMANCER},
+               "reserve": (SKELETON, NECROMANCER), "guard": BONEARCHER},
     "empire": {"roster": (LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN),
                "start": (PRAETORIAN, LEGIONARY, LEGIONARY, CATAPHRACT, AUXILIARY, BALLISTA),
                "reserve": (LEGIONARY, AUXILIARY), "guard": AUXILIARY},
@@ -237,7 +238,7 @@ FACTIONS = {
 }
 for _f, _w in zip(FACTIONS, WORKER_KINDS, strict=True):       # l'ouvrier de chaque faction (types 51-58, même ordre)
     FACTIONS[_f]["worker"] = _w
-ROSTER_MAX = 5
+ROSTER_MAX = 6
 # Casernes (content/halls.py) : types débloqués à chaque niveau par modèle ; l'inverse, type -> (modèle, niveau)
 HALL_TIERS = tuple(tuple(KIND_INDEX[u] for u in h.tiers) for h in HALLS)
 HALL_OF = {k: (h, t + 1) for h, tiers in enumerate(HALL_TIERS) for t, k in enumerate(tiers)}

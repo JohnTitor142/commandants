@@ -104,6 +104,7 @@ export const ICONS = {
   frenzy: SWAP(ICONS_FURY, 'r', 'g'),
   iron_will: SWAP(SHIELD, 'b', 'p'),
   plague: SWAP(ICONS_OVERLOAD, 'p', 'g'),
+  bone_hail: SWAP(ICONS_VOLLEY, 'r', 'w'),
   pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
   heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
@@ -236,6 +237,7 @@ export const ICONS = {
 /** Couleur de fond (dégradé) de chaque icône : l'effet d'un coup d'œil (rouge = attaque, bleu = défense, jaune = vitesse,
  * vert = moral / soin, violet = magie). */
 export const TINTS = {
+  bone_hail: '#334155',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e', fury: '#7f1d1d', massed_fire: '#7f1d1d',

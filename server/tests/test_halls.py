@@ -45,6 +45,14 @@ def test_every_troop_is_unlocked_once_by_its_faction():
     assert halls.validate({"royaume": {"spear"}}, bad)
 
 
+def test_every_faction_can_hit_fliers_from_tier_one():
+    melee_only = (halls.HallDef("x", "X", "royaume", ("spear", "archer")),)      # le tir n'arrive qu'au niveau 2
+    assert any("volants" in e for e in halls.validate({"royaume": {"spear", "archer"}}, melee_only))
+    for d in sim.FACTIONS.values():
+        first = [HALLS[h].tiers[0] for h in d["halls"]]
+        assert any(u.id in first and u.reach >= 60 for u in UNITS)
+
+
 def test_each_upgrade_unlocks_one_more_troop():
     w = world()
     b = hall(w, CASERNE)
@@ -182,15 +190,11 @@ def test_the_ai_reaches_the_tiers_of_its_army(faction):
     assert not missing
 
 
-def test_an_ai_that_cannot_shoot_upgrades_first():
-    """Morts-vivants : le seul tireur est au niveau 2 ; un poste de tir vacant fait améliorer la crypte aussitôt."""
+def test_the_ai_shoots_with_bone_archers_until_its_necromancers():
+    """Morts-vivants : en attendant la crypte de niveau 2, un poste de nécromanciens est tenu par des archers."""
     w = world(humans=(), factions=("undead",) * 4, gold=0.0)
-    b = hall(w, 11)
-    w.gold[0] = TIER_COST[1]
-    post = (w.bx + 500, w.by, 0.0, 10, sim.NECROMANCER, sim.POST_LINE)
-    w.vacant[0] = [post]
-    w._ai_barracks(0)
-    assert w.b_up[b] >= 0
+    hall(w, 11)
+    assert w._ai_kind(0, sim.NECROMANCER) == sim.BONEARCHER
 
 
 def test_a_substitute_takes_the_post_of_its_own_kind_first():
@@ -252,17 +256,13 @@ def test_the_ai_fills_a_breach_before_a_comfort_upgrade():
 
 
 def test_an_impossible_post_is_not_counted_as_served():
-    """Nécromancien (T2) impossible, squelettes possibles : un seul régiment de squelettes en route, pas deux."""
-    w = _ai_world("undead", 0.0)
+    """Sans crypte, pas de tireur : un seul régiment de squelettes en route, pas deux."""
+    w = world(humans=(), gold=0.0, factions=("undead",) * 4)
+    hall(w, 10)                                             # l'ossuaire seul
+    w.vacant = [[] for _ in range(4)]
     skeleton, necro = sim.HALL_TIERS[10][0], sim.HALL_TIERS[11][1]
     w.vacant[0] = [(0.0, 0.0, 0.0, 10, necro, 0), (50.0, 0.0, 0.0, 10, skeleton, 0)]
     assert w._ai_todo(0) == [skeleton]
     w.gold[0] = 1000.0
     assert w.recruit(0, skeleton)
     assert w._ai_todo(0) == []
-    w.b_tier[w.b_hall == 11] = 2                            # la crypte passe T2 : il manque le nécromancien, lui seul
-    assert w._ai_todo(0) == [necro]
-    run(w, 0.5)
-    r = int(w.b_reg[w.b_hall == 10][0])
-    w._on_ready(r)
-    assert [p[4] for p in w.vacant[0]] == [necro]           # les squelettes prennent le poste de mêlée

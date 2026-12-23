@@ -36,7 +36,9 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['b
   ['beast', 1.6], ['beast', 1.5], ['beast', 0.9], ['ogre', 0.8], ['human', 0.7],     // 34-38 : morts-vivants
   ['human', 1], ['human', 1.05], ['human', 0.9], ['beast', 0.8], ['human', 0.9],     // 39-43 : empire
   ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15],    // 44-48 : steppes
-  ['beast', 1.05], ['slime', 1.6]];                                                     // 49-50 : loup, araignée   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
+  ['beast', 1.05], ['slime', 1.6],                                                     // 49-50 : loup, araignée
+  ...Array(8).fill(['human', 1]), ['beast', 1.6]];                                  // 51-58 : ouvriers ; 59 : archers squelettes
+// DEATH_VOICE, dans l'ordre des types : 8-11 cavalier, nains ; 12 héros ; 13-18 bestiaire ; 19-28 elfes, armée moderne : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 
 // Sons d'ÉVÉNEMENT (gamefx.js CUES) : une recette par nom, jouée par Sound.cue. Chaque recette reçoit le moteur `s`, la

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .units import UNITS
+
 TIER_COST = (0.0, 200.0, 350.0)     # TIER_COST[n] : or pour passer du niveau n au niveau n + 1
 TIER_TIME = (0.0, 30.0, 45.0)       # idem, en secondes
 
@@ -38,7 +40,7 @@ HALLS: tuple[HallDef, ...] = (
     HallDef("orcs_melee", "Fosse de guerre", "orcs", ("grunt", "wolf", "ogre"), "Mêlée, montures et colosses."),
     HallDef("orcs_range", "Hutte des chasseurs", "orcs", ("javelin", "warshaman"), "Lanceurs et chamans."),
     HallDef("undead_bones", "Ossuaire", "undead", ("skeleton", "bonespear", "revenant"), "Mêlée nombreuse."),
-    HallDef("undead_crypt", "Crypte", "undead", ("ghoul", "necromancer"), "Goules et magie noire."),
+    HallDef("undead_crypt", "Crypte", "undead", ("bonearcher", "necromancer", "ghoul"), "Tireurs, magie, goules."),
     HallDef("empire_melee", "Castra", "empire", ("legionary", "praetorian", "cataphract"), "Légion et cavalerie."),
     HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "ballista"), "Archers et machines."),
     HallDef("steppes_stable", "Écurie", "steppes", ("lightlancer", "horsearcher", "kheshig"), "Cavalerie."),
@@ -46,9 +48,12 @@ HALLS: tuple[HallDef, ...] = (
 )
 TIER_MAX = len(TIER_COST)          # (TIER_COST[0] ne sert pas : le niveau 1 vient avec le bâtiment)
 
+SHOOTERS = {u.id for u in UNITS if u.reach >= 60}   # portée qui touche un volant (la mêlée attend qu'il morde)
+
 
 def validate(rosters: dict[str, set[str]], halls: tuple[HallDef, ...] = HALLS) -> list[str]:
-    """`rosters` : faction -> identifiants de ses troupes ; chacune doit être débloquée par UN modèle de sa faction."""
+    """`rosters` : faction -> identifiants de ses troupes ; chacune doit être débloquée par UN modèle de sa faction,
+    et chaque faction doit avoir dès le niveau 1 d'une caserne une troupe qui touche les volants."""
     errors = []
     if len({h.id for h in halls}) != len(halls):
         errors.append("identifiants en double")
@@ -59,4 +64,6 @@ def validate(rosters: dict[str, set[str]], halls: tuple[HallDef, ...] = HALLS) -
         got = [k for h in halls if h.faction == f for k in h.tiers]
         if sorted(got) != sorted(roster):
             errors.append(f"{f} : troupes {sorted(roster)}, débloquées {sorted(got)}")
+        if not any(h.tiers and h.tiers[0] in SHOOTERS for h in halls if h.faction == f):
+            errors.append(f"{f} : aucune troupe contre les volants au niveau 1")
     return errors
