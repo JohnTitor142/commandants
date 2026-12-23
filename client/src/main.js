@@ -48,6 +48,8 @@ import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
+import { describeRoom, normalizeCode, roomFromSearch, roomKey, roomUrl } from './rooms.js';
+import { addPing, PING_KINDS, pingWave, prunePings } from './teamping.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
 import { Minimap } from './minimap.js';
 import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
@@ -151,6 +153,10 @@ const corpseRings = new Graphics();       // cadavres utilisables, cerclés de v
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
 world.addChild(grassLayer, ground, corpses, decor, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+// Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
+const pingGfx = new Graphics();
+const pingLabels = new Container();
+world.addChild(pingGfx, pingLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -183,6 +189,9 @@ let state = null;
 let playback = null;
 let sprites = [];
 let me = null;            // mon commandant (0-3), null = spectateur
+const ROOM = roomFromSearch(location.search);       // salon de cette page ('' = salon public)
+const SEAT_KEY = roomKey('commandants.seat', ROOM);
+let teamPings = [];                                 // pings des alliés affichés sur la carte (teamping.js)
 let players = [];
 let factions = [];        // faction de chaque commandant (message « players »)
 // Faction voulue (menu principal) : on rejoint un commandant de cette faction, et on peut en changer en jeu
@@ -196,7 +205,7 @@ let away = new Set();                     // commandants dont le joueur s'est d�
 let selected = new Set();
 let activeSub = null;     // type du sous-groupe actif de la sélection (étape C4)
 // Groupes de contrôle (étape C3), gardés pour l'onglet (un rechargement les conserve) avec le commandant concerné
-const GROUPS_KEY = 'commandants.groups';
+const GROUPS_KEY = roomKey('commandants.groups', ROOM);
 let groups = new ControlGroups();
 function saveGroups() { sessionStorage.setItem(GROUPS_KEY, JSON.stringify({ owner: me, groups })); }
 function loadGroups(owner) {
@@ -468,14 +477,14 @@ function setup(h) {
   buildEco();
   // Jeton de siège (sessionStorage : survit au rafraîchissement, propre à l'onglet) : on était en partie, on la
   // reprend directement ; sinon on reste au menu principal (la partie en cours se voit derrière).
-  if (sessionStorage.getItem('commandants.seat') || wantPlay) joinGame();
+  if (sessionStorage.getItem(SEAT_KEY) || wantPlay) joinGame();
 }
 
 let wantPlay = false;     // le joueur a cliqué « Rejoindre » (on rejoint aussi après une reconnexion)
 function joinGame() {
   wantPlay = true;
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
-  const seat = sessionStorage.getItem('commandants.seat');
+  const seat = sessionStorage.getItem(SEAT_KEY);
   const join = { t: 'join', name, faction: myFaction, hero: myHeroPick };
   if (seat) join.seat = seat;
   if (authToken()) join.auth = authToken();      // compte connecté : la partie compte pour son profil
@@ -549,6 +558,7 @@ minimapEl.addEventListener('pointerdown', (e) => {
   if (!info) return;
   e.preventDefault();
   const [wx, wy] = miniPoint(e);
+  if (e.altKey && e.button !== 1) { sendPing(e.button === 2 ? 'help' : 'here', wx, wy); return; }
   if (e.button === 0) {
     miniDrag = true;
     minimapEl.setPointerCapture(e.pointerId);
@@ -572,6 +582,11 @@ let pan = null;
 let box = null;           // { x0, y0, x1, y1 } en coordonnées écran
 let order = null;         // { ax, ay, bx, by } en coordonnées monde
 app.canvas.addEventListener('pointerdown', (e) => {
+  if (e.altKey && e.button !== 1) {                  // Alt + clic = ping aux alliés, sans toucher à la sélection
+    e.preventDefault();
+    sendPing(e.button === 2 ? 'help' : 'here', ...toWorld(e.clientX, e.clientY));
+    return;
+  }
   if (placing && e.button !== 1) {                 // placement d'un bâtiment : clic gauche = poser, clic droit = annuler
     if (e.button === 0 && info.buildings[placing.type]?.wall) {   // palissade : on trace en glissant, posée au relâcher
       placing.from = toWorld(e.clientX, e.clientY);
@@ -854,6 +869,9 @@ window.addEventListener('keydown', (e) => {
   if (!act) return;
   e.preventDefault();
   if (act === 'sound') sound.toggle();
+  else if (act.startsWith('ping')) {
+    if (!e.repeat && mouse.x >= 0) sendPing(act.slice(4).toLowerCase(), ...toWorld(mouse.x, mouse.y));
+  }
   else if (act === 'overview') fitCamera();
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
   else if (act === 'nextWorker') { if (state && me !== null) selectNextWorker(); }
@@ -898,7 +916,7 @@ function selectMyHero(now) {
 }
 /** État public du héros d'un commandant (message « game ») ou null. */
 const heroInfo = (owner) => game?.heroes?.find((h) => h.owner === owner) ?? null;
-window.addEventListener('keyup', (e) => pressed.delete(e.code));
+window.addEventListener('keyup', (e) => { pressed.delete(e.code); if (e.key === 'Alt') e.preventDefault(); });   // pas de menu du navigateur
 window.addEventListener('blur', () => pressed.clear());
 
 // --- Réseau et mesures
@@ -911,19 +929,22 @@ function applyPendingMap() {
   const cur = game.map ?? info.map?.id;
   if (pendingMap !== cur && info.maps.some((m) => m.id === pendingMap)) net.send({ t: 'map', map: pendingMap });
   pendingMap = null;
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', roomUrl(location.origin, ROOM));      // on garde le salon, pas la carte
 }
 const net = connect({
+  room: ROOM,
+  onGone() { roomGone(); },
   onHello: setup,
   onMessage(msg) {
-    if (msg.t === 'you') {
+    if (msg.t === 'ping') { onTeamPing(msg); }
+    else if (msg.t === 'you') {
       me = msg.owner;
       bodies.clear();
       myHeroPrev = null;                                   // autre commandant : pas de « montée de niveau » à tort
       loadGroups(me);
       updateGroups();
-      if (msg.seat) sessionStorage.setItem('commandants.seat', msg.seat);
-      else sessionStorage.removeItem('commandants.seat');
+      if (msg.seat) sessionStorage.setItem(SEAT_KEY, msg.seat);
+      else sessionStorage.removeItem(SEAT_KEY);
       buildEco();
       if (me !== null && game?.phase !== 'lobby') showMenu(false);   // au salon, le menu sert de salon
       updateMenu();
@@ -1033,12 +1054,141 @@ const net = connect({
   },
 });
 
+// --- Pings aux alliés (teamping.js ; le serveur les borne et les rediffuse à tout le salon)
+function sendPing(kind, x, y) {
+  if (me === null || !info || x < 0 || y < 0 || x > info.w || y > info.h) return;
+  net.send({ t: 'ping', x: Math.round(x), y: Math.round(y), kind });
+}
+function onTeamPing(msg) {
+  const k = PING_KINDS[msg.kind];
+  if (!k) return;
+  const now = performance.now();
+  teamPings = addPing(teamPings, msg, now);
+  pings = [...pings.filter((p) => now - p.t < PING_MS), { x: msg.x, y: msg.y, loud: true, t: now, color: k.color }];
+  if (msg.owner === me) return;
+  lastAlert = { x: msg.x, y: msg.y };                // Retour arrière : la caméra y va
+  sound.alert(k.loud);
+  localFeed.push({ html: `<b style="color:${OWNER_COLORS[msg.owner]}">${escape(players[msg.owner] || OWNER_NAMES[msg.owner])}</b> ${k.feed}`,
+    until: now + 6000 });
+}
+function drawTeamPings(now) {
+  teamPings = prunePings(teamPings, now);
+  pingGfx.clear();
+  const z = cam.z;
+  while (pingLabels.children.length < teamPings.length) {
+    const t = new Text({ text: '', style: { fontFamily: 'sans-serif', fontSize: 15, fontWeight: 'bold', fill: '#ffffff',
+      stroke: { color: '#111111', width: 4 } }, resolution: 2 });
+    t.anchor.set(0.5, 1);
+    pingLabels.addChild(t);
+  }
+  pingLabels.children.forEach((t, i) => { t.visible = i < teamPings.length; });
+  teamPings.forEach((p, i) => {
+    const k = PING_KINDS[p.kind];
+    const { wave, alpha } = pingWave(p, now);
+    const color = OWNER_COLORS[p.owner];
+    pingGfx.circle(p.x, p.y, (10 + 34 * wave) / z).stroke({ width: 3 / z, color: k.color, alpha: alpha * (1 - wave) });
+    pingGfx.circle(p.x, p.y, 7 / z).fill({ color: k.color, alpha }).stroke({ width: 2 / z, color, alpha });
+    const t = pingLabels.children[i];
+    if (t.text !== k.label) t.text = k.label;
+    t.style.fill = color;
+    t.position.set(p.x, p.y - 12 / z);
+    t.scale.set(1 / z);
+    t.alpha = alpha;
+  });
+}
+
+// --- Don d'or : bouton de la barre du haut, visible pour un joueur assis pendant une partie
+const GIFTS = [50, 200];
+let giftSig = '';
+function renderAllies() {
+  const box = document.getElementById('allies');
+  const list = document.getElementById('gift');
+  box.hidden = me === null || !(game?.phase === 'pause' || game?.phase === 'wave');
+  if (box.hidden) { list.hidden = true; return; }
+  const gold = Math.floor(mine?.gold ?? 0);
+  const sig = `${me}|${players.join()}|${GIFTS.map((n) => gold >= n).join()}`;
+  if (sig === giftSig) return;                       // recréés seulement si ça change (sinon un clic peut se perdre)
+  giftSig = sig;
+  list.innerHTML = [0, 1, 2, 3].filter((o) => o !== me).map((o) => `<div><b style="color:${OWNER_COLORS[o]}">${
+    escape(players[o] || `${OWNER_NAMES[o]} (IA)`)}</b>${GIFTS.map((n) =>
+    `<button data-to="${o}" data-amount="${n}" ${gold >= n ? '' : 'disabled'}>${n}</button>`).join('')}</div>`).join('');
+}
+document.getElementById('gift-btn').addEventListener('click', () => {
+  const list = document.getElementById('gift');
+  list.hidden = !list.hidden;
+});
+document.getElementById('gift').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-to]');
+  if (b) net.send({ t: 'give', to: Number(b.dataset.to), amount: Number(b.dataset.amount) });
+});
+
+// --- Salons (rooms.js) : la page = un salon ; en changer recharge la page sur sa nouvelle adresse
+const roomError = (text) => { document.getElementById('room-error').textContent = text; };
+function goToRoom(code) {
+  if (code === ROOM) return;
+  if (me !== null) {
+    if (game && game.phase !== 'lobby' && !confirm('Quitter cette partie pour changer de salon ?')) return;
+    net.send({ t: 'leave' });                        // le commandant retourne tout de suite à l'IA
+  }
+  location.assign(roomUrl(location.origin, code));
+}
+function roomGone() {
+  sessionStorage.removeItem(SEAT_KEY);
+  showMenu(true);
+  document.getElementById('rooms').open = true;
+  roomError('Ce salon n’existe plus. Créez-en un ou revenez au salon public.');
+}
+async function refreshRooms() {
+  let data;
+  try {
+    data = await (await fetch('/api/rooms')).json();
+  } catch { return; }                                // serveur injoignable : le statut le dit déjà
+  const cur = data.rooms.find((r) => r.code === ROOM);
+  document.getElementById('room-title').textContent = !ROOM ? 'Salons · vous êtes dans le salon public'
+    : `Salons · vous êtes dans ${cur ? `« ${cur.name} »` : 'un salon privé'} (code ${ROOM})`;
+  document.getElementById('room-current').hidden = !ROOM;
+  document.querySelector('#room-current span').textContent = `Code à donner à vos alliés : ${ROOM}`;
+  document.getElementById('room-create').disabled = data.full;
+  document.getElementById('room-create').title = data.full ? 'Le serveur héberge déjà le maximum de salons' : '';
+  document.getElementById('room-list').innerHTML = data.rooms.filter((r) => r.code !== ROOM).map((r) =>
+    `<div class="room-item"><b>${escape(r.name)}</b><span class="small">${escape(describeRoom(r))}</span>
+      <button data-room="${escape(r.code)}">Rejoindre</button></div>`).join('');
+}
+document.getElementById('room-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-room]');
+  if (b) goToRoom(b.dataset.room);
+});
+document.getElementById('room-go').addEventListener('click', () => {
+  const code = normalizeCode(document.getElementById('room-code').value);
+  if (!code) { roomError('Code incorrect : 5 lettres ou chiffres.'); return; }
+  roomError('');
+  goToRoom(code);
+});
+document.getElementById('room-create').addEventListener('click', async () => {
+  roomError('');
+  const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: document.getElementById('room-name').value, public: document.getElementById('room-public').checked }) })
+    .catch(() => null);
+  const body = await res?.json().catch(() => null);
+  if (!res?.ok) { roomError(body?.detail ?? 'Impossible de créer le salon.'); return; }
+  goToRoom(body.code);
+});
+document.getElementById('room-copy').addEventListener('click', () => {
+  const link = roomUrl(location.origin, ROOM);
+  navigator.clipboard?.writeText(link).then(() => roomError(''), () => roomError(link)) ?? roomError(link);   // sans HTTPS : on l'affiche
+});
+refreshRooms();
+setInterval(() => { if (!menuEl.hidden) refreshRooms(); }, 5000);
+if (ROOM) document.getElementById('rooms').open = true;
+
 // --- Menu principal (au lancement) / menu en jeu (Échap ou bouton ☰)
 function showMenu(on) {
   menuEl.hidden = !on;
+  if (on) refreshRooms();
   updateMenu();
 }
 function updateMenu() {
+  renderAllies();
   const inGame = me !== null;
   const lobby = game?.phase === 'lobby';
   document.getElementById('play').hidden = inGame;
@@ -1914,6 +2064,7 @@ function updateHud(now) {
     ? `<span style="color:${OWNER_COLORS[i]}">${escape(n)}${away.has(i) ? ' (déconnecté)' : ''}</span>` : null))
     .filter(Boolean);
   document.getElementById('players').innerHTML = `${who}${others.length ? ` · ${others.join(', ')}` : ''}`;
+  renderAllies();
   // Panneau de sélection : un régiment par ligne, effectif et moral en barres
   updateGroups();
   renderSelection();
@@ -3433,6 +3584,7 @@ function drawSpells(now) {
   drawCorpseRings();
   drawBossAoes(now);
   drawDrums(now / 1000, z);
+  drawTeamPings(now);
   vfxSprites.begin();
   if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol
     if (aimT0 === null) aimT0 = now;

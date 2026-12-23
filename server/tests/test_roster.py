@@ -125,7 +125,7 @@ def test_http_bestiary_route(monkeypatch):
 
 
 async def _record(present):
-    await main.record_bestiary(present)
+    await main.record_bestiary(main.home, present)
 
 
 def test_a_seated_account_learns_what_it_meets(monkeypatch):
@@ -134,7 +134,7 @@ def test_a_seated_account_learns_what_it_meets(monkeypatch):
     monkeypatch.setattr(main, "accounts", db)
     token, _ = db.register("Turpin", "almace77")
     me = db.account_for(token)
-    monkeypatch.setattr(main, "account_of", {0: me})
+    monkeypatch.setattr(main.home, "account_of", {0: me})
     monkeypatch.setattr(main, "met", {})
     asyncio.run(_record([KIND_INDEX["rat"], KIND_INDEX["orc"]]))
     assert db.bestiary(me) == ["orc", "rat"]

@@ -45,6 +45,11 @@ export const ACTIONS = [
   { id: 'orderHarass', label: 'Ordre : harceler une zone (steppes)', keys: ['Shift+KeyG'] },
   // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
   { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
+  // Pings aux alliés, sous la souris (Alt + clic gauche = « Ici », Alt + clic droit = « À l'aide » marchent aussi)
+  { id: 'pingHere', label: 'Ping : ici', keys: ['KeyL'] },
+  { id: 'pingHelp', label: "Ping : à l'aide", keys: ['KeyP'] },
+  { id: 'pingAttack', label: 'Ping : attaquez', keys: ['KeyO'] },
+  { id: 'pingDefend', label: 'Ping : défendez', keys: ['Shift+KeyO'] },
   // Ouvriers : N = le suivant sans travail (sinon un récolteur). Construction, ouvriers choisis : B = tour, Maj+B =
   // palissade, Y = atelier, Maj+Y = une caserne du type qui en a le moins (places physiques, comme la grille ZXCV).
   { id: 'nextWorker', label: 'Ouvrier sans travail suivant', keys: ['KeyN'], mnemonic: true },

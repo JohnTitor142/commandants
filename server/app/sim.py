@@ -1693,6 +1693,17 @@ class World:
         """Unité du héros vivant de ce commandant, -1 s'il est mort."""
         return int(self._hero_units()[owner])
 
+    def give_gold(self, owner: int, to: int, amount: int) -> bool:
+        """Don d'or d'un joueur à un autre commandant (joueur ou IA), pendant la partie seulement. L'or donné ne
+        compte pas comme « gagné » et n'est pas multiplié par le bonus d'IA."""
+        if (owner not in self.humans or not 0 <= to < OWNERS or to == owner or amount <= 0
+                or self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not self.spend_gold(owner, amount)):
+            return False
+        self.gold[to] += amount
+        self.notify(owner, f"Vous donnez {amount} or à {self.human_name(to)}.")
+        self.notify(to, f"{self.human_name(owner)} vous donne {amount} or.")
+        return True
+
     def human_name(self, owner: int) -> str:
         return self.humans.get(owner, f"Commandant {owner + 1}")
 

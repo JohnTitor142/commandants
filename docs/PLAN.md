@@ -394,3 +394,63 @@ le bâtiment tombe ; pas d'ouvrier ; la file attend pendant l'amélioration ; ch
 
 À faire ensuite : revoir les unités de chaque faction (5 au plus aujourd'hui, 3 chez les nains, d'où les cases vides) ; un troisième bâtiment
 (écurie, siège) quand il y aura assez de troupes ; peut-être « Serrez les rangs » comme sort principal d'une seule troupe.
+
+## 10. Coopération et identité du jeu (23/12/2026) — décidé avec l'utilisateur
+
+But : « on tient la ligne ensemble, ou elle cède ». Les idées ci-dessous sont RETENUES. Les réglages marqués
+« proposition » restent à valider avant de coder. Aucune valeur n'est mesurée.
+
+### S1. Socle social — EN COURS (don d'or, pings, salons)
+- **Don d'or** : d'un commandant à un autre (joueur ou IA), pendant la partie.
+- **Pings** : « ici », « à l'aide », « attaquez », « défendez » ; vus par tout le salon, sur la carte et la mini-carte.
+- **Salons** : plusieurs parties en même temps, privées (code) ou publiques (listées). Un seul processus : le nombre de
+  parties qui calculent est borné ; au-delà, il faudra un processus par partie.
+
+### S2. Combos entre joueurs
+Les états existent (gel, brûlure, recul, ralenti, vulnérable). Premiers candidats : un monstre GELÉ se brise sous une
+charge ; un cri attise un sol en FEU ; un RECUL sur des lanciers en « Piques » fait des dégâts ; un VULNÉRABLE compte
+pour tous les joueurs. Chaque combo : une règle vectorisée, un test, un effet visible et le nom des deux joueurs.
+
+### S3. Déroute et ralliement (proposition)
+Aujourd'hui les fuyards courent au QG, alimentent le dépôt, et un régiment reformé mixte n'a pas de compétence : se
+reformer vaut peu.
+1. **Chancelant avant la débandade** : à moral 0, ~6 s où le régiment recule lentement et se bat mal. Il est SAUVÉ si
+   un héros (le sien ou un allié) arrive à portée, si un sort de ralliement le touche, ou si un régiment (allié compris)
+   passe devant lui. Sinon, déroute comme aujourd'hui. C'est le moment de coopération.
+2. **Vétérans** : un survivant rentré au QG garde un grade (+ moral, + dégâts) ; un régiment reformé de vétérans vaut
+   mieux qu'un régiment neuf.
+3. **Les survivants comblent d'abord les trous** des régiments du même type (gratuit) ; le mixte reste le dernier recours.
+4. Un mixte à au moins 60 % d'un type garde la compétence de ce type.
+Ordre : 1, puis 3 et 4, puis 2.
+
+### S4. Nids de monstres (proposition)
+Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.
+- Les nids NAISSENT au fil des vagues (à partir d'une vague, puis toutes les 3 ou 4), hors de la base, annoncés.
+- Un nid MÛRIT en 2 ou 3 vagues : non détruit, il grossit la horde de ce côté, puis fait éclore un mini-boss.
+- Détruit : butin (or, XP, parfois une relique). Un autre naîtra plus tard : la victoire reste « tenir jusqu'au boss final ».
+- La pause n'est pas rallongée : le raid se fait PENDANT la vague, avec une partie de l'armée. C'est le choix à faire.
+- Plus tard : une corruption au sol autour des nids (façon Zergs) qui accélère les monstres et étouffe les gisements.
+
+### S5. Augmentations (façon roguelike)
+Après chaque boss ou mini-boss : UNE augmentation personnelle (1 parmi 3, pour chaque joueur) puis UNE commune (vote
+entre 3, parfois avec un prix : « +1 gisement, mais les nids mûrissent plus vite »). Données dans un catalogue
+(`content/augments.py`), effets par les multiplicateurs existants. Le jeu ne s'arrête pas : choix pendant la pause,
+tiré au sort si personne ne répond.
+
+### S6. Reliques de boss
+Un boss lâche 1 à 3 reliques à répartir entre les héros (stats ou effet spécial), échangeables près du QG. Chaque relique
+porte des étiquettes (feu, gel, moral, or…) pour que les combos se calculent par étiquette et non paire par paire.
+Commencer par 8 reliques simples. Dépend de V2 (boss) et profite de S2.
+
+### S7. La nuit (proposition)
+Ne pas renforcer PV ni dégâts des monstres la nuit : Excanor, déjà faible la nuit, serait pénalisé deux fois.
+Monstres un peu plus RAPIDES la nuit (+15 %) et butin un peu plus riche (+20 %) : un risque et une récompense pour tous.
+
+### S8. Maître de la horde
+Un 5e joueur choisit d'où et quoi envoyer, avec un budget par vague. Après S4 (il se servira des nids).
+
+### S9. Mesurer et accueillir
+Tableau de fin de partie (dons, sauvetages, combos, monstres tués), journal des parties humaines (comme `tools.diag`),
+rejeu (graine + ordres, à condition que la simulation soit déterministe), tutoriel.
+
+Ordre proposé : S1, S3.1, S2, S5, S4, S6, S7, S8 ; S9 au fil de l'eau (le journal avant de régler quoi que ce soit).

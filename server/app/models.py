@@ -148,6 +148,27 @@ class ReinforceMsg(_Msg):
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
 
 
+class GiveMsg(_Msg):
+    """Don d'or à un autre commandant (joueur ou IA)."""
+    t: Literal["give"]
+    to: Annotated[int, Field(ge=0, le=3)]
+    amount: Annotated[int, Field(ge=1, le=100_000)]
+
+
+class PingMsg(_Msg):
+    """Signal aux alliés : un point de la carte et une intention."""
+    t: Literal["ping"]
+    x: Annotated[float, Field(ge=0, le=100_000)]
+    y: Annotated[float, Field(ge=0, le=100_000)]
+    kind: Literal["here", "help", "attack", "defend"] = "here"
+
+
+class RoomRequest(_Msg):
+    """Corps de POST /api/rooms."""
+    name: Annotated[str, Field(max_length=32)] = ""
+    public: bool = False
+
+
 class AuthMsg(_Msg):
     """Le joueur vient de se connecter à son compte (ou de s'en déconnecter : token None) sans quitter la partie."""
     t: Literal["auth"]
@@ -246,5 +267,5 @@ class Bestiary(_Msg):
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
           | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
-          | HeroInputMsg | PromptAnswerMsg)
+          | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

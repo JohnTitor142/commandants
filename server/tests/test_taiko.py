@@ -248,6 +248,6 @@ def test_hello_lists_the_heroes_and_the_players_message_their_picks():
     assert w.phase == PHASE_LOBBY
     main.world.hero_pick[0] = "taiko"
     try:
-        assert main.players_msg()["heroes"][0] == "taiko"
+        assert main.players_msg(main.home)["heroes"][0] == "taiko"
     finally:
         main.world.hero_pick[0] = "socle"
