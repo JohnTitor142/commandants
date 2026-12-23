@@ -59,12 +59,11 @@ class UnitDef:
     formations: tuple[str, ...] = ()   # formations permises (content/formations.py), la 1re = par défaut ; vide =
                                        # selon le rôle (mêlée : ligne, colonne, carré ; tir : ligne, colonne)
     # Identités de faction (17/12/2026, docs/UNITES.md § 4 bis ; règles dans sim.py) :
-    rage: bool = False         # orcs : moral gagné à chaque monstre tué ; tient bon tant que le moral est haut, puis
-                               # s'effondre d'un coup (RAGE_* dans sim.py)
     kite: bool = False         # steppes : tireur monté qui recule de lui-même quand la horde s'approche (tir parthe)
     flank: float = 1.0         # steppes : x dégâts contre un monstre pris de flanc ou de dos (il regarde ailleurs)
     discipline: bool = False   # empire : moral plus solide quand un régiment allié est aligné à côté
-    gauge: str = ""            # jauge de son régiment (content/gauges.py) : "root" = enracinement des nains
+    gauge: str = ""            # jauge de son régiment (content/gauges.py) : "root" = enracinement des nains, "fury" =
+                               # fureur des orcs
     root_min: int = 0          # nains : ne frappe qu'à partir de ce cran (canons : il faut les mettre en batterie)
     min_reach: float = 0.0     # px : ne vise rien de plus près (canons)
     march_fire: float | None = None    # tireur : part de ses dégâts et de sa cadence quand son régiment MARCHE (None =
@@ -149,16 +148,17 @@ UNITS: tuple[UnitDef, ...] = (
             zone=True),
     UnitDef("tank", "Chars", "ranged", 50.0, 150.0, 7.0, 240.0, cost=700.0, shot_period=1.5, morale_taken=0.4,
             bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
-    # 29-33 : HORDE ORQUE (15/12/2026) : moral solide, charge énorme, tireurs médiocres. Stats « par soldat telles que
-    # le jeu les applique », stockées divisées par 40 / size comme les elfes.
-    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7, rage=True),
+    # 29-33 : HORDE ORQUE (15/12/2026) : charge énorme, tireurs médiocres, forts quand leur FUREUR est montée. Stats
+    # « par soldat telles que le jeu les applique », stockées divisées par 40 / size comme les elfes.
+    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7,
+            gauge="fury"),
     UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15,
-            formations=CAVALRY, rage=True),
+            formations=CAVALRY, gauge="fury"),
     UnitDef("javelin", "Lanceurs de javelots", "ranged", 65.0, 60.0, 10.5, 140.0, cost=260.0, shot_period=1.0,
-            size=30, rage=True),
-    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8, rage=True),
+            size=30, gauge="fury"),
+    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8, gauge="fury"),
     UnitDef("warshaman", "Chamans de guerre", "ranged", 60.0, 37.5, 5.0, 170.0, cost=420.0, shot_period=1.8, size=10,
-            zone=True, rage=True),
+            zone=True, gauge="fury"),
     # 34-38 : MORTS-VIVANTS : peu chers, presque jamais de panique ; les nécromanciens soutiennent de loin
     UnitDef("skeleton", "Squelettes", "melee", 68.0, 60.0, 10.0, 22.0, cost=150.0, morale_taken=0.25),
     UnitDef("bonespear", "Lanciers squelettes", "melee", 64.0, 55.0, 9.0, 32.0, cost=170.0, morale_taken=0.25,
@@ -228,7 +228,8 @@ UNITS: tuple[UnitDef, ...] = (
             size=10),
     UnitDef("lasso", "Lanceurs de lasso", "ranged", 110.0, 48.0, 3.0, 90.0, cost=380.0, shot_period=1.4, size=12,
             march_fire=1.0),
-    UnitDef("drummer", "Tambours de guerre", "ranged", 60.0, 30.0, 1.6, 80.0, cost=300.0, shot_period=1.5, size=8),
+    UnitDef("drummer", "Tambours de guerre", "ranged", 60.0, 30.0, 1.6, 80.0, cost=300.0, shot_period=1.5, size=8,
+            gauge="fury"),                             # orcs : 8 joueurs de 150 PV, retiennent la fureur autour d'eux
 )
 
 NK = len(UNITS)
@@ -275,6 +276,7 @@ IS_MONSTER = np.array([u.role == "monster" for u in UNITS])
 # Jauge de chaque type (-1 = aucune), part des dégâts d'un tireur en marche
 KIND_GAUGE = np.array([GAUGE_INDEX.get(u.gauge, -1) for u in UNITS], dtype=np.int64)
 ROOTS = np.array([u.gauge == "root" for u in UNITS])            # nains : enracinement
+FURY = np.array([u.gauge == "fury" for u in UNITS])             # orcs : fureur
 MARCH_FIRE = np.array([1.0 if u.role != "ranged" else MARCH_FIRE_DEFAULT if u.march_fire is None else u.march_fire
                        for u in UNITS])
 
@@ -328,8 +330,7 @@ BASE_DMG = np.array([u.base_dmg for u in UNITS])
 SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
 KIND_CHARGE = np.array([u.charge for u in UNITS])
 MORALE_TAKEN = np.array([u.morale_taken for u in UNITS])
-RAGE = np.array([u.rage for u in UNITS])                 # identités de faction (lues par sim.py)
-KITE = np.array([u.kite for u in UNITS])
+KITE = np.array([u.kite for u in UNITS])                 # identités de faction (lues par sim.py)
 FLANK_MULT = np.array([u.flank for u in UNITS])
 DISCIPLINE = np.array([u.discipline for u in UNITS])
 BONUS = np.ones((NK, NK))                              # BONUS[attaquant, cible]
@@ -367,7 +368,7 @@ def validate() -> list[str]:
         forms = unit_formations(u)
         if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
             errors.append(f"{u.id} : formations invalides {forms!r}")
-        if u.role in ("monster", "hero") and (u.rage or u.kite or u.flank != 1.0 or u.discipline or u.gauge):
+        if u.role in ("monster", "hero") and (u.kite or u.flank != 1.0 or u.discipline or u.gauge):
             errors.append(f"{u.id} : les identités de faction sont réservées aux troupes")
         if u.kite and u.role != "ranged":
             errors.append(f"{u.id} : seul un tireur fait du tir parthe")

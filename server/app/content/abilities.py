@@ -94,17 +94,24 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                                cooldown=35, duration=5, atk=2.0),),
     "tank": (TroopAbility("armor", "Blindage renforcé", "8 s : dégâts reçus x0,4.",
                           cooldown=40, duration=8, taken=0.4),),
-    # Horde orque (15/12/2026) : premiers jets (la rage, moral gagné à chaque monstre tué, est dans sim.py)
-    "grunt": (TroopAbility("war_cry", "Cri de guerre", "6 s : dégâts x1,4 ; rend 20 de moral.",
-                           cooldown=40, duration=6, atk=1.4, morale=20),),
-    "wolf": (TroopAbility("howl", "Hurlement", "5 s : vitesse x1,5, dégâts x1,4.",
-                          cooldown=35, duration=5, atk=1.4, speed=1.5),),
+    # Horde orque (23/12/2026, docs/FICHES_FACTIONS.md § 6) : autour de la FUREUR (content/factions/orcs.py)
+    "grunt": (TroopAbility("war_cry", "Cri de guerre", "+ 25 de fureur à tous les régiments orques à moins "
+                           "de 200 px (brutes comprises), alliés compris.",
+                           cooldown=40, rule="orcs", radius=200),),
+    "wolf": (TroopAbility("howl", "Hurlement", "5 s : vitesse x 1,5. Leur fureur ne baisse pas "
+                          "pendant 15 s.",
+                          cooldown=35, duration=5, speed=1.5, rule="orcs"),),
     "javelin": (TroopAbility("javelin_volley", "Volée de javelots", "4 s : dégâts x2.",
                              cooldown=30, duration=4, atk=2.0),),
-    "ogre": (TroopAbility("smash", "Fracas", "6 s : dégâts x1,8, dégâts reçus x0,7.",
-                          cooldown=40, duration=6, atk=1.8, taken=0.7),),
-    "warshaman": (TroopAbility("spirit_fury", "Fureur des esprits", "5 s : dégâts x2 ; rend 10 de moral.",
-                               cooldown=40, duration=5, atk=2.0, morale=10),),
+    "ogre": (TroopAbility("smash", "Fracas", "Blesse et repousse les monstres devant la ligne, de x 1 (à "
+                          "froid) à x 3 (déchaînés). La fureur n'est pas dépensée.",
+                          cooldown=30, zone=90, damage=70, knock=35, rule="orcs"),),
+    "drummer": (TroopAbility("drumroll", "Roulement", "6 s : la fureur des régiments orques à moins de 300 px "
+                             "monte deux fois plus vite.",
+                             cooldown=35, duration=6, rule="orcs", radius=300),),
+    "warshaman": (TroopAbility("bloodletting", "Saignée", "Cliquez un régiment orque, à moins de 320 px : il perd "
+                               "15 % de ses PV (sans en mourir) et gagne un cran de fureur.",
+                               cooldown=30, range=320, rule="orcs"),),
     # Morts-vivants, Empire, Steppes (15/12/2026) : premiers jets
     "skeleton": (TroopAbility("bone_tide", "Marée d'os", "5 s : vitesse x1,3, dégâts x1,5.",
                               cooldown=35, duration=5, atk=1.5, speed=1.3),),
@@ -154,7 +161,8 @@ def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> li
                 errors.append(f"{a.id} : valeurs invalides")
             if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time) < 0 or a.slow <= 0:
                 errors.append(f"{a.id} : effet instantané invalide")
-            if bool(a.wall) != (a.range > 0) or (a.damage and not (a.zone or a.cone)):
+            if (a.wall and not a.range) or (a.range and not (a.wall or a.rule)) \
+                    or (a.damage and not (a.zone or a.cone)):
                 errors.append(f"{a.id} : portée ou zone manquante")
             if a.duration == 0 and a.morale == 0 and not a.instant:
                 errors.append(f"{a.id} : aucun effet")

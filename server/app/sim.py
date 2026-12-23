@@ -107,7 +107,6 @@ from .content.units import (
     MORALE_HIT,
     MORALE_TAKEN,
     NK,
-    RAGE,
     REACH,
     REG_COST,
     ROOT_MIN,
@@ -157,6 +156,7 @@ SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = ra
 # Elfes (19-23) et armée moderne (24-28), à la suite du bestiaire (content/units.py)
 SENTINEL, BLADE, WATCHER, ARCANIST, STAG, PISTOL, SMG, HMG, GRENADIER, TANK = range(19, 29)
 GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN = range(29, 34)      # horde orque (29-33)
+DRUMMER = KIND_INDEX["drummer"]                             # tambours de guerre (orcs, 23/12/2026)
 SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # morts-vivants
 LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
@@ -208,10 +208,6 @@ CHARGE_TIME = 2.0              # s de coups renforcés après une charge
 #                                dégâts pendant une charge : KIND_CHARGE (x 3 par défaut, CHARGE_MULT)
 CHARGE_MORALE = 10.0           # moral gagné en chargeant
 # Identités de faction (17/12/2026, docs/UNITES.md § 4 bis ; types marqués dans content/units.py). Premiers jets.
-RAGE_PER_KILL = 2.0            # orcs : moral gagné par monstre tué (partagé entre ses tueurs, comme l'or)
-RAGE_HOLD = 0.35               # ... au-dessus de cette part du moral maximal, il TIENT : moral perdu x RAGE_STEADY
-RAGE_STEADY = 0.5
-RAGE_BREAK = 2.0               # ... en dessous, il s'effondre : moral perdu x RAGE_BREAK
 KITE_R = 110.0                 # steppes, tir parthe : un monstre au sol à moins de 110 px du 1er rang -> on recule
 KITE_SPEED = 0.7               # ... à 70 % du pas du régiment, sans se retourner (il continue de tirer)
 KITE_MAX = 320.0               # ... au plus à cette distance de la position ordonnée
@@ -243,9 +239,9 @@ FACTIONS = {
     "moderne": {"roster": (PISTOL, SMG, HMG, GRENADIER, TANK),
                 "start": (TANK, SMG, PISTOL, PISTOL, HMG, GRENADIER),
                 "reserve": (TANK, HMG), "guard": HMG},
-    "orcs": {"roster": (GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN),
+    "orcs": {"roster": (GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN, DRUMMER),
              "start": (OGRE, GRUNT, GRUNT, WOLF, JAVELIN, WARSHAMAN),
-             "reserve": (GRUNT, JAVELIN), "guard": JAVELIN},
+             "reserve": (GRUNT, DRUMMER), "guard": JAVELIN},
     "undead": {"roster": (SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER, BONEARCHER),
                "start": (REVENANT, SKELETON, BONESPEAR, GHOUL, NECROMANCER, NECROMANCER),
                "reserve": (SKELETON, NECROMANCER), "guard": BONEARCHER},
@@ -428,6 +424,7 @@ AI_ABILITY_RANGE = 160.0        # l'IA lance une compétence de troupe quand des
 AI_ABILITY_MIN = 8              # ... au moins 8 d'entre eux
 AI_ROOT_HURT = 60.0             # moral sous lequel l'IA dépense ses crans sans attendre le 3e
 AI_EVERY = 10                 # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
+SUPPORT_KINDS = {DRUMMER}      # troupes de soutien : une IA ne les prend jamais en remplacement d'un autre type
 AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
 AI_RESERVE_N = 2               # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes (types :
 #                                FACTIONS[…]["reserve"])
@@ -1108,6 +1105,7 @@ class World:
         for f in F_FACTORS:                                 # facteurs du pas, par régiment (règles de faction) : f_atk…
             setattr(self, "f_" + f, np.ones(n_reg))
         self._f_on = False                                  # un facteur au moins n'est pas à 1
+        self.ai_lead = np.zeros(n_reg, dtype=bool)          # IA : mené par sa règle de faction (ni brèche, ni retour)
         self.rules = {c.id: c(self) for c in FACTION_RULES}
         self.reg_gap = np.full(n_reg, SPACING)              # px entre deux soldats (canons : plus écartés)
         self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
@@ -1280,7 +1278,7 @@ class World:
         self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
         self.reg_mixed[r] = False
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
-        self.reg_gauge[r], self.reg_cran[r] = 0.0, 0
+        self.reg_gauge[r], self.reg_cran[r], self.ai_lead[r] = 0.0, 0, False
         for rule in self.rules.values():
             rule.new_regiment(r)
         self.reg_speed[r] = self.ks[kind, SPEED]
@@ -2590,6 +2588,8 @@ class World:
         if self.tick % HEAL_EVERY == 0:
             self._shaman_heal(mons, dt * HEAL_EVERY)
         atk = sold[s_target[sold] >= 0]
+        for rule in self.rules.values():
+            rule.fight(atk, m_target[m_target >= 0])
         a_form = self.reg_form[self.reg[atk]]                 # formation : charge et frappe (content/formations.py)
         boost = np.where(self.reg_charge[self.reg[atk]] > 0, 1.0 + (KIND_CHARGE[kind[atk]] - 1.0) * FORM_CHARGE[a_form],
                          1.0)
@@ -2655,7 +2655,6 @@ class World:
             self.spell_dmg[spelled] = 0.0
         if dead.any():
             self._share_gold(atk, s_target, dead)
-            self._rage_kills(atk, s_target, dead)
             for rule in self.rules.values():
                 rule.kills(atk, s_target, dead)
             if len(spelled):
@@ -2667,7 +2666,7 @@ class World:
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
                 lost = (losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
                         * (REG_SIZE / self.reg_cap)         # un mort pèse la même part du régiment
-                        * self._morale_factor())            # rage des orcs, discipline de l'Empire
+                        * self._morale_factor())            # discipline de l'Empire, règles de faction
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
                 self._keep_corpses(dead_s)
@@ -3170,33 +3169,13 @@ class World:
 
     # ------------------------------------------------------------------ identités de faction (17/12/2026)
     def _morale_factor(self) -> np.ndarray:
-        """Multiplicateur du moral PERDU par chaque régiment (morts, flanc, panique) : rage des orcs (x RAGE_STEADY
-        tant que le moral reste au-dessus de RAGE_HOLD de son maximum, x RAGE_BREAK en dessous : il tient, puis
-        s'effondre d'un coup), discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné) et facteur
-        des règles de faction (`f_morale` : nains au 3e cran…)."""
+        """Multiplicateur du moral PERDU par chaque régiment (morts, flanc, panique) : discipline de l'Empire
+        (x (1 - DISCIPLINE_LOSS) par voisin aligné) et facteur des règles de faction (`f_morale` : nains au 3e cran,
+        fureur des orcs…)."""
         f = np.ones(len(self.reg_state))
-        rage = RAGE[self.reg_kind] & ~self.reg_mixed
-        if rage.any():
-            high = self.reg_morale > RAGE_HOLD * self.reg_max_morale
-            f = np.where(rage, np.where(high, RAGE_STEADY, RAGE_BREAK), f)
         if self.reg_disc.any():
             f = f * (1.0 - DISCIPLINE_LOSS * self.reg_disc)
         return f * self.f_morale
-
-    def _rage_kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
-        """Rage des orcs : chaque monstre tué rend RAGE_PER_KILL de moral aux régiments qui le frappaient (partagé
-        entre ses tueurs, exactement comme l'or)."""
-        rage = RAGE[self.reg_kind] & ~self.reg_mixed & (self.reg_state == REG_LINE)
-        if not len(atk) or not rage.any():
-            return
-        tgt = s_target[atk]
-        k = dead[tgt] & (self.team[tgt] == 1)
-        a2, t2 = atk[k], tgt[k]
-        if not len(a2):
-            return
-        n = np.bincount(t2, minlength=CAP)
-        gain = np.bincount(self.reg[a2], weights=RAGE_PER_KILL / n[t2], minlength=len(self.reg_state)) * rage
-        self.reg_morale = np.where(gain > 0, np.minimum(self.reg_max_morale, self.reg_morale + gain), self.reg_morale)
 
     def _flank_bonus(self, a: np.ndarray, t: np.ndarray) -> np.ndarray:
         """Steppes : multiplicateur de dégâts de chaque attaquant `a` contre sa cible `t` : FLANK_MULT de son type si
@@ -4501,7 +4480,7 @@ class World:
             return k
         ranged = self.ks[k, REACH] >= 60
         ok = [x for x in FACTIONS[self.faction[owner]]["roster"]
-              if (self.ks[x, REACH] >= 60) == ranged and self.barracks_of(owner, x) >= 0]
+              if (self.ks[x, REACH] >= 60) == ranged and x not in SUPPORT_KINDS and self.barracks_of(owner, x) >= 0]
         return max(ok, key=lambda x: REG_COST[x]) if ok else -1
 
     def _ai_place(self, owner: int, btype: int, hall: int) -> bool:
@@ -5150,7 +5129,7 @@ class World:
                 if line[r]:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
-        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0)
+        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0) & ~self.ai_lead
 
         def nearest(mask, c, reach):
             cand = np.flatnonzero(mask)
@@ -5219,7 +5198,8 @@ class World:
             # ... puis l'atelier et ses recherches (étape C4)
             self._ai_research(owner)
         # Retour au poste des régiments IA désœuvrés
-        for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0) & (self.reg_kite_t > KITE_HOLD)):
+        for r in np.flatnonzero(ai & line & ~self.reg_moving & ~self.ai_lead & (self.reg_cover < 0)
+                                & (self.reg_kite_t > KITE_HOLD)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
                 self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         self._update_hero_ai()

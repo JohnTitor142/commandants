@@ -41,6 +41,12 @@ GAUGES: tuple[GaugeDef, ...] = (
               "inébranlable (+ moral perdu divisé par deux)"),
              atk=(1.0, 1.0, 1.25, 1.25), taken=(1.0, 0.75, 0.75, 0.75), reach=(1.0, 1.0, 1.15, 1.15),
              morale=(1.0, 1.0, 1.0, 0.5), unit="s"),
+    # Orcs : fureur, de 0 à 100 (content/factions/orcs.py)
+    GaugeDef("fury", "Fureur", (25.0, 60.0, 100.0), ("#f59e0b", "#f97316", "#ef4444"),
+             ("à froid (dégâts x 0,85, moral perdu x 1,2)", "échauffé (dégâts x 1,1, vitesse x 1,05)",
+              "enragé (dégâts x 1,35, vitesse x 1,15, moral perdu x 0,5)",
+              "déchaîné (dégâts x 1,7, vitesse x 1,25, moral perdu x 0,25)"),
+             atk=(0.85, 1.1, 1.35, 1.7), speed=(1.0, 1.05, 1.15, 1.25), morale=(1.2, 1.0, 0.5, 0.25)),
 )
 GAUGE_INDEX: dict[str, int] = {g.id: i for i, g in enumerate(GAUGES)}
 

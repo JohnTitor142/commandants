@@ -34,6 +34,10 @@ class FactionRules:
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
 
+    def fight(self, atk: np.ndarray, struck: np.ndarray) -> None:
+        """À chaque pas, qui se bat : `atk` = soldats qui frappent (mêlée comme tir), `struck` = unités frappées par des
+        monstres (avec répétitions ; ouvriers et vampires compris, `w.reg` = -1)."""
+
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""

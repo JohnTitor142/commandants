@@ -1,14 +1,17 @@
 """Compétences de troupe (étape H6, 2e moitié) : effets temporaires et morale, recharges, droits de lancer."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
+from app import sim
 from app.content import abilities
 from app.content.halls import HALLS
 from app.content.units import KIND_ABILITIES, UNITS
 from app.models import client_msg
-from app.sim import GRUNT, MAGE, REG_LINE, REG_ROUT, SWORD, TICK_RATE, Settings, World
+from app.sim import MAGE, REG_LINE, REG_ROUT, SWORD, TICK_RATE, Settings, World
 
 DT = 1.0 / TICK_RATE
 
@@ -84,10 +87,12 @@ def test_cooldown_and_one_timed_effect_at_a_time():
     assert w.use_ability(0, [r], 0) == 0                        # rechargée, mais l'effet précédent court encore
 
 
-def test_a_war_cry_gives_morale_up_to_the_maximum():
+def test_an_ability_can_give_morale_up_to_the_maximum(monkeypatch):
+    cheer = replace(sim.KIND_ABILITIES[SWORD][0], id="essai", taken=1.0, morale=20)      # (plus aucune troupe n'en a)
+    monkeypatch.setattr(sim, "KIND_ABILITIES", [(cheer,) if k == SWORD else v
+                                               for k, v in enumerate(sim.KIND_ABILITIES)])
     w = world()
     r = reg_of(w, SWORD)
-    w.reg_kind[r] = GRUNT                                       # le cri de guerre des brutes rend 20 de moral
     for before, after in ((50, 70), (w.reg_max_morale[r] - 5, w.reg_max_morale[r])):
         w.reg_morale[r], w.reg_cd[r, 0], w.reg_buff[r] = before, 0, 0
         assert w.use_ability(0, [r], 0) == 1
