@@ -32,6 +32,7 @@ import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
+import { ARCANIST, drawMarkSigns, ElfFx } from './factions/elfes.js';
 import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
 import { cardData, MoraleTrend, gaugeView, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
@@ -127,6 +128,9 @@ const tideFx = new TideFx();              // Excanor et Dracula (heroes/tidefx.j
 const tideMarks = new TideMarks();        // monstres ralentis, qui saignent ou vulnérables (Dracula)
 const vampires = new Vampires();          // monstres relevés par Dracula, alliés
 const tideLayer = new BasileLayer(tideFx);
+const elfFx = new ElfFx();                // marques des elfes (factions/elfes.js)
+const elfGround = new Graphics();
+const elfAir = new Graphics();
 // Lumière du jour : un voile qui MULTIPLIE le terrain et les bâtiments, et la même teinte sur les calques d'unités ; les
 // effets, zones rouges, repères et barres gardent leurs couleurs
 const nightVeil = new Graphics();
@@ -142,7 +146,7 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nightVeil, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nightVeil, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -928,6 +932,7 @@ const net = connect({
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
+    else if (msg.t === 'elf') elfFx.heal(msg.heal, performance.now() / 1000);   // soins nés des marques
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
       localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
@@ -978,6 +983,7 @@ const net = connect({
       const backToLobby = game && game.phase !== 'lobby' && msg.phase === 'lobby';
       if (game && msg.games === game.games) gameEvents(game, msg);
       bossaoe.setMarks(bossAoes, msg.marks);
+      elfFx.set(msg.marked);
       game = msg; updateGame(); meetMonsters(msg.present);
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
@@ -1052,7 +1058,7 @@ function updateMenu() {
 const FACTION_HINT = {
   royaume: 'Ligne solide, archers, mages et cavalerie de charge',
   nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
-  elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
+  elfes: 'MARQUE : désigner un groupe, concentrer les tirs dessus, puis faire éclater les marques. Peu nombreux, chers, faibles contre ce qui n\'est pas marqué. Les alliés profitent aussi des marques',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
   orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
   undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
@@ -1698,12 +1704,34 @@ function heroProgress(hero) {
 function abilityFx(msg) {
   const r = state?.regById[msg.reg];
   if (!r || !info) return;
-  const [mx, my] = msg.wall ?? middle(r, info.spacing);      // barricade : la poussière est sur le mur, pas sur les ingénieurs
+  elfFx.ability(msg, performance.now() / 1000, unitAt);
+  const [mx, my] = msg.wall ?? msg.at ?? middle(r, info.spacing);      // barricade : la poussière est sur le mur, pas sur les ingénieurs
   const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width);
   vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
   playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
   const pts = gamefx.abilityShape(msg);
   if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
+}
+/** Position AFFICHÉE d'une unité, ou null si elle est cachée. */
+function unitAt(id) {
+  const s = sprites[id];
+  return s?.visible ? [s.x, s.y] : null;
+}
+// Elfes : marques au-dessus des monstres, éclats, sève, portée de la détonation des Arcanistes choisis
+function drawElves(t, v) {
+  elfFx.prune(t, state.alive);
+  elfGround.clear();
+  elfAir.clear();
+  if (elfFx.marked.size) {
+    drawMarkSigns(elfAir, elfFx.marked, (id) => { const p = unitAt(id); return p && inView(p[0], p[1], v) ? p : null; }, t, cam.z);
+    for (const id of selected) {
+      const r = state.regById[id];
+      if (r?.kind === ARCANIST && r.owner === me && info?.elves) elfGround.circle(r.cx, r.cy, info.elves.blast).stroke({ width: 1.5 / cam.z, color: '#86ff5a', alpha: 0.55 });
+    }
+  }
+  if (!elfFx.list.length) return;
+  drawBasile(elfGround, elfFx.ground(t, (id) => { const r = state.regById[id]; return r ? [r.cx, r.cy] : null; }), cam.z);
+  drawBasile(elfAir, elfFx.air(t, cam.z), cam.z);
 }
 // Zone touchée par une compétence instantanée : une tache au sol qui s'efface
 const abilShapes = [];
@@ -2291,6 +2319,7 @@ function resetBattlefield() {
   drakeMarks.clear();
   tideFx.clear();
   tideMarks.clear();
+  elfFx.clear();
   vampires.clear();
   basileFx.clear();
   boutefeuFx.clear();
@@ -2354,6 +2383,7 @@ function updateDeaths(t) {
   const seenKind = new Array(KIND_NAMES.length).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
     tideMarks.forget(g.id);
+    elfFx.forget(g.id);
     frozen.forget(g.id);
     drakeMarks.forget(g.id);
     if (g.kind === HERO) tideFx.drop((g.flags >> 5) & 3);
@@ -2681,6 +2711,7 @@ function frame(ticker) {
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
   tideLayer.draw(t, heroAt, cam.z);
+  drawElves(t, v);
   for (const id of new Set([...tideMarks.weak.keys(), ...tideMarks.bleed.keys()])) {
     const s = sprites[id];
     if (s?.visible && inView(s.x, s.y, v)) drawBasile(tideLayer.air, tideMarks.shapes(id, s.x, s.y, t), cam.z);
@@ -3322,6 +3353,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

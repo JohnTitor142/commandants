@@ -162,6 +162,7 @@ LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empi
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 BONEARCHER = 59                                                    # archers squelettes, après les ouvriers
 HAMMER, ENGINEER, CANNON = range(60, 63)                           # nains (23/12/2026)
+TREEWARDEN = 70                                                    # gardiens de l'arbre, elfes (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
@@ -237,9 +238,9 @@ FACTIONS = {
     "nains": {"roster": (WARDEN, AXE, GUN, HAMMER, ENGINEER, CANNON),
               "start": (WARDEN, AXE, HAMMER, WARDEN, GUN, CANNON),
               "reserve": (WARDEN, GUN), "guard": GUN},
-    "elfes": {"roster": (SENTINEL, BLADE, WATCHER, ARCANIST, STAG),
+    "elfes": {"roster": (SENTINEL, BLADE, WATCHER, ARCANIST, STAG, TREEWARDEN),
               "start": (BLADE, BLADE, STAG, SENTINEL, WATCHER, ARCANIST),
-              "reserve": (BLADE, SENTINEL), "guard": SENTINEL},
+              "reserve": (BLADE, WATCHER), "guard": WATCHER},
     "moderne": {"roster": (PISTOL, SMG, HMG, GRENADIER, TANK),
                 "start": (TANK, SMG, PISTOL, PISTOL, HMG, GRENADIER),
                 "reserve": (TANK, HMG), "guard": HMG},
@@ -1033,6 +1034,7 @@ class World:
         self.slow_m = np.ones(CAP)                          # ralenti seul ; `slow` = 0 tant que l'unité est gelée
         self.ice_t = np.zeros(CAP)
         self.vuln_t = np.zeros(CAP)                    # s de vulnérabilité (monstre : u_taken > 1 pendant ce temps)
+        self.mark_t = np.zeros(CAP)                    # s de marque des elfes (content/factions/elfes.py)
         self.burn_dps = np.zeros(CAP)
         self.burn_t = np.zeros(CAP)
         self.burn_by = np.zeros(CAP, dtype=np.int64)
@@ -1094,6 +1096,7 @@ class World:
         self.reg_lag = np.zeros(n_reg, dtype=bool)           # trop de soldats de l'autre côté d'une falaise : ralentit
         self.reg_guide: dict[int, tuple] = {}                # régiment -> carte de flux vers son centre (traînards)
         self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
+        self.reg_pass = np.zeros(n_reg, dtype=bool)          # traverse la mêlée sans s'arrêter (charge fantôme)
         self.reg_side = np.zeros(n_reg)                      # côté choisi pour contourner (+1 / -1, 0 = aucun)
         # IA : poste de chaque régiment (objectif à reprendre) et régiment débandé dont il bouche la brèche (-1)
         self.reg_cover = np.full(n_reg, -1, dtype=np.int64)
@@ -1947,16 +1950,18 @@ class World:
             self.reg_gauge[r], self.reg_cran[r] = 0.0, 0
         return out
 
-    def _salvo(self, r: int, secs: float) -> bool:
+    def _salvo(self, r: int, secs: float, only: np.ndarray | None = None) -> bool:
         """Salve : chaque soldat tire UNE fois, l'équivalent de `secs` secondes de ses dégâts. Les tirs se répartissent
         sur les monstres à portée, du plus robuste au plus faible, sans s'acharner sur un mort. Une trentaine de tirs
-        au plus, à la demande : boucle. False si personne n'est à portée."""
+        au plus, à la demande : boucle. `only` : ne viser que ces monstres. False si personne n'est à portée."""
         k, owner = int(self.reg_kind[r]), int(self.reg_owner[r])
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         reach = self.ks[k, REACH] * float(self.f_reach[r])
         if self.has_high and self._on_high(np.array([cx]), np.array([cy]))[0]:
             reach *= HIGH_REACH
         mons = self.monsters_near(cx, cy, reach)
+        if only is not None:
+            mons = mons[np.isin(mons, only)]
         men = np.flatnonzero(self.alive & (self.team == 0) & (self.reg == r))
         if not len(mons) or not len(men):
             return False
@@ -2261,6 +2266,7 @@ class World:
         self.u_leech[i] = 0.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = self.vuln_t[i] = 0.0
+        self.mark_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
         self.w_owner[i] = self.v_goal[i] = -1
@@ -2295,6 +2301,7 @@ class World:
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
+        self.mark_t[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
@@ -2548,10 +2555,13 @@ class World:
             rr = rr * self.f_reach[self.reg[ranged]]
         least = MIN_REACH[kind[ranged]]
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
-        for rings in np.unique(need):
-            grp = ranged[need == rings]
-            s_target[grp] = _nearest_in_reach(x, y, grp, rr[need == rings], mons, 128, self.w, self.h,
-                                              int(rings), least[need == rings])
+        for rule in self.rules.values():                  # cibles prioritaires d'une faction (monstres marqués)
+            rule.aim(melee, ranged, rr, least, s_target)
+        free = s_target[ranged] < 0
+        for rings in np.unique(need[free]):
+            sel = free & (need == rings)
+            s_target[ranged[sel]] = _nearest_in_reach(x, y, ranged[sel], rr[sel], mons, 128, self.w, self.h,
+                                                      int(rings), least[sel])
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
@@ -2605,6 +2615,9 @@ class World:
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
+        for rule in self.rules.values():                     # règles de faction selon la cible (marque des elfes)
+            if (mult := rule.blows(atk, s_target[atk])) is not None:
+                boost *= mult
         blow = self.ks[kind[atk], DPS] * boost * dt
         np.add.at(dmg, s_target[atk], blow)
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
@@ -2630,6 +2643,8 @@ class World:
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
+            for rule in self.rules.values():
+                rule.zone(dmg, mag, cell, zw, mons, mc, rows)
         self._flank_pressure(mons, m_target, dt)
         self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
         if self.aoe_hit:
@@ -2763,7 +2778,7 @@ class World:
             # Au corps à corps on tient sa place : on ne poursuit pas, mais on y revient doucement si la pression de
             # la foule nous en a écarté (sinon la ligne se distend et s'ouvre)
             # (sauf un héros qui a un ordre de marche : il peut se dégager, comme dans un MOBA)
-            hold = melee_fight & ~(self.reg_hero[r] & self.reg_moving[r])
+            hold = melee_fight & ~(self.reg_hero[r] & self.reg_moving[r]) & ~self.reg_pass[r]   # (charge fantôme)
             slow = np.minimum(1.0, HOLD_SPEED / (np.hypot(vx, vy) + 1e-9))
             vx = np.where(hold, vx * slow, vx)
             vy = np.where(hold, vy * slow, vy)
@@ -5509,6 +5524,8 @@ class World:
             self.shot_t[fire] = 0.0
             tg = s_target[fire]
             self._shots.append(np.stack([fire, np.round(self.x[tg]), np.round(self.y[tg])], axis=1))
+            for rule in self.rules.values():
+                rule.shots(fire, tg)
 
     def _shot_block(self) -> bytes:
         """Bloc final du snapshot : nombre de tirs (u16) puis les tirs (SHOT_DTYPE) ; vide la liste."""

@@ -34,6 +34,24 @@ class FactionRules:
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
 
+    def aim(self, melee: np.ndarray, ranged: np.ndarray, reach: np.ndarray, least: np.ndarray,
+            s_target: np.ndarray) -> None:
+        """Choix des cibles, AVANT celui des tireurs : écrire `s_target[tireur]` donne sa cible à un tireur (celui qui
+        reste à -1 prend le monstre le plus proche). `reach`, `least` : portées de `ranged`.
+        La mêlée a déjà choisi."""
+
+    def blows(self, atk: np.ndarray, target: np.ndarray) -> np.ndarray | None:
+        """Multiplicateur des dégâts de chaque soldat `atk` contre SA cible (None = x 1 pour tous)."""
+        return None
+
+    def zone(self, dmg: np.ndarray, mag: np.ndarray, cell: np.ndarray, power: np.ndarray, mons: np.ndarray,
+             m_cell: np.ndarray, rows: int) -> None:
+        """Après les dégâts de zone des tireurs `mag` (chacun `power` dans la case `cell` de sa cible ; `m_cell` = case
+        de chaque monstre ; case = colonne * rows + ligne) : corriger `dmg`."""
+
+    def shots(self, men: np.ndarray, target: np.ndarray) -> None:
+        """Ces soldats viennent de lâcher un tir VISIBLE, chacun sur sa cible."""
+
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""
