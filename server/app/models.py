@@ -62,6 +62,8 @@ class AbilityMsg(_Msg):
     t: Literal["ability"]
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
     slot: Annotated[int, Field(ge=0, le=3)]
+    x: Annotated[int, Field(ge=0, le=20000)] | None = None       # point visé (barricade des ingénieurs)
+    y: Annotated[int, Field(ge=0, le=20000)] | None = None
 
 
 class FormationMsg(_Msg):

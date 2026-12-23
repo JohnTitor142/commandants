@@ -31,8 +31,8 @@ import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
-import { extent, formChoices, middle, slotPoints } from './formations.js';
-import { cardData, MoraleTrend, moraleColor, TREND_STEPS } from './regbadge.js';
+import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
+import { cardData, MoraleTrend, moraleColor, ROOT_COLORS, ROOT_LABELS, rootGauge, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
@@ -239,6 +239,7 @@ let mine = null;          // état privé de mon commandant : { gold, barracks, 
 let workers = [];         // mes ouvriers (workers.js parseWorkers de me.workers)
 let crew = new Set();     // ouvriers CHOISIS (numéros d'unité) ; jamais en même temps que des régiments
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
+let aimAbil = null;       // compétence de troupe en visée (barricade) : { slot, ids, def }, ou null
 let aiming = null;        // numéro du sort en visée, ou null
 const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
 const drakeMarks = new Marks();  // monstres ralentis / enflammés par son cri
@@ -425,6 +426,8 @@ function stopPlacing() {
 const VEIL = 40000;                    // px : le voile de nuit déborde de la carte (caméra au bord, très dézoomée)
 function setup(h) {
   info = h;
+  setSpreads(h.spreads);
+  aimAbil = null;
   tideFx.clear();
   nightVeil.clear().rect(-VEIL, -VEIL, h.w + 2 * VEIL, h.h + 2 * VEIL).fill(0xffffff);
   unpick();                                          // (carte changée : ni les mêmes gisements, ni les mêmes bâtiments)
@@ -566,6 +569,10 @@ app.canvas.addEventListener('pointerdown', (e) => {
     }
     stopPlacing();
     return;
+  }
+  if (aimAbil) {                                  // visée d'une compétence de troupe : mêmes gestes qu'un sort
+    if (e.button === 0) sendAbilityAt(...toWorld(e.clientX, e.clientY));
+    if (e.button !== 1) { aimAbil = null; return; }
   }
   if (aiming !== null) {                          // visée d'un sort : clic gauche = lancer, clic droit = annuler
     if (e.button === 0) castAt(aiming, ...toWorld(e.clientX, e.clientY));
@@ -808,7 +815,7 @@ const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!bestiaryEl.hidden) { showBestiary(false); return; }
-    if (aiming !== null && menuEl.hidden) { aiming = null; return; }
+    if ((aiming !== null || aimAbil) && menuEl.hidden) { aiming = null; aimAbil = null; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
@@ -1041,7 +1048,7 @@ function updateMenu() {
 // Choix de la faction : une carte par faction (nom, troupes, particularité)
 const FACTION_HINT = {
   royaume: 'Ligne solide, archers, mages et cavalerie de charge',
-  nains: 'Lents et très solides ; arquebuses qui percent les orcs',
+  nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
   orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
@@ -1686,10 +1693,24 @@ function heroProgress(hero) {
 function abilityFx(msg) {
   const r = state?.regById[msg.reg];
   if (!r || !info) return;
-  const [mx, my] = middle(r, info.spacing);
-  const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, info.spacing).width);
+  const [mx, my] = msg.wall ?? middle(r, info.spacing);      // barricade : la poussière est sur le mur, pas sur les ingénieurs
+  const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width);
   vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
   playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
+  const pts = gamefx.abilityShape(msg);
+  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
+}
+// Zone touchée par une compétence instantanée : une tache au sol qui s'efface
+const abilShapes = [];
+const ABIL_SHAPE_MS = 700;
+function drawAbilityShapes(now) {
+  for (let i = abilShapes.length - 1; i >= 0; i--) {
+    const s = abilShapes[i];
+    const t = (now - s.t0) / ABIL_SHAPE_MS;
+    if (t >= 1) { abilShapes.splice(i, 1); continue; }
+    groundFx.poly(s.pts.flat()).fill({ color: s.color, alpha: 0.38 * (1 - t) })
+      .stroke({ width: 2 / cam.z, color: s.color, alpha: 0.9 * (1 - t) });
+  }
 }
 // Héros revenu : on attend qu'il soit de nouveau AFFICHÉ (lecture différée de 0,2 s) pour poser le faisceau sur lui
 const pendingHeroFx = [];
@@ -1893,11 +1914,14 @@ function renderSelection() {
     const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
     const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
+    const root = rootGauge(game?.roots?.[r.id], info?.root?.at);
+    const pips = root ? `<div class="roots">${root.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${ROOT_COLORS[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
+    const rootTip = root ? `\nEnracinement ${root.cran} / 3 : ${ROOT_LABELS[root.cran]}` : '';
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + rootTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
-      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div></div>`;
+      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}</div>`;
   }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment ou un ouvrier, ou tracez un rectangle.</span>');
   if (crew.size) { renderCrew(); return; }
   if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
@@ -2015,8 +2039,34 @@ setInterval(updateAbilities, 200);
 function castAbility(slot) {
   const { s, defs } = activeDefs();
   if (me === null || !s || !defs[slot]) { flashSlot(slot); return; }
-  net.send({ t: 'ability', regs: s.ids, slot });
   flashSlot(slot);
+  if (!defs[slot].range) { net.send({ t: 'ability', regs: s.ids, slot }); return; }
+  if (aimAbil?.slot === slot && mouse.x >= 0) { sendAbilityAt(...toWorld(mouse.x, mouse.y)); aimAbil = null; return; }
+  const waited = (performance.now() - mineAt) / 1000;       // tous en recharge : rien à viser
+  if (!s.ids.some((i) => (mine?.abil?.[i]?.[slot] ?? 0) <= waited)) return;
+  aiming = null;
+  aimAbil = { slot, ids: [...s.ids], def: defs[slot] };
+}
+// Compétence visée : le serveur la confie au régiment prêt le plus proche du point
+function sendAbilityAt(x, y) {
+  if (me !== null && aimAbil) net.send({ t: 'ability', regs: aimAbil.ids, slot: aimAbil.slot, x: Math.round(Math.max(0, x)), y: Math.round(Math.max(0, y)) });
+}
+// Aperçu : cercle de portée de chaque régiment choisi, et le mur à sa place (en travers de la direction du tir)
+function drawAbilityAim(z) {
+  const regs = aimAbil.ids.map((i) => state?.regById[i]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE);
+  if (!regs.length) { aimAbil = null; return; }
+  for (const r of regs) orders.circle(r.cx, r.cy, aimAbil.def.range).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.5 });
+  if (mouse.x < 0) return;
+  const [mx, my] = toWorld(mouse.x, mouse.y);
+  const elapsed = (performance.now() - mineAt) / 1000;
+  const ready = regs.filter((r) => (mine?.abil?.[r.id]?.[aimAbil.slot] ?? 0) <= elapsed);
+  const dist = (r) => Math.hypot(r.cx - mx, r.cy - my);
+  const r = (ready.length ? ready : regs).reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  const [x, y] = clampToRange(r.cx, r.cy, mx, my, aimAbil.def.range);
+  const a = Math.atan2(y - r.cy, x - r.cx) + Math.PI / 2;
+  const half = aimAbil.def.wall * 16;
+  orders.moveTo(x - Math.cos(a) * half, y - Math.sin(a) * half).lineTo(x + Math.cos(a) * half, y + Math.sin(a) * half)
+    .stroke({ width: Math.max(14, 4 / z), color: ready.length ? '#fcd34d' : '#ef4444', alpha: 0.75 });
 }
 function flashSlot(i) {
   const b = document.querySelectorAll('#abil .slot')[i];
@@ -2099,7 +2149,7 @@ function drawMarks(t, alpha = 1) {
       drawSigil(marks, ...sigilAt(r, z), s, SIGIL[r.kind] ?? r.kind, flagColor, sel ? '#ffffff' : mine ? '#e5e7eb' : null);
     }
     // Objectif des régiments choisis : chaque soldat à sa place d'arrivée, dans la formation du régiment
-    if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form }, sp, z, 0.35);
+    if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form, kind: r.kind }, sp, z, 0.35);
   }
   // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
@@ -2753,6 +2803,17 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   marks.rect(x0, y0, w * d.strength, bh).fill('#60a5fa');
   marks.rect(x0, y0 + bh + s, w, bh).fill('#2a1d12');
   marks.rect(x0, y0 + bh + s, w * d.morale / 100, bh).fill(d.moraleColor);
+  const root = rootGauge(game?.roots?.[r.id], info?.root?.at);
+  if (root) {                                              // nains : trois cases d'enracinement sous le moral
+    const y1 = y0 + 2 * bh + 3 * s;
+    const cw = (w - 2 * s) / 3;
+    marks.rect(x0 - 2 * s, y1 - s, w + 4 * s, bh + 3 * s).fill('#111111');
+    root.fill.forEach((f, i) => {
+      const cx = x0 + i * (cw + s);
+      marks.rect(cx, y1, cw, bh).fill('#2a2622');
+      if (f > 0) marks.rect(cx, y1, cw * f, bh).fill({ color: ROOT_COLORS[i], alpha: f < 1 ? 0.55 : 1 });
+    });
+  }
   const n = Math.min(TREND_STEPS.length, d.arrows.length);
   const up = d.dir === 'up';
   for (let i = 0; i < n; i++) {
@@ -2923,6 +2984,7 @@ function startCast(slot) {
   if (blocker(hero, slot, mineAt, performance.now())) { flashSpell(slot); return; }
   if (sp.target !== 'point') { net.send(castMessage(slot, sp)); return; }
   if (aiming === slot && mouse.x >= 0) { castAt(slot, ...toWorld(mouse.x, mouse.y)); aiming = null; return; }
+  aimAbil = null;
   aiming = slot;
 }
 function castAt(slot, x, y) {
@@ -3079,8 +3141,10 @@ function drawSpells(now) {
       }
     }
   }
+  if (aimAbil) drawAbilityAim(z);
   vfx.prune(vfxList, now / 1000);
   groundFx.clear();
+  drawAbilityShapes(now);
   drawBossAoes(now);
   vfxSprites.begin();
   if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol

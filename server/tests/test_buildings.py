@@ -58,7 +58,7 @@ def _until(w, cond, limit=60.0):
 
 def test_content_is_valid():
     assert bld.validate() == []
-    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade", "workshop"]
+    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade", "workshop", "barricade"]
 
 
 def _sites(w, owner=0):

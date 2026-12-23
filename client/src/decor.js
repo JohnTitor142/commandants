@@ -219,6 +219,7 @@ export function hallThumb(D, hall, tier, owner) {
 export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
+  if (type === 4) return barricadeSprite(owner, ang);
   if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
     const s = new Sprite(D.workshop[owner] ?? D.workshop[0]);
     s.anchor.set(0.5);
@@ -248,6 +249,25 @@ export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1) {
   s.anchor.set(HALL_AX / HALL_CELL, HALL_AY / HALL_CELL);
   s.scale.set(HALL_SCALE);
   c.addChild(s);
+  return c;
+}
+
+/** Tronçon de barricade (ingénieurs nains) : croisillons de poutres ferrées et sacs au pied, plus bas qu'une palissade. */
+function barricadeSprite(owner, ang) {
+  const g = new Graphics();
+  const ux = Math.cos(ang);
+  const uy = Math.sin(ang) * 0.6;
+  for (const s of (uy >= 0 ? [-8, 8] : [8, -8])) {
+    const [x, y] = [ux * s, uy * s];
+    g.moveTo(x - 6, y + 2).lineTo(x + 6, y - 14).moveTo(x + 6, y + 2).lineTo(x - 6, y - 14).stroke({ width: 5, color: '#2b1a0c' });
+    g.moveTo(x - 6, y + 2).lineTo(x + 6, y - 14).moveTo(x + 6, y + 2).lineTo(x - 6, y - 14).stroke({ width: 3, color: '#a06a35' });
+    g.rect(x - 2, y - 8, 4, 4).fill('#b9c0c9');
+  }
+  g.moveTo(-ux * 16, -uy * 16 - 6).lineTo(ux * 16, uy * 16 - 6).stroke({ width: 5, color: '#2b2b30' });
+  g.moveTo(-ux * 16, -uy * 16 - 6).lineTo(ux * 16, uy * 16 - 6).stroke({ width: 3, color: '#8b93a1' });
+  g.rect(-3, -8, 6, 3).fill(OWNER_COLORS[owner] ?? '#ffffff');
+  const c = new Container();
+  c.addChild(g);
   return c;
 }
 

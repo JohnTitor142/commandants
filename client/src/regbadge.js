@@ -81,3 +81,17 @@ export function cardData(r, cap, level) {
     dir: level > 0 ? 'up' : level < 0 ? 'down' : '',
   };
 }
+
+/** Enracinement d'un régiment nain (`secs` = s sans marcher, `at` = seuils des crans, hello.root.at) : cran atteint et
+ * remplissage de chacune des trois cases de la jauge (0 à 1). null = ce régiment ne s'enracine pas. */
+export function rootGauge(secs, at) {
+  if (secs === undefined || secs === null || !at) return null;
+  const fill = at.map((t, i) => {
+    const from = i ? at[i - 1] : 0;
+    return Math.max(0, Math.min(1, (secs - from) / (t - from)));
+  });
+  return { cran: at.filter((t) => secs >= t).length, fill };
+}
+export const ROOT_COLORS = ['#d6a45a', '#f59e0b', '#fde047'];
+export const ROOT_LABELS = ['pas enraciné', 'ancré (dégâts reçus x 0,75)', 'campé (+ dégâts x 1,25, portée x 1,15)',
+  'inébranlable (+ moral perdu divisé par deux)'];

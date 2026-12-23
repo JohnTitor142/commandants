@@ -73,14 +73,6 @@ export const ICONS = {
     '.yy......yy.', '.yy......yy.', '.ys......sy.', '.ys......sy.', '.yy......yy.', '.yy......yy.',
     '.yyy....yyy.', '..yyy..yyy..', '..yyyyyyyy..', '...yyyyyy...', '............', '............',
   ],
-  fury: [
-    '.....r......', '.....rr.....', '....rrr.r...', '...rrrrrr...', '..rrroorrr..', '..rroooorr..',
-    '.rrooyyoorr.', '.rrooyyoorr.', '.rrooyyoorr.', '..rroyyorr..', '..rroooorr..', '...rrrrrr...',
-  ],
-  massed_fire: [
-    '....rrrr....', '..rr....rr..', '.r...rr...r.', '.r...rr...r.', 'r..........r', 'r.rrrwwrrr.r',
-    'r.rrrwwrrr.r', 'r..........r', '.r...rr...r.', '.r...rr...r.', '..rr....rr..', '....rrrr....',
-  ],
   // --- elfes et armée moderne (15/12) : premiers jets, réemploient les images ci-dessus avec d'autres couleurs
   precision: SWAP(ICONS_VOLLEY, 'r', 'g'),
   blade_dance: SWAP(ICONS_FURY, 'r', 'c'),
@@ -105,6 +97,27 @@ export const ICONS = {
   iron_will: SWAP(SHIELD, 'b', 'p'),
   plague: SWAP(ICONS_OVERLOAD, 'p', 'g'),
   bone_hail: SWAP(ICONS_VOLLEY, 'r', 'w'),
+  // nains
+  thunderclap: [
+    '......yyyy..', '.....yyyy...', '....yyyy....', '...yyyyyyy..', '......yyy...', '.....yyy....',
+    '....yyy.....', '...yy.......', '...y........', '.o..o..o..o.', 'o.oo.oo.oo.o', 'oooooooooooo',
+  ],
+  salvo: [
+    '............', 'nnnnssssssyo', 'nn..........', '............', 'nnnnssssssyo', 'nn..........',
+    '............', 'nnnnssssssyo', 'nn..........', '............', 'nnnnssssssyo', 'nn..........',
+  ],
+  shockwave: [
+    '....ssss....', '....ssss....', '....ssss....', '.....nn.....', '.....nn.....', '.....nn.....',
+    '..cc.nn.cc..', '.c...ww...c.', 'c..cwwwwc..c', 'c.c.wwww.c.c', '.c.cccccc.c.', '..cc....cc..',
+  ],
+  barricade: [
+    '............', 'n.........n.', '.n...n...n.n', '..n.nnn.n...', 'ssssssssssss', '...nn.nnn...',
+    '..n.nnn.n...', 'ssssssssssss', '.n..nnn..n..', 'n..n...n..n.', '..kkkkkkkk..', '............',
+  ],
+  grapeshot: [
+    '..........o.', '.......o....', '.........s.o', '......s.....', 'kkkky...o.s.', 'kssskyo.....',
+    'kssskyy.s.o.', 'kkkky.o....s', '.nn....s.o..', 'nkkn.....s..', 'nkkn...o....', '.nn.......s.',
+  ],
   pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
   heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
@@ -238,9 +251,10 @@ export const ICONS = {
  * vert = moral / soin, violet = magie). */
 export const TINTS = {
   bone_hail: '#334155',
+  thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
-  gallop: '#854d0e', fury: '#7f1d1d', massed_fire: '#7f1d1d',
+  gallop: '#854d0e',
   precision: '#14532d', blade_dance: '#155e75', rain: '#1e3a8a', nova: '#155e75', ghost_charge: '#14532d',
   run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',

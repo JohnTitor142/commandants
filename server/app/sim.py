@@ -32,6 +32,7 @@ from .content.bossattacks import damage_for as bossattack_damage
 from .content.bossattacks import inside as bossattack_inside
 from .content.buildings import (
     BARRACKS,
+    BARRICADE,
     BUILD_GAP,
     BUILD_HP_START,
     BUILD_NEAR,
@@ -41,6 +42,7 @@ from .content.buildings import (
     PALISADE,
     TOWER,
     WALL_MAX_SEGS,
+    WALLS,
     WORKSHOP,
 )
 from .content.daytime import clock
@@ -88,8 +90,10 @@ from .content.units import (
     KIND_FORMS,
     KIND_INDEX,
     KIND_SIZE,
+    KIND_SPREAD,
     KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
     KITE,
+    MIN_REACH,
     MONSTER_DPS_MULT,
     MONSTER_HP_MULT,
     MONSTER_KINDS,  # noqa: F401  (réexporté)
@@ -100,6 +104,8 @@ from .content.units import (
     RAGE,
     REACH,
     REG_COST,
+    ROOT_MIN,
+    ROOTS,
     SHOT_PERIOD,
     SPEED,
     SPLASH_MULT,
@@ -148,6 +154,7 @@ SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # mort
 LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 BONEARCHER = 59                                                    # archers squelettes, après les ouvriers
+HAMMER, ENGINEER, CANNON = range(60, 63)                           # nains (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
@@ -208,6 +215,15 @@ DISCIPLINE_REGEN = 0.5         # ... et moral regagné x (1 + 0,5) par voisin
 DISCIPLINE_GAP = 64.0          # px : écart maximal entre les bords de deux régiments côte à côte
 DISCIPLINE_DEPTH = 48.0        # px : décalage maximal vers l'avant / l'arrière (sinon ils ne sont pas alignés)
 DISCIPLINE_ANGLE = 0.5         # rad : écart maximal d'orientation
+# Nains (23/12/2026, docs/FACTIONS.md) : un régiment qui ne marche pas S'ENRACINE, en 3 crans ; un ordre de marche ou
+# une compétence qui les dépense remet à zéro. Tableaux indexés par le cran (0 à 3).
+ROOT_AT = (5.0, 12.0, 22.0)    # s sans marcher pour atteindre les crans 1, 2 et 3
+ROOT_TAKEN = np.array([1.0, 0.75, 0.75, 0.75])      # x dégâts reçus (cran 1 : ancré)
+ROOT_ATK = np.array([1.0, 1.0, 1.25, 1.25])         # x dégâts infligés (cran 2 : campé)
+ROOT_REACH = np.array([1.0, 1.0, 1.15, 1.15])       # x portée des tireurs (cran 2)
+ROOT_MORALE = np.array([1.0, 1.0, 1.0, 0.5])        # x moral perdu (cran 3 : inébranlable)
+CONE_HALF = math.radians(35)   # demi-angle d'une mitraille
+CONE_BACK = 60.0               # px : le sommet de l'éventail est derrière les pièces (il couvre tout leur front)
 # Particularités par type (étape 4a) : KIND_CHARGE, MORALE_TAKEN, BONUS[attaquant, cible] (content/units.py)
 
 # Factions (étape 4a) : chaque commandant en a une ; elle donne ses casernes (ROSTER_MAX au plus), son armée de
@@ -215,7 +231,8 @@ DISCIPLINE_ANGLE = 0.5         # rad : écart maximal d'orientation
 FACTIONS = {
     "royaume": {"roster": (SWORD, SPEAR, ARCHER, MAGE, KNIGHT), "start": (SWORD, SPEAR, SPEAR, SWORD, ARCHER, MAGE),
                 "reserve": (SPEAR, ARCHER), "guard": ARCHER},
-    "nains": {"roster": (WARDEN, AXE, GUN), "start": (WARDEN, AXE, AXE, WARDEN, GUN, GUN),
+    "nains": {"roster": (WARDEN, AXE, GUN, HAMMER, ENGINEER, CANNON),
+              "start": (WARDEN, AXE, HAMMER, WARDEN, GUN, CANNON),
               "reserve": (WARDEN, GUN), "guard": GUN},
     "elfes": {"roster": (SENTINEL, BLADE, WATCHER, ARCANIST, STAG),
               "start": (BLADE, BLADE, STAG, SENTINEL, WATCHER, ARCANIST),
@@ -403,6 +420,7 @@ STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
 AI_ABILITY_RANGE = 160.0        # l'IA lance une compétence de troupe quand des monstres sont à moins de 160 px...
 AI_ABILITY_MIN = 8              # ... au moins 8 d'entre eux
+AI_ROOT_HURT = 60.0             # moral sous lequel l'IA dépense ses crans sans attendre le 3e
 AI_EVERY = 10                 # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
 AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
 AI_RESERVE_N = 2               # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes (types :
@@ -596,10 +614,10 @@ def _apart(x, y, grp, idx, radius, cell, w: float = W, h: float = H) -> tuple[np
     return px, py
 
 
-def _obb(cx: float, cy: float, face: float, files: int, alive: int, form: int = LINE) -> tuple:
+def _obb(cx: float, cy: float, face: float, files: int, alive: int, form: int = LINE, gap: float = SPACING) -> tuple:
     """Empreinte d'un régiment : rectangle orienté (centre, axes, demi-côtés) qui contient sa formation. Le 1er rang
     est à l'avant (cx, cy), les rangs suivants derrière."""
-    width, depth, _ = form_extent(form, files, alive, SPACING)
+    width, depth, _ = form_extent(form, files, alive, gap)
     half_w = width / 2 + FOOT_MARGIN
     half_d = depth / 2 + FOOT_MARGIN
     c, s = math.cos(face), math.sin(face)
@@ -654,8 +672,9 @@ def _clear_part(grid: np.ndarray, x0, y0, x1, y1, step: float = 24.0) -> np.ndar
     return out
 
 
-def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, rings: int = 1) -> np.ndarray:
-    """Pour chaque unité de `src`, une unité de `tgt` à portée ou -1.
+def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, rings: int = 1,
+                      least=0.0) -> np.ndarray:
+    """Pour chaque unité de `src`, une unité de `tgt` à portée (et pas plus près que `least`) ou -1.
 
     Grille « case -> une unité de cette case » (la dernière écrite), puis lecture de la case et de ses voisines à
     `rings` cases (9 lectures pour 1, 81 pour 4) : on garde la plus proche. Approximation assumée (une seule candidate
@@ -671,13 +690,13 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, r
     cx = (sx // cell).astype(np.int64) + rings
     cy = (sy // cell).astype(np.int64) + rings
     best = np.full(len(src), np.inf)
-    r2 = reach * reach
+    r2, lo2 = reach * reach, least * least
     near = NEIGH if rings == 1 else [(i, j) for i in range(-rings, rings + 1) for j in range(-rings, rings + 1)]
     for ox, oy in near:
         cand = table[(cx + ox) * rows + cy + oy]          # marge de `rings` cases : jamais hors table
         c = np.maximum(cand, 0)
         d2 = (x[c] - sx) ** 2 + (y[c] - sy) ** 2
-        better = (cand >= 0) & (d2 < best) & (d2 <= r2)
+        better = (cand >= 0) & (d2 < best) & (d2 <= r2) & (d2 >= lo2)
         best = np.where(better, d2, best)
         out = np.where(better, cand, out)
     return out
@@ -1071,6 +1090,9 @@ class World:
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
+        self.reg_root = np.zeros(n_reg)                     # nains : s sans marcher (enracinement)
+        self.reg_cran = np.zeros(n_reg, dtype=np.int64)     # ... et cran atteint (0 à 3, _update_roots)
+        self.reg_gap = np.full(n_reg, SPACING)              # px entre deux soldats (canons : plus écartés)
         self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
         # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
         self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
@@ -1142,6 +1164,7 @@ class World:
         self.b_prog = np.zeros(MAX_BUILDINGS)
         self.b_stall = np.zeros(MAX_BUILDINGS, dtype=np.int64)   # chantier : 0 avance, 1 faute d'or, 2 sans ouvrier
         self.b_shot_t = np.zeros(MAX_BUILDINGS)              # tours : temps depuis le dernier tir
+        self.b_life = np.full(MAX_BUILDINGS, np.inf)         # barricades : s avant de s'effondrer
         self.b_ang = np.zeros(MAX_BUILDINGS)                 # palissades : orientation du tronçon (rad)
         self.b_version = 0                                   # change à chaque bâtiment posé / détruit / terminé
         self._bld_grid_v = -1                                # (grille des bâtiments frappés, refaite à chaque version)
@@ -1176,6 +1199,7 @@ class World:
             self.reg_kind[r] = kinds[k]
             self.reg_cap[r] = KIND_SIZE[kinds[k]]
             self.reg_form[r] = KIND_FORM[kinds[k]]
+            self.reg_gap[r] = SPACING * KIND_SPREAD[kinds[k]]
             self.reg_speed[r] = self.ks[kinds[k], SPEED]
             if self.ks[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
@@ -1236,6 +1260,8 @@ class World:
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
         self.reg_mixed[r] = False
+        self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
+        self.reg_root[r], self.reg_cran[r] = 0.0, 0
         self.reg_speed[r] = self.ks[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
         self.reg_max_morale[r] = 100.0
@@ -1461,8 +1487,12 @@ class World:
 
     def knock_units(self, x: float, y: float, units: np.ndarray, dist: float) -> None:
         """Projette ces unités de `dist` px loin de (x, y), en glissant (vitesse max du protocole) ; les boss, les
-        héros et les fuyards ne bougent pas. Le terrain et les lignes arrêtent les corps comme d'habitude."""
-        units = units[~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO)]
+        héros et les fuyards ne bougent pas. Le terrain et les lignes arrêtent les corps comme d'habitude. (x, y) : le
+        même point pour toutes, ou un par unité."""
+        keep = ~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO)
+        units = units[keep]
+        if np.ndim(x):
+            x, y = x[keep], y[keep]
         dx, dy = self.x[units] - x, self.y[units] - y
         d = np.hypot(dx, dy) + 1e-6
         self.kb_vx[units], self.kb_vy[units] = dx / d * MAX_UNIT_SPEED, dy / d * MAX_UNIT_SPEED
@@ -1754,16 +1784,20 @@ class World:
             done.append(r)
         return done
 
-    def use_ability(self, owner: int, regs: list[int], slot: int) -> int:
+    def use_ability(self, owner: int, regs: list[int], slot: int, x: float | None = None,
+                    y: float | None = None) -> int:
         """Compétence de troupe `slot` (0-3) lancée par chacun des régiments donnés qui la possèdent, en ligne, prêts
         (recharge finie, pas d'autre effet temporaire en cours). Un régiment MIXTE n'a pas de compétence.
+        Une compétence VISÉE (barricade) est lancée au point (x, y) par UN régiment : le plus proche qui est prêt.
         Renvoie le nombre de régiments qui l'ont lancée."""
         if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS or not 0 <= slot < 4:
             return 0
-        n = 0
-        for r in dict.fromkeys(regs):
-            if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
-                    and not self.reg_hero[r]):
+        n, why = 0, None
+        regs = [r for r in dict.fromkeys(regs) if 0 <= r < len(self.reg_state)]
+        if x is not None and y is not None:
+            regs.sort(key=lambda r: math.hypot(self.reg_cx[r] - x, self.reg_cy[r] - y))
+        for r in regs:
+            if not (self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE and not self.reg_hero[r]):
                 continue
             abilities = KIND_ABILITIES[int(self.reg_kind[r])]
             if slot >= len(abilities) or self.reg_mixed[r] or self.reg_cd[r, slot] > 0:
@@ -1771,6 +1805,14 @@ class World:
             a = abilities[slot]
             if a.duration > 0 and self.reg_buff[r] > 0:
                 continue
+            if a.range and (x is None or y is None or n):
+                continue
+            extra = {}
+            if a.instant:
+                extra = self._instant_ability(int(r), a, x, y)
+                if isinstance(extra, str):                   # rien à toucher, pas la place : rien n'est dépensé
+                    why = extra
+                    continue
             self.reg_cd[r, slot] = a.cooldown
             if a.duration > 0:
                 self.reg_buff[r] = a.duration
@@ -1781,9 +1823,132 @@ class World:
             # effet visible de tous (client : animation et son selon la compétence, au milieu du régiment)
             self.emit_fx({"t": "fx", "spell": "ability", "ability": a.id, "owner": owner, "reg": int(r),
                           "x": round(float(self.reg_cx[r])), "y": round(float(self.reg_cy[r])),
-                          "atk": a.atk, "taken": a.taken, "speed": a.speed, "morale": a.morale})
+                          "atk": a.atk, "taken": a.taken, "speed": a.speed, "morale": a.morale, **extra})
             n += 1
+        if why and not n:
+            self.notify(owner, f"{a.name} : {why}.")
         return n
+
+    def _front_line(self, r: int) -> tuple[float, float, float, float]:
+        """Extrémités (gauche, droite) du premier rang d'un régiment."""
+        half = form_extent(int(self.reg_form[r]), int(self.reg_files[r]), int(self.reg_alive[r]),
+                           float(self.reg_gap[r]))[0] / 2.0
+        cx, cy, f = float(self.reg_cx[r]), float(self.reg_cy[r]), float(self.reg_face[r])
+        ox, oy = -math.sin(f) * half, math.cos(f) * half
+        return cx - ox, cy - oy, cx + ox, cy + oy
+
+    def _instant_ability(self, r: int, a, x: float | None, y: float | None) -> dict | str:
+        """Partie instantanée d'une compétence de troupe (content/abilities.py) : coup devant la ligne, éventail,
+        salve, barricade. Renvoie ce que le client doit dessiner, ou la raison du refus (rien n'est alors dépensé)."""
+        owner, cran = int(self.reg_owner[r]), int(self.reg_cran[r])
+        cx, cy, f = float(self.reg_cx[r]), float(self.reg_cy[r]), float(self.reg_face[r])
+        if a.wall:
+            return self._barricade(r, a, x, y)
+        power = 1.0 + cran if a.spend else 1.0
+        # un régiment entamé frappe moins fort, et ses recherches comptent
+        force = power * float(self.reg_alive[r]) / float(self.reg_cap[r]) * self.res_atk[owner, self.reg_kind[r]]
+        out = {"cran": cran, "ang": round(f, 2)}
+        if a.salvo:
+            if not self._salvo(r, a.salvo * power * self.res_atk[owner, self.reg_kind[r]]):
+                return "aucun monstre à portée"
+        else:
+            if a.cone:
+                c, s = math.cos(f), math.sin(f)
+                ox, oy = cx - CONE_BACK * c, cy - CONE_BACK * s
+                hit = self.monsters_in_cone(ox, oy, c, s, a.cone + CONE_BACK, CONE_HALF)
+                hit = hit[(self.x[hit] - cx) * c + (self.y[hit] - cy) * s > -SPACING]          # devant les pièces
+                out |= {"cone": a.cone, "half": round(CONE_HALF, 2), "back": CONE_BACK}
+            else:
+                ax, ay, bx, by = self._front_line(r)
+                hit = self.monsters_along(ax, ay, bx, by, a.zone)
+                out |= {"line": [round(ax), round(ay), round(bx), round(by)], "zone": a.zone}
+                t = np.clip(((self.x[hit] - ax) * (bx - ax) + (self.y[hit] - ay) * (by - ay))
+                            / max((bx - ax) ** 2 + (by - ay) ** 2, 1e-9), 0.0, 1.0)
+                # chacun est repoussé loin du soldat le plus proche (un peu derrière lui : surtout vers l'avant)
+                ox = ax + t * (bx - ax) - 30.0 * math.cos(f)
+                oy = ay + t * (by - ay) - 30.0 * math.sin(f)
+            if not len(hit):
+                return "aucun monstre à portée"
+            self.hit_units(owner, hit, a.damage * force)
+            if a.slow_time:
+                self.slow_units(hit, a.slow, a.slow_time)
+            if a.knock:
+                self.knock_units(ox, oy, hit, a.knock * power)
+        if a.spend:
+            self.reg_root[r], self.reg_cran[r] = 0.0, 0
+        return out
+
+    def _salvo(self, r: int, secs: float) -> bool:
+        """Salve : chaque soldat tire UNE fois, l'équivalent de `secs` secondes de ses dégâts. Les tirs se répartissent
+        sur les monstres à portée, du plus robuste au plus faible, sans s'acharner sur un mort. Une trentaine de tirs
+        au plus, à la demande : boucle. False si personne n'est à portée."""
+        k, owner = int(self.reg_kind[r]), int(self.reg_owner[r])
+        cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
+        reach = self.ks[k, REACH] * ROOT_REACH[self.reg_cran[r]]
+        if self.has_high and self._on_high(np.array([cx]), np.array([cy]))[0]:
+            reach *= HIGH_REACH
+        mons = self.monsters_near(cx, cy, reach)
+        men = np.flatnonzero(self.alive & (self.team == 0) & (self.reg == r))
+        if not len(mons) or not len(men):
+            return False
+        mons = mons[np.argsort(-self.hp[mons], kind="stable")][:len(men)]
+        left, hurt = self.hp[mons] - self.spell_dmg[mons], np.zeros(len(mons))
+        shot = self.ks[k, DPS] * secs * BONUS[k, self.kind[mons]]
+        i, marks = 0, []
+        for _ in men:
+            while i < len(mons) and hurt[i] >= left[i]:
+                i += 1
+            j = min(i, len(mons) - 1)
+            hurt[j] += shot[j]
+            marks.append(j)
+        self.hit_units(owner, mons, hurt)
+        t = mons[marks]
+        self._shots.append(np.stack([men, np.round(self.x[t]), np.round(self.y[t])], axis=1))
+        self.shot_t[men] = 0.0
+        return True
+
+    def _barricade(self, r: int, a, x: float, y: float) -> dict | str:
+        """Barricade des ingénieurs : `a.wall` tronçons terminés, en travers de la direction régiment -> point visé
+        (ramené à la portée). Un tronçon qui tombe sur un obstacle ou un bâtiment est sauté."""
+        owner = int(self.reg_owner[r])
+        dx, dy = x - float(self.reg_cx[r]), y - float(self.reg_cy[r])
+        d = math.hypot(dx, dy)
+        ang = math.atan2(dy, dx) if d > 1.0 else float(self.reg_face[r])
+        d = min(d, a.range)
+        x, y = float(self.reg_cx[r]) + d * math.cos(ang), float(self.reg_cy[r]) + d * math.sin(ang)
+        ux, uy = -math.sin(ang), math.cos(ang)
+        rad = BUILDINGS[BARRICADE].radius
+        new = 0
+        for i in range(a.wall):
+            k = (i - (a.wall - 1) / 2.0) * 2 * rad
+            px, py = x + ux * k, y + uy * k
+            if not (rad <= px <= self.w - rad and rad <= py <= self.h - rad) \
+                    or self.blocked[int(px // CELL), int(py // CELL)] \
+                    or math.hypot(px - self.bx, py - self.by) < BASE_R + rad:
+                continue
+            used = np.flatnonzero(self.b_type >= 0)
+            need = np.array([BUILDINGS[t].radius for t in self.b_type[used]]) + rad - 1.0
+            if (np.hypot(self.b_x[used] - px, self.b_y[used] - py) < need).any():
+                continue
+            b = self._add_building(BARRICADE, owner, px, py, done=True)
+            if b < 0:
+                break
+            self.b_ang[b] = ang + math.pi / 2
+            self.b_life[b] = BUILDINGS[BARRICADE].life
+            new += 1
+        return {"wall": [round(x), round(y)], "ang": round(ang, 2)} if new else "pas la place ici"
+
+    def _update_roots(self, dt: float) -> None:
+        """Nains : temps passé sans marcher et cran atteint, par régiment en ligne. Être bousculé par la horde ne
+        compte pas : seul un ordre de marche (`reg_moving`) déracine."""
+        still = ROOTS[self.reg_kind] & (self.reg_state == REG_LINE) & ~self.reg_moving & ~self.reg_hero
+        self.reg_root = np.where(still, np.minimum(self.reg_root + dt, ROOT_AT[-1]), 0.0)
+        self.reg_cran = np.searchsorted(np.array(ROOT_AT), self.reg_root + 1e-9, side="right")
+
+    def roots_state(self) -> dict:
+        """Enracinement, visible de tous : {id de régiment: s sans marcher} (jauge du client ; seuils : hello.root)."""
+        return {int(r): round(float(self.reg_root[r]), 1)
+                for r in np.flatnonzero(ROOTS[self.reg_kind] & (self.reg_state == REG_LINE) & ~self.reg_hero)}
 
     def _update_regen(self, dt: float) -> None:
         """Régénération des régiments sous un cri de ralliement : chaque soldat regagne `reg_regen` de ses PV max par
@@ -1988,7 +2153,8 @@ class World:
     def _slot_pos(self, r: int, s):
         """Place s d'un régiment au complet (soldats posés d'un coup : armée de départ)."""
         f = self.reg_face[r]
-        lx, ly = (float(v) for v in slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_cap[r], s, SPACING))
+        lx, ly = (float(v) for v in slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_cap[r], s,
+                                                   float(self.reg_gap[r])))
         c, si = math.cos(f), math.sin(f)
         return self.reg_cx[r] + lx * c - ly * si, self.reg_cy[r] + lx * si + ly * c
 
@@ -2211,7 +2377,8 @@ class World:
             ux, uy = -math.sin(face), math.cos(face)        # axe de la ligne = perpendiculaire à la face
             # chacun garde sa largeur ; sa part de la ligne = l'encombrement de sa formation
             widths = {r: form_extent(int(self.reg_form[r]), int(self.reg_files[r]),
-                                     int(self.reg_alive[r]) or int(self.reg_cap[r]), SPACING)[0] for r in ok}
+                                     int(self.reg_alive[r]) or int(self.reg_cap[r]), float(self.reg_gap[r]))[0]
+                      for r in ok}
             total = sum(widths.values()) + gap * (len(ok) - 1)
             ax, ay = ax - ux * total / 2, ay - uy * total / 2
         else:
@@ -2225,7 +2392,7 @@ class World:
         for r in ok:
             wd = widths[r]
             files = (int(self.reg_files[r]) if length < 30      # clic : on garde sa largeur
-                     else int(np.clip(round(wd / SPACING) + 1, 4, max(4, int(self.reg_cap[r])))))
+                     else int(np.clip(round(wd / self.reg_gap[r]) + 1, 4, max(4, int(self.reg_cap[r])))))
             mid = pos + wd / 2
             self.reg_tx[r], self.reg_ty[r] = self._off_cliff(float(np.clip(ax + ux * mid, 0, self.w)),
                                                              float(np.clip(ay + uy * mid, 0, self.h)))
@@ -2256,6 +2423,7 @@ class World:
         self._update_spells(dt)
         self._update_abilities(dt)
         self._update_regen(dt)
+        self._update_roots(dt)
         self._update_status(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
@@ -2288,14 +2456,19 @@ class World:
         hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
         if hi is not None:
             rr = np.where(hi[ranged], rr * HIGH_REACH, rr)
+        rooted = bool(self.reg_cran.any())                # nains enracinés : portée, puis dégâts donnés et reçus
+        if rooted:
+            rr = rr * ROOT_REACH[self.reg_cran[self.reg[ranged]]]
+        least = MIN_REACH[kind[ranged]]
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rings in np.unique(need):
             grp = ranged[need == rings]
             s_target[grp] = _nearest_in_reach(x, y, grp, rr[need == rings], mons, 128, self.w, self.h,
-                                              int(rings))
+                                              int(rings), least[need == rings])
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
+        s_target[sold[ROOT_MIN[kind[sold]] > self.reg_cran[self.reg[sold]]]] = -1     # canons pas encore en batterie
         if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
             sh = ranged[s_target[ranged] >= 0]
             if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
@@ -2330,6 +2503,8 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
             boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
+        if rooted:
+            boost *= ROOT_ATK[self.reg_cran[self.reg[atk]]]
         if hi is not None:                                   # tirs du bas vers le haut d'un plateau
             boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
@@ -2350,6 +2525,8 @@ class World:
             zw = self.ks[kind[mag], DPS] * (SPLASH * dt)
             if self._res_atk_on:
                 zw = zw * self.res_atk[self.reg_owner[self.reg[mag]], kind[mag]]
+            if rooted:
+                zw = zw * ROOT_ATK[self.reg_cran[self.reg[mag]]]
             zone = np.bincount(cell, weights=zw,
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
@@ -2369,6 +2546,8 @@ class World:
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
             taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
+        if rooted:
+            taken = taken * np.where(self.team == 0, ROOT_TAKEN[self.reg_cran[self.reg]], 1.0)
         self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
         if (m_bld >= 0).any():
             self._hit_buildings(m_bld, mons, dt)
@@ -2450,7 +2629,8 @@ class World:
             r = self.reg[sold]
             rout = self.reg_state[r] == REG_ROUT
             f = self.reg_face[r]
-            lx, ly = slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_alive[r], self.slot[sold], SPACING)
+            lx, ly = slot_offsets(self.reg_form[r], self.reg_files[r], self.reg_alive[r], self.slot[sold], 1.0)
+            lx, ly = lx * self.reg_gap[r], ly * self.reg_gap[r]
             gx =self.reg_cx[r] + lx * np.cos(f) - ly * np.sin(f)
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
@@ -2767,7 +2947,8 @@ class World:
     def _morale_factor(self) -> np.ndarray:
         """Multiplicateur du moral PERDU par chaque régiment (morts, flanc, panique) : rage des orcs (x RAGE_STEADY
         tant que le moral reste au-dessus de RAGE_HOLD de son maximum, x RAGE_BREAK en dessous : il tient, puis
-        s'effondre d'un coup) et discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné)."""
+        s'effondre d'un coup), discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné) et nains au 3e cran
+        (ROOT_MORALE)."""
         f = np.ones(len(self.reg_state))
         rage = RAGE[self.reg_kind] & ~self.reg_mixed
         if rage.any():
@@ -2775,7 +2956,7 @@ class World:
             f = np.where(rage, np.where(high, RAGE_STEADY, RAGE_BREAK), f)
         if self.reg_disc.any():
             f = f * (1.0 - DISCIPLINE_LOSS * self.reg_disc)
-        return f
+        return f * ROOT_MORALE[self.reg_cran]
 
     def _rage_kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Rage des orcs : chaque monstre tué rend RAGE_PER_KILL de moral aux régiments qui le frappaient (partagé
@@ -2821,7 +3002,7 @@ class World:
             return
         nb = np.flatnonzero(ok)
         half = np.array([form_extent(int(self.reg_form[o]), int(self.reg_files[o]), int(self.reg_alive[o]),
-                                     SPACING)[0] / 2.0 for o in nb])
+                                     float(self.reg_gap[o]))[0] / 2.0 for o in nb])
         for r in mine:
             f = float(self.reg_face[r])
             dx, dy = self.reg_cx[nb] - self.reg_cx[r], self.reg_cy[nb] - self.reg_cy[r]
@@ -3099,6 +3280,7 @@ class World:
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "day": round(self.day_t, 4),
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
+                "roots": self.roots_state(),
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist(),
                 "marks": self.marks_state()}
@@ -3424,6 +3606,7 @@ class World:
         self.b_tier[b], self.b_up[b] = int(hall >= 0), -1.0
         self.b_shot_t[b] = 0.0
         self.b_ang[b] = 0.0
+        self.b_life[b] = np.inf
         self.b_version += 1
         self.b_x[b], self.b_y[b] = x, y
         self.b_prog[b] = 1.0 if done else 0.0
@@ -3497,6 +3680,8 @@ class World:
         if not (0 <= owner < OWNERS and 0 <= btype < len(BUILDINGS)):
             return "bâtiment inconnu"
         d = BUILDINGS[btype]
+        if d.life:
+            return "seuls les ingénieurs nains la posent"
         if d.hall and hall not in FACTIONS[self.faction[owner]]["halls"]:
             return "caserne étrangère à votre faction"
         if d.limit and int(((self.b_type == btype) & (self.b_owner == owner)).sum()) >= d.limit:
@@ -3596,7 +3781,11 @@ class World:
     def _update_buildings(self, dt: float) -> None:
         """Chantiers : ils n'avancent que si des ouvriers y travaillent, de dt / build_time x build_rate(nombre
         d'ouvriers), et coûtent `cost` x cela à leur commandant ; sans ouvrier (pause) ou sans assez d'or, l'avancement
-        est gardé. Les PV montent avec l'avancement. (Au plus quelques chantiers à la fois : boucle.)"""
+        est gardé. Les PV montent avec l'avancement. (Au plus quelques chantiers à la fois : boucle.) Les barricades
+        s'usent et s'effondrent."""
+        self.b_life -= dt
+        for b in np.flatnonzero((self.b_type >= 0) & (self.b_life <= 0)):
+            self._free_building(int(b))
         sites = np.flatnonzero((self.b_type >= 0) & (self.b_prog < 1.0))
         if not len(sites):
             return
@@ -3922,13 +4111,13 @@ class World:
         return out
 
     def _update_walls(self) -> None:
-        """Palissades TERMINÉES : mur pour les monstres au sol (disque de BLOCK_R par tronçon dans la grille
-        d'occupation, comme un soldat qui tient la ligne) et cases chères pour la carte de flux (PALISADE_COST).
+        """Palissades TERMINÉES (et barricades) : mur pour les monstres au sol (disque de BLOCK_R par tronçon dans la
+        grille d'occupation, comme un soldat qui tient la ligne) et cases chères pour la carte de flux (PALISADE_COST).
         Refait seulement quand un bâtiment change (b_version)."""
         if self._wall_v == self.b_version:
             return
         self._wall_v = self.b_version
-        walls = np.flatnonzero((self.b_type == PALISADE) & (self.b_prog >= 1.0))
+        walls = np.flatnonzero(np.isin(self.b_type, WALLS) & (self.b_prog >= 1.0))
         self.wall_occ[:] = False
         cost, chase = self.base_cost.copy(), self.base_cost.copy()
         if len(walls):
@@ -4618,6 +4807,7 @@ class World:
         self.reg_cap[r] = REG_SIZE if len(kinds) > 1 else KIND_SIZE[lead]
         if len(kinds) > 1:
             self.reg_mixed[r] = True
+            self.reg_gap[r] = SPACING
             self.reg_form[r] = LINE
             self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
             self.reg_turn[r] = TURN_RATE * MIXED_TURN
@@ -4676,7 +4866,9 @@ class World:
 
     def _ai_abilities(self, mask: np.ndarray) -> None:
         """Compétences de troupe des régiments IA en ligne (`mask`) : la compétence propre (case 1) dès que des monstres
-        sont à moins de AI_ABILITY_RANGE du centre du régiment. Recharge et effet unique : voir use_ability."""
+        sont à moins de AI_ABILITY_RANGE du centre du régiment (salve : à portée de tir ; barricade : à portée de pose,
+        placée à mi-chemin). Celles qui dépensent l'enracinement attendent le 3e cran, ou le 1er si le moral baisse.
+        Recharge et effet unique : voir use_ability."""
         regs = np.flatnonzero(mask & (self.reg_cd[:, 0] <= 0) & ~self.reg_mixed)
         if not len(regs) or self.phase != PHASE_WAVE:
             return
@@ -4686,10 +4878,21 @@ class World:
         mx, my = self.x[mons], self.y[mons]
         for r in regs:
             r = int(r)
-            near = int(np.count_nonzero(np.hypot(mx - self.reg_cx[r], my - self.reg_cy[r]) < AI_ABILITY_RANGE))
-            if near < AI_ABILITY_MIN:
+            abilities = KIND_ABILITIES[int(self.reg_kind[r])]
+            if not abilities:
                 continue
-            self.use_ability(int(self.reg_owner[r]), [r], 0)
+            a = abilities[0]
+            if a.spend and self.reg_cran[r] < (1 if self.reg_morale[r] < AI_ROOT_HURT else len(ROOT_AT)):
+                continue
+            reach = self.ks[self.reg_kind[r], REACH] if a.salvo else a.range or AI_ABILITY_RANGE
+            near = np.hypot(mx - self.reg_cx[r], my - self.reg_cy[r]) < reach
+            if np.count_nonzero(near) < AI_ABILITY_MIN:
+                continue
+            at = ()
+            if a.range:
+                at = ((float(mx[near].mean()) + float(self.reg_cx[r])) / 2,
+                      (float(my[near].mean()) + float(self.reg_cy[r])) / 2)
+            self.use_ability(int(self.reg_owner[r]), [r], 0, *at)
 
     def _update_ai(self) -> None:
         """IA minimale des commandants sans joueur : tenir son poste et boucher les brèches.
@@ -4866,7 +5069,8 @@ class World:
         heading = math.atan2(gy - cy, gx - cx)
         face = float(self.reg_face[r])
         files, alive, form = int(self.reg_files[r]), int(self.reg_alive[r]), int(self.reg_form[r])
-        here = _obb(cx, cy, face, files, alive, form)
+        gap = float(self.reg_gap[r])
+        here = _obb(cx, cy, face, files, alive, form, gap)
         # Régiments qui gênent : tous les autres régiments solides, sauf ceux en marche de numéro plus grand (c'est
         # à eux de s'écarter : sinon deux régiments face à face s'attendraient l'un l'autre)
         # Un héros (un homme seul) passe entre les régiments : rien ne le gêne
@@ -4886,7 +5090,7 @@ class World:
         if side == 0.0:
             side = 1.0
             sx0, sy0 = cx + math.cos(heading) * step, cy + math.sin(heading) * step
-            ahead = _obb(sx0, sy0, face, files, alive, form)
+            ahead = _obb(sx0, sy0, face, files, alive, form, gap)
             for b in others:
                 if hits(ahead, b):
                     cross = math.cos(heading) * (b[1] - cy) - math.sin(heading) * (b[0] - cx)
@@ -4897,7 +5101,7 @@ class World:
         if self.reg_ghost[r]:
             # En force : tout droit, jusqu'à ce que la voie soit de nouveau libre
             nx, ny = cx + math.cos(heading) * step, cy + math.sin(heading) * step
-            if not any(hits(_obb(nx, ny, face, files, alive, form), b) for b in others):
+            if not any(hits(_obb(nx, ny, face, files, alive, form, gap), b) for b in others):
                 self.reg_ghost[r] = False
                 self.reg_wait[r] = 0.0
             offsets = []
@@ -4907,7 +5111,7 @@ class World:
             nx, ny = cx + math.cos(h) * step, cy + math.sin(h) * step
             if off and self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]:
                 continue
-            nb = _obb(nx, ny, face, files, alive, form)
+            nb = _obb(nx, ny, face, files, alive, form, gap)
             if not any(hits(nb, b) for b in others):
                 moved = True
                 # tout droit : plus gêné, on oubliera le côté ; sinon on garde le côté qui a marché
@@ -4940,8 +5144,8 @@ class World:
         diff = (want - face + math.pi) % (2 * math.pi) - math.pi
         turn = float(self.reg_turn[r]) * dt
         nf = face + max(-turn, min(turn, diff))
-        here = _obb(nx, ny, face, files, alive, form)
-        if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive, form), b) for b in others):
+        here = _obb(nx, ny, face, files, alive, form, gap)
+        if self.reg_ghost[r] or not any(hits(_obb(nx, ny, nf, files, alive, form, gap), b) for b in others):
             self.reg_face[r] = nf
 
     def _update_regiments(self, dt: float, sold: np.ndarray) -> None:
@@ -5002,7 +5206,7 @@ class World:
         if len(mv):
             solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0) & ~self.reg_hero)
             boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),
-                                  int(self.reg_alive[o]), int(self.reg_form[o])) for o in solid}
+                                  int(self.reg_alive[o]), int(self.reg_form[o]), float(self.reg_gap[o])) for o in solid}
             for r in mv:
                 self._march(int(r), dt, boxes)
         self._update_kite(dt)
@@ -5028,7 +5232,9 @@ class World:
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
-                                "duration": a.duration} for a in abs_] for abs_ in KIND_ABILITIES],
+                                "duration": a.duration, "spend": a.spend, "range": a.range, "wall": a.wall}
+                               for a in abs_] for abs_ in KIND_ABILITIES],
+                "root": {"at": list(ROOT_AT)}, "spreads": KIND_SPREAD.tolist(),
                 "spacing": SPACING,
                 "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
                                "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête

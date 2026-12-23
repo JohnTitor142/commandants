@@ -1,6 +1,7 @@
 """Compétences de TROUPE (étape H6, 2e moitié) : données. Chaque type d'unité en déclare jusqu'à 4, sur les touches
 physiques Z X C V du sous-groupe actif. Toutes sont des EFFETS TEMPORAIRES sur le régiment (multiplicateurs d'attaque,
-de dégâts reçus et de vitesse, pendant `duration` secondes) ou instantanés (`morale`), avec un temps de recharge.
+de dégâts reçus et de vitesse, pendant `duration` secondes) ou instantanés (`morale`, coup, salve, barricade), avec un
+temps de recharge. Une compétence `spend` CONSOMME l'enracinement des nains : plus de crans, plus elle est forte.
 
 Chaque type a pour l'instant UNE compétence, la sienne (case 1, Z) : plus de compétence commune à toutes les troupes
 depuis le 23/12/2026 (« Serrez les rangs » leur ôtait toute identité). Un régiment MIXTE n'en a donc aucune.
@@ -23,6 +24,21 @@ class TroopAbility:
     taken: float = 1.0         # x dégâts reçus (0,5 = deux fois plus solide)
     speed: float = 1.0         # x vitesse de marche
     morale: float = 0.0        # moral rendu tout de suite (jusqu'au maximum du régiment)
+    # Effets instantanés (nains, 23/12/2026) ; refusés, sans rien dépenser, si aucun monstre n'est touché
+    spend: bool = False        # remet l'enracinement à zéro ; dégâts, recul et salve x (1 + crans)
+    zone: float = 0.0          # px : frappe les monstres à cette distance du premier rang
+    cone: float = 0.0          # px : frappe les monstres devant le régiment, en éventail (CONE_HALF dans sim.py)
+    damage: float = 0.0        # dégâts à chaque monstre frappé (régiment au complet)
+    knock: float = 0.0         # px de recul (sauf les boss)
+    slow: float = 1.0          # x vitesse des monstres frappés...
+    slow_time: float = 0.0     # ... pendant tant de secondes
+    salvo: float = 0.0         # un tir par soldat = tant de secondes de ses dégâts, sur les plus robustes à portée
+    wall: int = 0              # tronçons de barricade posés au point visé, en travers
+    range: float = 0.0         # px : portée d'une compétence visée au sol (0 = pas de cible à choisir)
+
+    @property
+    def instant(self) -> bool:
+        return bool(self.zone or self.cone or self.salvo or self.wall)
 
 
 TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
@@ -38,10 +54,22 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                             cooldown=30, duration=5, speed=1.6),),
     "warden": (TroopAbility("shield_wall", "Mur de boucliers", "10 s : dégâts reçus x 0,35, mais vitesse x 0,5.",
                             cooldown=40, duration=10, taken=0.35, speed=0.5),),
-    "axe": (TroopAbility("fury", "Fureur", "8 s : dégâts x 1,6, mais dégâts reçus x 1,3.",
-                         cooldown=40, duration=8, atk=1.6, taken=1.3),),
-    "gun": (TroopAbility("massed_fire", "Tir groupé", "4 s : dégâts x 2.",
-                         cooldown=35, duration=4, atk=2.0),),
+    # Nains (23/12/2026, docs/FACTIONS.md)
+    "axe": (TroopAbility("thunderclap", "Coup de tonnerre", "Dépense les crans : blesse et repousse les monstres "
+                         "devant la ligne, de x 1 (aucun cran) à x 4 (3 crans).",
+                         cooldown=25, spend=True, zone=90, damage=60, knock=35),),
+    "gun": (TroopAbility("salvo", "Salve", "Dépense les crans : un tir massif sur les plus robustes à portée, "
+                         "de x 1 (aucun cran) à x 4 (3 crans).",
+                         cooldown=25, spend=True, salvo=4),),
+    "hammer": (TroopAbility("shockwave", "Onde de choc", "Les monstres autour sont blessés et deux fois plus lents "
+                            "(marche et coups) pendant 5 s.",
+                            cooldown=30, zone=130, damage=40, slow=0.5, slow_time=5),),
+    "engineer": (TroopAbility("barricade", "Barricade", "Cliquez où la poser : un mur de 160 px qui arrête les "
+                              "monstres au sol pendant 45 s.",
+                              cooldown=30, wall=5, range=260),),
+    "cannon": (TroopAbility("grapeshot", "Mitraille", "Tir à bout portant : tout ce qui est devant les canons, à "
+                            "moins de 230 px, est blessé et repoussé. Marche même sans être en batterie.",
+                            cooldown=20, cone=230, damage=150, knock=50),),
     # Elfes et armée moderne (15/12/2026) : premiers jets, tous des effets temporaires sur le régiment (les actifs à
     # mécanique nouvelle, comme un tir ciblé ou une zone au sol, viendront avec la description de l'utilisateur)
     "sentinel": (TroopAbility("precision", "Tir de précision", "5 s : dégâts x3.",
@@ -122,7 +150,11 @@ def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> li
         for a in abilities:
             if a.cooldown <= 0 or a.duration < 0 or min(a.atk, a.taken, a.speed) <= 0 or a.morale < 0:
                 errors.append(f"{a.id} : valeurs invalides")
-            if a.duration == 0 and a.morale == 0:
+            if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time) < 0 or a.slow <= 0:
+                errors.append(f"{a.id} : effet instantané invalide")
+            if bool(a.wall) != (a.range > 0) or (a.damage and not (a.zone or a.cone)):
+                errors.append(f"{a.id} : portée ou zone manquante")
+            if a.duration == 0 and a.morale == 0 and not a.instant:
                 errors.append(f"{a.id} : aucun effet")
             if a.duration > a.cooldown:
                 errors.append(f"{a.id} : l'effet dure plus que la recharge")

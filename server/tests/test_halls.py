@@ -72,9 +72,10 @@ def test_each_upgrade_unlocks_one_more_troop():
 
 
 def test_a_short_hall_stops_at_its_last_troop():
-    w = world(factions=("nains",) * 4)
-    b = hall(w, 3)                                                    # arquebuserie : un seul type
-    assert w.can_upgrade(0, b) is not None and w.recruit(0, sim.GUN)
+    w = world()
+    b = hall(w, 1)                                                    # archerie : deux types
+    w.b_tier[b] = 2
+    assert w.can_upgrade(0, b) is not None and w.recruit(0, sim.MAGE)
 
 
 def test_upgrade_is_refused_for_others_sites_poor_or_twice():

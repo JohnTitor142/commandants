@@ -48,6 +48,42 @@ export function abilityFamily(a) {
   if ((a.speed ?? 1) > 1) return 'gallop';
   return 'horn';
 }
+// Compétences instantanées des nains : leur propre image et leur propre son (la forme touchée est dessinée à part)
+const ABILITY_FX = {
+  thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
+  shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
+  grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
+};
+/**
+ * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
+ * fondu. Couloir autour du premier rang (`line` + `zone`), éventail (`cone`), ou rien. [[x, y], …] ou null.
+ */
+export function abilityShape(m) {
+  if (m.cone) {
+    const [ox, oy] = [m.x - Math.cos(m.ang) * m.back, m.y - Math.sin(m.ang) * m.back];
+    const pts = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = m.ang + m.half * (i / 6 - 1);
+      pts.push([ox + Math.cos(a) * (m.cone + m.back), oy + Math.sin(a) * (m.cone + m.back)]);
+    }
+    for (const s of [1, -1]) {                             // les côtés partent des pièces, pas du sommet derrière elles
+      const a = m.ang + s * m.half;
+      const d = m.back / Math.cos(m.half);
+      pts.push([ox + Math.cos(a) * d, oy + Math.sin(a) * d]);
+    }
+    return pts;
+  }
+  if (m.line) {
+    const [ax, ay, bx, by] = m.line;
+    const a0 = Math.hypot(bx - ax, by - ay) > 1 ? Math.atan2(by - ay, bx - ax) : m.ang + Math.PI / 2;
+    const pts = [];
+    for (const [x, y, from] of [[bx, by, a0 - Math.PI / 2], [ax, ay, a0 + Math.PI / 2]]) {
+      for (let i = 0; i <= 8; i++) pts.push([x + Math.cos(from + (Math.PI * i) / 8) * m.zone, y + Math.sin(from + (Math.PI * i) / 8) * m.zone]);
+    }
+    return pts;
+  }
+  return null;
+}
 const FAMILY_ANIM = { arcane: 'cdx/surge', power: 'cdx/aura', shield: 'cdx/barrier', gallop: 'cdx/aura', horn: 'pfx/blessing' };
 // Taille de l'animation selon la largeur du régiment (px de carte) : la bulle couvre le régiment, la colonne dorée
 // et l'éclat restent plus petits (ils montent au-dessus du milieu).
@@ -55,6 +91,8 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
+  const own = ABILITY_FX[a?.ability];
+  if (own) return { ...own, size: Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)) };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }

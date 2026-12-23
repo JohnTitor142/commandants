@@ -257,7 +257,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, StopMsg) and owner is not None:
                 world.order_stop(owner, msg.regs, msg.hold)
             elif isinstance(msg, AbilityMsg) and owner is not None:
-                if world.use_ability(owner, msg.regs, msg.slot):
+                if world.use_ability(owner, msg.regs, msg.slot, msg.x, msg.y):
                     await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite
             elif isinstance(msg, FormationMsg) and owner is not None:
                 world.set_formation(owner, msg.regs, msg.form)     # visible au snapshot suivant (bits de l'état)

@@ -62,6 +62,10 @@ class UnitDef:
     kite: bool = False         # steppes : tireur monté qui recule de lui-même quand la horde s'approche (tir parthe)
     flank: float = 1.0         # steppes : x dégâts contre un monstre pris de flanc ou de dos (il regarde ailleurs)
     discipline: bool = False   # empire : moral plus solide quand un régiment allié est aligné à côté
+    root: bool = False         # nains : s'enracine quand son régiment ne marche pas (3 crans, ROOT_* dans sim.py)
+    root_min: int = 0          # nains : ne frappe qu'à partir de ce cran (canons : il faut les mettre en batterie)
+    min_reach: float = 0.0     # px : ne vise rien de plus près (canons)
+    spread: float = 1.0        # écart entre soldats du régiment, x SPACING (pièces d'artillerie plus larges)
 
 
 CAVALRY = ("wedge", "line", "column")   # cavalerie de choc : en coin par défaut
@@ -100,11 +104,11 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 58.0, cost=350.0,
             charge=5.0, size=15, formations=CAVALRY),  # rapide, charge dévastatrice, moyen ensuite
     UnitDef("warden", "Gardiens au pavois", "tank", 45.0, 230.0, 7.0, 24.0, cost=250.0,
-            morale_taken=0.5, size=30),                # très lent, moral solide
+            morale_taken=0.5, size=30, root=True),     # très lent, moral solide
     UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 55.0, cost=250.0,
-            bonus={"orc": 1.3}),                       # hache à deux mains : gros dégâts, peu de défense
+            bonus={"orc": 1.3}, root=True),            # hache à deux mains : gros dégâts, peu de défense
     UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 450.0, cost=300.0, shot_period=2.2,
-            bonus={"orc": 2.0}, size=30),              # longue portée, tir lent, une balle traverse le cuir d'un orc
+            bonus={"orc": 2.0}, size=30, root=True),   # longue portée, tir lent, une balle traverse le cuir d'un orc
     # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
     # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
     # régén. : content/heroes.py (étape H3), appliquées par sim.py en multiplicateurs par unité.
@@ -193,6 +197,15 @@ UNITS: tuple[UnitDef, ...] = (
     # viennent qu'au niveau 2). Peu cher, fragile ; il se relève comme les autres os.
     UnitDef("bonearcher", "Archers squelettes", "ranged", 66.0, 33.75, 3.75, 170.0, cost=220.0, shot_period=1.6,
             morale_taken=0.25, size=30),
+    # 60-62 : nains (23/12/2026, docs/FACTIONS.md). Marteliers : chaque coup touche toute la case de la cible (nuées).
+    # Ingénieurs : tir court, ils posent des barricades. Canons : 4 pièces, tir de zone lointain, muets de près et tant
+    # qu'ils ne sont pas en batterie (cran 1).
+    UnitDef("hammer", "Marteliers", "melee", 52.0, 130.0, 9.0, 50.0, cost=380.0, morale_taken=0.7, size=20, zone=True,
+            root=True),
+    UnitDef("engineer", "Ingénieurs", "ranged", 58.0, 60.0, 6.0, 170.0, cost=320.0, shot_period=1.8, morale_taken=0.8,
+            size=20, root=True),
+    UnitDef("cannon", "Canons", "ranged", 30.0, 60.0, 11.0, 480.0, cost=500.0, shot_period=3.0, morale_taken=0.3,
+            size=4, zone=True, formations=("line",), root=True, root_min=1, min_reach=130.0, spread=2.5),
 )
 
 NK = len(UNITS)
@@ -236,6 +249,10 @@ KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u i
                       dtype=np.float64)
 ZONE = np.array([u.zone for u in UNITS])      # troupes dont les tirs font des dégâts de zone
 IS_MONSTER = np.array([u.role == "monster" for u in UNITS])
+ROOTS = np.array([u.root for u in UNITS])                       # nains : enracinement
+ROOT_MIN = np.array([u.root_min for u in UNITS], dtype=np.int64)
+MIN_REACH = np.array([u.min_reach for u in UNITS])
+KIND_SPREAD = np.array([u.spread for u in UNITS])
 
 
 def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, troop_speed: float) -> np.ndarray:
@@ -307,12 +324,14 @@ def validate() -> list[str]:
         forms = unit_formations(u)
         if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
             errors.append(f"{u.id} : formations invalides {forms!r}")
-        if u.role in ("monster", "hero") and (u.rage or u.kite or u.flank != 1.0 or u.discipline):
+        if u.role in ("monster", "hero") and (u.rage or u.kite or u.flank != 1.0 or u.discipline or u.root):
             errors.append(f"{u.id} : les identités de faction sont réservées aux troupes")
         if u.kite and u.role != "ranged":
             errors.append(f"{u.id} : seul un tireur fait du tir parthe")
         if u.flank < 1.0:
             errors.append(f"{u.id} : bonus de flanc < 1")
+        if u.root_min and not u.root or not 0 <= u.min_reach < u.reach or u.spread < 1.0:
+            errors.append(f"{u.id} : enracinement, portée minimale ou écart invalides")
         if u.role in ("monster", "hero") and forms != ("line",):
             errors.append(f"{u.id} : un monstre ou un héros n'a pas de formation")
     return errors

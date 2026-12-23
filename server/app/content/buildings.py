@@ -17,6 +17,8 @@ Types (le numéro = la position dans BUILDINGS : il circule dans les messages, n
   cherche une ouverture). Les soldats la traversent (pas encore de portes).
 - ATELIER (étape C4) : un seul par commandant ; terminé, il ouvre les RECHERCHES (content/research.py), une à la fois,
   payées au fil de l'avancement comme un chantier.
+- BARRICADE (nains, 23/12/2026) : posée d'un coup par la compétence des ingénieurs (jamais par un ouvrier), même
+  devant la horde ; même effet qu'une palissade, mais elle s'use et disparaît au bout de `life` s.
 """
 from __future__ import annotations
 
@@ -46,6 +48,7 @@ class BuildingDef:
     period: float = 0.0      # s entre deux tirs
     wall: bool = False       # palissade : arrête les monstres au sol, se pose en tronçons jointifs
     research: bool = False   # atelier : ouvre les recherches
+    life: float = 0.0        # s avant de s'effondrer (0 = durable) ; posé par une compétence, pas par un ouvrier
     fem: bool = True         # nom féminin (« Votre tour est détruite. »)
 
 
@@ -64,19 +67,24 @@ BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("workshop", "Atelier", 400.0, 40.0, 2000.0, 30.0,
                 "Ouvre les recherches (forge, armures, maçonnerie…), une à la fois, payées au fil de l'avancement.",
                 limit=1, research=True, fem=False),
+    BuildingDef("barricade", "Barricade", 0.0, 1.0, 900.0, 16.0,
+                "Posée par les ingénieurs nains : arrête les monstres au sol, puis s'effondre.", wall=True, life=45.0),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
 TOWER = BUILDING_INDEX["tower"]
 PALISADE = BUILDING_INDEX["palisade"]
 WORKSHOP = BUILDING_INDEX["workshop"]
+BARRICADE = BUILDING_INDEX["barricade"]
+WALLS = tuple(i for i, b in enumerate(BUILDINGS) if b.wall)      # palissade et barricade : même emprise (radius 16)
 
 
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
              "desc": b.desc, "hall": b.hall, "limit": b.limit, "reach": b.reach,
-             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research}
+             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research,
+             "life": b.life}
             for b in BUILDINGS]
 
 

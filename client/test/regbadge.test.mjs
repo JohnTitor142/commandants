@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MoraleTrend, cardData, moraleColor, trendArrows, trendLevel } from '../src/regbadge.js';
+import { MoraleTrend, ROOT_COLORS, ROOT_LABELS, cardData, moraleColor, rootGauge, trendArrows, trendLevel } from '../src/regbadge.js';
 
 test('trendLevel : 1 flèche pour la régénération, 2 pour les pertes, 3 pour une débâcle', () => {
   assert.equal(trendLevel(0), 0);
@@ -58,4 +58,14 @@ test('cardData : effectif, moral borné, couleur et flèches', () => {
   assert.equal(d.arrows, '▼');
   assert.equal(d.dir, 'down');
   assert.equal(moraleColor(20), '#ef4444');
+});
+
+test("rootGauge : trois cases qui se remplissent l'une après l'autre", () => {
+  const at = [5, 12, 22];
+  assert.deepEqual(rootGauge(0, at), { cran: 0, fill: [0, 0, 0] });
+  assert.deepEqual(rootGauge(8.5, at), { cran: 1, fill: [1, 0.5, 0] });
+  assert.deepEqual(rootGauge(22, at), { cran: 3, fill: [1, 1, 1] });
+  assert.equal(rootGauge(undefined, at), null);          // pas un régiment nain
+  assert.equal(ROOT_COLORS.length, 3);
+  assert.equal(ROOT_LABELS.length, 4);
 });

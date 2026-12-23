@@ -28,7 +28,7 @@ Deux régiments **d'armes différentes** côte à côte se protègent. Chaque ar
 - Réutilise le calcul d'alignement de l'Empire (`_update_discipline` dans `sim.py`).
 
 ### Nains : l'enracinement
-- Un régiment immobile monte en 3 crans (environ 20 s) : solidité, puis portée et dégâts, puis moral inébranlable.
+- Un régiment immobile monte en 3 crans (environ 20 s) : solidité, puis portée et dégâts, puis moral perdu divisé par deux.
 - Bouger remet à zéro.
 - Deux unités à ajouter (ils n'en ont que 3) : un canon de zone à mise en place, et une unité à définir sur la fiche.
 
@@ -120,9 +120,11 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
 - [x] Étape 1 (23/12/2026) : règle anti-air (`content/halls.validate`) et archers squelettes (type 59, niveau 1 de la
   Crypte ; nécromanciens au niveau 2, goules au niveau 3 ; garde du QG de l'IA morte-vivante). Plafond de 6 types par
   faction (`ROSTER_MAX`).
-- [ ] Étape 2 : nains (fiche ci-dessous, **à valider avant de coder**).
+- [x] Étape 2 (23/12/2026) : nains codés (fiche ci-dessous) ; types 60 Marteliers, 61 Ingénieurs, 62 Canons. **Reste : que
+  l'utilisateur les joue** et qu'on règle les chiffres.
+- [ ] Étape 3 : armée moderne (fiche à écrire puis valider).
 
-## Fiche pilote : les nains (PROPOSITION, chiffres à régler en jouant)
+## Fiche pilote : les nains (validée et codée ; chiffres à régler en jouant)
 
 **Enracinement** : un régiment sans ordre de marche s'enracine. Un nouvel ordre de déplacement remet à zéro (être
 bousculé par la horde ne compte pas).
@@ -131,7 +133,7 @@ bousculé par la horde ne compte pas).
 |---|---|---|
 | 1 Ancré | 5 s | dégâts reçus x 0,75 |
 | 2 Campé | 12 s | dégâts x 1,25, portée des tireurs x 1,15 |
-| 3 Inébranlable | 22 s | le moral ne baisse plus |
+| 3 Inébranlable | 22 s | moral perdu x 0,5 |
 
 **Profondeur** : certaines compétences **dépensent** les crans. Faut-il garder la position ou lâcher la puissance
 maintenant ?

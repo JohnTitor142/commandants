@@ -24,6 +24,7 @@ obligatoire. On crédite quand même l'auteur.
 | WorkerPeasant, WorkerMiner, WorkerGatherer, WorkerSapper, WorkerPeon, WorkerThrall, WorkerFabri, WorkerNomad (+ Alt) (ouvriers des huit factions, 22/12/2026) | Création originale du projet (`tools/build_workers.py`) | — | — | CC0 (donnée au domaine public) |
 | Halls, HallsAlt (casernes des huit factions, 16 modèles à 3 niveaux, 23/12/2026) | Création originale du projet (`tools/build_halls.py`, `tools/halls_*.py`) | — | — | CC0 (donnée au domaine public) |
 | Basile, BasileAlt (héros Basile l'Herboriste, 22/12/2026) | Création originale du projet (`tools/build_basile.py`) | — | — | CC0 (donnée au domaine public) |
+| DwarfHammer, DwarfEngineer, DwarfCannon (+ Alt) (nains, 23/12/2026) | Création originale du projet (`tools/build_dwarves.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMN, extent, formChoices, inBox, LINE, middle, outline, SQUARE, TESTUDO, WEDGE } from '../src/formations.js';
+import { COLUMN, extent, formChoices, gapOf, inBox, LINE, middle, outline, setSpreads, slotPoints, SQUARE, TESTUDO, WEDGE } from '../src/formations.js';
 
 test('boutons de formation selon la sélection', () => {
   const kinds = { 0: [LINE, COLUMN, SQUARE], 2: [LINE, COLUMN], 8: [WEDGE, LINE, COLUMN], 39: [LINE, TESTUDO, COLUMN, SQUARE] };
@@ -55,4 +55,15 @@ test('centre et appartenance suivent la formation', () => {
   assert.ok(Math.abs(mx + 48) < 1e-9 && Math.abs(my) < 1e-9);
   assert.ok(inBox(reg, 16, -90, 40, 0) && !inBox(reg, 16, -120, 0, 0));
   assert.ok(!inBox({ ...reg, form: LINE }, 16, -90, 0, 0));                    // la ligne n'a que 4 rangs
+});
+
+test('canons : pièces plus écartées que des hommes, partout où le type est connu', () => {
+  setSpreads([1, 2.5]);
+  const r = { cx: 0, cy: 0, face: 0, files: 4, alive: 4, form: LINE };
+  const wide = (kind) => Math.max(...slotPoints({ ...r, kind }, 16).map((p) => p[1]));
+  assert.equal(wide(0), 24);
+  assert.equal(wide(1), 60);
+  assert.ok(inBox({ ...r, kind: 1 }, 16, 0, 60) && !inBox({ ...r, kind: 0 }, 16, 0, 60));
+  assert.equal(gapOf(255, 16), 16);                      // mixte
+  setSpreads([]);
 });

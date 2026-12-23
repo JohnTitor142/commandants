@@ -3,7 +3,7 @@
 // Un régiment est décrit par le centre de son PREMIER rang (cx, cy), son orientation `face` (radians, 0 = est,
 // y vers le bas comme à l'écran), sa largeur `files` (soldats par rang) et sa formation `form` (formations.js :
 // ligne, coin, colonne, carré) ; les rangs suivants sont derrière.
-import { extent, middle, outline } from './formations.js';
+import { extent, gapOf, middle, outline } from './formations.js';
 import { offCliff } from './plateau.js';
 
 /** Contour de l'emprise au sol d'un régiment. Ligne, colonne, carré : [avant-gauche, avant-droit, arrière-droit,
@@ -115,7 +115,7 @@ export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, platea
     face = Math.hypot(ax - mx, ay - my) > 1 ? Math.atan2(ay - my, ax - mx) : troops[0].face;
     ux = -Math.sin(face);
     uy = Math.cos(face);
-    widths = troops.map((r) => extent(r.form ?? 0, r.files, r.alive || capOf(r), spacing).width);
+    widths = troops.map((r) => extent(r.form ?? 0, r.files, r.alive || capOf(r), gapOf(r.kind, spacing)).width);
     const total = widths.reduce((s, w) => s + w, 0) + LINE_GAP * (troops.length - 1);
     ax -= ux * total / 2;
     ay -= uy * total / 2;
@@ -131,7 +131,7 @@ export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, platea
   let pos = 0;
   for (const { r, w } of order) {
     const files = length < 30 ? r.files
-      : Math.min(Math.max(roundEven(w / spacing) + 1, 4), Math.max(4, capOf(r)));
+      : Math.min(Math.max(roundEven(w / gapOf(r.kind, spacing)) + 1, 4), Math.max(4, capOf(r)));
     const mid = pos + w / 2;
     const [cx, cy] = offCliff(plateaus, ax + ux * mid, ay + uy * mid);   // sur une falaise : au bord, en haut
     out.push({ ...r, cx, cy, face, files });

@@ -223,6 +223,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rc .bar { height: 5px; flex: none; background: #0b0a08; border-radius: 1px; overflow: hidden; }
 .rc .bar > i { display: block; height: 100%; }
 .rc .bar.s > i { background: #93c5fd; }
+.rc .roots { display: flex; gap: 1px; height: 4px; flex: none; }   /* enracinement des nains : 3 crans */
+.rc .roots > i { flex: 1; border-radius: 1px; }
 .rc .bar.mana { height: 3px; }
 .rc .bar.mana > i { background: #3b82f6; }
 .rc .bar.xp { height: 2px; }                                       /* XP du héros (étape H3) */

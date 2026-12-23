@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CUES, EVENTS, SPELL_CUES, abilityFamily, abilityFx, deathEvent, heroEvents, regenStarts, spellCue }
+import { CUES, EVENTS, SPELL_CUES, abilityFamily, abilityFx, abilityShape, deathEvent, heroEvents, regenStarts, spellCue }
   from '../src/gamefx.js';
 import { CUE_RECIPES } from '../src/audio.js';
 import { SPELL_ANIMS } from '../src/vfx.js';
@@ -72,4 +72,20 @@ test('chaque son d\'événement finit avant d\'être débranché (VOICE_LIFE 1,8
     const gaps = pops.slice(1).map((t, i) => t - pops[i]);
     assert.ok(Math.max(...gaps) > 2 * Math.min(...gaps), name);
   }
+});
+
+test('compétences des nains : image, son, et contour de la zone touchée', () => {
+  for (const ability of ['thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot']) {
+    const fx = abilityFx({ ability, atk: 1 }, 100);
+    assert.ok(index[fx.anim] && CUES.includes(fx.cue) && fx.size >= 60, ability);
+  }
+  const line = abilityShape({ line: [0, -50, 0, 50], zone: 90, ang: 0 });      // front vertical, face à droite
+  const xs = line.map((p) => p[0]);
+  const ys = line.map((p) => p[1]);
+  assert.ok(Math.abs(Math.max(...xs) - 90) < 1 && Math.abs(Math.min(...xs) + 90) < 1);
+  assert.ok(Math.abs(Math.max(...ys) - 140) < 1 && Math.abs(Math.min(...ys) + 140) < 1);
+  const cone = abilityShape({ x: 0, y: 0, ang: 0, cone: 230, back: 60, half: 0.61 });
+  assert.ok(Math.abs(Math.max(...cone.map((p) => p[0])) - 230) < 1);
+  assert.ok(Math.min(...cone.map((p) => p[0])) > -1, "rien derrière les pièces");
+  assert.equal(abilityShape({ wall: [1, 2], ang: 0 }), null);
 });

@@ -37,6 +37,12 @@ export function formChoices(regs, kindForms) {
   return NAMES.map((_, form) => ({ form, label: LABELS[form], allowed: allowed.has(form), current: current.has(form) }));
 }
 
+// Écart entre soldats propre à certains types (hello.spreads : les canons sont plus larges qu'un homme), x `spacing`.
+let SPREADS = [];
+export function setSpreads(table) { SPREADS = table ?? []; }
+/** Écart (px) entre les soldats d'un régiment de ce type (un mixte, ou un type sans réglage : `spacing`). */
+export function gapOf(kind, spacing) { return spacing * (SPREADS[kind] ?? 1); }
+
 /** Encombrement d'un régiment de n soldats : { width, depth, point } en px d'axe en axe (point = profondeur sur
  * laquelle un coin s'élargit jusqu'à sa largeur ; 0 pour les autres formations). */
 export function extent(form, files, n, spacing) {
@@ -110,15 +116,15 @@ export function slotOffsets(form, files, n, spacing) {
 }
 
 /** Positions sur la carte des n soldats d'un régiment placé en (cx, cy), tourné vers `face` : [[x, y], …]. */
-export function slotPoints({ cx, cy, face, files, alive, form = LINE }, spacing) {
+export function slotPoints({ cx, cy, face, files, alive, form = LINE, kind }, spacing) {
   const c = Math.cos(face);
   const s = Math.sin(face);
-  return slotOffsets(form, files, alive, spacing).map(([lx, ly]) => [cx + lx * c - ly * s, cy + lx * s + ly * c]);
+  return slotOffsets(form, files, alive, gapOf(kind, spacing)).map(([lx, ly]) => [cx + lx * c - ly * s, cy + lx * s + ly * c]);
 }
 
 /** Contour de l'emprise au sol (points [x, y], dans l'ordre), avec une marge en px. Coin : pointe à l'avant. */
-export function outline({ cx, cy, face, files, alive, form = LINE }, spacing, margin = 8) {
-  const { width, depth, point } = extent(form, files, alive, spacing);
+export function outline({ cx, cy, face, files, alive, form = LINE, kind }, spacing, margin = 8) {
+  const { width, depth, point } = extent(form, files, alive, gapOf(kind, spacing));
   const fx = Math.cos(face);
   const fy = Math.sin(face);
   const rx = -fy;                       // axe de la ligne (droite du régiment)
@@ -133,14 +139,14 @@ export function outline({ cx, cy, face, files, alive, form = LINE }, spacing, ma
 }
 
 /** Centre de l'emprise (milieu de sa profondeur). */
-export function middle({ cx, cy, face, files, alive, form = LINE }, spacing) {
-  const { depth } = extent(form, files, alive, spacing);
+export function middle({ cx, cy, face, files, alive, form = LINE, kind }, spacing) {
+  const { depth } = extent(form, files, alive, gapOf(kind, spacing));
   return [cx - Math.cos(face) * depth / 2, cy - Math.sin(face) * depth / 2];
 }
 
 /** Le point (x, y) est-il dans le rectangle qui contient la formation, avec une marge en px ? */
-export function inBox({ cx, cy, face, files, alive, form = LINE }, spacing, x, y, margin = 14) {
-  const { width, depth } = extent(form, files, alive, spacing);
+export function inBox({ cx, cy, face, files, alive, form = LINE, kind }, spacing, x, y, margin = 14) {
+  const { width, depth } = extent(form, files, alive, gapOf(kind, spacing));
   const fx = Math.cos(face);
   const fy = Math.sin(face);
   const dx = x - cx;

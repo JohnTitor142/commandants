@@ -67,6 +67,7 @@ export function buildMenu(info, mine, list, owner, gold, names) {
       }
       return;
     }
+    if (d.life) return;                                  // barricade : posée par les ingénieurs, pas bâtie
     const n = countOf(list, owner, b);
     out.push({ b, hall: -1, label: d.name, n, limit: d.limit, cost: d.cost, wall: d.wall,
       why: d.limit && n >= d.limit ? 'limite atteinte' : poor(d),
