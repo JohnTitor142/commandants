@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MoraleTrend, ROOT_COLORS, ROOT_LABELS, cardData, moraleColor, rootGauge, trendArrows, trendLevel } from '../src/regbadge.js';
+import { MoraleTrend, cardData, gaugeView, moraleColor, trendArrows, trendLevel } from '../src/regbadge.js';
 
 test('trendLevel : 1 flèche pour la régénération, 2 pour les pertes, 3 pour une débâcle', () => {
   assert.equal(trendLevel(0), 0);
@@ -60,12 +60,13 @@ test('cardData : effectif, moral borné, couleur et flèches', () => {
   assert.equal(moraleColor(20), '#ef4444');
 });
 
-test("rootGauge : trois cases qui se remplissent l'une après l'autre", () => {
-  const at = [5, 12, 22];
-  assert.deepEqual(rootGauge(0, at), { cran: 0, fill: [0, 0, 0] });
-  assert.deepEqual(rootGauge(8.5, at), { cran: 1, fill: [1, 0.5, 0] });
-  assert.deepEqual(rootGauge(22, at), { cran: 3, fill: [1, 1, 1] });
-  assert.equal(rootGauge(undefined, at), null);          // pas un régiment nain
-  assert.equal(ROOT_COLORS.length, 3);
-  assert.equal(ROOT_LABELS.length, 4);
+test("gaugeView : des cases qui se remplissent l'une après l'autre", () => {
+  const def = { name: 'Enracinement', unit: 's', at: [5, 12, 22], colors: ['#111', '#222', '#333'], labels: ['rien', 'a', 'b', 'c'] };
+  const view = (v) => { const { cran, fill } = gaugeView(v, def); return { cran, fill }; };
+  assert.deepEqual(view(0), { cran: 0, fill: [0, 0, 0] });
+  assert.deepEqual(view(8.5), { cran: 1, fill: [1, 0.5, 0] });
+  assert.deepEqual(view(22), { cran: 3, fill: [1, 1, 1] });
+  assert.equal(gaugeView(12, def).tip, 'Enracinement 12 s : b');
+  assert.equal(gaugeView(undefined, def), null);          // pas de jauge
+  assert.equal(gaugeView(3, undefined), null);
 });

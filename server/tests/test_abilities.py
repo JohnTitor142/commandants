@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from app.content import abilities
+from app.content.halls import HALLS
 from app.content.units import KIND_ABILITIES, UNITS
 from app.models import client_msg
 from app.sim import GRUNT, MAGE, REG_LINE, REG_ROUT, SWORD, TICK_RATE, Settings, World
@@ -29,8 +30,9 @@ def reg_of(w: World, kind: int, owner: int = 0) -> int:
 
 def test_the_data_is_valid_and_every_troop_has_abilities():
     assert abilities.validate() == []
+    recruited = {k for h in HALLS for k in h.tiers}             # les types réservés ou retirés n'en ont pas toujours
     for u, ab in zip(UNITS, KIND_ABILITIES, strict=True):
-        assert (len(ab) == 1) == (u.role not in ("monster", "hero", "worker")), u.id
+        assert len(ab) == 1 if u.id in recruited else len(ab) <= (u.role not in ("monster", "hero", "worker")), u.id
     ids = [a.id for ab in KIND_ABILITIES for a in ab]
     assert len(set(ids)) == len(ids)                            # chaque troupe a la sienne : aucune en commun
 

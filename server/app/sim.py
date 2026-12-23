@@ -46,6 +46,7 @@ from .content.buildings import (
     WORKSHOP,
 )
 from .content.daytime import clock
+from .content.factions import RULES as FACTION_RULES
 from .content.formations import (
     COLUMN,
     FORM_ATTACK,
@@ -63,6 +64,7 @@ from .content.formations import DESCS as FORM_DESCS
 from .content.formations import LABELS as FORM_LABELS
 from .content.formations import NAMES as FORM_NAMES
 from .content.formations import extent as form_extent
+from .content.gauges import FACTORS, GAUGE_INDEX, GAUGES
 from .content.halls import HALLS, TIER_COST, TIER_TIME
 from .content.heroes import DEFAULT_HERO, HEROES
 from .content.maps import CLASSIC, CLIFF, MapDef, catalog, ore_warnings, path_warnings, plateau_warnings, reachable
@@ -79,6 +81,8 @@ from .content.units import (
     DPS,
     FLANK_MULT,
     FLY,
+    GAUGE_AT,
+    GAUGE_MULT,
     GOLD_BY_KIND,
     HEAL_RATE,
     HERO_KIND,
@@ -88,11 +92,13 @@ from .content.units import (
     KIND_CHARGE,
     KIND_FORM,
     KIND_FORMS,
+    KIND_GAUGE,
     KIND_INDEX,
     KIND_SIZE,
     KIND_SPREAD,
     KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
     KITE,
+    MARCH_FIRE,
     MIN_REACH,
     MONSTER_DPS_MULT,
     MONSTER_HP_MULT,
@@ -105,7 +111,6 @@ from .content.units import (
     REACH,
     REG_COST,
     ROOT_MIN,
-    ROOTS,
     SHOT_PERIOD,
     SPEED,
     SPLASH_MULT,
@@ -120,6 +125,8 @@ from .content.units import (
     tuned_stats,
 )
 from .hero import Hero
+
+F_FACTORS = (*FACTORS, "fire")     # facteurs par régiment et par pas (World.f_*), voir content/factions/base.py
 
 # Recherches (étape C4) : types d'unités de chaque groupe (content/research.py ; jamais les monstres ni le héros)
 _ROLES = np.array([u.role for u in UNITS])
@@ -216,12 +223,8 @@ DISCIPLINE_GAP = 64.0          # px : écart maximal entre les bords de deux ré
 DISCIPLINE_DEPTH = 48.0        # px : décalage maximal vers l'avant / l'arrière (sinon ils ne sont pas alignés)
 DISCIPLINE_ANGLE = 0.5         # rad : écart maximal d'orientation
 # Nains (23/12/2026, docs/FACTIONS.md) : un régiment qui ne marche pas S'ENRACINE, en 3 crans ; un ordre de marche ou
-# une compétence qui les dépense remet à zéro. Tableaux indexés par le cran (0 à 3).
-ROOT_AT = (5.0, 12.0, 22.0)    # s sans marcher pour atteindre les crans 1, 2 et 3
-ROOT_TAKEN = np.array([1.0, 0.75, 0.75, 0.75])      # x dégâts reçus (cran 1 : ancré)
-ROOT_ATK = np.array([1.0, 1.0, 1.25, 1.25])         # x dégâts infligés (cran 2 : campé)
-ROOT_REACH = np.array([1.0, 1.0, 1.15, 1.15])       # x portée des tireurs (cran 2)
-ROOT_MORALE = np.array([1.0, 1.0, 1.0, 0.5])        # x moral perdu (cran 3 : inébranlable)
+# une compétence qui les dépense remet à zéro.
+ROOT_AT = GAUGES[GAUGE_INDEX["root"]].at     # s sans marcher ; effets des crans : content/gauges.py
 CONE_HALF = math.radians(35)   # demi-angle d'une mitraille
 CONE_BACK = 60.0               # px : le sommet de l'éventail est derrière les pièces (il couvre tout leur front)
 # Particularités par type (étape 4a) : KIND_CHARGE, MORALE_TAKEN, BONUS[attaquant, cible] (content/units.py)
@@ -1100,8 +1103,12 @@ class World:
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
-        self.reg_root = np.zeros(n_reg)                     # nains : s sans marcher (enracinement)
-        self.reg_cran = np.zeros(n_reg, dtype=np.int64)     # ... et cran atteint (0 à 3, _update_roots)
+        self.reg_gauge = np.zeros(n_reg)                    # jauge de faction (content/gauges.py)
+        self.reg_cran = np.zeros(n_reg, dtype=np.int64)     # ... et cran atteint (0 à 3, _update_factions)
+        for f in F_FACTORS:                                 # facteurs du pas, par régiment (règles de faction) : f_atk…
+            setattr(self, "f_" + f, np.ones(n_reg))
+        self._f_on = False                                  # un facteur au moins n'est pas à 1
+        self.rules = {c.id: c(self) for c in FACTION_RULES}
         self.reg_gap = np.full(n_reg, SPACING)              # px entre deux soldats (canons : plus écartés)
         self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
         # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
@@ -1207,6 +1214,8 @@ class World:
             self.reg_state[r] = REG_LINE
             self.reg_owner[r] = owner
             self.reg_kind[r] = kinds[k]
+            for rule in self.rules.values():
+                rule.new_regiment(r)
             self.reg_cap[r] = KIND_SIZE[kinds[k]]
             self.reg_form[r] = KIND_FORM[kinds[k]]
             self.reg_gap[r] = SPACING * KIND_SPREAD[kinds[k]]
@@ -1271,7 +1280,9 @@ class World:
         self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
         self.reg_mixed[r] = False
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
-        self.reg_root[r], self.reg_cran[r] = 0.0, 0
+        self.reg_gauge[r], self.reg_cran[r] = 0.0, 0
+        for rule in self.rules.values():
+            rule.new_regiment(r)
         self.reg_speed[r] = self.ks[kind, SPEED]
         self.reg_turn[r] = TURN_RATE
         self.reg_max_morale[r] = 100.0
@@ -1896,6 +1907,8 @@ class World:
     def _instant_ability(self, r: int, a, x: float | None, y: float | None) -> dict | str:
         """Partie instantanée d'une compétence de troupe (content/abilities.py) : coup devant la ligne, éventail,
         salve, barricade. Renvoie ce que le client doit dessiner, ou la raison du refus (rien n'est alors dépensé)."""
+        if a.rule:                                           # propre à une faction : content/factions/
+            return self.rules[a.rule].ability(r, a, x, y)
         owner, cran = int(self.reg_owner[r]), int(self.reg_cran[r])
         cx, cy, f = float(self.reg_cx[r]), float(self.reg_cy[r]), float(self.reg_face[r])
         if a.wall:
@@ -1931,7 +1944,7 @@ class World:
             if a.knock:
                 self.knock_units(ox, oy, hit, a.knock * power)
         if a.spend:
-            self.reg_root[r], self.reg_cran[r] = 0.0, 0
+            self.reg_gauge[r], self.reg_cran[r] = 0.0, 0
         return out
 
     def _salvo(self, r: int, secs: float) -> bool:
@@ -1940,7 +1953,7 @@ class World:
         au plus, à la demande : boucle. False si personne n'est à portée."""
         k, owner = int(self.reg_kind[r]), int(self.reg_owner[r])
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
-        reach = self.ks[k, REACH] * ROOT_REACH[self.reg_cran[r]]
+        reach = self.ks[k, REACH] * float(self.f_reach[r])
         if self.has_high and self._on_high(np.array([cx]), np.array([cy]))[0]:
             reach *= HIGH_REACH
         mons = self.monsters_near(cx, cy, reach)
@@ -1994,17 +2007,35 @@ class World:
             new += 1
         return {"wall": [round(x), round(y)], "ang": round(ang, 2)} if new else "pas la place ici"
 
-    def _update_roots(self, dt: float) -> None:
-        """Nains : temps passé sans marcher et cran atteint, par régiment en ligne. Être bousculé par la horde ne
-        compte pas : seul un ordre de marche (`reg_moving`) déracine."""
-        still = ROOTS[self.reg_kind] & (self.reg_state == REG_LINE) & ~self.reg_moving & ~self.reg_hero
-        self.reg_root = np.where(still, np.minimum(self.reg_root + dt, ROOT_AT[-1]), 0.0)
-        self.reg_cran = np.searchsorted(np.array(ROOT_AT), self.reg_root + 1e-9, side="right")
+    def _update_factions(self, dt: float) -> None:
+        """Règles de faction (content/factions/) : jauges, crans, et facteurs `f_*` de chaque régiment pour ce pas."""
+        for f in F_FACTORS:
+            getattr(self, "f_" + f)[:] = 1.0
+        for rule in self.rules.values():
+            rule.update(dt)
+        k = self.reg_kind
+        self.reg_cran = (self.reg_gauge[:, None] + 1e-9 >= GAUGE_AT[k]).sum(axis=1)
+        if (KIND_GAUGE[k] >= 0).any():
+            for f, table in GAUGE_MULT.items():
+                getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
+        self._f_on = any((getattr(self, "f_" + f) != 1.0).any() for f in F_FACTORS)
 
-    def roots_state(self) -> dict:
-        """Enracinement, visible de tous : {id de régiment: s sans marcher} (jauge du client ; seuils : hello.root)."""
-        return {int(r): round(float(self.reg_root[r]), 1)
-                for r in np.flatnonzero(ROOTS[self.reg_kind] & (self.reg_state == REG_LINE) & ~self.reg_hero)}
+    def _fire_factor(self, ranged: np.ndarray) -> np.ndarray | None:
+        """Par unité : cadence de tir des soldats `ranged` (réduite ou nulle quand leur régiment MARCHE, selon le type ;
+        règles de faction : munitions…). None = tout le monde tire à pleine cadence."""
+        r = self.reg[ranged]
+        f = np.where(self.reg_moving[r], MARCH_FIRE[self.kind[ranged]], 1.0) * self.f_fire[r]
+        if (f == 1.0).all():
+            return None
+        out = np.ones(CAP)
+        out[ranged] = f
+        return out
+
+    def gauges_state(self) -> dict:
+        """Jauges de faction, visibles de tous : {id de régiment: [valeur, numéro de jauge]} (détail : hello.gauges)."""
+        shown = (KIND_GAUGE[self.reg_kind] >= 0) & (self.reg_state == REG_LINE) & ~self.reg_hero & (self.reg_alive > 0)
+        return {int(r): [round(float(self.reg_gauge[r]), 1), int(KIND_GAUGE[self.reg_kind[r]])]
+                for r in np.flatnonzero(shown)}
 
     def _update_regen(self, dt: float) -> None:
         """Régénération des régiments sous un cri de ralliement : chaque soldat regagne `reg_regen` de ses PV max par
@@ -2479,7 +2510,7 @@ class World:
         self._update_spells(dt)
         self._update_abilities(dt)
         self._update_regen(dt)
-        self._update_roots(dt)
+        self._update_factions(dt)
         self._update_status(dt)
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
@@ -2513,9 +2544,8 @@ class World:
         hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
         if hi is not None:
             rr = np.where(hi[ranged], rr * HIGH_REACH, rr)
-        rooted = bool(self.reg_cran.any())                # nains enracinés : portée, puis dégâts donnés et reçus
-        if rooted:
-            rr = rr * ROOT_REACH[self.reg_cran[self.reg[ranged]]]
+        if self._f_on:                                    # facteurs de faction : portée, puis dégâts donnés et reçus
+            rr = rr * self.f_reach[self.reg[ranged]]
         least = MIN_REACH[kind[ranged]]
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rings in np.unique(need):
@@ -2526,6 +2556,9 @@ class World:
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
         s_target[sold[ROOT_MIN[kind[sold]] > self.reg_cran[self.reg[sold]]]] = -1     # canons pas encore en batterie
+        fire = self._fire_factor(ranged)                  # tir en marche, munitions
+        if fire is not None:
+            s_target[ranged[fire[ranged] <= 0]] = -1
         if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
             sh = ranged[s_target[ranged] >= 0]
             if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
@@ -2563,8 +2596,10 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
             boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
-        if rooted:
-            boost *= ROOT_ATK[self.reg_cran[self.reg[atk]]]
+        if self._f_on:
+            boost *= self.f_atk[self.reg[atk]]
+        if fire is not None:
+            boost *= fire[atk]
         if hi is not None:                                   # tirs du bas vers le haut d'un plateau
             boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
         fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
@@ -2577,7 +2612,7 @@ class World:
             v = int(s_target[u])
             drunk = min(blow[i] * self.u_taken[v], self.hp[v])
             self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * drunk)
-        self._visible_shots(atk, s_target, dt)
+        self._visible_shots(atk, s_target, dt if fire is None else dt * fire)
         mag = atk[ZONE[kind[atk]]]
         if len(mag) and len(mons):
             # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
@@ -2587,8 +2622,10 @@ class World:
             zw = self.ks[kind[mag], DPS] * (SPLASH * dt)
             if self._res_atk_on:
                 zw = zw * self.res_atk[self.reg_owner[self.reg[mag]], kind[mag]]
-            if rooted:
-                zw = zw * ROOT_ATK[self.reg_cran[self.reg[mag]]]
+            if self._f_on:
+                zw = zw * self.f_atk[self.reg[mag]]
+            if fire is not None:
+                zw = zw * fire[mag]
             zone = np.bincount(cell, weights=zw,
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
@@ -2608,8 +2645,8 @@ class World:
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
             taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
-        if rooted:
-            taken = taken * np.where(self.team == 0, ROOT_TAKEN[self.reg_cran[self.reg]], 1.0)
+        if self._f_on:
+            taken = taken * np.where(self.team == 0, self.f_taken[self.reg], 1.0)
         self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
         if (m_bld >= 0).any():
             self._hit_buildings(m_bld, mons, dt)
@@ -2619,6 +2656,8 @@ class World:
         if dead.any():
             self._share_gold(atk, s_target, dead)
             self._rage_kills(atk, s_target, dead)
+            for rule in self.rules.values():
+                rule.kills(atk, s_target, dead)
             if len(spelled):
                 self._spell_kills(spelled, atk, s_target, dead)
             self._vampire_kills(bitten, atk, s_target, dead)
@@ -2706,7 +2745,7 @@ class World:
                 gx, gy, guide = self._around_cliffs(sold, r, rout, sx, sy, gx, gy)
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
-            spd = self.ks[kind[sold], SPEED] * self.u_speed[sold]     # u_speed : vitesse d'un héros
+            spd = self.ks[kind[sold], SPEED] * self.u_speed[sold] * self.f_speed[r]     # u_speed : vitesse d'un héros
             v = np.minimum(spd, d * 3.0)                   # ralentit en arrivant (pas de tremblement)
             vx, vy = ddx / d * v, ddy / d * v
             if guide is not None:
@@ -3133,8 +3172,8 @@ class World:
     def _morale_factor(self) -> np.ndarray:
         """Multiplicateur du moral PERDU par chaque régiment (morts, flanc, panique) : rage des orcs (x RAGE_STEADY
         tant que le moral reste au-dessus de RAGE_HOLD de son maximum, x RAGE_BREAK en dessous : il tient, puis
-        s'effondre d'un coup), discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné) et nains au 3e cran
-        (ROOT_MORALE)."""
+        s'effondre d'un coup), discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné) et facteur
+        des règles de faction (`f_morale` : nains au 3e cran…)."""
         f = np.ones(len(self.reg_state))
         rage = RAGE[self.reg_kind] & ~self.reg_mixed
         if rage.any():
@@ -3142,7 +3181,7 @@ class World:
             f = np.where(rage, np.where(high, RAGE_STEADY, RAGE_BREAK), f)
         if self.reg_disc.any():
             f = f * (1.0 - DISCIPLINE_LOSS * self.reg_disc)
-        return f * ROOT_MORALE[self.reg_cran]
+        return f * self.f_morale
 
     def _rage_kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Rage des orcs : chaque monstre tué rend RAGE_PER_KILL de moral aux régiments qui le frappaient (partagé
@@ -3226,7 +3265,7 @@ class World:
                 continue
             ux, uy = -dx[j] / (d[j] + 1e-9), -dy[j] / (d[j] + 1e-9)
             step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
-                    * MARCH_SPEED * KITE_SPEED * dt)
+                    * float(self.f_speed[r]) * MARCH_SPEED * KITE_SPEED * dt)
             nx, ny = cx + ux * step, cy + uy * step
             if (math.hypot(nx - self.reg_tx[r], ny - self.reg_ty[r]) > KITE_MAX
                     or math.hypot(nx - self.bx, ny - self.by) < BASE_R + 80
@@ -3466,7 +3505,8 @@ class World:
                 "tick": self.tick, "tick_rate": TICK_RATE, "events": self.events[-6:],
                 "day": round(self.day_t, 4),
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
-                "roots": self.roots_state(),
+                "gauges": self.gauges_state(),
+                **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist(),
                 "marks": self.marks_state()}
@@ -5071,6 +5111,11 @@ class World:
             if not abilities:
                 continue
             a = abilities[0]
+            aim = self.rules[a.rule].ai_aim(r, a) if a.rule else None
+            if aim is not None:
+                if aim is not False:
+                    self.use_ability(int(self.reg_owner[r]), [r], 0, *(aim if isinstance(aim, tuple) else ()))
+                continue
             if a.spend and self.reg_cran[r] < (1 if self.reg_morale[r] < AI_ROOT_HURT else len(ROOT_AT)):
                 continue
             reach = self.ks[self.reg_kind[r], REACH] if a.salvo else a.range or AI_ABILITY_RANGE
@@ -5079,8 +5124,8 @@ class World:
                 continue
             at = ()
             if a.range:
-                at = ((float(mx[near].mean()) + float(self.reg_cx[r])) / 2,
-                      (float(my[near].mean()) + float(self.reg_cy[r])) / 2)
+                gx, gy = float(mx[near].mean()), float(my[near].mean())
+                at = (gx, gy) if a.radius else ((gx + float(self.reg_cx[r])) / 2, (gy + float(self.reg_cy[r])) / 2)
             self.use_ability(int(self.reg_owner[r]), [r], 0, *at)
 
     def _update_ai(self) -> None:
@@ -5129,6 +5174,8 @@ class World:
             idle[r] = False
             self._send(r, self.reg_tx[c], self.reg_ty[c], self.reg_tface[c], int(self.reg_tfiles[c]))
         self._ai_abilities(ai & line)
+        for rule in self.rules.values():
+            rule.ai(ai & line)
         # Reformation puis achats : un commandant IA remplace ses régiments perdus (postes vacants)
         for owner in range(OWNERS):
             if owner in self.humans:
@@ -5225,7 +5272,7 @@ class World:
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
         step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
-                * MARCH_SPEED * dt)
+                * float(self.f_speed[r]) * MARCH_SPEED * dt)
         if self.reg_lag[r]:                                  # ses soldats passent la rampe : le bloc les attend
             step *= STRAGGLE_SLOW
         path = self.reg_path[r]
@@ -5421,9 +5468,12 @@ class World:
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
-                                "duration": a.duration, "spend": a.spend, "range": a.range, "wall": a.wall}
+                                "duration": a.duration, "spend": a.spend, "range": a.range, "wall": a.wall,
+                                "radius": a.radius}
                                for a in abs_] for abs_ in KIND_ABILITIES],
-                "root": {"at": list(ROOT_AT)}, "spreads": KIND_SPREAD.tolist(),
+                "gauges": [g.info() for g in GAUGES],
+                **{k: v for rule in self.rules.values() for k, v in rule.info().items()},
+                "spreads": KIND_SPREAD.tolist(),
                 "spacing": SPACING,
                 "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
                                "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête
@@ -5446,12 +5496,13 @@ class World:
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
 
-    def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float) -> None:
-        """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD)."""
+    def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float | np.ndarray) -> None:
+        """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD). `dt` : tableau par
+        unité quand des tireurs sont ralentis (_fire_factor)."""
         ra = atk[SHOT_PERIOD[self.kind[atk]] > 0]
         if not len(ra):
             return
-        self.shot_t[ra] += dt
+        self.shot_t[ra] += dt[ra] if isinstance(dt, np.ndarray) else dt
         period = SHOT_PERIOD[self.kind[ra]] * (1 + 0.25 * self.wobble[ra])
         fire = ra[self.shot_t[ra] >= period]
         if len(fire):

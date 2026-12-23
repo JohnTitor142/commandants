@@ -35,10 +35,12 @@ class TroopAbility:
     salvo: float = 0.0         # un tir par soldat = tant de secondes de ses dégâts, sur les plus robustes à portée
     wall: int = 0              # tronçons de barricade posés au point visé, en travers
     range: float = 0.0         # px : portée d'une compétence visée au sol (0 = pas de cible à choisir)
+    radius: float = 0.0        # px : rayon de la zone visée (cercle montré pendant la visée)
+    rule: str = ""             # règle de faction qui exécute la compétence (content/factions/, crochet `ability`)
 
     @property
     def instant(self) -> bool:
-        return bool(self.zone or self.cone or self.salvo or self.wall)
+        return bool(self.zone or self.cone or self.salvo or self.wall or self.rule)
 
 
 TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {

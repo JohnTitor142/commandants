@@ -26,6 +26,8 @@ export const ATTACK_VOICE = [
   null, null, null, null, null, null, null, null,                           // 51-58 ouvriers : ils ne se battent pas
   ['bow', 0.9, 0.9],                                                        // 59 archers squelettes
   ['club', 1.15, 1], ['pistol', 0.9, 0.9], ['cannon', 0.85, 1.1],           // 60-62 marteliers, ingénieurs, canons
+  ['smg', 1.05, 1], ['pistol', 1.1, 0.9], ['musket', 1.1, 1], ['grenade', 0.8, 1], ['blade', 1, 0.9],      // 63-67 (réservés)
+  ['pistol', 1.2, 0.7], ['arcane', 1.35, 0.7], ['arcane', 0.9, 0.7], ['bow', 1.2, 0.7], ['club', 0.9, 0.8], // 68-72
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

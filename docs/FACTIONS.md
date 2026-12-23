@@ -122,8 +122,23 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
   faction (`ROSTER_MAX`).
 - [x] Étape 2 (23/12/2026) : nains codés (fiche ci-dessous) ; types 60 Marteliers, 61 Ingénieurs, 62 Canons. **Reste : que
   l'utilisateur les joue** et qu'on règle les chiffres.
-- [ ] Étapes 3 à 5 : fiches des sept autres factions écrites, **à valider avant de coder** :
-  [FICHES_FACTIONS.md](FICHES_FACTIONS.md).
+- [x] Fiches des sept autres factions **validées le 23/12/2026** : [FICHES_FACTIONS.md](FICHES_FACTIONS.md).
+- [x] Socle commun (23/12/2026) : tir en marche, jauges de régiment, règles enfichables (voir « Le socle »).
+- [ ] Les sept factions, en parallèle : moderne ; Empire et Royaume ; elfes ; steppes ; orcs ; morts-vivants.
+
+## Le socle : où écrire une faction
+
+| Quoi | Où |
+|---|---|
+| La règle (état, effets, IA, compétences spéciales) | `server/app/content/factions/<faction>.py`, une classe `FactionRules` (crochets décrits dans `base.py`), à ajouter à `RULES` |
+| La jauge : seuils, couleurs, libellés, effet de chaque cran | une entrée de `server/app/content/gauges.py`, puis `gauge="…"` sur les `UnitDef` |
+| Une compétence | `content/abilities.py` ; `rule="…"` = exécutée par la règle, `range` = visée, `radius` = cercle montré |
+| Tir en marche | `UnitDef.march_fire` : x 0,5 par défaut, 1 = tire en courant, 0 = muet en marche |
+| Affichage de la jauge | rien à faire : étiquette et carte du régiment lisent `game.gauges` et `hello.gauges` |
+
+La simulation remet à 1 puis applique à chaque pas `f_atk`, `f_taken`, `f_reach`, `f_morale`, `f_speed`, `f_fire` (un nombre par
+régiment) : une règle les **multiplie** dans `update`. Les types 63 à 72 sont réservés, avec des chiffres et des images
+provisoires, et ne sont dans aucune caserne.
 
 ## Fiche pilote : les nains (validée et codée ; chiffres à régler en jouant)
 

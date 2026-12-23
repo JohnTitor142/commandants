@@ -337,18 +337,23 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
 
 - RÉVISION DES FACTIONS (23/12/2026) : plan validé avec l'utilisateur dans **docs/FACTIONS.md** (une boucle de jeu par
   faction ; une fiche validée AVANT de coder chaque faction ; pilote = nains ; sept autres fiches PROPOSÉES dans
-  docs/FICHES_FACTIONS.md, pas encore validées). Étape 1 faite : toute faction touche les
+  docs/FICHES_FACTIONS.md, validées le 23/12). Étape 1 faite : toute faction touche les
   volants dès le niveau 1 d'une caserne (`halls.validate`) ; type 59 « Archers squelettes » (Crypte T1, nécromanciens T2,
   goules T3, garde IA des morts-vivants) ; `ROSTER_MAX` 6.
-- NAINS (23/12/2026, étape 2 ; fiche docs/FACTIONS.md ; tests `tests/test_dwarves.py`) : ENRACINEMENT (`UnitDef.root`, `reg_root` = s sans
-  marcher, `reg_cran` 0-3, `_update_roots`, constantes `ROOT_*`) : reçus x 0,75, puis dégâts x 1,25 et portée x 1,15, puis moral perdu x 0,5.
+- SOCLE DES FACTIONS (23/12/2026 ; mode d'emploi : docs/FACTIONS.md § « Le socle » ; tests `tests/test_faction_rules.py`) : TIR EN MARCHE : un tireur dont
+  le régiment marche fait x 0,5 dégâts et tire deux fois moins souvent (`UnitDef.march_fire` ; 1 = steppes, mitrailleurs légers ; 0 = armes lourdes ;
+  `World._fire_factor`) ; héros et recul parthe inchangés. JAUGES : `content/gauges.py` (seuils, couleurs, multiplicateurs par cran), `reg_gauge` / `reg_cran`,
+  `game.gauges` = {régiment: [valeur, numéro de jauge]}. RÈGLES : une classe par faction dans `content/factions/` (`FactionRules` : `update`, `kills`,
+  `ability`, `ai_aim`, `ai`, `state`…), `World.rules`, facteurs `f_*` par régiment remis à 1 à chaque pas. Types 63-72 réservés (ébauches, images
+  provisoires). Une nouvelle règle de faction va LÀ, pas dans sim.py.
+- NAINS (23/12/2026, étape 2 ; fiche docs/FACTIONS.md ; tests `tests/test_dwarves.py`) : ENRACINEMENT (jauge `root` de gauges.py, `reg_gauge` = s
+  sans marcher, `reg_cran` 0-3, `content/factions/nains.py`) : reçus x 0,75, puis dégâts x 1,25 et portée x 1,15, puis moral perdu x 0,5.
   Types 60 Marteliers, 61 Ingénieurs, 62 Canons (`UnitDef.root_min`, `min_reach`, `spread` = écart entre pièces). COMPÉTENCES
   INSTANTANÉES (`TroopAbility.instant` : `spend` dépense les crans, `zone`, `cone`, `salvo`, `wall`, `knock`, `slow`) dans
   `_instant_ability` ; ne coûtent rien si personne n'est touché ; `range` > 0 = visée (message `ability` + `x`, `y`, le régiment prêt le plus
-  proche répond). Barricade = bâtiment 4 (`BuildingDef.life` 45 s, jamais bâti par un ouvrier, `WALLS`). Messages : `game.roots`,
-  `hello.root`, `hello.spreads`. Client : `rootGauge` (regbadge.js ; trois cases sur l'étiquette et la carte), `aimAbil` / `drawAbilityAim`,
-  `abilityShape` (gamefx.js, zone touchée au sol), `gapOf` / `setSpreads` (formations.js). Sprites : `tools/build_dwarves.py`. Pour une autre
-  jauge de faction : même chemin (`game.<jauge>` + `drawBadge` + carte). Vu dans Chromium (partie locale, orcs posés à la main) : jauge,
+  proche répond). Barricade = bâtiment 4 (`BuildingDef.life` 45 s, jamais bâti par un ouvrier, `WALLS`). Messages : `game.gauges`,
+  `hello.gauges`, `hello.spreads`. Client : `gaugeView` (regbadge.js ; trois cases sur l'étiquette et la carte), `aimAbil` / `drawAbilityAim`,
+  `abilityShape` (gamefx.js, zone touchée au sol), `gapOf` / `setSpreads` (formations.js). Sprites : `tools/build_dwarves.py`. Vu dans Chromium (partie locale, orcs posés à la main) : jauge,
   barricade, coup de tonnerre, onde de choc, canons. PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
 
 ## Étape 0 = prototype de MESURE

@@ -27,7 +27,9 @@ def test_kind_numbers_are_frozen():
                         "warg", "spider",                     # bêtes sauvages (17/12)
                         "peasant", "miner", "gatherer", "sapper", "peon", "thrall", "fabri", "nomad",   # ouvriers
                         "bonearcher",
-                        "hammer", "engineer", "cannon"]       # nains (23/12)
+                        "hammer", "engineer", "cannon",       # nains (23/12)
+                        "sergeant", "rifleman", "sniper", "mortar", "commissar", "crier", "cleric", "treewarden",
+                        "lasso", "drummer"]                   # réservés aux sept fiches (23/12)
     assert tuple(range(51, 59)) == units.WORKER_KINDS
 
 
@@ -67,7 +69,7 @@ def test_tables_match_the_values_before_the_refactor():
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
     assert units.HERO_KIND == sim.HERO == 12
-    assert sim.NK == 63                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
+    assert sim.NK == 73                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0

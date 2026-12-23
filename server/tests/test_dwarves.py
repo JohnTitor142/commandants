@@ -51,8 +51,8 @@ def foe(w, r, dist, side=0.0, kind=sim.ORC, hp=1e6):
 
 
 def rooted(w, r, cran):
-    w.reg_root[r] = sim.ROOT_AT[cran - 1] if cran else 0.0
-    w._update_roots(0.0)
+    w.reg_gauge[r] = sim.ROOT_AT[cran - 1] if cran else 0.0
+    w._update_factions(0.0)
     assert w.reg_cran[r] == cran
 
 
@@ -68,7 +68,7 @@ def test_a_still_regiment_climbs_three_steps_and_a_march_order_resets(w):
     x, y = front(w, r, 100)
     w.order_line(0, [r], x, y, x, y)
     w.step(DT)
-    assert w.reg_cran[r] == 0 and w.reg_root[r] == 0.0
+    assert w.reg_cran[r] == 0 and w.reg_gauge[r] == 0.0
 
 
 def test_step_one_takes_less_damage(w):
@@ -120,7 +120,7 @@ def test_a_new_regiment_never_inherits_the_steps_of_the_old_one(w):
     w.alive[w.reg == r] = False
     w._free_regiment(r)
     n = w._new_regiment(0, sim.WARDEN, 100, 100, 0.0)
-    assert n == r and w.reg_root[n] == 0 and w.reg_cran[n] == 0
+    assert n == r and w.reg_gauge[n] == 0 and w.reg_cran[n] == 0
 
 
 # ------------------------------------------------------------------ compétences
@@ -137,7 +137,7 @@ def test_thunderclap_spends_the_steps_and_grows_with_them(w):
         assert w.spell_dmg[m] == pytest.approx(a.damage * (1 + cran)) == w.spell_dmg[back]
         assert w.spell_dmg[far] == 0
         assert w.kb_t[m] * sim.MAX_UNIT_SPEED == pytest.approx(a.knock * (1 + cran))
-        assert w.reg_cran[r] == 0 and w.reg_root[r] == 0
+        assert w.reg_cran[r] == 0 and w.reg_gauge[r] == 0
     d = w.kb_vx[m] * math.cos(w.reg_face[r]) + w.kb_vy[m] * math.sin(w.reg_face[r])
     assert d > 0                                                    # repoussé vers l'avant
 
@@ -284,10 +284,11 @@ def test_the_ai_sets_barricades_towards_the_horde():
 
 def test_messages_carry_the_steps_and_the_aimed_point(w):
     r = reg(w, sim.WARDEN)
-    w.reg_root[r] = 7.0
-    assert w.game_state()["roots"][r] == 7.0
+    w.reg_gauge[r] = 7.0
+    assert w.game_state()["gauges"][r] == [7.0, 0]
     hello = w.static_info()
-    assert hello["root"]["at"] == list(sim.ROOT_AT) and hello["spreads"][sim.CANNON] == 2.5
+    assert hello["gauges"][0]["at"] == list(sim.ROOT_AT)
+    assert hello["spreads"][sim.CANNON] == 2.5
     assert hello["abilities"][sim.ENGINEER][0]["range"] == 260 and hello["buildings"][BARRICADE]["life"] == 45
     m = client_msg.validate_python({"t": "ability", "regs": [3], "slot": 0, "x": 100, "y": 200})
     assert (m.x, m.y) == (100, 200)

@@ -82,16 +82,16 @@ export function cardData(r, cap, level) {
   };
 }
 
-/** Enracinement d'un régiment nain (`secs` = s sans marcher, `at` = seuils des crans, hello.root.at) : cran atteint et
- * remplissage de chacune des trois cases de la jauge (0 à 1). null = ce régiment ne s'enracine pas. */
-export function rootGauge(secs, at) {
-  if (secs === undefined || secs === null || !at) return null;
-  const fill = at.map((t, i) => {
-    const from = i ? at[i - 1] : 0;
-    return Math.max(0, Math.min(1, (secs - from) / (t - from)));
+/** Jauge de faction d'un régiment (enracinement des nains…) : `value` = sa valeur, `def` = sa définition
+ * (hello.gauges, voir server/app/content/gauges.py). Renvoie le cran atteint, le remplissage de
+ * chaque case (0 à 1), leurs couleurs et la phrase de l'infobulle ; null = pas de jauge. */
+export function gaugeView(value, def) {
+  if (value === undefined || value === null || !def) return null;
+  const fill = def.at.map((t, i) => {
+    const from = i ? def.at[i - 1] : 0;
+    return Math.max(0, Math.min(1, (value - from) / (t - from)));
   });
-  return { cran: at.filter((t) => secs >= t).length, fill };
+  const cran = def.at.filter((t) => value >= t).length;
+  return { cran, fill, colors: def.colors,
+    tip: `${def.name} ${Math.round(value)}${def.unit ? ` ${def.unit}` : ''} : ${def.labels[cran]}` };
 }
-export const ROOT_COLORS = ['#d6a45a', '#f59e0b', '#fde047'];
-export const ROOT_LABELS = ['pas enraciné', 'ancré (dégâts reçus x 0,75)', 'campé (+ dégâts x 1,25, portée x 1,15)',
-  'inébranlable (+ moral perdu divisé par deux)'];

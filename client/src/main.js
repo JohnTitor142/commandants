@@ -33,7 +33,7 @@ import { defsFor, slotView } from './troops.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
 import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
-import { cardData, MoraleTrend, moraleColor, ROOT_COLORS, ROOT_LABELS, rootGauge, TREND_STEPS } from './regbadge.js';
+import { cardData, MoraleTrend, gaugeView, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
@@ -1559,6 +1559,8 @@ function renderResearch() {
 
 // Effectif d'un régiment complet : selon son type (15 cavaliers / mages, 30 gardiens / arquebusiers, 40 les autres) ;
 // un régiment MIXTE (type 255) compte toujours 40
+/** Jauge de faction d'un régiment (regbadge.js gaugeView), ou null. game.gauges = { id: [valeur, numéro de jauge] }. */
+const gaugeOf = (r) => { const g = game?.gauges?.[r.id]; return g ? gaugeView(g[0], info?.gauges?.[g[1]]) : null; };
 const regCap = (r) => (r.kind === 255 ? info.reg_size : info.reg_sizes?.[r.kind] ?? info.reg_size);
 
 // --- Partie : vague en cours, PV du QG (barre du haut) ; compte à rebours et écran de fin (bandeau au centre)
@@ -1917,11 +1919,11 @@ function renderSelection() {
     const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
     const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
-    const root = rootGauge(game?.roots?.[r.id], info?.root?.at);
-    const pips = root ? `<div class="roots">${root.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${ROOT_COLORS[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
-    const rootTip = root ? `\nEnracinement ${root.cran} / 3 : ${ROOT_LABELS[root.cran]}` : '';
+    const gauge = gaugeOf(r);
+    const pips = gauge ? `<div class="gauge">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
+    const gaugeTip = gauge ? `\n${gauge.tip}` : '';
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + rootTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}</div>`;
@@ -2067,6 +2069,11 @@ function drawAbilityAim(z) {
   const r = (ready.length ? ready : regs).reduce((a, b) => (dist(b) < dist(a) ? b : a));
   const [x, y] = clampToRange(r.cx, r.cy, mx, my, aimAbil.def.range);
   const a = Math.atan2(y - r.cy, x - r.cx) + Math.PI / 2;
+  if (aimAbil.def.radius) {                         // zone visée au sol : un cercle, rouge si personne n'est prêt
+    const color = ready.length ? '#fcd34d' : '#ef4444';
+    orders.circle(x, y, aimAbil.def.radius).fill({ color, alpha: 0.18 }).stroke({ width: 2 / z, color, alpha: 0.9 });
+    return;
+  }
   const half = aimAbil.def.wall * 16;
   orders.moveTo(x - Math.cos(a) * half, y - Math.sin(a) * half).lineTo(x + Math.cos(a) * half, y + Math.sin(a) * half)
     .stroke({ width: Math.max(14, 4 / z), color: ready.length ? '#fcd34d' : '#ef4444', alpha: 0.75 });
@@ -2856,15 +2863,15 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   marks.rect(x0, y0, w * d.strength, bh).fill('#60a5fa');
   marks.rect(x0, y0 + bh + s, w, bh).fill('#2a1d12');
   marks.rect(x0, y0 + bh + s, w * d.morale / 100, bh).fill(d.moraleColor);
-  const root = rootGauge(game?.roots?.[r.id], info?.root?.at);
-  if (root) {                                              // nains : trois cases d'enracinement sous le moral
+  const gauge = gaugeOf(r);
+  if (gauge) {                                             // jauge de faction : ses cases sous le moral
     const y1 = y0 + 2 * bh + 3 * s;
     const cw = (w - 2 * s) / 3;
     marks.rect(x0 - 2 * s, y1 - s, w + 4 * s, bh + 3 * s).fill('#111111');
-    root.fill.forEach((f, i) => {
+    gauge.fill.forEach((f, i) => {
       const cx = x0 + i * (cw + s);
       marks.rect(cx, y1, cw, bh).fill('#2a2622');
-      if (f > 0) marks.rect(cx, y1, cw * f, bh).fill({ color: ROOT_COLORS[i], alpha: f < 1 ? 0.55 : 1 });
+      if (f > 0) marks.rect(cx, y1, cw * f, bh).fill({ color: gauge.colors[i], alpha: f < 1 ? 0.55 : 1 });
     });
   }
   const n = Math.min(TREND_STEPS.length, d.arrows.length);

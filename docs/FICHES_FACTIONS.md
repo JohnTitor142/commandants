@@ -1,4 +1,4 @@
-# Fiches des sept factions restantes (PROPOSITIONS du 23/12/2026, à valider avant de coder)
+# Fiches des sept factions restantes (VALIDÉES le 23/12/2026, avec tous les choix par défaut)
 
 Suite de [FACTIONS.md](FACTIONS.md) (principes, fiche des nains déjà codée). Tous les chiffres sont des premiers jets.
 
@@ -22,7 +22,7 @@ donnés **par soldat**. « (n) » = unité nouvelle. Une unité sans chiffres ga
 J'ai mesuré l'état actuel : **tous les tireurs du jeu tirent déjà en marchant, presque à pleine puissance**. Tant que
 c'est vrai, « tirer en mouvement » ne peut être l'identité de personne.
 
-**Proposition** : en marche, un tireur fait **x 0,5** dégâts. Exceptions : pleine puissance pour les steppes et les
+**Règle (validée et codée)** : en marche, un tireur fait **x 0,5** dégâts, et tire deux fois moins souvent. Exceptions : pleine puissance pour les steppes et les
 pistolets-mitrailleurs ; aucun tir pour les armes lourdes (fusil-mitrailleur, tireur d'élite, mortier, baliste ; les
 canons nains ont déjà cette règle). Les héros ne changent pas.
 
@@ -75,8 +75,8 @@ Les Pistoliers disparaissent (le sergent les remplace). « Fusiliers » suit ton
 **À construire** : régiments à composition nommée, munitions, aller-retour au dépôt.
 
 **À trancher**
-1. « Auto » activé d'office sur une nouvelle escouade ? *Mon choix : oui, tu avais demandé qu'elles rentrent à sec.*
-2. À sec, zéro dégât ou coups de crosse (x 0,15) ? *Mon choix : zéro, sinon la jauge ne fait pas peur.*
+1. « Auto » activé d'office sur une nouvelle escouade ? *Décidé : oui, tu avais demandé qu'elles rentrent à sec.*
+2. À sec, zéro dégât ou coups de crosse (x 0,15) ? *Décidé : zéro, sinon la jauge ne fait pas peur.*
 
 ---
 
@@ -126,9 +126,9 @@ L'armée de départ contient un régiment de Crieurs et un de Commissaires, pour
 **À construire** : tension, tirage, conversion d'un régiment en ennemis.
 
 **À trancher**
-1. Le Discours agit-il aussi sur les régiments des **alliés** (avec leur tension) ? *Mon choix : non. Provoquer la révolte
+1. Le Discours agit-il aussi sur les régiments des **alliés** (avec leur tension) ? *Décidé : non. Provoquer la révolte
    de l'armée d'un ami serait drôle une fois.*
-2. Les révoltés peuvent-ils attaquer le QG ? *Mon choix : oui, comme tout monstre (1 PV par soldat arrivé).*
+2. Les révoltés peuvent-ils attaquer le QG ? *Décidé : oui, comme tout monstre (1 PV par soldat arrivé).*
 
 ---
 
@@ -177,7 +177,7 @@ mixte est inconnue : il ne se lie pas.
 **À construire** : liens (à partir de l'alignement de l'Empire), compétence partagée, aperçu.
 
 **À trancher**
-1. Les **Clercs** : une sixième unité de soin, ou on reste à cinq ? *Mon choix : on les ajoute.*
+1. Les **Clercs** : une sixième unité de soin, ou on reste à cinq ? *Décidé : on les ajoute.*
 
 ---
 
@@ -212,7 +212,7 @@ garde en T1. La mécanique existe ainsi dès la première caserne, et chaque uni
 **À construire** : marque par monstre (envoyée au client), priorité de cible, éclatement.
 
 **À trancher**
-1. Les marques profitent-elles aussi aux alliés **non elfes** (+ 10 % de dégâts) ? *Mon choix : oui, les elfes deviennent
+1. Les marques profitent-elles aussi aux alliés **non elfes** (+ 10 % de dégâts) ? *Décidé : oui, les elfes deviennent
    un vrai soutien en coopération.*
 
 ---
@@ -253,7 +253,7 @@ garde en T1. La mécanique existe ainsi dès la première caserne, et chaque uni
 **À construire** : élan, ordre Harceler, appât (la poursuite des tireurs existe déjà dans le jeu).
 
 **À trancher**
-1. Départ avec 200 px de palissade offerts pour compenser leur mauvaise défense ? *Mon choix : non, on regarde d'abord en
+1. Départ avec 200 px de palissade offerts pour compenser leur mauvaise défense ? *Décidé : non, on regarde d'abord en
    jouant ; c'est la faiblesse qui fait la faction.*
 
 ---
@@ -339,14 +339,14 @@ Aucune unité nouvelle : les six existent, elles gagnent un rôle.
 **À construire** : stock commun de cadavres, dépenses ; la relève et le mur existent déjà.
 
 **À trancher**
-1. Les cadavres de **soldats alliés** (d'autres factions) sont-ils utilisables ? *Mon choix : oui, sans pénalité pour
+1. Les cadavres de **soldats alliés** (d'autres factions) sont-ils utilisables ? *Décidé : oui, sans pénalité pour
    l'allié.*
 
 ---
 
 ## Les décisions, en une liste
 
-Répondre « d'accord partout », ou seulement les numéros à changer.
+Validé par l'utilisateur le 23/12/2026 : « mon choix » partout.
 
 | N° | Question | Mon choix |
 |---|---|---|
@@ -368,7 +368,7 @@ Répondre « d'accord partout », ou seulement les numéros à changer.
 
 ## Pour coder en parallèle ensuite
 
-1. **D'abord, seul** : la règle du tir en marche et une jauge de régiment commune (celle des nains, généralisée). Sinon
+1. **FAIT, seul** : la règle du tir en marche et une jauge de régiment commune (celle des nains, généralisée). Sinon
    chaque agent réécrirait les mêmes lignes.
 2. **Puis six chantiers**, chacun dans sa copie du dépôt : moderne ; Empire **et** Royaume (l'alignement passe de l'un à
    l'autre) ; elfes ; steppes ; orcs ; morts-vivants.
