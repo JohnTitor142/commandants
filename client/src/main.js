@@ -64,7 +64,7 @@ import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued, recruitState } from './recruit.js';
 import * as mod from './factions/moderne.js';
 import * as wk from './workers.js';
-import { bldSummary, buildingAt } from './bldpanel.js';
+import { UpgradeClicks, bldSummary, buildingAt } from './bldpanel.js';
 
 /** Nom d'un régiment de ce type (escouade moderne : son nom ; sinon le pluriel du type). */
 const regName = (k) => mod.regName(info, k, KIND_PLURAL);
@@ -345,7 +345,7 @@ function alertTick(now) {
   }
   pings = pings.filter((p) => now - p.t < PING_MS);
 }
-let upSent = { b: -1, t: 0 };   // dernière amélioration demandée (bâtiment, heure)
+const upClicks = new UpgradeClicks();   // bouton « Améliorer » : un double-clic n'annule pas
 let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
 let pickedDep = null;     // gisement choisi d'un clic (le panneau dit ce qu'il rapporte)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
@@ -1069,6 +1069,7 @@ const net = connect({
         }
       }
       buildings = next;
+      upClicks.seen(next, performance.now());
       syncBuildings();
       updateEco();
     }
@@ -1760,10 +1761,8 @@ function buildEco() {
     if (act === 'recruit') net.send({ t: 'recruit', kind: Number(el.dataset.kind), b: b.id });
     else if (act === 'upgrade') {
       // Même bouton pour lancer et annuler : juste après l'avoir lancée, un double-clic ne doit pas l'annuler
-      const now = performance.now();
-      if (b.up >= 0 && upSent.b === b.id && now - upSent.t < 1000) return;
-      if (b.up < 0) upSent = { b: b.id, t: now };
-      net.send({ t: 'upgrade', b: b.id, cancel: b.up >= 0 });
+      const what = upClicks.click(b, performance.now());
+      if (what) net.send({ t: 'upgrade', b: b.id, cancel: what === 'cancel' });
     }
     else if (act === 'cancel') net.send({ t: 'cancel_recruit', b: b.id, i: Number(i) });
     else if (act === 'scrap') net.send({ t: 'scrap', b: b.id });

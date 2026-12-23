@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildingAt, bldSummary } from '../src/bldpanel.js';
+import { UpgradeClicks, buildingAt, bldSummary } from '../src/bldpanel.js';
 
 const defs = [{ name: 'Caserne', r: 40 }, { name: 'Tour', r: 20, dps: 55, reach: 320 }, { name: 'Atelier', r: 40, research: true }];
 const list = [
@@ -60,4 +60,22 @@ test('atelier terminé : recherche en cours', () => {
   const b = { ...list[2], done: true, prog: 100 };
   const s = bldSummary(b, defs[2], { gold: 0, research: { cur: 0, prog: 30, stall: 0 } }, info, names);
   assert.match(s.lines.join(' '), /Maçonnerie · 30 %/);
+});
+
+test('améliorer : un double-clic n\'annule pas, même quand la réponse du serveur tarde', () => {
+  const g = new UpgradeClicks();
+  const off = { id: 4, up: -1 };
+  const on = { id: 4, up: 0 };
+  assert.equal(g.click(off, 0), 'start');
+  assert.equal(g.click(off, 200), null);              // déjà demandé
+  g.seen([off], 500);
+  g.seen([on], 1800);                                 // réponse 1,8 s après le clic
+  assert.equal(g.click(on, 1810), null);
+  assert.equal(g.click(on, 2900), 'cancel');
+  g.seen([off], 3000);
+  assert.equal(g.click(off, 3100), 'start');          // relancée après l'annulation
+  assert.equal(g.click({ id: 5, up: 3 }, 3200), 'cancel');   // une autre caserne, déjà en travaux
+  const h = new UpgradeClicks();                      // refusée par le serveur (or) : on peut redemander
+  assert.equal(h.click(off, 0), 'start');
+  assert.equal(h.click(off, 3500), 'start');
 });

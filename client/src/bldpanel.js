@@ -74,3 +74,30 @@ export function bldSummary(b, def, mine, info, names) {
   if (def.dps) lines.push(`Tir : ${def.dps} dégâts/s, portée ${def.reach}`);
   return { title, lines, queue, buttons, troops, upgrade };
 }
+
+/** Bouton « Améliorer » : il lance, puis annule. Un double-clic ne doit pas annuler : la seconde de protection part du
+ * moment où l'amélioration est VUE en cours (`seen`), pas du clic, car la réponse du serveur peut tarder. */
+export class UpgradeClicks {
+  constructor(hold = 1000, wait = 3000) {
+    this.hold = hold;
+    this.wait = wait;
+    this.b = -1;             // dernière caserne améliorée d'ici
+    this.sent = -Infinity;
+    this.at = null;          // heure où l'amélioration a été vue (null : pas encore)
+  }
+
+  /** Nouvel état des bâtiments. */
+  seen(list, now) {
+    if (this.b >= 0 && this.at === null && list.some((b) => b.id === this.b && b.up >= 0)) this.at = now;
+  }
+
+  /** Clic : 'start' (lancer), 'cancel' (annuler) ou null (clic en trop, à ignorer). */
+  click(b, now) {
+    if (b.up >= 0) return this.b === b.id && now - (this.at ?? now) < this.hold ? null : 'cancel';
+    if (this.b === b.id && this.at === null && now - this.sent < this.wait) return null;     // réponse attendue
+    this.b = b.id;
+    this.sent = now;
+    this.at = null;
+    return 'start';
+  }
+}
