@@ -686,6 +686,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   le plus proche (`_tire`, `nearest_ground`, après son souffle s'il crache), ordre en cours oublié, `notice` au joueur. L'Envol n'en consomme
   pas en l'air. `me.hero.mech` : `wing`, `wing_max`, `wing_rate` ; barre cyan sous la barre de vie de MON Drake (`wings` dans drakefx.js),
   cachée quand elle est pleine, orange clignotante sous 30 %.
+  SONS DU FEU (22/12) : `crackle` (audio.js, braises irrégulières) à la fin de `meteor` (refait : claquement + déflagration + grave) et de
+  `fireball` (aussi Basile et Helior) ; `CUE_VOICES` = 6 places de plus pour les sons d'événement (la mêlée en faisait sauter) ; son et
+  clignotement de la météorite calés sur l'image (`DRAKE_DELAY`). Mesurés hors ligne, PAS écoutés par un humain.
 - HÉROS BOUTEFEU (22/12/2026, `heroes/boutefeu.py`, tests `tests/test_boutefeu.py`) : artificier ORIGINAL (nom, dessin et explosifs du projet).
   Sorts : `boutefeu_keg` (baril à ses pieds, mèche 2,2 s, explosion en CROIX dont les bras s'arrêtent aux rochers, réaction en chaîne ; 1 baril
   à la fois, + 1 par rang de `ceinture` / `charrette`, 5 au plus), `boutefeu_roll` (roulade toujours sur toute la portée, dégâts + recul, arrêtée
