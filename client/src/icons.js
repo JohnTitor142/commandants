@@ -123,9 +123,13 @@ export const ICONS = {
   heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
   iron_charge: SWAP(ICONS_GALLOP, 'y', 's'),
   guard_stance: SWAP(SHIELD, 'b', 'y'),
-  hunt: SWAP(ICONS_VOLLEY, 'r', 'o'),
+  barbed: SWAP(ICONS_VOLLEY, 'r', 'c'),
   shoot_and_scoot: SWAP(ICONS_GALLOP, 'y', 'c'),
-  raid: SWAP(ICONS_GALLOP, 'y', 'r'),
+  feint: SWAP(ICONS_GALLOP, 'y', 'r'),
+  lasso: [
+    '...yyyyy....', '..yy...yy...', '.yy.....yy..', '.y.......y..', '.y.......y..', '.yy.....yy..',
+    '..yy...yy...', '...yyyyyy...', '........yy..', '.........yy.', '..........yy', '...........y',
+  ],
   khan_charge: SWAP(ICONS_FURY, 'r', 'c'),
   gale: SWAP(ICONS_OVERLOAD, 'p', 'c'),
   // --- sorts de héros (content/spells.py et content/heroes/)

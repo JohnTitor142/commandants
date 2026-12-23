@@ -19,7 +19,7 @@ export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Rat', 'Gob
   'Chevaucheur de cerf', 'Pistolier', 'Mitrailleur léger', 'Mitrailleur lourd', 'Grenadier', 'Char',
   'Brute', 'Chevaucheur de loup', 'Lanceur de javelots', 'Ogre', 'Chaman de guerre',
   'Squelette', 'Lancier squelette', 'Goule', 'Revenant', 'Nécromancien', 'Légionnaire', 'Archer auxiliaire', 'Baliste',
-  'Cataphractaire', 'Prétorien', 'Chasseur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent',
+  'Cataphractaire', 'Prétorien', 'Éclaireur', 'Archer à cheval', 'Lancier léger', 'Garde du khan', 'Chaman du vent',
   'Loup', 'Araignée',
   'Paysan', 'Mineur nain', 'Cueilleur sylvain', 'Sapeur', 'Péon', 'Serf squelette', 'Bâtisseur', 'Nomade', 'Archer squelette',
   'Martelier', 'Ingénieur', 'Canon',
@@ -31,7 +31,7 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats'
   'Chevaucheurs de cerf', 'Pistoliers', 'Mitrailleurs légers', 'Mitrailleurs lourds', 'Grenadiers', 'Chars',
   'Brutes', 'Chevaucheurs de loups', 'Lanceurs de javelots', 'Ogres', 'Chamans de guerre',
   'Squelettes', 'Lanciers squelettes', 'Goules', 'Revenants', 'Nécromanciens', 'Légionnaires', 'Archers auxiliaires', 'Balistes',
-  'Cataphractaires', 'Prétoriens', 'Chasseurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent',
+  'Cataphractaires', 'Prétoriens', 'Éclaireurs', 'Archers à cheval', 'Lanciers légers', 'Gardes du khan', 'Chamans du vent',
   'Loups', 'Araignées',
   'Paysans', 'Mineurs nains', 'Cueilleurs sylvains', 'Sapeurs', 'Péons', 'Serfs squelettes', 'Bâtisseurs', 'Nomades', 'Archers squelettes',
   'Marteliers', 'Ingénieurs', 'Canons',
@@ -263,7 +263,7 @@ const KINDS = [
   mw('Ballista', 'BallistaAlt', 5, 8, 5, 4),   // KINDS[42] : Balistes
   mw('Praetorian', 'PraetorianAlt', 5, 8, 5, 4),   // KINDS[43] : Prétoriens
   { src: 'Cataphract', alt: 'CataphractAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[44] : Cataphractaires
-  mw('Hunter', 'HunterAlt', 5, 8, 5, 4),   // KINDS[45] : Chasseurs
+  mw('Hunter', 'HunterAlt', 5, 8, 5, 4),   // KINDS[45] : Éclaireurs
   { src: 'HorseArcher', alt: 'HorseArcherAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[46] : Archers à cheval
   mw('LightLancer', 'LightLancerAlt', 5, 8, 5, 4),   // KINDS[47] : Lanciers légers
   { src: 'Kheshig', alt: 'KheshigAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[48] : Gardes du khan

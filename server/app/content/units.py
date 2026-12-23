@@ -178,16 +178,18 @@ UNITS: tuple[UnitDef, ...] = (
             morale_taken=0.8, size=12, formations=CAVALRY, discipline=True),
     UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20,
             formations=TESTUDO_FORMS, discipline=True),
-    # 44-48 : CLANS DES STEPPES : mobilité, tir à cheval, flancs
-    UnitDef("hunter", "Chasseurs", "ranged", 85.0, 55.0, 5.0, 160.0, cost=220.0, shot_period=1.2, march_fire=1.0),
+    # 44-48 : CLANS DES STEPPES (23/12/2026, docs/FICHES_FACTIONS.md § 5) : toute l'armée est montée. Élan (jauge),
+    # tir en marche, recul automatique des tireurs (`kite`), flancs ; règles : content/factions/steppes.py.
+    UnitDef("hunter", "Éclaireurs", "ranged", 115.0, 53.125, 5.0, 160.0, cost=220.0, shot_period=1.2, size=25,
+            kite=True, march_fire=1.0, gauge="momentum"),
     UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20,
-            kite=True, flank=1.5, march_fire=1.0),
+            kite=True, flank=1.5, march_fire=1.0, gauge="momentum"),
     UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30,
-            formations=CAVALRY, flank=1.5),
+            formations=CAVALRY, flank=1.5, gauge="momentum"),
     UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12,
-            formations=CAVALRY, flank=1.5),
+            formations=CAVALRY, flank=1.5, gauge="momentum"),
     UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
-            zone=True, march_fire=1.0),
+            zone=True, kite=True, march_fire=1.0, gauge="momentum"),
     # 49-50 : bêtes sauvages de la horde (17/12/2026, sprites PunyMonsters, CC0). Monstres « spéciaux » lâchés au fil
     # de la vague (sim.wave_special) : le LOUP court vite (premier au contact, il ronge les flancs avant le gros de
     # la horde), l'ARAIGNÉE est fragile mais mord fort (à tuer avant qu'elle n'atteigne les rangs).
@@ -227,7 +229,7 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("treewarden", "Gardiens de l'arbre", "ranged", 65.0, 40.0, 2.0, 140.0, cost=420.0, shot_period=1.6,
             size=10),
     UnitDef("lasso", "Lanceurs de lasso", "ranged", 110.0, 48.0, 3.0, 90.0, cost=380.0, shot_period=1.4, size=12,
-            march_fire=1.0),
+            kite=True, march_fire=1.0, gauge="momentum"),       # steppes : immobilise les gros
     UnitDef("drummer", "Tambours de guerre", "ranged", 60.0, 30.0, 1.6, 80.0, cost=300.0, shot_period=1.5, size=8),
 )
 

@@ -53,6 +53,9 @@ const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
+  // Steppes
+  gale: { anim: 'impacts/shockwave-ring', cue: 'whoosh' }, feint: { anim: 'cdx/puff', cue: 'horn', k: 0.6 },
+  khan_charge: { anim: 'cdx/aura', cue: 'gallop' }, lasso: { anim: 'cdx/puff', cue: 'whoosh', k: 0.5 }, barbed: { anim: 'cdx/aura', cue: 'power' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -92,7 +95,7 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
   const own = ABILITY_FX[a?.ability];
-  if (own) return { ...own, size: Math.max(80, width * (a.ability === 'salvo' ? 0.6 : 1)) };
+  if (own) return { ...own, size: Math.max(own.k ? 50 : 80, width * (own.k ?? (a.ability === 'salvo' ? 0.6 : 1))) };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }

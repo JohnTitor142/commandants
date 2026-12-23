@@ -79,7 +79,6 @@ from .content.units import (
     CHARGE_MULT,  # noqa: F401  (réexporté : multiplicateur de charge par défaut)
     DISCIPLINE,
     DPS,
-    FLANK_MULT,
     FLY,
     GAUGE_AT,
     GAUGE_MULT,
@@ -97,7 +96,6 @@ from .content.units import (
     KIND_SIZE,
     KIND_SPREAD,
     KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
-    KITE,
     MARCH_FIRE,
     MIN_REACH,
     MONSTER_DPS_MULT,
@@ -162,6 +160,7 @@ LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empi
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 BONEARCHER = 59                                                    # archers squelettes, après les ouvriers
 HAMMER, ENGINEER, CANNON = range(60, 63)                           # nains (23/12/2026)
+LASSO = 71                                                          # steppes : lanceurs de lasso (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
@@ -212,11 +211,7 @@ RAGE_PER_KILL = 2.0            # orcs : moral gagné par monstre tué (partagé 
 RAGE_HOLD = 0.35               # ... au-dessus de cette part du moral maximal, il TIENT : moral perdu x RAGE_STEADY
 RAGE_STEADY = 0.5
 RAGE_BREAK = 2.0               # ... en dessous, il s'effondre : moral perdu x RAGE_BREAK
-KITE_R = 110.0                 # steppes, tir parthe : un monstre au sol à moins de 110 px du 1er rang -> on recule
-KITE_SPEED = 0.7               # ... à 70 % du pas du régiment, sans se retourner (il continue de tirer)
-KITE_MAX = 320.0               # ... au plus à cette distance de la position ordonnée
-KITE_HOLD = 4.0                # s sans reculer avant qu'une IA ne ramène le régiment à son poste
-FLANK_ANGLE = math.pi / 3      # steppes : un monstre est pris de flanc si on le frappe à plus de 60° de sa face
+KITE_HOLD = 4.0                # steppes : s sans reculer ni harceler avant qu'une IA ne ramène le régiment à son poste
 DISCIPLINE_LOSS = 0.2          # empire : moral perdu x (1 - 0,2) par voisin aligné (un à gauche, un à droite au plus)
 DISCIPLINE_REGEN = 0.5         # ... et moral regagné x (1 + 0,5) par voisin
 DISCIPLINE_GAP = 64.0          # px : écart maximal entre les bords de deux régiments côte à côte
@@ -252,7 +247,7 @@ FACTIONS = {
     "empire": {"roster": (LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN),
                "start": (PRAETORIAN, LEGIONARY, LEGIONARY, CATAPHRACT, AUXILIARY, BALLISTA),
                "reserve": (LEGIONARY, AUXILIARY), "guard": AUXILIARY},
-    "steppes": {"roster": (HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN),
+    "steppes": {"roster": (HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN, LASSO),
                 "start": (KHESHIG, LIGHTLANCER, LIGHTLANCER, KHESHIG, HORSEARCHER, WINDSHAMAN),
                 "reserve": (LIGHTLANCER, HORSEARCHER), "guard": HUNTER},
 }
@@ -1102,7 +1097,7 @@ class World:
         self.reg_idle = np.zeros(n_reg)                     # temps depuis l'arrêt
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
-        self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
+        self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul ou harcèlement
         self.reg_gauge = np.zeros(n_reg)                    # jauge de faction (content/gauges.py)
         self.reg_cran = np.zeros(n_reg, dtype=np.int64)     # ... et cran atteint (0 à 3, _update_factions)
         for f in F_FACTORS:                                 # facteurs du pas, par régiment (règles de faction) : f_atk…
@@ -2398,7 +2393,17 @@ class World:
                 self.reg_moving[r] = True
             else:
                 self.reg_queue[r] = []
+                self._ordered(r)
         return done
+
+    def order_harass(self, owner: int, regs: list[int], x: float, y: float) -> list[int]:
+        """« Harceler » (tireurs montés des steppes) : tourner autour de (x, y) jusqu'au prochain ordre, voir
+        content/factions/steppes.py. Renvoie les régiments obéissants."""
+        return self.rules["steppes"].harass(owner, regs, x, y)
+
+    def _ordered(self, r: int) -> None:
+        for rule in self.rules.values():
+            rule.ordered(r)
 
     def order_stop(self, owner: int, regs: list[int], hold: bool = False) -> list[int]:
         """« Arrêter » : les régiments en ligne s'immobilisent là où ils sont (marche et file d'ordres abandonnées,
@@ -2415,6 +2420,7 @@ class World:
             self.reg_queue[r] = []
             self.reg_wait[r], self.reg_best[r], self.reg_ghost[r] = 0.0, np.inf, False
             self.reg_hold[r] = hold
+            self._ordered(r)
             done.append(r)
         if done:
             self._set_home(done)
@@ -2532,6 +2538,8 @@ class World:
                                               math.ceil(float(m_reach[far].max()) / 128.0))
         frozen = self.ice_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
         m_target[frozen] = -1
+        for rule in self.rules.values():                  # (appât des steppes…)
+            rule.aim_monsters(mons, m_target)
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
@@ -2602,9 +2610,8 @@ class World:
             boost *= fire[atk]
         if hi is not None:                                   # tirs du bas vers le haut d'un plateau
             boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
-        fl = FLANK_MULT[kind[atk]] > 1.0                    # steppes : monstre pris de flanc ou de dos
-        if fl.any():
-            boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
+        for rule in self.rules.values():                     # bonus et effets de faction contre la cible (flancs…)
+            rule.strike(atk, s_target[atk], boost)
         blow = self.ks[kind[atk], DPS] * boost * dt
         np.add.at(dmg, s_target[atk], blow)
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
@@ -2703,6 +2710,8 @@ class World:
             gx_[fly], gy_[fly] = self._flier_goals(mx[fly], my[fly])
         dx = np.where(fly, gx_ - mx, fx)
         dy = np.where(fly, gy_ - my, fy)
+        for rule in self.rules.values():
+            rule.steer_monsters(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED] * self.slow[mons]
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -3198,13 +3207,6 @@ class World:
         gain = np.bincount(self.reg[a2], weights=RAGE_PER_KILL / n[t2], minlength=len(self.reg_state)) * rage
         self.reg_morale = np.where(gain > 0, np.minimum(self.reg_max_morale, self.reg_morale + gain), self.reg_morale)
 
-    def _flank_bonus(self, a: np.ndarray, t: np.ndarray) -> np.ndarray:
-        """Steppes : multiplicateur de dégâts de chaque attaquant `a` contre sa cible `t` : FLANK_MULT de son type si
-        la cible est frappée à plus de FLANK_ANGLE de sa face (elle se bat contre un autre, ou fuit), 1 sinon."""
-        ang = np.abs((np.arctan2(self.y[a] - self.y[t], self.x[a] - self.x[t]) - self.face[t] + np.pi)
-                     % (2 * np.pi) - np.pi)
-        return np.where(ang > FLANK_ANGLE, FLANK_MULT[self.kind[a]], 1.0)
-
     def _guard_mult(self, m: np.ndarray, t: np.ndarray) -> np.ndarray:
         """Dégâts reçus par le soldat `t` des coups du monstre `m`, selon la formation de son régiment (tortue :
         aucun tir de face, tirs de côté ou de dos x 0,5, coups de mêlée x 0,6 ; 1 pour les autres formations)."""
@@ -3238,42 +3240,6 @@ class World:
             close = ((nb != r) & (np.abs(along) < DISCIPLINE_DEPTH) & (turn < DISCIPLINE_ANGLE)
                      & (np.abs(side) - half - mine_half < DISCIPLINE_GAP))
             self.reg_disc[r] = int((close & (side < 0)).any()) + int((close & (side > 0)).any())
-
-    def _update_kite(self, dt: float) -> None:
-        """Steppes, tir PARTHE : un régiment de tireurs montés arrêté (pas d'ordre de marche en cours) recule de
-        lui-même, sans se retourner, quand un monstre au sol arrive à moins de KITE_R de son 1er rang ; il continue
-        de tirer. Jamais plus loin que KITE_MAX de la position ordonnée, ni dans un obstacle ou le QG."""
-        self.reg_kite_t += dt
-        k = np.flatnonzero(KITE[self.reg_kind] & ~self.reg_mixed & (self.reg_state == REG_LINE) & ~self.reg_moving
-                           & ~self.reg_hold
-                           & (self.reg_alive > 0) & ~self.reg_hero)
-        if not len(k):
-            return
-        mons = np.flatnonzero(self.alive & (self.team == 1) & (self.ks[self.kind, FLY] == 0))
-        if not len(mons):
-            return
-        mx, my = self.x[mons], self.y[mons]
-        for r in k:
-            cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
-            near = (np.abs(mx - cx) < KITE_R) & (np.abs(my - cy) < KITE_R)
-            if not near.any():
-                continue
-            dx, dy = mx[near] - cx, my[near] - cy
-            d = np.hypot(dx, dy)
-            j = int(np.argmin(d))
-            if d[j] >= KITE_R:
-                continue
-            ux, uy = -dx[j] / (d[j] + 1e-9), -dy[j] / (d[j] + 1e-9)
-            step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
-                    * float(self.f_speed[r]) * MARCH_SPEED * KITE_SPEED * dt)
-            nx, ny = cx + ux * step, cy + uy * step
-            if (math.hypot(nx - self.reg_tx[r], ny - self.reg_ty[r]) > KITE_MAX
-                    or math.hypot(nx - self.bx, ny - self.by) < BASE_R + 80
-                    or not (0 < nx < self.w and 0 < ny < self.h)
-                    or self.blocked[int(nx // CELL), int(ny // CELL)]):
-                continue
-            self.reg_cx[r], self.reg_cy[r] = nx, ny
-            self.reg_kite_t[r] = 0.0
 
     def _on_rout(self, broke: np.ndarray) -> None:
         """Des régiments viennent de se débander : la raison est notée (fil d'événements) et leurs voisins
@@ -3653,20 +3619,26 @@ class World:
                 self.chase[n] = self._chase_map(mx[todo], my[todo], sold, high_only=n == 0)
             if self.chase[n] is None:
                 continue
-            c0, r0, size, dist, cdx, cdy = self.chase[n]
             k = np.flatnonzero(todo)
-            i, j = (mx[k] // size).astype(np.int64) - c0, (my[k] // size).astype(np.int64) - r0
-            ok = (i >= 0) & (j >= 0) & (i < dist.shape[0]) & (j < dist.shape[1])
-            k, i, j = k[ok], i[ok], j[ok]
-            k = k[(dist[i, j] > 0) & (dist[i, j] <= CHASE_R / size * 2)]      # (Dijkstra : 2 par case)
-            scale = CELL / size
-            dx, dy = _sample(cdx, cdy, (mx[k] - c0 * size) * scale, (my[k] - r0 * size) * scale)
-            ok = np.hypot(dx, dy) > 1e-6
+            ok, dx, dy = self._descend(self.chase[n], mx[k], my[k])
             k = k[ok]
-            fx[k], fy[k] = dx[ok], dy[ok]
+            fx[k], fy[k] = dx, dy
             want = want.copy()
             want[k] = False
         return fx, fy
+
+    def _descend(self, chart: tuple, px: np.ndarray, py: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Direction à suivre sur une carte de poursuite (_chase_map) : (indices des points qui y sont à moins de
+        CHASE_R à pied de la cible, dx, dy)."""
+        c0, r0, size, dist, cdx, cdy = chart
+        i, j = (px // size).astype(np.int64) - c0, (py // size).astype(np.int64) - r0
+        k = np.flatnonzero((i >= 0) & (j >= 0) & (i < dist.shape[0]) & (j < dist.shape[1]))
+        far = dist[i[k], j[k]]
+        k = k[(far > 0) & (far <= CHASE_R / size * 2)]                         # (Dijkstra : 2 par case)
+        scale = CELL / size
+        dx, dy = _sample(cdx, cdy, (px[k] - c0 * size) * scale, (py[k] - r0 * size) * scale)
+        ok = np.hypot(dx, dy) > 1e-6
+        return k[ok], dx[ok], dy[ok]
 
     def _chase_map(self, px: np.ndarray, py: np.ndarray, sold: np.ndarray, high_only: bool) -> tuple | None:
         """Carte de poursuite (1re colonne, 1re ligne, taille de case, distances, dx, dy), limitée au rectangle qui
@@ -5092,6 +5064,7 @@ class World:
         self.reg_tface[r], self.reg_tfiles[r] = face, files
         self.reg_moving[r] = True
         self._plan_path(r)
+        self._ordered(r)
 
     def _ai_abilities(self, mask: np.ndarray) -> None:
         """Compétences de troupe des régiments IA en ligne (`mask`) : la compétence propre (case 1) dès que des monstres
@@ -5445,7 +5418,6 @@ class World:
                                   int(self.reg_alive[o]), int(self.reg_form[o]), float(self.reg_gap[o])) for o in solid}
             for r in mv:
                 self._march(int(r), dt, boxes)
-        self._update_kite(dt)
         # Les rangs se resserrent : les slots sont renumérotés 0..n-1 dans chaque régiment (comme Total War)
         if self.tick % 5 == 0:
             s = np.flatnonzero(self.alive & (self.team == 0))
