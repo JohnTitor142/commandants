@@ -39,7 +39,7 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats'
   'Tambours de guerre'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
-  1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
+  1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 1.5,
   1.25, 1.15, 1.25, 2.2, 1.25,
   1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25,
   1.4, 1.2,
@@ -236,7 +236,9 @@ const KINDS = [
       return range(0, 3).map((c) => [b + (anim === 2 ? 2 : anim === 0 ? 0 : 1), c]);
     } },
   mw('ModernPistol', 'ModernPistolAlt', 5, 8, 5, 4),                                         // KINDS[24] : pistolier (tools/build_moderns.py)
-  mw('Tank', 'TankAlt', 4, 8, 2, 2),                                                         // KINDS[25] : char (tools/build_tank.py)
+  // KINDS[25] : char (tools/build_modern_tank.py), 8 directions : 0-2 roule, 3 tir, 4 fumée, 5 retour, 6 épave
+  { src: 'ModernTank', alt: 'ModernTankAlt', cols: 7, rows: 8, dirs: 8, idle: [0], walk: [0, 1, 2], attack: [3, 4, 5],
+    death: [6] },
   mw('ModernSmg', 'ModernSmgAlt', 5, 8, 5, 4),                                               // KINDS[26] : mitrailleur léger
   mw('ModernHmg', 'ModernHmgAlt', 5, 8, 5, 4),                                               // KINDS[27] : mitrailleur lourd
   mw('ModernGren', 'ModernGrenAlt', 5, 8, 5, 4),                                             // KINDS[28] : grenadier

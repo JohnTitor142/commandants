@@ -22,7 +22,7 @@ SHADE = {                                               # du plus éclairé au p
     "hull": ((128, 141, 86), (102, 114, 68), (78, 89, 51), (56, 65, 38)),
     "turret": ((158, 168, 112), (128, 140, 88), (100, 112, 68), (72, 82, 48)),
     "dark": ((92, 96, 88), (70, 74, 68), (52, 54, 50), (38, 40, 38)),
-    "gun": ((112, 118, 112), (82, 88, 84), (60, 64, 62), (42, 44, 44)),
+    "gun": ((150, 156, 150), (112, 118, 114), (78, 83, 81), (54, 57, 57)),
     "track": ((86, 82, 74), (66, 62, 56), (50, 47, 42), (38, 36, 32)),
     "link": ((116, 110, 98), (92, 86, 76), (70, 66, 58), (52, 48, 42)),
     "wheel": ((132, 132, 118), (108, 108, 96), (92, 94, 82), (74, 76, 66)),
@@ -88,8 +88,8 @@ def tank(recoil, wreck):
         parts.append((box(0.0, 1.6, 1.3, 2.7, 14.2, 15.0), "dark"))
     gz = 10.6 if not wreck else 9.4
     parts.append((box(4 - r, 6.6 - r, -1.9, 1.9, gz - 1.7, gz + 1.7), "turret"))          # masque du canon
-    parts.append((tube(5 - r, 14 - r, 0, gz, 0.95), "gun"))
-    parts.append((tube(12.6 - r, 15.2 - r, 0, gz, 1.5), "gun"))                          # frein de bouche
+    parts.append((tube(5 - r, 14 - r, 0, gz, 1.5), "gun"))
+    parts.append((tube(12.6 - r, 15.2 - r, 0, gz, 2.1), "gun"))                          # frein de bouche
     return parts
 
 
@@ -160,19 +160,20 @@ def shoot(ang, recoil=0.0, phase=0.0, wreck=False, alt=False):
     return img
 
 
-def group(i):
-    """Ensemble auquel appartient la pièce n° i de `tank` : 0 chenille, 1 coque, 2 tourelle et canon."""
-    return 0 if i in (0, 2) else 1 if i < 8 else 2
+def group(i, n):
+    """Ensemble auquel appartient la pièce n° i de `tank` : 0 chenille, 1 coque, 2 tourelle, 3 canon."""
+    return 0 if i in (0, 2) else 1 if i < 8 else 3 if i >= n - 2 else 2
 
 
-def ink(img):
+def ink(img, n):
     """Contour extérieur sombre, et arête assombrie là où une pièce passe devant une autre (relief)."""
     out = {}
     for (x, y), (c, t, i) in img.items():
         for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
             q = img.get((x + dx, y + dy))
-            if q and group(q[2]) > group(i) and q[1] > t:       # la tourelle sur la coque, la coque sur les chenilles
-                c = tuple(int(v * (0.42 if group(q[2]) == 2 else 0.6)) for v in c[:3]) + (255,)
+            if q and group(q[2], n) > group(i, n) and q[1] > t:       # la tourelle sur la coque, la coque sur les chenilles
+                front = group(q[2], n)
+                c = K if front == 3 else tuple(int(v * (0.42 if front == 2 else 0.6)) for v in c[:3]) + (255,)
                 break
         out[(x, y)] = c
     for (x, y) in img:
@@ -188,6 +189,19 @@ def muzzle(ang, recoil):
     return 16 + ZOOM * x * math.cos(ang), 22 + ZOOM * (x * math.sin(ang) * SIN - 10.6 * COS)
 
 
+def front_gun(p, recoil):
+    """Canon vu de face, posé à la main : le rayon le raccourcit trop. Fût cerné de noir, puis bouche en anneau clair."""
+    a, b, c, d = (v + (255,) for v in SHADE["gun"])
+    end = 26 - round(recoil)                             # dernière ligne de la bouche
+    for y in range(13, end - 5):
+        for x, col in zip(range(13, 19), (K, a, b, b, c, K)):
+            p[(x, y)] = col
+    for j, row in enumerate((".KKKK.", "KaaaaK", "Ka##bK", "Kb##cK", "KbbccK", ".KKKK.")):
+        for i, ch in enumerate(row):
+            if ch != ".":
+                p[(13 + i, end - 5 + j)] = {"K": K, "#": (10, 10, 10, 255), "a": a, "b": b, "c": c}[ch]
+
+
 def disc(p, cx, cy, r, c):
     for y in range(CELL):
         for x in range(CELL):
@@ -198,7 +212,9 @@ def disc(p, cx, cy, r, c):
 def frame(row, col, alt):
     ang = math.pi / 2 - row * math.pi / 4                # ligne 0 = bas (y vers le bas), puis sens inverse des aiguilles
     recoil = {3: 2.4, 4: 1.2}.get(col, 0.0)
-    p = ink(shoot(ang, recoil, col if col < 3 else 0, col == 6, alt))
+    p = ink(shoot(ang, recoil, col if col < 3 else 0, col == 6, alt), len(tank(recoil, col == 6)))
+    if row == 0:
+        front_gun(p, recoil)
     mx, my = muzzle(ang, recoil)
     ux, uy = math.cos(ang), math.sin(ang) * SIN
     if col == 3:
