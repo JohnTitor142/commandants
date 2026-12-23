@@ -43,6 +43,14 @@ class StopMsg(_Msg):
     hold: bool = False
 
 
+class HarassMsg(_Msg):
+    """« Harceler » (tireurs montés des steppes) : tourner autour de ce point jusqu'au prochain ordre."""
+    t: Literal["harass"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    x: Coord
+    y: Coord
+
+
 class RecruitMsg(_Msg):
     """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
@@ -235,7 +243,7 @@ class Bestiary(_Msg):
     seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
+AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
           | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)

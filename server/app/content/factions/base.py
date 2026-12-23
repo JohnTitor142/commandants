@@ -34,6 +34,20 @@ class FactionRules:
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
 
+    def ordered(self, r: int) -> None:
+        """Le régiment `r` reçoit un nouvel ordre de déplacement ou d'arrêt (joueur ou IA) : oublier un ordre propre à
+        la faction."""
+
+    def aim_monsters(self, mons: np.ndarray, target: np.ndarray) -> None:
+        """Les monstres `mons` ont choisi leur cible (`target` : unité de chacun, -1 = aucune) : à modifier en place."""
+
+    def steer_monsters(self, mons: np.ndarray, dx: np.ndarray, dy: np.ndarray) -> None:
+        """Direction de marche de chaque monstre (`dx`, `dy`, pas forcément unitaire) : à modifier en place."""
+
+    def strike(self, atk: np.ndarray, target: np.ndarray, boost: np.ndarray) -> None:
+        """Les soldats `atk` frappent chacun `target` à ce pas ; `boost` = multiplicateur de ses dégâts, à modifier en
+        place (bonus contre certaines cibles) ; c'est aussi le moment de poser un effet sur les monstres touchés."""
+
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""

@@ -32,6 +32,7 @@ from .models import (
     FactionMsg,
     FormationMsg,
     FormMsg,
+    HarassMsg,
     HeroInputMsg,
     HeroMsg,
     JoinMsg,
@@ -256,6 +257,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by, msg.queue)
             elif isinstance(msg, StopMsg) and owner is not None:
                 world.order_stop(owner, msg.regs, msg.hold)
+            elif isinstance(msg, HarassMsg) and owner is not None:
+                world.order_harass(owner, msg.regs, msg.x, msg.y)
             elif isinstance(msg, AbilityMsg) and owner is not None:
                 if world.use_ability(owner, msg.regs, msg.slot, msg.x, msg.y):
                     await ws.send_text(dumps(world.player_state(owner)))   # recharges à jour tout de suite

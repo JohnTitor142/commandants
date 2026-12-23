@@ -129,16 +129,24 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                                 cooldown=35, duration=5, atk=1.5, speed=1.5),),
     "praetorian": (TroopAbility("guard_stance", "Garde rapprochée", "8 s : dégâts reçus x0,5, dégâts x1,3.",
                                 cooldown=40, duration=8, atk=1.3, taken=0.5),),
-    "hunter": (TroopAbility("hunt", "Chasse", "5 s : dégâts x1,8.",
-                            cooldown=30, duration=5, atk=1.8),),
-    "horsearcher": (TroopAbility("shoot_and_scoot", "Tir et fuite", "5 s : vitesse x1,5, dégâts x1,4.",
+    # Steppes (23/12/2026) : `rule="steppes"` = exécutée par content/factions/steppes.py
+    "hunter": (TroopAbility("barbed", "Flèches barbelées", "6 s : les monstres touchés vont deux fois moins vite "
+                            "(marche et coups).",
+                            cooldown=30, duration=6),),
+    "horsearcher": (TroopAbility("shoot_and_scoot", "Tir et fuite", "5 s : vitesse x 1,5, tir x 1,4.",
                                  cooldown=30, duration=5, atk=1.4, speed=1.5),),
-    "lightlancer": (TroopAbility("raid", "Razzia", "5 s : vitesse x1,5, dégâts x1,4.",
-                                 cooldown=35, duration=5, atk=1.4, speed=1.5),),
-    "kheshig": (TroopAbility("khan_charge", "Charge du khan", "5 s : vitesse x1,5, dégâts x1,5.",
-                             cooldown=35, duration=5, atk=1.5, speed=1.5),),
-    "windshaman": (TroopAbility("gale", "Bourrasque", "5 s : dégâts x2,3.",
-                                cooldown=45, duration=5, atk=2.3),),
+    "lightlancer": (TroopAbility("feint", "Fuite feinte", "Les monstres à moins de 250 px les prennent pour cible "
+                                 "pendant 10 s : menez-les où vous voulez. Bloqué par une ligne, un monstre renonce.",
+                                 cooldown=35, rule="steppes"),),
+    "kheshig": (TroopAbility("khan_charge", "Charge du khan", "Dépense l'élan : la charge qui touche dans les 5 s "
+                             "frappe de x 1 (élan vide) à x 3 (élan plein). Déjà au contact, elle part aussitôt.",
+                             cooldown=30, rule="steppes"),),
+    "windshaman": (TroopAbility("gale", "Bourrasque", "Repousse de 120 px tous les monstres à moins de 200 px "
+                                "(sauf les boss).",
+                                cooldown=30, zone=200, knock=120),),
+    "lasso": (TroopAbility("lasso", "Lasso", "Immobilise 4 s le plus gros monstre à portée (un boss : deux fois plus "
+                           "lent).",
+                           cooldown=20, rule="steppes"),),
 }
 
 

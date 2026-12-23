@@ -44,7 +44,7 @@ HALLS: tuple[HallDef, ...] = (
     HallDef("empire_melee", "Castra", "empire", ("legionary", "praetorian", "cataphract"), "Légion et cavalerie."),
     HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "ballista"), "Archers et machines."),
     HallDef("steppes_stable", "Écurie", "steppes", ("lightlancer", "horsearcher", "kheshig"), "Cavalerie."),
-    HallDef("steppes_hunt", "Camp de chasse", "steppes", ("hunter", "windshaman"), "Chasseurs et chamans."),
+    HallDef("steppes_hunt", "Camp de chasse", "steppes", ("hunter", "windshaman", "lasso"), "Tireurs à cheval."),
 )
 TIER_MAX = len(TIER_COST)          # (TIER_COST[0] ne sert pas : le niveau 1 vient avec le bâtiment)
 

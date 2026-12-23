@@ -41,6 +41,11 @@ GAUGES: tuple[GaugeDef, ...] = (
               "inébranlable (+ moral perdu divisé par deux)"),
              atk=(1.0, 1.0, 1.25, 1.25), taken=(1.0, 0.75, 0.75, 0.75), reach=(1.0, 1.0, 1.15, 1.15),
              morale=(1.0, 1.0, 1.0, 0.5), unit="s"),
+    # Steppes : déplacement récent (content/factions/steppes.py, qui ajoute dégâts reçus x 1,25 à zéro)
+    GaugeDef("momentum", "Élan", (50.0, 100.0), ("#7dd3fc", "#f0f9ff"),
+             ("pas assez lancé (à 0 : dégâts reçus x 1,25)", "lancé (dégâts reçus x 0,7)",
+              "au grand galop (dégâts reçus x 0,7, dégâts x 1,35)"),
+             atk=(1.0, 1.0, 1.35), taken=(1.0, 0.7, 0.7), unit="%"),
 )
 GAUGE_INDEX: dict[str, int] = {g.id: i for i, g in enumerate(GAUGES)}
 

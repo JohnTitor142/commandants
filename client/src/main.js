@@ -33,6 +33,7 @@ import { defsFor, slotView } from './troops.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
 import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
+import { dust, harassers, harassRadii, harassShapes, Lassos, markShapes } from './factions/steppes.js';
 import { cardData, MoraleTrend, gaugeView, moraleColor, TREND_STEPS } from './regbadge.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
@@ -245,6 +246,8 @@ let mineAt = 0;           // heure de réception du dernier message « me » (re
 let aimAbil = null;       // compétence de troupe en visée (barricade) : { slot, ids, def }, ou null
 let aiming = null;        // numéro du sort en visée, ou null
 const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
+let aimHarass = false;           // zone de « Harceler » en cours de choix (steppes)
+const lassos = new Lassos();     // monstres pris au lasso
 const drakeMarks = new Marks();  // monstres ralentis / enflammés par son cri
 let drakeBurnAt = 0;
 const boutefeuFx = new BoutefeuFx();   // explosifs du héros Boutefeu (heroes/boutefeufx.js)
@@ -431,6 +434,8 @@ function setup(h) {
   info = h;
   setSpreads(h.spreads);
   aimAbil = null;
+  aimHarass = false;
+  lassos.clear();
   tideFx.clear();
   nightVeil.clear().rect(-VEIL, -VEIL, h.w + 2 * VEIL, h.h + 2 * VEIL).fill(0xffffff);
   unpick();                                          // (carte changée : ni les mêmes gisements, ni les mêmes bâtiments)
@@ -576,6 +581,10 @@ app.canvas.addEventListener('pointerdown', (e) => {
   if (aimAbil) {                                  // visée d'une compétence de troupe : mêmes gestes qu'un sort
     if (e.button === 0) sendAbilityAt(...toWorld(e.clientX, e.clientY));
     if (e.button !== 1) { aimAbil = null; return; }
+  }
+  if (aimHarass) {                                // zone à harceler
+    if (e.button === 0) sendHarass(...toWorld(e.clientX, e.clientY));
+    if (e.button !== 1) { aimHarass = false; return; }
   }
   if (aiming !== null) {                          // visée d'un sort : clic gauche = lancer, clic droit = annuler
     if (e.button === 0 && !castAt(aiming, ...toWorld(e.clientX, e.clientY))) return;   // rien à viser là : on continue
@@ -818,7 +827,7 @@ const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!bestiaryEl.hidden) { showBestiary(false); return; }
-    if ((aiming !== null || aimAbil) && menuEl.hidden) { aiming = null; aimAbil = null; return; }
+    if ((aiming !== null || aimAbil || aimHarass) && menuEl.hidden) { aiming = null; aimAbil = null; aimHarass = false; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
@@ -858,6 +867,7 @@ window.addEventListener('keydown', (e) => {
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
   else if (act === 'orderStop' && crew.size) stopCrew();
   else if (act === 'orderStop' || act === 'orderHold') sendHalt(act === 'orderHold');
+  else if (act === 'orderHarass') startHarass();
   else if (act === 'selectAll' && state && me !== null) {
     selectArmy(state.regs.filter((r) => r.owner === me).map((r) => r.id));
     updateEco();
@@ -1057,7 +1067,7 @@ const FACTION_HINT = {
   orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
   undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
   empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
-  steppes: 'TIR PARTHE : les archers montés reculent en tirant ; cavaliers redoutables de flanc (dégâts x 1,5)',
+  steppes: 'ÉLAN : toute l\'armée est montée ; en mouvement elle encaisse mieux et frappe plus fort, arrêtée elle est fragile. HARCELER : les tireurs tournent seuls autour d\'une zone',
 };
 function buildFactions() {
   const el = document.getElementById('factions');
@@ -1702,6 +1712,7 @@ function abilityFx(msg) {
   const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width);
   vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
   playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
+  if (msg.lasso) lassos.add(msg, mx, my, performance.now() / 1000);
   const pts = gamefx.abilityShape(msg);
   if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
 }
@@ -2004,13 +2015,36 @@ function sendHalt(hold) {
   if (me === null || !regs.length) return;
   net.send({ t: 'stop', regs, hold });
 }
+// « Harceler » (steppes) : bouton ou touche, puis un clic sur la zone ; les tireurs montés tournent autour jusqu'à un autre ordre
+function startHarass() {
+  if (me === null || !harassers(selectedRegs(), info).length) return;
+  if (aimHarass && mouse.x >= 0) { sendHarass(...toWorld(mouse.x, mouse.y)); aimHarass = false; return; }
+  aiming = null;
+  aimAbil = null;
+  aimHarass = true;
+}
+function sendHarass(x, y) {
+  const regs = harassers(selectedRegs(), info).map((r) => r.id);
+  if (regs.length) net.send({ t: 'harass', regs, x: Math.round(Math.max(0, x)), y: Math.round(Math.max(0, y)) });
+}
+function drawHarass(t, z) {
+  for (const [id, [x, y, r]] of Object.entries(game?.harass ?? {})) {      // mes zones en cours (celles choisies : plus nettes)
+    if (state.regById[id]?.owner === me) drawBasile(orders, harassShapes(x, y, r, t, selected.has(Number(id))), z);
+  }
+  if (!aimHarass) return;
+  const radii = harassRadii(selectedRegs(), info);
+  if (!radii.length) aimHarass = false;
+  else if (mouse.x >= 0) for (const r of radii) drawBasile(orders, harassShapes(...toWorld(mouse.x, mouse.y), r, t), z);
+}
 function renderHalts() {
   const el = document.getElementById('halts');
   if (!el) return;
   const work = me !== null && crew.size > 0;
   const show = work || (me !== null && actionsEl.hidden && selectedRegs().length > 0);
-  const keys = ['orderStop', 'orderHold'].map((a) => binds[a]?.[0]);
-  const sig = `${show}${work}${keys.join()}`;
+  const keys = ['orderStop', 'orderHold', 'orderHarass'].map((a) => binds[a]?.[0]);
+  const circling = show && !work ? harassers(selectedRegs(), info) : [];
+  const harass = circling.length ? (circling.every((r) => game?.harass?.[r.id]) ? 'on' : 'off') : '';
+  const sig = `${show}${work}${harass}${keys.join()}`;
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.hidden = !show;
@@ -2018,7 +2052,9 @@ function renderHalts() {
   el.innerHTML = work ? `<button data-hold="0" title="Arrêter : l'ouvrier lâche ce qu'il fait ; son chantier est mis en PAUSE (rien n'est perdu, un ouvrier peut le reprendre)">
     <kbd>${k(0)}</kbd>Arrêter</button><span class="tipline">clic droit : gisement = récolter · chantier = aider</span>` : show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
     <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
-    <kbd>${k(1)}</kbd>Tenir</button>` : '';
+    <kbd>${k(1)}</kbd>Tenir</button>${harass ? `<button data-harass class="${harass}" title="Harceler : cliquez une zone, le régiment tourne autour à portée de tir et s'écarte de la horde, jusqu'au prochain ordre">
+    <kbd>${k(2)}</kbd>Harceler</button>` : ''}` : '';
+  el.querySelector('button[data-harass]')?.addEventListener('click', startHarass);
   el.querySelectorAll('button[data-hold]').forEach((b) => b.addEventListener('click', () => (crew.size ? stopCrew() : sendHalt(b.dataset.hold === '1'))));
 }
 function setFormation(form) {
@@ -2050,6 +2086,7 @@ function castAbility(slot) {
   const waited = (performance.now() - mineAt) / 1000;       // tous en recharge : rien à viser
   if (!s.ids.some((i) => (mine?.abil?.[i]?.[slot] ?? 0) <= waited)) return;
   aiming = null;
+  aimHarass = false;
   aimAbil = { slot, ids: [...s.ids], def: defs[slot] };
 }
 // Compétence visée : le serveur la confie au régiment prêt le plus proche du point
@@ -2161,6 +2198,7 @@ function drawMarks(t, alpha = 1) {
     // Objectif des régiments choisis : chaque soldat à sa place d'arrivée, dans la formation du régiment
     if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form, kind: r.kind }, sp, z, 0.35);
   }
+  drawHarass(t, z);
   // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
@@ -2355,6 +2393,7 @@ function updateDeaths(t) {
   for (const g of state.gone) {
     tideMarks.forget(g.id);
     frozen.forget(g.id);
+    lassos.forget(g.id);
     drakeMarks.forget(g.id);
     if (g.kind === HERO) tideFx.drop((g.flags >> 5) & 3);
     if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
@@ -2629,6 +2668,7 @@ function frame(ticker) {
   for (const [id, secs] of basileFx.freezes(t)) frozen.add(id, t, secs);
   boutefeuFx.prune(t);
   frozen.prune(t, alive);
+  lassos.prune(t, alive);
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -2655,7 +2695,7 @@ function frame(ticker) {
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
     const work = WORKER_KINDS.has(k);                                // « déroute » d'un ouvrier = il porte de l'or
     const fps = a === ANIM.ROUT ? (work ? 8 : 12) : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
-    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, chop ? chop.d8 : fl & 7, a, chop ? chop.col : (frozen.has(id) ? 0 : t * fps) + id * 0.37)];
+    s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, chop ? chop.d8 : fl & 7, a, chop ? chop.col : (frozen.has(id) || lassos.has(id) ? 0 : t * fps) + id * 0.37)];
     if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
     if (a === ANIM.ATTACK && !work && !RANGED.has(k) && inView(s.x, s.y, v)) {
       if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
@@ -2681,6 +2721,7 @@ function frame(ticker) {
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
   tideLayer.draw(t, heroAt, cam.z);
+  drawSteppes(t, alpha, v);
   for (const id of new Set([...tideMarks.weak.keys(), ...tideMarks.bleed.keys()])) {
     const s = sprites[id];
     if (s?.visible && inView(s.x, s.y, v)) drawBasile(tideLayer.air, tideMarks.shapes(id, s.x, s.y, t), cam.z);
@@ -2823,6 +2864,28 @@ function drawBoutefeu(t) {
   }
   hideFrom(iceLayer, n);
 }
+// Clans des steppes (factions/steppes.js) : poussière de l'élan, monstres appâtés ou ralentis, cordes. Après
+// tideLayer.draw, qui vide ces deux calques
+function drawSteppes(t, alpha, v) {
+  const mom = info.gauges?.findIndex((g) => g.id === 'momentum') ?? -1;
+  for (const [id, [value, n]] of Object.entries(game?.gauges ?? {})) {
+    const r = n === mom ? state.regById[id] : null;
+    if (!r || !r.alive || r.state !== REG_STATE.LINE || !inView(r.cx, r.cy, v)) continue;
+    const p = regPose(r, alpha);
+    const width = extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width;
+    drawBasile(tideLayer.ground, dust(r.id, p.cx, p.cy, (r.cx - r.pcx) * 10, (r.cy - r.pcy) * 10, value, width, t), cam.z);
+  }
+  for (const kind of ['barbed', 'baited']) {
+    for (const id of game?.[kind] ?? []) {
+      const s = sprites[id];
+      if (s?.visible && MONSTER_KINDS.has(state.kind[id]) && inView(s.x, s.y, v)) drawBasile(tideLayer.air, markShapes(kind, s.x, s.y, t), cam.z);
+    }
+  }
+  if (lassos.held.size) {
+    drawBasile(tideLayer.air, lassos.shapes(t, (id) => (sprites[id]?.visible ? [sprites[id].x, sprites[id].y] : null),
+      (id) => { const r = state.regById[id]; if (!r?.alive) return null; const p = regPose(r, alpha); return [p.cx, p.cy]; }), cam.z);
+  }
+}
 function drawDrake(t) {
   drakeGround.clear();
   drakeAir.clear();
@@ -2866,7 +2929,7 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   const gauge = gaugeOf(r);
   if (gauge) {                                             // jauge de faction : ses cases sous le moral
     const y1 = y0 + 2 * bh + 3 * s;
-    const cw = (w - 2 * s) / 3;
+    const cw = (w - (gauge.fill.length - 1) * s) / gauge.fill.length;
     marks.rect(x0 - 2 * s, y1 - s, w + 4 * s, bh + 3 * s).fill('#111111');
     gauge.fill.forEach((f, i) => {
       const cx = x0 + i * (cw + s);
@@ -3045,6 +3108,7 @@ function startCast(slot) {
   if (sp.target !== 'point') { net.send(castMessage(slot, sp)); return; }
   if (aiming === slot && mouse.x >= 0) { if (castAt(slot, ...toWorld(mouse.x, mouse.y))) aiming = null; return; }
   aimAbil = null;
+  aimHarass = false;
   aiming = slot;
 }
 /** Lance vers (x, y) ; false = rien d'envoyé, la visée continue (Morsure sans cible). */

@@ -1,5 +1,5 @@
-"""Identités de faction (17/12/2026, docs/UNITES.md § 4 bis) : rage des orcs, tir parthe et flancs des steppes, tortue
-et discipline de l'Empire. (La relève des morts-vivants est dans test_raise.py.)"""
+"""Identités de faction (17/12/2026, docs/UNITES.md § 4 bis) : rage des orcs, tortue et discipline de
+l'Empire. (Relève des morts-vivants : test_raise.py ; steppes : test_steppes.py.)"""
 import math
 
 import numpy as np
@@ -84,75 +84,6 @@ def test_rage_each_kill_gives_morale_to_the_killers(orcs):
     w.hp[m] = 0.01
     w.step(DT)
     assert float(w.reg_morale[g]) <= 100.0
-
-
-# ------------------------------------------------------------------ steppes : tir parthe, flancs
-@pytest.fixture
-def steppes():
-    return _world("steppes")
-
-
-def _monster_in_front(w, r, dist, kind=sim.ORC):
-    x, y = _front(w, r, dist)
-    m = w._spawn(1, kind, x, y)
-    w.hp[m] = 1e9                                            # il ne meurt pas pendant le test
-    return m
-
-
-def test_horse_archers_fall_back_when_the_horde_comes_close(steppes):
-    w = steppes
-    h = _reg(w, sim.HORSEARCHER)
-    w.step(DT)
-    cx, cy, face = float(w.reg_cx[h]), float(w.reg_cy[h]), float(w.reg_face[h])
-    _monster_in_front(w, h, 60)
-    for _ in range(20):
-        w.step(DT)
-    back = -((w.reg_cx[h] - cx) * math.cos(face) + (w.reg_cy[h] - cy) * math.sin(face))
-    assert back > 10                                         # il a reculé...
-    assert float(w.reg_face[h]) == pytest.approx(face)       # ... sans se retourner
-    assert not w.reg_moving[h] and w.reg_kite_t[h] < 1.0
-
-
-def test_fall_back_stops_at_kite_max_from_the_ordered_spot(steppes):
-    w = steppes
-    h = _reg(w, sim.HORSEARCHER)
-    w.step(DT)
-    tx, ty = float(w.reg_tx[h]), float(w.reg_ty[h])
-    f = float(w.reg_face[h])
-    w.reg_cx[h], w.reg_cy[h] = tx - math.cos(f) * (sim.KITE_MAX - 1), ty - math.sin(f) * (sim.KITE_MAX - 1)
-    before = (float(w.reg_cx[h]), float(w.reg_cy[h]))
-    _monster_in_front(w, h, 60)
-    for _ in range(10):
-        w.step(DT)
-    assert math.hypot(w.reg_cx[h] - tx, w.reg_cy[h] - ty) <= sim.KITE_MAX + 1e-6
-    assert math.hypot(w.reg_cx[h] - before[0], w.reg_cy[h] - before[1]) < 2.0
-
-
-def test_other_archers_hold_their_ground(steppes):
-    w = steppes
-    hunters = np.flatnonzero((w.reg_kind == sim.HUNTER) & (w.reg_owner == 0))
-    # (pas de chasseurs au départ : un archer du Royaume, qui ne fait pas de tir parthe non plus)
-    r = int(hunters[0]) if len(hunters) else _reg(w, sim.ARCHER, owner=1)
-    w.step(DT)
-    cx, cy = float(w.reg_cx[r]), float(w.reg_cy[r])
-    _monster_in_front(w, r, 60)
-    for _ in range(20):
-        w.step(DT)
-    assert math.hypot(w.reg_cx[r] - cx, w.reg_cy[r] - cy) < 1.0
-
-
-def test_steppe_riders_hit_harder_a_monster_taken_from_the_side(steppes):
-    w = steppes
-    k = _reg(w, sim.KHESHIG)
-    a = int(np.flatnonzero(w.alive & (w.reg == k))[0])
-    m = w._spawn(1, sim.ORC, 500.0, 500.0)
-    w.face[m] = 0.0                                          # le monstre regarde vers l'est
-    w.x[a], w.y[a] = 520.0, 500.0                            # attaquant devant lui
-    assert w._flank_bonus(np.array([a]), np.array([m]))[0] == pytest.approx(1.0)
-    w.x[a], w.y[a] = 500.0, 520.0                            # sur son flanc
-    assert w._flank_bonus(np.array([a]), np.array([m]))[0] == pytest.approx(1.5)
-    w.x[a], w.y[a] = 480.0, 500.0                            # dans son dos
-    assert w._flank_bonus(np.array([a]), np.array([m]))[0] == pytest.approx(1.5)
 
 
 # ------------------------------------------------------------------ empire : tortue, discipline
