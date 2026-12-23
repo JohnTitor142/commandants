@@ -36,6 +36,8 @@ class TroopAbility:
     wall: int = 0              # tronçons de barricade posés au point visé, en travers
     range: float = 0.0         # px : portée d'une compétence visée au sol (0 = pas de cible à choisir)
     radius: float = 0.0        # px : rayon de la zone visée (cercle montré pendant la visée)
+    line: float = 0.0          # px : demi-largeur du couloir touché, du régiment au bout de sa portée (visée en ligne)
+    ally: bool = False         # se vise sur un de MES régiments (Répression), pas sur le sol
     rule: str = ""             # règle de faction qui exécute la compétence (content/factions/, crochet `ability`)
 
     @property
@@ -119,12 +121,22 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
     "necromancer": (TroopAbility("plague", "Épidémie", "5 s : dégâts x2,3.",
                                  cooldown=45, duration=5, atk=2.3),),
     # (la tortue des légionnaires est devenue une FORMATION le 17/12 : content/formations.py)
-    "legionary": (TroopAbility("pila", "Volée de pilums", "4 s : dégâts x2.",
-                               cooldown=35, duration=4, atk=2.0),),
+    "legionary": (TroopAbility("pila", "Volée de pilums", "Un jet devant le premier rang : blesse tous les monstres à "
+                               "moins de 130 px.", cooldown=30, zone=130, damage=70, rule="empire"),),
     "auxiliary": (TroopAbility("auxiliary_volley", "Volée", "5 s : dégâts x2.",
                                cooldown=30, duration=5, atk=2.0),),
-    "ballista": (TroopAbility("heavy_bolts", "Traits lourds", "6 s : dégâts x2,2.",
-                              cooldown=40, duration=6, atk=2.2),),
+    "ballista": (TroopAbility("piercing", "Trait perforant", "Cliquez la direction : un trait qui traverse tout sur "
+                              "380 px (500 dégâts à chaque monstre, batterie complète).",
+                              cooldown=30, range=380, line=26, damage=500, rule="empire"),),
+    # Propagande et répression (23/12/2026) : tension et risques dans content/factions/empire.py
+    "commissar": (TroopAbility("repression", "Répression", "Cliquez un de vos régiments (à 300 px au plus) : il perd "
+                               "10 % de ses hommes, son moral remonte au maximum et il ne peut plus se débander "
+                               "pendant 10 s. Tension + 30. S'il allait se révolter : révolte écrasée, au prix "
+                               "de 20 % des hommes.",
+                               cooldown=25, range=300, ally=True, rule="empire"),),
+    "crier": (TroopAbility("discourse", "Discours", "8 s, tous vos régiments à 250 px : dégâts x 1,4, vitesse x 1,15, "
+                           "+ 15 de moral. Tension + 20 chacun, avec le risque de révolte affiché au-dessus d'eux.",
+                           cooldown=25, radius=250, rule="empire"),),
     "cataphract": (TroopAbility("iron_charge", "Charge d'acier", "5 s : vitesse x1,5, dégâts x1,5.",
                                 cooldown=35, duration=5, atk=1.5, speed=1.5),),
     "praetorian": (TroopAbility("guard_stance", "Garde rapprochée", "8 s : dégâts reçus x0,5, dégâts x1,3.",
@@ -152,9 +164,9 @@ def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> li
         for a in abilities:
             if a.cooldown <= 0 or a.duration < 0 or min(a.atk, a.taken, a.speed) <= 0 or a.morale < 0:
                 errors.append(f"{a.id} : valeurs invalides")
-            if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time) < 0 or a.slow <= 0:
+            if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.line, a.slow_time) < 0 or a.slow <= 0:
                 errors.append(f"{a.id} : effet instantané invalide")
-            if bool(a.wall) != (a.range > 0) or (a.damage and not (a.zone or a.cone)):
+            if (bool(a.wall) != (a.range > 0) and not a.rule) or (a.damage and not (a.zone or a.cone or a.line)):
                 errors.append(f"{a.id} : portée ou zone manquante")
             if a.duration == 0 and a.morale == 0 and not a.instant:
                 errors.append(f"{a.id} : aucun effet")

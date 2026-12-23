@@ -7,7 +7,10 @@ et de rendre la main tout de suite s'il n'y en a pas. Boucler sur les régiments
 unités.
 
 Pour changer la force d'un régiment, `update` MULTIPLIE les facteurs du pas (remis à 1 juste avant) :
-    w.f_atk, w.f_taken, w.f_reach, w.f_morale (moral perdu), w.f_speed, w.f_fire (cadence des tireurs, 0 = muets)
+    w.f_atk, w.f_taken, w.f_reach, w.f_morale (moral perdu), w.f_speed, w.f_fire (cadence des tireurs, 0 = muets),
+    w.f_flank (moral perdu de flanc ou de dos), w.f_cool (recharge des compétences)
+Un effet temporaire donné à un AUTRE régiment (discours, ordre partagé) : `w.aid_reg`. `w.reg_steady` = s pendant
+lesquelles un régiment ne peut pas se débander.
 La jauge du régiment est `w.reg_gauge` ; ses crans (`w.reg_cran`) et leurs multiplicateurs sont dans content/gauges.py.
 """
 from __future__ import annotations

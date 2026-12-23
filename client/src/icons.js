@@ -120,7 +120,18 @@ export const ICONS = {
   ],
   pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
-  heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
+  piercing: [
+    '............', '............', '..s.........', '...s........', 'r..ss.......', 'nnnnnnnnnnsw',
+    'nnnnnnnnnnsw', 'r..ss.......', '...s........', '..s.........', '............', '............',
+  ],
+  discourse: [
+    '............', '.......yy...', '.....yyyy.o.', '...yyyyyy..o', 'nyyyyyyyy.o.', 'nyyyyyyyy..o',
+    'nyyyyyyyy.o.', '...yyyyyy..o', '..nnyyyyy.o.', '..nn...yy...', '..nn........', '............',
+  ],
+  repression: [
+    '............', '..kkkkkkkkk.', '..ksssssssk.', '.kkkkkkkkkk.', '.knnk.......', '.knnkr......',
+    'knnk..r.....', 'knnk.....r..', '.kk...r.....', '....r...rr..', '......rrrrr.', '.....rrrrr..',
+  ],
   iron_charge: SWAP(ICONS_GALLOP, 'y', 's'),
   guard_stance: SWAP(SHIELD, 'b', 'y'),
   hunt: SWAP(ICONS_VOLLEY, 'r', 'o'),
@@ -256,7 +267,7 @@ export const TINTS = {
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e',
   precision: '#14532d', blade_dance: '#155e75', rain: '#1e3a8a', nova: '#155e75', ghost_charge: '#14532d',
-  run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
+  pila: '#7c2d12', piercing: '#5b3a1e', discourse: '#7f1d1d', repression: '#334155', run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',

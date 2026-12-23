@@ -77,7 +77,6 @@ from .content.units import (
     BASE_DMG,
     BONUS,
     CHARGE_MULT,  # noqa: F401  (réexporté : multiplicateur de charge par défaut)
-    DISCIPLINE,
     DPS,
     FLANK_MULT,
     FLY,
@@ -88,6 +87,7 @@ from .content.units import (
     HERO_KIND,
     HP,
     IS_BOSS,
+    IS_MONSTER,
     KIND_ABILITIES,
     KIND_CHARGE,
     KIND_FORM,
@@ -117,6 +117,7 @@ from .content.units import (
     SPLASH_R,
     SPLIT_COUNT,
     SPLIT_KIND,
+    SUPPORT,
     TROOP_SPEED_MULT,
     UNITS,
     WORKER_KINDS,
@@ -126,7 +127,7 @@ from .content.units import (
 )
 from .hero import Hero
 
-F_FACTORS = (*FACTORS, "fire")     # facteurs par régiment et par pas (World.f_*), voir content/factions/base.py
+F_FACTORS = (*FACTORS, "fire", "flank", "cool")     # par régiment et par pas (World.f_*) : content/factions/base.py
 
 # Recherches (étape C4) : types d'unités de chaque groupe (content/research.py ; jamais les monstres ni le héros)
 _ROLES = np.array([u.role for u in UNITS])
@@ -162,6 +163,7 @@ LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empi
 HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN = range(44, 49)     # steppes
 BONEARCHER = 59                                                    # archers squelettes, après les ouvriers
 HAMMER, ENGINEER, CANNON = range(60, 63)                           # nains (23/12/2026)
+COMMISSAR, CRIER, CLERIC = range(67, 70)                           # empire, Royaume (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
@@ -176,6 +178,7 @@ SPACING = 16.0
 REG_LINE, REG_ROUT, REG_REFORM, REG_EMPTY = 0, 1, 2, 3   # REG_EMPTY : place libre (régiment disparu / pas créé)
 MAX_REGS = 64                  # places de régiments (les ids tiennent sur un octet)
 MAX_QUEUE = 8                  # ordres de marche en file d'attente par régiment (Maj + clic droit)
+SUPPORT_R = 750.0              # px du QG : soutiens de l'armée de départ (la ligne est à 880, les tireurs à 620)
 MAX_REGS_PER_OWNER = 10        # 10 × 40 × 4 = 1 600 soldats max, le reste de CAP est pour les monstres
 MARCH_SPEED = 0.8              # le bloc avance à 80 % de la vitesse du soldat (les retardataires rattrapent)
 TURN_RATE = 1.5                # rad/s : vitesse à laquelle une ligne pivote en marchant
@@ -217,11 +220,6 @@ KITE_SPEED = 0.7               # ... à 70 % du pas du régiment, sans se retour
 KITE_MAX = 320.0               # ... au plus à cette distance de la position ordonnée
 KITE_HOLD = 4.0                # s sans reculer avant qu'une IA ne ramène le régiment à son poste
 FLANK_ANGLE = math.pi / 3      # steppes : un monstre est pris de flanc si on le frappe à plus de 60° de sa face
-DISCIPLINE_LOSS = 0.2          # empire : moral perdu x (1 - 0,2) par voisin aligné (un à gauche, un à droite au plus)
-DISCIPLINE_REGEN = 0.5         # ... et moral regagné x (1 + 0,5) par voisin
-DISCIPLINE_GAP = 64.0          # px : écart maximal entre les bords de deux régiments côte à côte
-DISCIPLINE_DEPTH = 48.0        # px : décalage maximal vers l'avant / l'arrière (sinon ils ne sont pas alignés)
-DISCIPLINE_ANGLE = 0.5         # rad : écart maximal d'orientation
 # Nains (23/12/2026, docs/FACTIONS.md) : un régiment qui ne marche pas S'ENRACINE, en 3 crans ; un ordre de marche ou
 # une compétence qui les dépense remet à zéro.
 ROOT_AT = GAUGES[GAUGE_INDEX["root"]].at     # s sans marcher ; effets des crans : content/gauges.py
@@ -249,8 +247,8 @@ FACTIONS = {
     "undead": {"roster": (SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER, BONEARCHER),
                "start": (REVENANT, SKELETON, BONESPEAR, GHOUL, NECROMANCER, NECROMANCER),
                "reserve": (SKELETON, NECROMANCER), "guard": BONEARCHER},
-    "empire": {"roster": (LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN),
-               "start": (PRAETORIAN, LEGIONARY, LEGIONARY, CATAPHRACT, AUXILIARY, BALLISTA),
+    "empire": {"roster": (LEGIONARY, COMMISSAR, PRAETORIAN, AUXILIARY, CRIER, BALLISTA),
+               "start": (LEGIONARY, PRAETORIAN, LEGIONARY, COMMISSAR, AUXILIARY, CRIER),
                "reserve": (LEGIONARY, AUXILIARY), "guard": AUXILIARY},
     "steppes": {"roster": (HUNTER, HORSEARCHER, LIGHTLANCER, KHESHIG, WINDSHAMAN),
                 "start": (KHESHIG, LIGHTLANCER, LIGHTLANCER, KHESHIG, HORSEARCHER, WINDSHAMAN),
@@ -366,7 +364,8 @@ MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régime
 ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
-KIND_VAMPIRE = 0x80            # bit 7 du TYPE d'une unité envoyée : vampire de Dracula (protocol.js)
+KIND_VAMPIRE = 0x80            # bit 7 du TYPE d'une unité envoyée : vampire de Dracula, ou, sur un type de SOLDAT, un
+#                                révolté de l'Empire (protocol.js)
 FLAG_JUMP = 0x80               # flags d'une unité envoyée en entier dans un delta : elle a sauté (pas une nouvelle)
 # Tir visible (6 o) : id du tireur, point visé en px. Bloc final de chaque snapshot : nombre (u16) puis les tirs.
 SHOT_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2")])
@@ -1101,7 +1100,9 @@ class World:
         self.reg_run = np.zeros(n_reg)                      # temps de marche (charge)
         self.reg_idle = np.zeros(n_reg)                     # temps depuis l'arrêt
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
-        self.reg_disc = np.zeros(n_reg, dtype=np.int64)     # empire : voisins alignés (0 à 2, _update_discipline)
+        self.reg_steady = np.zeros(n_reg)                   # s pendant lesquelles il ne peut pas se débander
+        self.aids: dict[tuple[int, str], list[float]] = {}  # effets reçus d'un autre régiment (aid_reg)
+        self.turned = np.zeros(CAP, dtype=bool)             # unités qui viennent de changer de camp (à renvoyer)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul (tir parthe)
         self.reg_gauge = np.zeros(n_reg)                    # jauge de faction (content/gauges.py)
         self.reg_cran = np.zeros(n_reg, dtype=np.int64)     # ... et cran atteint (0 à 3, _update_factions)
@@ -1220,7 +1221,17 @@ class World:
             self.reg_form[r] = KIND_FORM[kinds[k]]
             self.reg_gap[r] = SPACING * KIND_SPREAD[kinds[k]]
             self.reg_speed[r] = self.ks[kinds[k], SPEED]
-            if self.ks[kinds[k], REACH] >= 60:
+            behind = [i for i in range(REGS_PER_OWNER) if SUPPORT[kinds[i]]]
+            if behind and k not in behind:                    # la ligne se répartit sans les soutiens
+                shoots = self.ks[kinds[k], REACH] >= 60
+                mates = [i for i in range(REGS_PER_OWNER) if i not in behind
+                         and (self.ks[kinds[i], REACH] >= 60) == shoots]
+                u = (owner + (mates.index(k) + 0.5) / len(mates)) / OWNERS
+                rad = 620.0 if shoots else 880.0
+            elif behind:                                      # soutiens : juste derrière la ligne
+                u = (owner + (behind.index(k) + 1) / (len(behind) + 1)) / OWNERS
+                rad = SUPPORT_R
+            elif self.ks[kinds[k], REACH] >= 60:
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
                 rad = 620.0
@@ -1281,6 +1292,8 @@ class World:
         self.reg_mixed[r] = False
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
         self.reg_gauge[r], self.reg_cran[r] = 0.0, 0
+        self.reg_steady[r] = 0.0
+        self.aids = {k: v for k, v in self.aids.items() if k[0] != r}
         for rule in self.rules.values():
             rule.new_regiment(r)
         self.reg_speed[r] = self.ks[kind, SPEED]
@@ -1297,7 +1310,7 @@ class World:
         self.reg_wait[r], self.reg_best[r], self.reg_ghost[r], self.reg_side[r] = 0.0, np.inf, False, 0.0
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
-        self.reg_disc[r], self.reg_kite_t[r] = 0, np.inf
+        self.reg_kite_t[r] = np.inf
         self.reg_hold[r] = False
         self.reg_queue[r] = []
         self._set_home([r])
@@ -1880,7 +1893,7 @@ class World:
                 if isinstance(extra, str):                   # rien à toucher, pas la place : rien n'est dépensé
                     why = extra
                     continue
-            self.reg_cd[r, slot] = a.cooldown
+            self.reg_cd[r, slot] = a.cooldown * float(self.f_cool[r])
             if a.duration > 0:
                 self.reg_buff[r] = a.duration
                 self.reg_mul[r] = (a.atk, a.taken, a.speed)
@@ -2013,12 +2026,29 @@ class World:
             getattr(self, "f_" + f)[:] = 1.0
         for rule in self.rules.values():
             rule.update(dt)
+        if self.aids:
+            self._apply_aids(dt)
         k = self.reg_kind
         self.reg_cran = (self.reg_gauge[:, None] + 1e-9 >= GAUGE_AT[k]).sum(axis=1)
         if (KIND_GAUGE[k] >= 0).any():
             for f, table in GAUGE_MULT.items():
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
         self._f_on = any((getattr(self, "f_" + f) != 1.0).any() for f in F_FACTORS)
+
+    def aid_reg(self, r: int, key: str, secs: float, atk: float = 1.0, taken: float = 1.0, speed: float = 1.0) -> None:
+        """Effet temporaire reçu d'un AUTRE régiment (discours, ordre partagé), en plus de sa propre compétence.
+        Deux fois la même `key` : le nouveau remplace l'ancien, sans cumul."""
+        self.aids[r, key] = [secs, atk, taken, speed]
+
+    def _apply_aids(self, dt: float) -> None:
+        for k, v in list(self.aids.items()):
+            v[0] -= dt
+            if v[0] <= 0 or self.reg_state[k[0]] != REG_LINE:
+                del self.aids[k]
+                continue
+            self.f_atk[k[0]] *= v[1]
+            self.f_taken[k[0]] *= v[2]
+            self.f_speed[k[0]] *= v[3]
 
     def _fire_factor(self, ranged: np.ndarray) -> np.ndarray | None:
         """Par unité : cadence de tir des soldats `ranged` (réduite ou nulle quand leur régiment MARCHE, selon le type ;
@@ -2643,8 +2673,8 @@ class World:
         if self.s.ai_hp != 1.0:                           # bonus de PV des commandants IA (soldats seulement)
             fac = np.array([1.0 if o in self.humans else 1.0 / self.s.ai_hp for o in range(OWNERS)])
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
-        if self._res_taken_on:                            # armures de l'atelier (étape C4 ; 1 pour les monstres)
-            taken = taken * self.res_taken[self.reg_owner[self.reg], self.kind]
+        if self._res_taken_on:                            # armures de l'atelier (étape C4 ; pas pour un révolté)
+            taken = taken * np.where(self.team == 0, self.res_taken[self.reg_owner[self.reg], self.kind], 1.0)
         if self._f_on:
             taken = taken * np.where(self.team == 0, self.f_taken[self.reg], 1.0)
         self.hp -= np.where(self.u_safe, 0.0, dmg * taken)
@@ -2667,7 +2697,7 @@ class World:
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
                 lost = (losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
                         * (REG_SIZE / self.reg_cap)         # un mort pèse la même part du régiment
-                        * self._morale_factor())            # rage des orcs, discipline de l'Empire
+                        * self._morale_factor())            # rage des orcs, règles de faction
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
                 self._keep_corpses(dead_s)
@@ -3050,6 +3080,8 @@ class World:
     def _birth_vampires(self) -> None:
         """En fin de pas : la place (numéro) d'un mort n'est jamais reprise pendant qu'on lit encore ses attaquants."""
         for owner, kind, x, y, secs, atk, tough in self.v_born:
+            if not IS_MONSTER[kind]:                          # un révolté de l'Empire reste mort
+                continue
             i = self._spawn(VAMPIRE, kind, x, y)
             if i < 0:
                 break
@@ -3164,7 +3196,7 @@ class World:
         w = np.where(a > 2 * np.pi / 3, MORALE_REAR, np.where(a > np.pi / 3, MORALE_FLANK, 0.0)) * dt
         w *= FORM_FLANK[self.reg_form[r]]                 # carré : face partout ; coin, colonne : flancs fragiles
         drain = (np.bincount(r, weights=w, minlength=len(self.reg_state)) * MORALE_TAKEN[self.reg_kind]
-                 * self._morale_factor())
+                 * self._morale_factor() * self.f_flank)
         self.reg_morale -= drain
         self.reg_loss[:, 1] += drain
 
@@ -3172,15 +3204,12 @@ class World:
     def _morale_factor(self) -> np.ndarray:
         """Multiplicateur du moral PERDU par chaque régiment (morts, flanc, panique) : rage des orcs (x RAGE_STEADY
         tant que le moral reste au-dessus de RAGE_HOLD de son maximum, x RAGE_BREAK en dessous : il tient, puis
-        s'effondre d'un coup), discipline de l'Empire (x (1 - DISCIPLINE_LOSS) par voisin aligné) et facteur
-        des règles de faction (`f_morale` : nains au 3e cran…)."""
+        s'effondre d'un coup) et facteur des règles de faction (`f_morale` : nains au 3e cran, liens du Royaume…)."""
         f = np.ones(len(self.reg_state))
         rage = RAGE[self.reg_kind] & ~self.reg_mixed
         if rage.any():
             high = self.reg_morale > RAGE_HOLD * self.reg_max_morale
             f = np.where(rage, np.where(high, RAGE_STEADY, RAGE_BREAK), f)
-        if self.reg_disc.any():
-            f = f * (1.0 - DISCIPLINE_LOSS * self.reg_disc)
         return f * self.f_morale
 
     def _rage_kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
@@ -3215,29 +3244,6 @@ class World:
                      % (2 * np.pi) - np.pi)
         mult = np.where(shot, np.where(ang < np.pi / 2, FORM_SHOT_FRONT[form], FORM_SHOT_BACK[form]), FORM_TAKEN[form])
         return np.where(self.team[t] == 0, mult, 1.0)          # (un ouvrier n'a pas de formation)
-
-    def _update_discipline(self) -> None:
-        """Empire : nombre de régiments alliés (de n'importe quel commandant) alignés à côté de chaque régiment
-        discipliné : même orientation (DISCIPLINE_ANGLE), même profondeur (DISCIPLINE_DEPTH), bords à moins de
-        DISCIPLINE_GAP. Un voisin à gauche et un à droite au plus (0 à 2). Au plus 64 régiments : boucle Python."""
-        self.reg_disc[:] = 0
-        ok = (self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
-        mine = np.flatnonzero(ok & DISCIPLINE[self.reg_kind] & ~self.reg_mixed)
-        if not len(mine):
-            return
-        nb = np.flatnonzero(ok)
-        half = np.array([form_extent(int(self.reg_form[o]), int(self.reg_files[o]), int(self.reg_alive[o]),
-                                     float(self.reg_gap[o]))[0] / 2.0 for o in nb])
-        for r in mine:
-            f = float(self.reg_face[r])
-            dx, dy = self.reg_cx[nb] - self.reg_cx[r], self.reg_cy[nb] - self.reg_cy[r]
-            along = dx * math.cos(f) + dy * math.sin(f)
-            side = -dx * math.sin(f) + dy * math.cos(f)
-            turn = np.abs((self.reg_face[nb] - f + np.pi) % (2 * np.pi) - np.pi)
-            mine_half = half[np.flatnonzero(nb == r)[0]]
-            close = ((nb != r) & (np.abs(along) < DISCIPLINE_DEPTH) & (turn < DISCIPLINE_ANGLE)
-                     & (np.abs(side) - half - mine_half < DISCIPLINE_GAP))
-            self.reg_disc[r] = int((close & (side < 0)).any()) + int((close & (side > 0)).any())
 
     def _update_kite(self, dt: float) -> None:
         """Steppes, tir PARTHE : un régiment de tireurs montés arrêté (pas d'ordre de marche en cours) recule de
@@ -3508,7 +3514,7 @@ class World:
                 "gauges": self.gauges_state(),
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
-                "incoming": self.incoming_state(), "present": np.flatnonzero(here).tolist(),
+                "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state()}
 
 
@@ -3524,9 +3530,15 @@ class World:
         return sorted(out, key=lambda b: b[1])
     def buffs_state(self) -> dict:
         """Effets en cours, visibles de tous (halo) : {id de régiment: [x attaque, x dégâts reçus, x vitesse,
-        s de régénération restantes]} ; un régiment sans effet temporaire ni régénération n'y figure pas."""
-        return {int(r): [float(v) for v in self.reg_mul[r]] + [round(float(self.reg_regen_t[r]), 1)]
-                for r in np.flatnonzero(((self.reg_buff > 0) | (self.reg_regen_t > 0)) & (self.reg_state != REG_EMPTY))}
+        s de régénération restantes]}, effets reçus d'un autre régiment compris ; un régiment sans effet temporaire ni
+        régénération n'y figure pas."""
+        out = {int(r): [float(v) for v in self.reg_mul[r]] + [round(float(self.reg_regen_t[r]), 1)]
+               for r in np.flatnonzero(((self.reg_buff > 0) | (self.reg_regen_t > 0)) & (self.reg_state != REG_EMPTY))}
+        for (r, _), (_, *mul) in self.aids.items():
+            if self.reg_state[r] == REG_LINE:
+                b = out.setdefault(int(r), [1.0, 1.0, 1.0, 0.0])
+                b[:3] = [round(u * v, 3) for u, v in zip(b, mul, strict=False)]
+        return out
 
     def heroes_state(self) -> list[dict]:
         """État public des héros (barres de vie, compte à rebours) : un par commandant. `reg` = place de son
@@ -5150,7 +5162,7 @@ class World:
                 if line[r]:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
-        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0)
+        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0) & ~SUPPORT[self.reg_kind]
 
         def nearest(mask, c, reach):
             cand = np.flatnonzero(mask)
@@ -5161,7 +5173,8 @@ class World:
             return int(cand[k]) if d[k] <= reach else -1
 
         for c in np.flatnonzero(self.reg_state == REG_ROUT):
-            if int(c) in covered or self.reg_reserve[c] == POST_HIGH:   # une garnison perdue ne se remplace pas à chaud
+            if int(c) in covered or self.reg_reserve[c] == POST_HIGH or SUPPORT[self.reg_kind[c]]:
+                # une garnison perdue ne se remplace pas à chaud ; un soutien ne laisse pas de brèche
                 continue
             same = idle & (melee == melee[c])
             # d'abord une réserve (mêlée ou tir), sinon un voisin de mêlée de la ligne
@@ -5392,14 +5405,12 @@ class World:
             self._hero_down(int(r))
         self.reg_morale[self.reg_hero] = 100.0
         line = self.reg_state == REG_LINE
-        if self.tick % AI_EVERY == 0:
-            self._update_discipline()
         calm = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by) < HQ_CALM_R
-        rate = MORALE_REGEN * np.where(calm, 2.0, 1.0) * (1.0 + DISCIPLINE_REGEN * self.reg_disc)
+        rate = MORALE_REGEN * np.where(calm, 2.0, 1.0)
         regen = np.minimum(self.reg_max_morale, self.reg_morale + rate * dt)
         self.reg_morale = np.where(line, regen, self.reg_morale)
         # Moral à zéro : déroute
-        broke = line & (self.reg_morale <= 0) & ~self.reg_hero      # un héros ne se débande jamais
+        broke = line & (self.reg_morale <= 0) & ~self.reg_hero & (self.reg_steady <= 0)   # (un héros : jamais)
         self.reg_state[broke] = REG_ROUT
         self._on_rout(np.flatnonzero(broke))
         self._update_charges(dt, sold)
@@ -5469,7 +5480,7 @@ class World:
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
                                 "duration": a.duration, "spend": a.spend, "range": a.range, "wall": a.wall,
-                                "radius": a.radius}
+                                "radius": a.radius, "line": a.line, "ally": a.ally}
                                for a in abs_] for abs_ in KIND_ABILITIES],
                 "gauges": [g.info() for g in GAUGES],
                 **{k: v for rule in self.rules.values() for k, v in rule.info().items()},
@@ -5534,7 +5545,8 @@ class World:
         units["id"] = idx
         units["x"] = self.known_x[idx]
         units["y"] = self.known_y[idx]
-        units["kind"] = self.kind[idx] | np.where(self.team[idx] == VAMPIRE, KIND_VAMPIRE, 0)
+        units["kind"] = self.kind[idx] | np.where(
+            (self.team[idx] == VAMPIRE) | ((self.team[idx] == 1) & ~IS_MONSTER[self.kind[idx]]), KIND_VAMPIRE, 0)
         flags = self._flags(idx)
         if jump is not None:
             flags = np.where(jump[idx], flags | FLAG_JUMP, flags).astype(np.uint8)
@@ -5590,7 +5602,8 @@ class World:
         moved = alive & self.prev_alive & ~self.spawned
         tx = np.clip(np.round(self.x * self.pos_scale), 0, 65535).astype(np.int64)
         ty = np.clip(np.round(self.y * self.pos_scale), 0, 65535).astype(np.int64)
-        jump = moved & ((np.abs(tx - self.known_x) > 127) | (np.abs(ty - self.known_y) > 127))
+        jump = moved & ((np.abs(tx - self.known_x) > 127) | (np.abs(ty - self.known_y) > 127) | self.turned)
+        self.turned[:] = False
         new |= jump
         moved &= ~jump
         ni = np.flatnonzero(new)

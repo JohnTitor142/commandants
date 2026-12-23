@@ -63,6 +63,8 @@ def test_tables_match_the_values_before_the_refactor():
     bonus[sim.SPEAR, sim.ORC], bonus[sim.GUN, sim.ORC], bonus[sim.AXE, sim.ORC] = 1.5, 2.0, 1.3
     bonus[sim.SENTINEL, sim.BAT], bonus[sim.TANK, sim.ORC] = 1.5, 1.5            # elfes et armée moderne (15/12)
     bonus[sim.BONESPEAR, sim.ORC] = 1.4                                         # morts-vivants (15/12)
+    for rebel in (sim.LEGIONARY, sim.AUXILIARY, sim.BALLISTA):                    # prétoriens contre révoltés (23/12)
+        bonus[sim.PRAETORIAN, rebel] = 1.5
     assert np.array_equal(sim.BONUS, bonus)
 
 

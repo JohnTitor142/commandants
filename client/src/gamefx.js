@@ -53,6 +53,8 @@ const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
+  pila: { anim: 'cdx/puff', cue: 'whoosh' }, piercing: { anim: 'impacts/crit-hit', cue: 'crit' },
+  discourse: { anim: 'pfx/rally', cue: 'horn' }, repression: { anim: 'px/hit-spark-fire-24', cue: 'keg' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -103,6 +105,9 @@ export const EVENTS = {
   levelUp: { anim: 'cdx/relic', size: 200, cue: 'levelup' },   // un héros monte de niveau
   heroDeath: { anim: 'pfx/soul', size: 70, cue: 'soul' },         // un héros tombe : son âme s'élève
   heroBack: { anim: 'cdx/bloom', size: 90, cue: 'respawn' },    // il réapparaît près du QG
+  revoltWarn: { anim: 'pfx/power', size: 130, cue: 'roar' },       // Empire : un régiment va se révolter
+  revolt: { anim: 'cdx/burn', size: 150, cue: 'defeat' },          // il passe à l'ennemi
+  revoltCrushed: { anim: 'cdx/barrier', size: 130, cue: 'keg' },   // ou la Répression l'en empêche
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },

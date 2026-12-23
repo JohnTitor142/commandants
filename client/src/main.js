@@ -37,7 +37,8 @@ import { cardData, MoraleTrend, gaugeView, moraleColor, TREND_STEPS } from './re
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
-import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
+import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
+import * as empire from './factions/empire.js';
 import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
@@ -167,6 +168,24 @@ function regText(id) {
   }
   return t;
 }
+// Textes posés sur la carte pour une image (risque de révolte…) : refaits à chaque drawMarks
+const mapTexts = [];
+let mapTextN = 0;
+function mapText(text, x, y, color) {
+  let t = mapTexts[mapTextN];
+  if (!t) {
+    t = mapTexts[mapTextN] = new Text({ text: '', style: { fontFamily: 'sans-serif', fontSize: 15, fontWeight: 'bold', fill: '#ffffff',
+      stroke: { color: '#111111', width: 4 } }, resolution: 2 });
+    t.anchor.set(0.5, 1);
+    regLabels.addChild(t);
+  }
+  mapTextN += 1;
+  if (t.text !== text) t.text = text;
+  t.tint = color;
+  t.visible = true;
+  t.scale.set(1 / cam.z);
+  t.position.set(x, y);
+}
 const screenLayer = new Graphics();        // rectangle de sélection (coordonnées écran)
 app.stage.addChild(world, screenLayer);
 
@@ -264,6 +283,8 @@ let sparkTokens = 0;      // étincelles de balles : au plus SPARK_RATE par seco
 let sparkAt = 0;
 const SPARK_RATE = 30;
 const attackKinds = new Float32Array(64);   // attaquants visibles par type depuis la dernière image (sons d'attaque)
+const rebelsAt = [];
+const REBEL_TINT = 0xff8f7a;                  // révoltés de l'Empire : rougeâtres, avec un anneau rouge aux pieds
 const mineMask = new Uint8Array(64);        // types de MES troupes (leur son passe en priorité)
 const mineKinds = { has: (k) => mineMask[k] === 1 };
 let spellSig = '';         // barre de sorts : signature des boutons affichés
@@ -928,6 +949,7 @@ const net = connect({
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
     }
+    else if (msg.t === 'revolt') revoltMessage(msg);
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
       localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
@@ -1056,7 +1078,7 @@ const FACTION_HINT = {
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
   orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
   undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
-  empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
+  empire: 'PROPAGANDE ET RÉPRESSION : les Crieurs dopent vos régiments, les Commissaires les tiennent en ligne ; chaque usage fait monter la tension… jusqu\'à la révolte. Tortue, balistes, prétoriens loyaux',
   steppes: 'TIR PARTHE : les archers montés reculent en tirant ; cavaliers redoutables de flanc (dégâts x 1,5)',
 };
 function buildFactions() {
@@ -1705,6 +1727,29 @@ function abilityFx(msg) {
   const pts = gamefx.abilityShape(msg);
   if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
 }
+// Empire (factions/empire.js) : révolte annoncée, écrasée, ou consommée
+const tensionOf = (r) => game?.gauges?.[r.id]?.[0] ?? 0;
+function revoltMessage(msg) {
+  const own = msg.owner === me;
+  localFeed.push({ html: `<span class="lvl">${escape(empire.revoltText(msg.stage, KIND_PLURAL[msg.kind], own))}</span>`, until: performance.now() + 7000 });
+  renderFeed();
+  eventFx(msg.stage === 'warn' ? 'revoltWarn' : msg.stage === 'crushed' ? 'revoltCrushed' : 'revolt', msg.x, msg.y);
+  if (own && msg.stage !== 'crushed') sound.alert(true);
+}
+/** Crieurs choisis : cercle du Discours, et au-dessus de chaque régiment qui l'entendrait, son risque de révolte. */
+function drawSpeech(z) {
+  const emp = info?.empire;
+  if (!emp || aimAbil || me === null) return;
+  const criers = [...selected].map((i) => state.regById[i]).filter((r) => r && r.kind === emp.crier && r.owner === me && r.state === REG_STATE.LINE && r.alive);
+  if (!criers.length) return;
+  for (const c of criers) orders.circle(c.cx, c.cy, emp.speech_r).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.5 });
+  for (const r of empire.audience(state.regs, criers, emp)) riskTag(r, emp.speech, z);
+}
+function riskTag(r, amount, z) {
+  const revolting = game?.revolt?.[r.id] > 0;
+  const l = empire.riskLabel(r, tensionOf(r), amount, info.empire, revolting && amount === info.empire.repress);
+  mapText(l.text, r.cx, r.cy - 46 / z, l.color);
+}
 // Zone touchée par une compétence instantanée : une tache au sol qui s'efface
 const abilShapes = [];
 const ABIL_SHAPE_MS = 700;
@@ -1921,9 +1966,15 @@ function renderSelection() {
     const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const gauge = gaugeOf(r);
     const pips = gauge ? `<div class="gauge">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
-    const gaugeTip = gauge ? `\n${gauge.tip}` : '';
+    const risk = empire.cardRisk(r, tensionOf(r), info?.empire);
+    const revolt = game?.revolt?.[r.id];
+    const steady = game?.steady?.[r.id];
+    const gaugeTip = (gauge ? `\n${gauge.tip}` : '') + (risk ? `\n${risk.tip}` : '')
+      + (revolt ? `\nVA SE RÉVOLTER dans ${Math.ceil(revolt)} s` : '') + (steady ? `\nNe peut pas se débander : ${Math.ceil(steady)} s` : '');
+    const extra = revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
+      : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '';
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
+    return `<div class="rc${off}${st}${revolt ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${extra}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}</div>`;
@@ -2067,6 +2118,23 @@ function drawAbilityAim(z) {
   const ready = regs.filter((r) => (mine?.abil?.[r.id]?.[aimAbil.slot] ?? 0) <= elapsed);
   const dist = (r) => Math.hypot(r.cx - mx, r.cy - my);
   const r = (ready.length ? ready : regs).reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  if (aimAbil.def.ally) {                           // Répression : le régiment visé, et ce qu'il risque
+    const color = ready.length ? '#fcd34d' : '#ef4444';
+    const to = info.empire && empire.repressTarget(state.regs, r, mx, my, aimAbil.def.range, info.empire);
+    orders.circle(to ? to.cx : mx, to ? to.cy : my, to ? 46 : 8 / z).stroke({ width: 3 / z, color: to ? color : '#ef4444' });
+    if (to) riskTag(to, info.empire.repress, z);
+    else mapText('visez un de vos régiments, dans le cercle', mx, my - 14 / z, '#ef4444');
+    return;
+  }
+  if (aimAbil.def.line) {                           // tir en ligne : le couloir touché, toujours sur toute la portée
+    const ang = Math.atan2(my - r.cy, mx - r.cx);
+    const [ox, oy] = [-Math.sin(ang) * aimAbil.def.line, Math.cos(ang) * aimAbil.def.line];
+    const [ex, ey] = [r.cx + Math.cos(ang) * aimAbil.def.range, r.cy + Math.sin(ang) * aimAbil.def.range];
+    const color = ready.length ? '#fcd34d' : '#ef4444';
+    orders.poly([r.cx + ox, r.cy + oy, ex + ox, ey + oy, ex - ox, ey - oy, r.cx - ox, r.cy - oy])
+      .fill({ color, alpha: 0.22 }).stroke({ width: 2 / z, color, alpha: 0.9 });
+    return;
+  }
   const [x, y] = clampToRange(r.cx, r.cy, mx, my, aimAbil.def.range);
   const a = Math.atan2(y - r.cy, x - r.cx) + Math.PI / 2;
   if (aimAbil.def.radius) {                         // zone visée au sol : un cercle, rouge si personne n'est prêt
@@ -2113,6 +2181,8 @@ function drawMarks(t, alpha = 1) {
   marks.clear();
   orders.clear();
   for (const lbl of regTexts) if (lbl) lbl.visible = false;
+  for (const lbl of mapTexts) lbl.visible = false;
+  mapTextN = 0;
   if (!state) return;
   const sp = info.spacing;
   const now = performance.now();
@@ -2161,6 +2231,7 @@ function drawMarks(t, alpha = 1) {
     // Objectif des régiments choisis : chaque soldat à sa place d'arrivée, dans la formation du régiment
     if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form, kind: r.kind }, sp, z, 0.35);
   }
+  drawSpeech(z);
   // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order) {
@@ -2361,6 +2432,7 @@ function updateDeaths(t) {
     const x = g.x * scale;
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
+    if (isRebel(g.kind)) g.kind &= KIND_MASK;                          // un révolté tombe comme le soldat qu'il était
     if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
@@ -2457,7 +2529,7 @@ function updateShots(t, alpha) {
       dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : lob ? 420 : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)),
       mage, gun: gun && !lob, spit: spit || lob, lob };
     flying.push(f);
-    if (seen) shotImpact(k, f, t, kind[id] & VAMPIRE);
+    if (seen) shotImpact(k, f, t, isFoe(kind[id]));
   }
   state.shots.length = 0;
   fx.clear();
@@ -2520,10 +2592,10 @@ function towerShot(sh, t, v) {
   flying.push(f);
   if (inView(sh.x, sh.y, v)) { attackKinds[ARCHER]++; attackX += sh.x; attackN++; shotImpact(ARCHER, f, t); }
 }
-function shotImpact(k, f, t, vamp = 0) {
+function shotImpact(k, f, t, foe = false) {
   const imp = impactOf(k);
   const at = t + f.dur;
-  pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !MONSTER_KINDS.has(k) || vamp > 0 });
+  pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !foe });
   if (imp.boom) pendingBooms.push({ at, x: f.tx, big: imp.boom > 1 });
   if (imp.spark) {
     if (sparkTokens < 1) return;
@@ -2635,7 +2707,8 @@ function frame(ticker) {
       if (s.visible) s.visible = false;
       continue;
     }
-    const vamp = (kind[id] & VAMPIRE) > 0;
+    const rebel = isRebel(kind[id]);
+    const vamp = !rebel && (kind[id] & VAMPIRE) > 0;
     const k = kind[id] & KIND_MASK;
     const fl = flags[id];
     const owner = (fl >> 5) & 3;
@@ -2656,16 +2729,17 @@ function frame(ticker) {
     const work = WORKER_KINDS.has(k);                                // « déroute » d'un ouvrier = il porte de l'or
     const fps = a === ANIM.ROUT ? (work ? 8 : 12) : a === ANIM.ATTACK ? 7 : a === ANIM.IDLE ? 2 : 8;
     s.texture = textures[frameIndex(k === HERO ? heroSprite(heroPicks[owner]) : k, owner, chop ? chop.d8 : fl & 7, a, chop ? chop.col : (frozen.has(id) ? 0 : t * fps) + id * 0.37)];
-    if (owner === me && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
+    if (owner === me && !rebel && !MONSTER_KINDS.has(k)) mineMask[k] = 1;
     if (a === ANIM.ATTACK && !work && !RANGED.has(k) && inView(s.x, s.y, v)) {
-      if (MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
+      if (rebel || MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
-    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : rebel ? REBEL_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
+    if (rebel) rebelsAt.push(s.x, s.y + 1);
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     const roll = k === HERO && heroPicks[owner] === 'boutefeu' ? boutefeuFx.roll(owner, t) : null;
@@ -2694,6 +2768,10 @@ function frame(ticker) {
   }
   drawBasile(tideLayer.air, vampires.ashes(t), cam.z);
   drawHalos(t, alpha);
+  for (let i = 0; i < rebelsAt.length; i += 2) {
+    halos.ellipse(rebelsAt[i], rebelsAt[i + 1], Math.max(8, 4 / cam.z), Math.max(4, 2 / cam.z)).stroke({ width: 1.6 / cam.z, color: '#ef4444', alpha: 0.9 });
+  }
+  rebelsAt.length = 0;
   drawHeroBars();
   drawSpells(now);
   drawGambler(now);
@@ -2712,7 +2790,7 @@ function startDrakeFx(msg, t) {
     vfx.spawn(vfxList, 'anim', msg.x, msg.y, t, { anim: 'cdx/fireball', size: msg.r * 2.2, delay: DRAKE_DELAY + msg.delay });
   } else if (msg.spell === 'drake_cry' && state && info) {
     unitGrid.build(state.alive, state.x, state.y, state.alive.length, 1 / (info.pos_scale || 8), info.w, info.h)
-      .query(msg.x, msg.y, msg.r, (id) => { if (MONSTER_KINDS.has(state.kind[id])) drakeMarks.add(id, t, msg.dur, msg.ember); });
+      .query(msg.x, msg.y, msg.r, (id) => { if (isFoe(state.kind[id])) drakeMarks.add(id, t, msg.dur, msg.ember); });
   }
 }
 /** Coups et marques d'Excanor et de Dracula, quand l'image affichée a rattrapé le serveur (tidefx.js due). */
@@ -2723,7 +2801,7 @@ function markTide(t) {
   unitGrid.build(state.alive, state.x, state.y, state.alive.length, scale, info.w, info.h);
   for (const m of due) {
     unitGrid.query(m.x, m.y, m.r, (id) => {
-      if (!MONSTER_KINDS.has(state.kind[id])) return;
+      if (!isFoe(state.kind[id])) return;
       if (m.half !== undefined) {                                     // cône : écart à l'axe
         const d = Math.atan2(state.y[id] * scale - m.y, state.x[id] * scale - m.x) - m.ang;
         if (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > m.half) return;
@@ -2785,7 +2863,7 @@ function startBoutefeuFx(msg, t) {
     vfx.spawn(vfxList, 'anim', msg.x, msg.y, t, { anim: 'px/explosion-frost-48', size: msg.r * 2, delay: BOUTEFEU_DELAY });
     if (state && info) {
       unitGrid.build(state.alive, state.x, state.y, state.alive.length, 1 / (info.pos_scale || 8), info.w, info.h)
-        .query(msg.x, msg.y, msg.r, (id) => { if (MONSTER_KINDS.has(state.kind[id]) && !BOSS_KINDS.has(state.kind[id])) frozen.add(id, t, msg.dur + BOUTEFEU_DELAY); });
+        .query(msg.x, msg.y, msg.r, (id) => { if (isFoe(state.kind[id]) && !BOSS_KINDS.has(state.kind[id])) frozen.add(id, t, msg.dur + BOUTEFEU_DELAY); });
     }
   }
 }
@@ -2857,8 +2935,14 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   const x0 = fx - w / 2;
   const y0 = fy + 4 * s;
   const d = cardData(r, regCap(r), moraleTrend.level(r, now));
+  const revolt = game?.revolt?.[r.id];                      // Empire : va passer à l'ennemi (cadre rouge qui clignote)
+  const steady = game?.steady?.[r.id];                      // Répression : ne peut pas se débander (cadre doré)
+  if (revolt) {
+    if (Math.floor(now / 160) % 2) marks.rect(x0 - 7 * s, y0 - 7 * s, w + 14 * s, 3 * bh + 17 * s).fill('#dc2626');
+    mapText(`RÉVOLTE ${Math.ceil(revolt)}`, fx, fy - 30 * s, '#ff6b6b');
+  }
   marks.rect(x0 - 2 * s, y0 - 2 * s, w + 4 * s, 2 * bh + 5 * s).fill('#111111')
-    .stroke({ width: 1.5 * s, color: mine ? '#ffffff' : '#3a3a3a' });
+    .stroke({ width: (steady ? 3 : 1.5) * s, color: steady ? '#fcd34d' : mine ? '#ffffff' : '#3a3a3a' });
   marks.rect(x0, y0, w, bh).fill('#1e293b');
   marks.rect(x0, y0, w * d.strength, bh).fill('#60a5fa');
   marks.rect(x0, y0 + bh + s, w, bh).fill('#2a1d12');
@@ -3068,7 +3152,7 @@ function biteAt(sp, x, y) {
   const scale = 1 / (info.pos_scale || 8);
   const near = (mx, my, r) => {
     for (let id = 0; id < state.alive.length; id++) {
-      if (state.alive[id] && MONSTER_KINDS.has(state.kind[id]) && Math.hypot(state.x[id] * scale - mx, state.y[id] * scale - my) <= r) return true;
+      if (state.alive[id] && isFoe(state.kind[id]) && Math.hypot(state.x[id] * scale - mx, state.y[id] * scale - my) <= r) return true;
     }
     return false;
   };

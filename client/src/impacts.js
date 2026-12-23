@@ -5,6 +5,10 @@
 
 /** Types de monstres (sim.py : role "monster") ; tout le reste est une troupe ou un héros. */
 export const MONSTER_KINDS = new Set([4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 49, 50]);
+/** Révolté de l'Empire : le bit 7 du type (VAMPIRE, protocol.js) sur un type de SOLDAT. */
+export const isRebel = (kind) => kind >= 0x80 && !MONSTER_KINDS.has(kind & 0x7f);
+/** Ennemi : monstre ou révolté (type BRUT de l'unité, bit 7 compris : un vampire de Dracula est un allié). */
+export const isFoe = (kind) => MONSTER_KINDS.has(kind) || isRebel(kind);
 
 // Impact du tir de chaque type de tireur. hitR = rayon (px de carte) des unités qui clignotent ; anim = animation
 // (public/vfx/index.json) et size = sa largeur en px de carte ; zone = cercle coloré au sol (dégâts de zone, rayon
@@ -25,7 +29,7 @@ export const IMPACTS = {
   27: { hitR: ZONE_R + 4, anim: 'cdx/fireball', size: 80, zone: 0xfb923c, scorch: 16, boom: 1 },  // grenades
   28: { hitR: 16, anim: 'cdx/fireball', size: 100, scorch: 20, boom: 2 },                // obus du char
   41: { hitR: 14, anim: 'impacts/crit-hit', size: 36, scorch: 8 },                                // carreau de baliste
-  61: BULLET, 63: BULLET, 64: BULLET, 65: { ...BULLET, size: 18 },
+  61: BULLET, 68: BULLET, 63: BULLET, 64: BULLET, 65: { ...BULLET, size: 18 },
   66: { hitR: ZONE_R, anim: 'cdx/fireball', size: 90, zone: 0xfb923c, scorch: 18, boom: 1 },      // obus de mortier
   62: { hitR: ZONE_R, anim: 'cdx/fireball', size: 100, zone: 0xfb923c, scorch: 22, boom: 2 },     // boulet de canon nain
   15: { hitR: 10, anim: 'cdx/venom', size: 34 },                                      // cracheur (vise les soldats)
@@ -128,7 +132,7 @@ export function applyHits(pending, t, getGrid, kind, hitUntil) {
     grid ??= getGrid();
     const until = p.at + HIT_TIME;
     grid.query(p.x, p.y, p.r, (id) => {
-      if (MONSTER_KINDS.has(kind[id]) !== p.monsters) return;
+      if (isFoe(kind[id]) !== p.monsters) return;
       if (hitUntil[id] < until) hitUntil[id] = until;
       hits++;
     });

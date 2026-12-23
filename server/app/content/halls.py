@@ -41,8 +41,8 @@ HALLS: tuple[HallDef, ...] = (
     HallDef("orcs_range", "Hutte des chasseurs", "orcs", ("javelin", "warshaman"), "Lanceurs et chamans."),
     HallDef("undead_bones", "Ossuaire", "undead", ("skeleton", "bonespear", "revenant"), "Mêlée nombreuse."),
     HallDef("undead_crypt", "Crypte", "undead", ("bonearcher", "necromancer", "ghoul"), "Tireurs, magie, goules."),
-    HallDef("empire_melee", "Castra", "empire", ("legionary", "praetorian", "cataphract"), "Légion et cavalerie."),
-    HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "ballista"), "Archers et machines."),
+    HallDef("empire_melee", "Castra", "empire", ("legionary", "commissar", "praetorian"), "Légion et discipline."),
+    HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "crier", "ballista"), "Tir et propagande."),
     HallDef("steppes_stable", "Écurie", "steppes", ("lightlancer", "horsearcher", "kheshig"), "Cavalerie."),
     HallDef("steppes_hunt", "Camp de chasse", "steppes", ("hunter", "windshaman"), "Chasseurs et chamans."),
 )

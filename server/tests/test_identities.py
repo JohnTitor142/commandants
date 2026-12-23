@@ -1,5 +1,6 @@
 """Identités de faction (17/12/2026, docs/UNITES.md § 4 bis) : rage des orcs, tir parthe et flancs des steppes, tortue
-et discipline de l'Empire. (La relève des morts-vivants est dans test_raise.py.)"""
+de l'Empire. (Relève des morts-vivants : test_raise.py ; l'alignement, lui, est devenu les liens du
+Royaume : test_royaume.py.)"""
 import math
 
 import numpy as np
@@ -155,7 +156,7 @@ def test_steppe_riders_hit_harder_a_monster_taken_from_the_side(steppes):
     assert w._flank_bonus(np.array([a]), np.array([m]))[0] == pytest.approx(1.5)
 
 
-# ------------------------------------------------------------------ empire : tortue, discipline
+# ------------------------------------------------------------------ empire : tortue
 @pytest.fixture
 def empire():
     return _world("empire")
@@ -200,24 +201,3 @@ def test_testudo_soldier_takes_no_damage_from_a_spitter_in_front(empire):
     for _ in range(10):
         w.step(DT)
     assert w.hp[np.flatnonzero(w.alive & (w.reg == leg))].sum() == pytest.approx(hp)
-
-
-def test_aligned_imperial_regiments_steady_each_other(empire):
-    w = empire
-    a, b = _reg(w, sim.LEGIONARY), _reg(w, sim.LEGIONARY, nth=1)
-    w.step(DT)
-    f = 0.0
-    for r in (a, b):
-        w.reg_face[r] = f
-    half = sim.form_extent(LINE, int(w.reg_files[a]), int(w.reg_alive[a]), sim.SPACING)[0] / 2
-    w.reg_cx[a], w.reg_cy[a] = 150.0, 150.0
-    w.reg_cx[b], w.reg_cy[b] = 150.0, 150.0 + 2 * half + 30          # côte à côte (face vers l'est : y = le côté)
-    w._update_discipline()
-    assert w.reg_disc[a] == 1 and w.reg_disc[b] == 1      # (coin de la carte : personne d'autre autour)
-    assert w._morale_factor()[a] == pytest.approx(1 - sim.DISCIPLINE_LOSS)
-    w.reg_cx[b] = 150.0 + 200                                          # décalé vers l'avant : plus aligné
-    w._update_discipline()
-    assert w.reg_disc[a] == 0
-    w.reg_cx[b], w.reg_face[b] = 150.0, math.pi / 2                    # aligné mais tourné : non plus
-    w._update_discipline()
-    assert w.reg_disc[a] == 0

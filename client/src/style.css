@@ -225,6 +225,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rc .bar.s > i { background: #93c5fd; }
 .rc .gauge { display: flex; gap: 1px; height: 4px; flex: none; }   /* jauge de faction : une case par cran */
 .rc .gauge > i { flex: 1; border-radius: 1px; }
+.rc .rk { position: absolute; left: 0; bottom: 17px; padding: 0 2px; font: bold 9px/11px sans-serif; background: #0b0a08cc; border-radius: 2px; }   /* risque de révolte */
+.rc.steady { border-color: #fcd34d; }                               /* Répression : ne peut pas se débander */
 .rc .bar.mana { height: 3px; }
 .rc .bar.mana > i { background: #3b82f6; }
 .rc .bar.xp { height: 2px; }                                       /* XP du héros (étape H3) */
