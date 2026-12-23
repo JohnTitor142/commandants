@@ -22,11 +22,3 @@ export const roomKey = (base, code) => (code ? `${base}.${code}` : base);
 
 /** Adresse de la page d'un salon (à partager). */
 export const roomUrl = (origin, code) => `${origin}/${code ? `?room=${code}` : ''}`;
-
-const PHASES = { lobby: 'au salon', pause: 'en cours', wave: 'en cours', won: 'terminée', lost: 'terminée' };
-
-/** Ligne de la liste des salons (réponse de GET /api/rooms). */
-export function describeRoom(r) {
-  const state = r.phase === 'wave' || r.phase === 'pause' ? `${PHASES[r.phase]}, vague ${r.wave}` : PHASES[r.phase] ?? r.phase;
-  return `${r.players}/4 joueur${r.players > 1 ? 's' : ''} · ${state} · ${r.map}`;
-}

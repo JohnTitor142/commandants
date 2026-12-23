@@ -45,7 +45,7 @@ class Room:
         """Ligne de la liste des salons."""
         w = self.world
         return {"code": self.code, "name": self.name, "players": len(w.humans), "phase": w.game_state()["phase"],
-                "wave": w.game_state()["wave"], "map": w.map.name}
+                "wave": w.game_state()["wave"], "map": w.map.name, "map_id": w.map.id, "names": w.players()}
 
 
 class Rooms:

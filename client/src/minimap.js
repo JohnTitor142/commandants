@@ -11,6 +11,48 @@ const [WORKER_MIN, WORKER_MAX] = [51, 58];       // types des ouvriers (content/
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
 const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
 
+/** Terrain d'une carte vu de haut (sol, chemins, obstacles, plateaux, QG, gisements), `k` pixels par px du monde : la
+ *  mini-carte et les aperçus du menu. info = `hello` ou `GET /api/maps/<id>/view`. */
+export function drawTerrain(g, info, k) {
+  g.fillStyle = '#26301d';
+  g.fillRect(0, 0, info.w * k, info.h * k);
+  g.fillStyle = '#14110b';
+  g.strokeStyle = 'rgba(120, 96, 60, 0.55)';          // chemins de la horde
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const p of info.paths || []) {
+    g.lineWidth = Math.max(2, p.width * k);
+    g.beginPath();
+    p.points.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+    g.stroke();
+  }
+  for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
+  for (const p of info.plateaus || []) {               // plateaux : clair, falaises sombres, rampes ouvertes
+    const [x, y, pw, ph] = p.rect;
+    g.fillStyle = '#17190f';
+    g.fillRect(x * k, y * k, pw * k, ph * k);
+    g.fillStyle = '#56693b';
+    const e = Math.max(1, CLIFF * k);
+    g.fillRect(x * k + e, y * k + e, pw * k - 2 * e, ph * k - 2 * e);
+    for (const r of p.ramps) {
+      const [rx, ry, rw, rh] = rampRect(p, r);
+      g.fillRect(rx * k, ry * k, Math.max(1.5, rw * k), Math.max(1.5, rh * k));
+    }
+  }
+  const [bx, by, br] = info.base;
+  g.fillStyle = '#6b6257';
+  g.beginPath();
+  g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
+  g.fill();
+  for (const [x, y, rich] of info.deposits || []) {     // gisements : carrés d'or, plus gros s'ils sont plus riches
+    const s = Math.min(3.5, 1.5 + rich * 0.35);
+    g.fillStyle = '#14110b';
+    g.fillRect(x * k - s - 1, y * k - s - 1, 2 * s + 2, 2 * s + 2);
+    g.fillStyle = '#facc15';
+    g.fillRect(x * k - s, y * k - s, 2 * s, 2 * s);
+  }
+}
+
 export class Minimap {
   constructor(canvas, ownerColors) {
     this.canvas = canvas;
@@ -36,43 +78,7 @@ export class Minimap {
     bg.width = w;
     bg.height = h;
     const g = bg.getContext('2d');
-    g.fillStyle = '#26301d';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#14110b';
-    g.strokeStyle = 'rgba(120, 96, 60, 0.55)';          // chemins de la horde
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    for (const p of info.paths || []) {
-      g.lineWidth = Math.max(2, p.width * k);
-      g.beginPath();
-      p.points.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
-      g.stroke();
-    }
-    for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
-    for (const p of info.plateaus || []) {               // plateaux : clair, falaises sombres, rampes ouvertes
-      const [x, y, pw, ph] = p.rect;
-      g.fillStyle = '#17190f';
-      g.fillRect(x * k, y * k, pw * k, ph * k);
-      g.fillStyle = '#56693b';
-      const e = Math.max(1, CLIFF * k);
-      g.fillRect(x * k + e, y * k + e, pw * k - 2 * e, ph * k - 2 * e);
-      for (const r of p.ramps) {
-        const [rx, ry, rw, rh] = rampRect(p, r);
-        g.fillRect(rx * k, ry * k, Math.max(1.5, rw * k), Math.max(1.5, rh * k));
-      }
-    }
-    const [bx, by, br] = info.base;
-    g.fillStyle = '#6b6257';
-    g.beginPath();
-    g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
-    g.fill();
-    for (const [x, y, rich] of info.deposits || []) {     // gisements : carrés d'or, plus gros s'ils sont plus riches
-      const s = Math.min(3.5, 1.5 + rich * 0.35);
-      g.fillStyle = '#14110b';
-      g.fillRect(x * k - s - 1, y * k - s - 1, 2 * s + 2, 2 * s + 2);
-      g.fillStyle = '#facc15';
-      g.fillRect(x * k - s, y * k - s, 2 * s, 2 * s);
-    }
+    drawTerrain(g, info, k);
     this.bg = bg;
   }
 

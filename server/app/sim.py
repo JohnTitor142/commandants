@@ -71,6 +71,7 @@ from .content.maps import CLASSIC, CLIFF, MapDef, catalog, ore_warnings, path_wa
 from .content.maps import load as load_map
 from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
 from .content.research import info as research_info
+from .content.sheets import hero_sheets, troop_sheets
 from .content.spells import Damage, Dash, Play, Rally, SpellDef
 from .content.squads import SQUAD_MEN, men_of
 from .content.stats import Stat
@@ -874,6 +875,17 @@ def map_preview(m: MapDef) -> dict:
                              for c in cells], ORE_RING, CELL)
     return {"places": [{"kind": k, "owner": o, "x": round(x), "y": round(y), "face": round(f, 3)}
                        for k, o, x, y, f in pts], "warnings": warn}
+
+
+def map_view(m: MapDef) -> dict:
+    """De quoi dessiner une carte en petit au menu (mêmes champs que `hello`), avec les arrivées de la horde et la place
+    de chaque commandant autour du QG."""
+    return {"w": m.w, "h": m.h, "base": [*m.base, BASE_R], "obstacles": [list(r) for r in m.obstacles],
+            "plateaus": [p.info() for p in m.plateaus], "deposits": [[round(x), round(y), g] for x, y, g in m.deposits],
+            "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd} for pts, wd in m.paths],
+            "spawns": [[round(s[0]), round(s[1])] for s in m.spawns],
+            "arcs": [[round(m.angle((o + i) / OWNERS), 3) for i in (0, 1)] for o in range(OWNERS)],     # leur secteur
+            "seats": [[round(v) for v in m.at(m.angle((o + 0.5) / OWNERS), 880.0, 1.6)] for o in range(OWNERS)]}
 
 
 def hero_respawn_delay(wave: int) -> float:
@@ -2357,10 +2369,12 @@ class World:
         self.anim[free] = ANIM_WALK
 
     # ------------------------------------------------------------------ joueurs et ordres
-    def claim_commander(self, name: str, faction: str | None = None, hero: str | None = None) -> int | None:
-        """Un joueur prend un commandant libre : de préférence un de la faction voulue, sinon le premier libre, qui
-        passe à cette faction si les choix sont encore ouverts (voir set_faction)."""
-        free = [o for o in range(OWNERS) if o not in self.humans]
+    def claim_commander(self, name: str, faction: str | None = None, hero: str | None = None,
+                        want: int | None = None) -> int | None:
+        """Un joueur prend un commandant libre : la couleur `want` si elle est donnée (None si elle est déjà prise),
+        sinon de préférence un de la faction voulue, sinon le premier libre. Il passe à cette faction si les choix sont
+        encore ouverts (voir set_faction)."""
+        free = [o for o in range(OWNERS) if o not in self.humans and want in (None, o)]
         same = [o for o in free if self.faction[o] == faction]
         for owner in (same or free)[:1]:
             if owner not in self.humans:
@@ -2374,6 +2388,18 @@ class World:
                         self.set_hero(owner, hero)
                 return owner
         return None
+
+    def move_commander(self, owner: int, to: int) -> bool:
+        """Au salon : un joueur change de couleur (donc de place autour du QG) avec sa faction et son héros ; l'IA qui
+        tenait la place prend l'ancienne, avec la faction qu'elle avait."""
+        if self.phase != PHASE_LOBBY or owner not in self.humans or not 0 <= to < OWNERS or to in self.humans:
+            return False
+        self.humans[to] = self.humans.pop(owner)
+        self.faction[owner], self.faction[to] = self.faction[to], self.faction[owner]
+        self.hero_pick[owner], self.hero_pick[to] = DEFAULT_HERO, self.hero_pick[owner]
+        self.s = replace(self.s, factions=tuple(self.faction))
+        self.restart()
+        return True
 
     def release_commander(self, owner: int) -> None:
         self.humans.pop(owner, None)
@@ -5459,8 +5485,7 @@ class World:
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
-                "heroes": [{"id": h.id, "name": h.name, "desc": h.desc, "role": h.role,
-                            "spells": [[sp.name, sp.desc] for sp in h.spells]} for h in HEROES.values()],
+                "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,

@@ -50,10 +50,12 @@ import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
-import { describeRoom, normalizeCode, roomFromSearch, roomKey, roomUrl } from './rooms.js';
+import { normalizeCode, roomFromSearch, roomKey, roomUrl } from './rooms.js';
+import { EASE, FACTION_SHEETS, factionSheetHtml, HERO_SHEETS, heroSheetHtml } from './codex.js';
+import { direction, hordeArrows, inWindow, roomStatus, screenFor, seatState, seatWindow } from './lobby.js';
 import { addPing, PING_KINDS, pingWave, prunePings } from './teamping.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
-import { Minimap } from './minimap.js';
+import { drawTerrain, Minimap } from './minimap.js';
 import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
 import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.js';
 import { onHigh } from './plateau.js';
@@ -507,12 +509,16 @@ function setup(h) {
 }
 
 let wantPlay = false;     // le joueur a cliqué « Rejoindre » (on rejoint aussi après une reconnexion)
+let myColour = null;      // couleur (commandant) demandée au salon, gardée pour une reconnexion
+let joining = false;      // demande partie, réponse « you » attendue
 function joinGame() {
   wantPlay = true;
+  joining = true;
   const name = (localStorage.getItem('commandants.name') || 'Commandant').slice(0, 16);
   const seat = sessionStorage.getItem(SEAT_KEY);
   const join = { t: 'join', name, faction: myFaction, hero: myHeroPick };
   if (seat) join.seat = seat;
+  if (myColour !== null) join.owner = myColour;
   if (authToken()) join.auth = authToken();      // compte connecté : la partie compte pour son profil
   net.send(join);
 }
@@ -879,7 +885,7 @@ window.addEventListener('keydown', (e) => {
     if ((aiming !== null || aimAbil || aimHarass) && menuEl.hidden) { aiming = null; aimAbil = null; aimHarass = false; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
-    if (!menuEl.hidden) { if (me !== null) showMenu(false); }   // au menu principal (pas en partie), Échap ne fait rien
+    if (!menuEl.hidden) { menuBack(); }
     else if (selected.size || crew.size || order) { selected.clear(); crew.clear(); order = null; updateEco(); renderSelection(); }
     else showMenu(true);
     return;
@@ -958,6 +964,17 @@ function applyPendingMap() {
   pendingMap = null;
   history.replaceState(null, '', roomUrl(location.origin, ROOM));      // on garde le salon, pas la carte
 }
+// État du menu (le premier message réseau le redessine : il doit exister avant la connexion)
+const htmlOf = new WeakMap();                       // dernier HTML écrit dans chaque élément (setHtml)
+let roomsData = null;
+const mapViews = new Map();
+const OPEN_LOBBY = 'commandants.lobby';              // on arrive sur la page d'un salon : droit à la préparation
+let gone = false;                                    // le salon de cette page n'existe plus
+let wantScreen = ROOM || pendingMap || sessionStorage.getItem(SEAT_KEY) || sessionStorage.getItem(OPEN_LOBBY) ? 'lobby' : 'games';
+sessionStorage.removeItem(OPEN_LOBBY);
+let settingsOpen = false;
+let seatError = '';
+let picking = null;                                  // volet ouvert : { what: 'hero'|'faction'|'map'|'params', id }
 const net = connect({
   room: ROOM,
   onGone() { roomGone(); },
@@ -966,6 +983,13 @@ const net = connect({
     if (msg.t === 'ping') { onTeamPing(msg); }
     else if (msg.t === 'you') {
       me = msg.owner;
+      if (me !== null) myColour = me;
+      else if (joining) {                                  // la couleur vient d'être prise par un autre
+        wantPlay = false;
+        myColour = null;
+        seatError = 'Cette place vient d’être prise : choisissez-en une autre.';
+      }
+      joining = false;
       bodies.clear();
       myHeroPrev = null;                                   // autre commandant : pas de « montée de niveau » à tort
       loadGroups(me);
@@ -1158,165 +1182,362 @@ document.getElementById('gift').addEventListener('click', (e) => {
 // --- Salons (rooms.js) : la page = un salon ; en changer recharge la page sur sa nouvelle adresse
 const roomError = (text) => { document.getElementById('room-error').textContent = text; };
 function goToRoom(code) {
+  if (code === ROOM && me === null) { openLobby(); return; }
   if (code === ROOM) return;
   if (me !== null) {
-    if (game && game.phase !== 'lobby' && !confirm('Quitter cette partie pour changer de salon ?')) return;
+    if (game && game.phase !== 'lobby' && !confirm('Quitter cette partie pour en rejoindre une autre ?')) return;
     net.send({ t: 'leave' });                        // le commandant retourne tout de suite à l'IA
   }
+  sessionStorage.setItem(OPEN_LOBBY, '1');
   location.assign(roomUrl(location.origin, code));
 }
 function roomGone() {
   sessionStorage.removeItem(SEAT_KEY);
+  gone = true;
+  wantScreen = 'games';
   showMenu(true);
-  document.getElementById('rooms').open = true;
-  roomError('Ce salon n’existe plus. Créez-en un ou revenez au salon public.');
+  roomError('Cette partie n’existe plus. Créez-en une, ou choisissez-en une autre.');
+}
+/** N'écrit le HTML que s'il change : un clic n'est jamais perdu pendant une mise à jour. */
+function setHtml(el, html) {
+  if (htmlOf.get(el) === html) return false;
+  el.innerHTML = html;
+  htmlOf.set(el, html);
+  return true;
+}
+// Aperçus de cartes : terrain, places et arrivées de la horde, demandés une fois par carte
+function mapView(id) {
+  if (!mapViews.has(id)) {
+    mapViews.set(id, null);
+    fetch(`/api/maps/${encodeURIComponent(id)}/view`).then((r) => (r.ok ? r.json() : null)).then((v) => {
+      if (!v) { mapViews.delete(id); return; }
+      mapViews.set(id, v);
+      renderRooms();
+      updateMenu();
+    }).catch(() => mapViews.delete(id));
+  }
+  return mapViews.get(id);
+}
+/** Dessine une carte entière dans un <canvas data-map> (aux proportions de la carte, centrée). */
+function drawMapThumb(canvas) {
+  const v = mapView(canvas.dataset.map);
+  if (!v || canvas.dataset.done === canvas.dataset.map) return;
+  const g = canvas.getContext('2d');
+  const k = Math.min(canvas.width / v.w, canvas.height / v.h);
+  g.fillStyle = '#14120e';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.save();
+  g.translate((canvas.width - v.w * k) / 2, (canvas.height - v.h * k) / 2);
+  drawTerrain(g, v, k);
+  v.seats.forEach(([x, y], o) => { g.fillStyle = OWNER_COLORS[o]; g.beginPath(); g.arc(x * k, y * k, 5, 0, 7); g.fill(); });
+  g.restore();
+  canvas.dataset.done = canvas.dataset.map;
 }
 async function refreshRooms() {
-  let data;
   try {
-    data = await (await fetch('/api/rooms')).json();
+    roomsData = await (await fetch('/api/rooms')).json();
   } catch { return; }                                // serveur injoignable : le statut le dit déjà
-  const cur = data.rooms.find((r) => r.code === ROOM);
-  document.getElementById('room-title').textContent = !ROOM ? 'Salons · vous êtes dans le salon public'
-    : `Salons · vous êtes dans ${cur ? `« ${cur.name} »` : 'un salon privé'} (code ${ROOM})`;
-  document.getElementById('room-current').hidden = !ROOM;
-  document.querySelector('#room-current span').textContent = `Code à donner à vos alliés : ${ROOM}`;
-  document.getElementById('room-create').disabled = data.full;
-  document.getElementById('room-create').title = data.full ? 'Le serveur héberge déjà le maximum de salons' : '';
-  document.getElementById('room-list').innerHTML = data.rooms.filter((r) => r.code !== ROOM).map((r) =>
-    `<div class="room-item"><b>${escape(r.name)}</b><span class="small">${escape(describeRoom(r))}</span>
-      <button data-room="${escape(r.code)}">Rejoindre</button></div>`).join('');
+  renderRooms();
+}
+function renderRooms() {
+  if (!roomsData) return;
+  const make = document.getElementById('room-create');
+  make.disabled = roomsData.full;
+  make.textContent = roomsData.full ? 'Serveur complet pour l’instant' : 'Créer la partie';
+  const el = document.getElementById('room-list');
+  const card = (r) => {
+    const st = roomStatus(r);
+    const here = r.names.map((n, o) => `<li class="${n ? 'on' : ''}" style="--c:${OWNER_COLORS[o]}"><i></i>${n ? escape(n) : 'Libre'}</li>`).join('');
+    return `<button class="game-card" data-room="${escape(r.code)}" ${st.full ? 'disabled' : ''}>
+      <canvas width="380" height="230" data-map="${escape(r.map_id)}"></canvas>
+      <span class="body"><b class="name">${r.code ? escape(r.name) : 'Partie publique'}</b>
+        <span class="state ${st.live ? 'live' : ''}">${st.text}</span><span class="mapname">Carte : ${escape(r.map)}</span>
+        <ul>${here}</ul><span class="cta">${st.full ? 'Complète' : st.live ? 'Rejoindre la bataille' : 'Rejoindre'}<em>${r.players} / 4</em></span></span></button>`;
+  };
+  setHtml(el, roomsData.rooms.map(card).join('') + (roomsData.rooms.length > 1 ? ''
+    : '<p class="no-room">Aucune autre partie ouverte pour l’instant.<br>Créez la vôtre pour jouer entre amis.</p>'));
+  el.querySelectorAll('canvas').forEach(drawMapThumb);
 }
 document.getElementById('room-list').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-room]');
   if (b) goToRoom(b.dataset.room);
 });
-document.getElementById('room-go').addEventListener('click', () => {
+document.getElementById('code-form').addEventListener('submit', (e) => {
+  e.preventDefault();
   const code = normalizeCode(document.getElementById('room-code').value);
   if (!code) { roomError('Code incorrect : 5 lettres ou chiffres.'); return; }
   roomError('');
   goToRoom(code);
 });
-document.getElementById('room-create').addEventListener('click', async () => {
+document.getElementById('create-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
   roomError('');
   const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: document.getElementById('room-name').value, public: document.getElementById('room-public').checked }) })
     .catch(() => null);
   const body = await res?.json().catch(() => null);
-  if (!res?.ok) { roomError(body?.detail ?? 'Impossible de créer le salon.'); return; }
+  if (!res?.ok) { roomError(body?.detail ?? 'Impossible de créer la partie.'); return; }
   goToRoom(body.code);
 });
 document.getElementById('room-copy').addEventListener('click', () => {
   const link = roomUrl(location.origin, ROOM);
-  navigator.clipboard?.writeText(link).then(() => roomError(''), () => roomError(link)) ?? roomError(link);   // sans HTTPS : on l'affiche
+  const say = (t) => { document.querySelector('#room-current > span').textContent = t; };
+  navigator.clipboard?.writeText(link).then(() => say('Lien copié !'), () => say(link)) ?? say(link);   // sans HTTPS : on l'affiche
 });
 refreshRooms();
 setInterval(() => { if (!menuEl.hidden) refreshRooms(); }, 5000);
-if (ROOM) document.getElementById('rooms').open = true;
 
-// --- Menu principal (au lancement) / menu en jeu (Échap ou bouton ☰)
+// --- Menu : écrans « parties », « préparation », « pause » et « réglages » (lobby.js décide lequel)
+function openLobby() { roomError(''); wantScreen = 'lobby'; updateMenu(); }
 function showMenu(on) {
   menuEl.hidden = !on;
+  if (!on) { settingsOpen = false; closePicker(); }
   if (on) refreshRooms();
   updateMenu();
 }
+/** Échap dans le menu : ferme le volet, puis les réglages, puis (assis) le menu. */
+function menuBack() {
+  if (picking) closePicker();
+  else if (settingsOpen) { settingsOpen = false; updateMenu(); }
+  else if (me !== null) showMenu(false);
+}
 function updateMenu() {
   renderAllies();
-  const inGame = me !== null;
-  const lobby = game?.phase === 'lobby';
-  document.getElementById('play').hidden = inGame;
-  document.getElementById('resume').hidden = !inGame;
-  const running = inGame && !!game && !lobby;                    // partie lancée (en cours ou terminée)
-  document.getElementById('start').hidden = !(inGame && lobby);
-  document.getElementById('stop').hidden = !running;
-  document.getElementById('resume').textContent = lobby ? 'Voir la carte' : 'Reprendre';
-  renderLobby();
-  document.getElementById('leave').hidden = !inGame;
-  const free = players.filter((n) => !n).length;
-  document.getElementById('play').disabled = !info || (!inGame && free === 0);
-  const g = game;
-  const what = !g ? 'Connexion à la partie…'
-    : g.phase === 'lobby' ? (inGame
-      ? 'Salon : choisissez votre faction, votre héros et la carte, puis « Commencer la partie »'
-      : 'Salon : cliquez sur « Rejoindre la partie » pour prendre un commandant')
-      : g.phase === 'wave' ? `Partie en cours : vague ${g.wave}/${g.waves}`
-      : g.phase === 'pause' ? (g.wave ? `Partie en cours : vague ${g.wave + 1}/${g.waves} bientôt` : 'Une partie va commencer')
-        : g.phase === 'won' ? 'Victoire ! Nouvelle partie dans un instant' : 'Le QG est tombé. Nouvelle partie dans un instant';
-  buildFactions();
-  buildHeroes();
-  const mineF = me !== null ? factions[me] : myFaction;
-  for (const b of document.querySelectorAll('.faction')) {
-    b.classList.toggle('on', b.dataset.faction === mineF);
-    b.setAttribute('aria-checked', String(b.dataset.faction === mineF));
-  }
-  const names = players.filter(Boolean);
-  document.getElementById('menu-game').innerHTML = `${what} · ${names.length} joueur${names.length > 1 ? 's' : ''}
-    ${names.length ? `(${names.map(escape).join(', ')})` : ''} · ${free} commandant${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}`;
-}
-// Choix de la faction : une carte par faction (nom, troupes, particularité)
-const FACTION_HINT = {
-  royaume: 'LIGNE COMBINÉE : deux régiments d\'armes différentes côte à côte ou l\'un derrière l\'autre se lient (trait doré) et se partagent bonus et compétences. Lanciers, épéistes, archers, mages, cavaliers, clercs',
-  nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
-  elfes: 'MARQUE : désigner un groupe, concentrer les tirs dessus, puis faire éclater les marques. Peu nombreux, chers, faibles contre ce qui n\'est pas marqué. Les alliés profitent aussi des marques',
-  moderne: 'MUNITIONS : des escouades de 3 à 10 soldats, très fortes de loin, muettes à sec ; elles vont se ravitailler au QG ou à leurs casernes. Mortiers, tireurs d\'élite, chars',
-  orcs: 'FUREUR : mous à froid, ils deviennent plus forts, plus rapides et presque sans peur tant qu\'ils se battent ; une pause les refroidit, sauf près des tambours',
-  undead: 'CADAVRES : tout ce qui meurt laisse un corps à dépenser une seule fois : le relever en squelette, l\'exploser, le dévorer, en faire un mur ou une armure. Sans nécromanciens, plus de relève',
-  empire: 'PROPAGANDE ET RÉPRESSION : les Crieurs dopent vos régiments, les Commissaires les tiennent en ligne ; chaque usage fait monter la tension… jusqu\'à la révolte. Tortue, balistes, prétoriens loyaux',
-  steppes: 'ÉLAN : toute l\'armée est montée ; en mouvement elle encaisse mieux et frappe plus fort, arrêtée elle est fragile. HARCELER : les tireurs tournent seuls autour d\'une zone',
-};
-function buildFactions() {
-  const el = document.getElementById('factions');
-  el.hidden = game?.phase !== 'lobby';                 // la faction se choisit au salon, pas en cours de partie
-  if (!info?.factions || el.childElementCount) return;
-  for (const [f, roster] of Object.entries(info.factions)) {
-    const b = document.createElement('button');
-    b.className = 'faction';
-    b.dataset.faction = f;
-    b.setAttribute('role', 'radio');
-    b.innerHTML = `<b>${FACTION_NAMES[f] || f}</b><span class="units"></span><small>${FACTION_HINT[f] || ''}</small>`;
-    for (const k of roster) b.querySelector('.units').append(unitIcon(k));
-    b.addEventListener('click', () => {
-      myFaction = f;
-      localStorage.setItem('commandants.faction', f);
-      if (me !== null) net.send({ t: 'faction', faction: f });     // le serveur n'accepte qu'au salon
-      updateMenu();
-    });
-    el.append(b);
+  if (menuEl.hidden) return;
+  const base = screenFor(gone ? 'games' : wantScreen, me !== null, game?.phase);
+  menuEl.dataset.screen = settingsOpen ? 'settings' : base;
+  menuEl.querySelectorAll('.crumbs li').forEach((li) => li.classList.toggle('on', li.dataset.for === base));
+  if (base !== 'lobby' && picking) closePicker();
+  setHtml(document.getElementById('menu-account'), authToken() ? 'Mon compte' : 'Invité · se connecter');
+  if (base === 'lobby') renderLobby();
+  if (base === 'pause') {
+    const g = game;
+    document.getElementById('pause-info').textContent = `${OWNER_NAMES[me]} · ${FACTION_NAMES[factions[me]] ?? ''} · ${
+      g.phase === 'won' ? 'victoire' : g.phase === 'lost' ? 'le QG est tombé' : g.wave ? `vague ${g.wave} sur ${g.waves}` : 'la horde arrive'}`;
   }
 }
-// Choix du héros (étape H6) : une carte par héros du catalogue ; au salon seulement (session de jeu)
-function heroChoiceOpen() {
-  return game?.phase === 'lobby';
+const heroOf = (id) => info?.heroes?.find((h) => h.id === id);
+const heroSrc = (id, owner = me ?? 0) => mobSrc(heroSprite(id), owner);
+const myPicks = () => ({ faction: me !== null ? factions[me] ?? myFaction : myFaction, hero: me !== null ? heroPicks[me] ?? myHeroPick : myHeroPick });
+
+function renderLobby() {
+  if (!info || !game) return;
+  const lobby = game.phase === 'lobby';
+  const { faction, hero } = myPicks();
+  const room = roomsData?.rooms.find((r) => r.code === ROOM);
+  document.getElementById('lobby-title').textContent = !ROOM ? 'Partie publique' : room?.name ?? 'Partie privée';
+  document.getElementById('lobby-state').textContent = lobby ? '' : roomStatus({ ...game, players: 0 }).text;
+  document.getElementById('room-current').hidden = !ROOM;
+  const code = document.querySelector('#room-current > span');
+  if (!code.textContent) code.textContent = `Code : ${ROOM}`;
+  renderSeats();
+  // Les deux cases : personnage et faction (une seule s'ouvre à la fois)
+  const locked = !lobby;                               // partie lancée : on reprend l'armée de l'IA
+  const f = FACTION_SHEETS[faction];
+  const h = heroOf(hero);
+  const colour = me ?? 0;
+  const tail = '<span class="cta">Changer</span>';
+  const taken = (kind, what) => `<span class="kind">${kind}</span><b class="late">Déjà sur le terrain</b><p>La bataille est lancée : vous reprenez ${what} de la place que vous choisissez.</p>`;
+  setHtml(document.getElementById('box-hero'), locked ? taken('Personnage', 'le personnage') : `<span class="kind">Personnage</span><img class="face" src="${heroSrc(hero, colour)}" alt="">
+    <b>${escape(h?.name ?? '')}</b><small class="role">${escape(h?.role ?? '')}</small><p>${HERO_SHEETS[hero]?.style ?? ''}</p>${tail}`);
+  setHtml(document.getElementById('box-faction'), locked ? taken('Faction', 'l’armée') : `<span class="kind">Faction</span><span class="faces">${(info.factions[faction] ?? [])
+    .slice(0, 6).map((k) => `<img src="${mobSrc(k, colour)}" alt="">`).join('')}</span>
+    <b>${escape(FACTION_NAMES[faction] ?? '')}</b><small class="role">${f?.rule ?? ''}</small><p>${f?.motto ?? ''}</p>${tail}`);
+  for (const id of ['box-hero', 'box-faction']) document.getElementById(id).disabled = locked;
+  // Carte et difficulté : communes à tous, réglables par un joueur assis
+  const cur = game.map ?? info.map?.id;
+  const m = info.maps?.find((x) => x.id === cur);
+  const mapBox = document.getElementById('box-map');
+  setHtml(mapBox, `<canvas width="150" height="100" data-map="${escape(cur)}"></canvas><span><span class="kind">Carte</span><b>${escape(m?.name ?? cur)}</b></span>`);
+  mapBox.querySelectorAll('canvas').forEach(drawMapThumb);
+  const preset = PRESETS.find((p) => p.id === activePreset(info.params ?? {}));
+  setHtml(document.getElementById('box-params'), `<span><span class="kind">Difficulté</span><b>${preset?.label ?? 'Personnalisée'}</b>
+    <small>Force de la horde, vitesse, aide aux IA</small></span>`);
+  for (const id of ['box-map', 'box-params']) {
+    const b = document.getElementById(id);
+    b.disabled = me === null || locked;
+    b.title = me === null && lobby ? 'Choisissez d’abord votre couleur' : '';
+  }
+  const start = document.getElementById('start');
+  start.disabled = me === null;
+  start.textContent = lobby ? 'Commencer la partie' : 'Choisissez une place';
+  document.getElementById('look').hidden = me === null;
+  document.getElementById('go-hint').textContent = seatError || (me === null
+    ? (lobby ? 'Choisissez d’abord votre couleur.' : 'La bataille a commencé : cliquez une place libre pour en prendre le commandement.')
+    : 'Prêt ? Un seul joueur suffit pour lancer.');
+  document.getElementById('go-hint').classList.toggle('bad', !!seatError);
+  if (locked) closePicker();
+  if (picking) renderPicker();
 }
-function buildHeroes() {
-  const el = document.getElementById('heroes');
-  el.hidden = !info?.heroes?.length || !heroChoiceOpen();
-  if (el.hidden) return;
-  if (!el.childElementCount) {
-    for (const h of info.heroes) {
-      const b = document.createElement('button');
-      b.className = 'hero';
-      b.dataset.hero = h.id;
-      b.setAttribute('role', 'radio');
-      b.title = h.spells.map(([n, d]) => `${n} : ${d}`).join('\n');
-      b.innerHTML = `<span class="portrait"></span><b>${escape(h.name)}</b><span class="role">${escape(h.role)}</span><small>${escape(h.desc)}</small>`;
-      b.querySelector('.portrait').append(unitIcon(heroSprite(h.id)));   // tête du héros (même image qu'en jeu)
-      b.addEventListener('click', () => {
-        myHeroPick = h.id;
-        localStorage.setItem('commandants.hero', h.id);
-        if (me !== null) net.send({ t: 'hero', hero: h.id });          // le serveur confirme (message « players »)
-        updateMenu();
-      });
-      el.append(b);
+/** Les quatre places : sur la carte autour du QG, et en cases dessous. */
+function renderSeats() {
+  const view = mapView(game.map ?? info.map?.id);
+  const cell = (o, inside) => {
+    const st = seatState(o, me, players, away);
+    const who = st === 'me' ? 'Vous' : st === 'free' ? 'Libre' : `${escape(players[o])}${st === 'away' ? ' (absent)' : ''}`;
+    return { st, who, attrs: `data-seat="${o}" class="${st}" style="--c:${OWNER_COLORS[o]};${inside ?? ''}" ${st === 'free' ? '' : 'disabled'}` };
+  };
+  if (view) {
+    const win = seatWindow(view);
+    const canvas = document.querySelector('#seatmap canvas');
+    const sig = `${game.map}|${me}`;
+    if (canvas.dataset.sig !== sig) {
+      canvas.dataset.sig = sig;
+      drawSeatMap(canvas, view, win);
     }
+    setHtml(document.getElementById('seatmarks'), view.seats.map((p, o) => {
+      const [x, y] = inWindow(win, p);
+      const c = cell(o, `left:${x.toFixed(1)}%;top:${y.toFixed(1)}%`);
+      return `<button ${c.attrs} aria-label="${OWNER_NAMES[o]} : ${c.who}">${c.st === 'free' ? '+' : `<img src="${heroSrc(heroPicks[o] ?? 'socle', o)}" alt="">`}</button>`;
+    }).join('') + hordeArrows(view).map((a) => `<i class="horde" title="La horde arrive par ici" style="left:${a.x}%;top:${a.y}%;transform:translate(-50%,-50%) rotate(${a.deg}deg)">➤</i>`).join(''));
   }
-  const mineH = me !== null && heroPicks[me] ? heroPicks[me] : myHeroPick;
-  for (const b of el.children) {
-    b.classList.toggle('on', b.dataset.hero === mineH);
-    b.setAttribute('aria-checked', String(b.dataset.hero === mineH));
-  }
+  setHtml(document.getElementById('seats'), [0, 1, 2, 3].map((o) => {
+    const c = cell(o);
+    const dir = view ? direction(view.base, view.seats[o]) : '';
+    return `<button role="radio" aria-checked="${o === me}" ${c.attrs}><b>${OWNER_NAMES[o]}</b><small>${dir}</small>
+      <span>${c.who}</span><em>${c.st === 'free' && game.phase === 'lobby' ? '' : FACTION_NAMES[factions[o]] ?? ''}</em></button>`;
+  }).join(''));
 }
-document.getElementById('play').addEventListener('click', () => joinGame());
+function drawSeatMap(canvas, view, [x0, y0, side]) {
+  const g = canvas.getContext('2d');
+  const k = canvas.width / side;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#0d0f0a';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.translate(-x0 * k, -y0 * k);
+  drawTerrain(g, view, k);
+  const [bx, by] = view.base;
+  view.arcs.forEach(([a, b], o) => {                    // secteur de chaque commandant, le mien plus vif
+    g.fillStyle = OWNER_COLORS[o];
+    g.globalAlpha = o === me ? 0.42 : 0.2;
+    g.beginPath();
+    g.moveTo(bx * k, by * k);
+    g.arc(bx * k, by * k, side * 0.4 * k, a, b);
+    g.fill();
+  });
+  g.globalAlpha = 1;
+  g.fillStyle = '#1c1913';
+  g.strokeStyle = '#d9b45a';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(bx * k, by * k, 46, 0, 7);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#d9b45a';
+  g.font = 'bold 34px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('QG', bx * k, by * k + 2);
+}
+function takeSeat(o) {
+  seatError = '';
+  if (me === null) { myColour = o; joinGame(); }
+  else if (game?.phase === 'lobby') net.send({ t: 'seat', owner: o });
+  updateMenu();
+}
+for (const id of ['seats', 'seatmarks']) {
+  document.getElementById(id).addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-seat]');
+    if (b && !b.disabled) takeSeat(Number(b.dataset.seat));
+  });
+}
+
+// --- Volet de choix : personnage, faction, carte ou difficulté. Cliquer une vignette montre sa fiche ; le bouton du bas
+// valide (on peut donc tout lire sans rien changer).
+const pickerEl = document.getElementById('picker');
+function openPicker(what) {
+  picking = { what, id: what === 'map' ? game.map ?? info.map?.id : myPicks()[what] };
+  pickerEl.dataset.what = what;
+  pickerEl.hidden = false;
+  htmlOf.delete(pickerEl);
+  renderPicker();
+  pickerEl.querySelector('.on, .close')?.focus();
+}
+function closePicker() {
+  if (!picking) return;
+  picking = null;
+  pickerEl.hidden = true;
+  pickerEl.innerHTML = '';
+}
+function renderPicker() {
+  const { what, id } = picking;
+  const head = (title) => `<header><h2>${title}</h2><button class="close" aria-label="Fermer">✕</button></header>`;
+  const colour = me ?? 0;
+  if (what === 'params') {
+    if (!pickerEl.querySelector('#paramchoice')) pickerEl.innerHTML = `<div class="sheetbox narrow">${head('Difficulté de la partie')}<div id="paramchoice"></div></div>`;
+    renderParamChoice(pickerEl.querySelector('#paramchoice'));
+    return;
+  }
+  const now = what === 'map' ? game.map ?? info.map?.id : myPicks()[what];
+  const tile = (key, img, name, sub) => `<button data-id="${escape(key)}" class="tile ${key === id ? 'on' : ''}">${img}<span><b>${escape(name)}</b><small>${escape(sub)}</small></span>${
+    key === now ? '<i class="now">choisi</i>' : ''}</button>`;
+  const key = (i) => (binds[`spell${i}`]?.length ? keyLabel(binds[`spell${i}`][0], layout) : '');
+  let title, tiles, sheet, name;
+  if (what === 'faction') {
+    title = 'Choisir une faction';
+    name = FACTION_NAMES[id];
+    tiles = Object.keys(info.factions).map((f) => tile(f, `<img src="${mobSrc(info.factions[f][0], colour)}" alt="">`, FACTION_NAMES[f] ?? f, FACTION_SHEETS[f]?.rule ?? ''));
+    sheet = factionSheetHtml(info, id, { name, icon: (k) => mobSrc(k, colour), abilityIcon: iconUrl, tint: tintOf, plural: KIND_PLURAL, regName,
+      squad: (k) => mod.squadText(info, k, KIND_NAMES, KIND_PLURAL) });
+  } else if (what === 'hero') {
+    title = 'Choisir un personnage';
+    name = heroOf(id)?.name;
+    tiles = info.heroes.map((h) => tile(h.id, `<img src="${heroSrc(h.id, colour)}" alt="">`, h.name, h.role));
+    sheet = heroSheetHtml(info, id, { icon: heroSrc(id, colour), abilityIcon: iconUrl, tint: tintOf, keys: [1, 2, 3, 4].map(key) });
+  } else {
+    title = 'Choisir une carte';
+    const m = info.maps.find((x) => x.id === id);
+    name = m?.name ?? id;
+    tiles = info.maps.map((x) => tile(x.id, `<canvas width="96" height="64" data-map="${escape(x.id)}"></canvas>`, x.name, `${x.size[0]} x ${x.size[1]}`));
+    sheet = `<div class="intro"><h3>${escape(name)}</h3><p>${escape(m?.desc || 'Pas de description.')}</p></div><canvas class="bigmap" width="900" height="560" data-map="${escape(id)}"></canvas>
+      <p class="small">Points de couleur : la place des quatre commandants. Carrés jaunes : les gisements d’or. Traits bruns : les chemins de la horde.</p>`;
+  }
+  const scroll = pickerEl.querySelector('.tiles')?.scrollTop ?? 0;
+  const same = pickerEl.dataset.id === id ? pickerEl.querySelector('.sheet')?.scrollTop ?? 0 : 0;
+  if (setHtml(pickerEl, `<div class="sheetbox">${head(title)}<div class="tiles">${tiles.join('')}</div><div class="sheet" tabindex="0">${sheet}</div>
+    <footer><button class="close2">Annuler</button><button class="primary big" data-choose>${id === now ? 'Garder' : 'Choisir'} : ${escape(name ?? '')}</button></footer></div>`)) {
+    pickerEl.querySelector('.tiles').scrollTop = scroll;
+    pickerEl.querySelector('.sheet').scrollTop = same;
+  }
+  pickerEl.dataset.id = id;
+  pickerEl.querySelectorAll('canvas').forEach(drawMapThumb);
+}
+pickerEl.addEventListener('click', (e) => {
+  if (e.target === pickerEl || e.target.closest('.close, .close2')) { closePicker(); return; }
+  const id = e.target.closest('.tile')?.dataset.id;
+  if (id) { picking.id = id; renderPicker(); pickerEl.querySelector('.tile.on')?.focus(); return; }
+  if (!e.target.closest('[data-choose]')) return;
+  const { what, id: picked } = picking;
+  if (what === 'faction') {
+    myFaction = picked;
+    localStorage.setItem('commandants.faction', picked);
+    if (me !== null && factions[me] !== picked) net.send({ t: 'faction', faction: picked });     // le serveur n'accepte qu'au salon
+  } else if (what === 'hero') {
+    myHeroPick = picked;
+    localStorage.setItem('commandants.hero', picked);
+    if (me !== null) net.send({ t: 'hero', hero: picked });                // le serveur confirme (message « players »)
+  } else if (picked !== (game.map ?? info.map?.id)) net.send({ t: 'map', map: picked });
+  closePicker();
+  updateMenu();
+});
+menuEl.addEventListener('click', (e) => {
+  const what = e.target.closest('button[data-pick]')?.dataset.pick;
+  if (what && info) openPicker(what);
+});
+document.getElementById('back-games').addEventListener('click', () => {
+  if (me !== null) net.send({ t: 'leave' });              // la place redevient libre
+  wantPlay = joining = false;
+  myColour = null;
+  seatError = '';
+  wantScreen = 'games';
+  refreshRooms();
+  updateMenu();
+});
+for (const id of ['menu-settings', 'menu-account']) {
+  document.getElementById(id).addEventListener('click', () => { settingsOpen = true; closePicker(); updateMenu(); });
+}
+document.getElementById('settings-back').addEventListener('click', () => { settingsOpen = false; updateMenu(); });
+document.getElementById('look').addEventListener('click', () => showMenu(false));
 // Session de jeu : commencer (salon), arrêter (retour au salon) ou recommencer une partie neuve
 function sessionAction(action) {
   if (me === null) return;
@@ -1328,60 +1549,22 @@ function sessionAction(action) {
   if (action === 'restart') showMenu(false);              // la partie neuve démarre : place au jeu
 }
 for (const a of ['start', 'stop']) document.getElementById(a).addEventListener('click', () => sessionAction(a));
-// Salon (étape H1) : les 4 commandants, joueur ou IA, et qui est prêt
-function renderLobby() {
-  const el = document.getElementById('lobby');
-  el.hidden = game?.phase !== 'lobby';
-  renderMapChoice(!el.hidden);
-  renderParamChoice(!el.hidden);
-  if (el.hidden) return;
-  el.innerHTML = [0, 1, 2, 3].map((o) => {
-    const who = players[o] ? escape(players[o]) : 'IA';
-    const st = !players[o] ? '<span class="wait">IA</span>' : '<span class="ok">joueur</span>';
-    return `<div class="${o === me ? 'me' : ''}"><b style="color:${OWNER_COLORS[o]}">${OWNER_NAMES[o]}</b><br>${who}
-      · ${FACTION_NAMES[factions[o]] || ''}<br>${st}</div>`;
-  }).join('');
-}
-// Choix de la carte (salon) : tout joueur assis peut en changer ; le serveur relance alors la partie sur cette carte
-// et renvoie la carte (message « hello ») à tout le monde
-function renderMapChoice(show) {
-  const el = document.getElementById('mapchoice');
-  const maps = info?.maps || [];
-  el.hidden = !show || maps.length < 2;
-  if (el.hidden) return;
-  const cur = game?.map ?? info?.map?.id;
-  const sig = `${cur}|${me}|${maps.map((m) => m.id).join()}`;
-  if (el.dataset.sig === sig) return;
-  el.dataset.sig = sig;
-  el.innerHTML = `<span class="small">Carte :</span>${maps.map((m) => `<button data-map="${escape(m.id)}"
-    class="${m.id === cur ? 'on' : ''}" title="${escape(m.desc)}" ${me === null ? 'disabled' : ''}>${escape(m.name)}</button>`).join('')}
-    <a class="small" href="/editor.html" target="_blank">Créer une carte…</a>
-    <div class="small">${escape(maps.find((m) => m.id === cur)?.desc ?? '')}</div>`;
-  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-    if (b.dataset.map !== cur) net.send({ t: 'map', map: b.dataset.map });
-  }));
-}
 // Paramètres de partie (salon) : réglages rapides + curseurs ; tout joueur assis peut les changer, le serveur relance
 // alors la partie avec ces réglages et renvoie `hello` à tout le monde (valeurs dans info.params)
-function renderParamChoice(show) {
-  const el = document.getElementById('paramchoice');
+function renderParamChoice(el) {
   const cur = info?.params;
-  el.hidden = !show || !cur;
-  if (el.hidden) return;
+  if (!cur) return;
   const sig = `${me === null}|${PARAMS.map((p) => cur[p.id]?.[0]).join()}`;
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   const off = me === null ? 'disabled' : '';
   const active = activePreset(cur);
-  el.innerHTML = `<summary>Paramètres de partie${active ? ` · ${PRESETS.find((p) => p.id === active).label}` : ' · personnalisés'}</summary>
-    <div class="presets"><span class="small">Réglages rapides :</span>${PRESETS.map((p) => `<button data-preset="${p.id}"
+  el.innerHTML = `<div class="presets">${PRESETS.map((p) => `<button data-preset="${p.id}"
       class="${p.id === active ? 'on' : ''}" ${off}>${p.label}</button>`).join('')}</div>
     ${PARAMS.filter((p) => cur[p.id]).map((p) => `<label class="row" title="${escape(p.hint)}"><span>${p.label}</span>
       <input type="range" data-param="${p.id}" min="${cur[p.id][1]}" max="${cur[p.id][2]}" step="${p.step}"
         value="${cur[p.id][0]}" ${off}><output>${formatParam(p, cur[p.id][0])}</output></label>`).join('')}
     <div class="small note">Changer un réglage relance la partie au salon. Les réglages « IA » ne touchent que les commandants IA.</div>`;
-  el.open = el.dataset.open === '1';
-  el.ontoggle = () => { el.dataset.open = el.open ? '1' : '0'; };
   el.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
     net.send({ t: 'params', values: presetValues(PRESETS.find((p) => p.id === b.dataset.preset), cur) });
   }));
@@ -1396,7 +1579,9 @@ function renderParamChoice(show) {
 }
 document.getElementById('resume').addEventListener('click', () => showMenu(false));
 document.getElementById('leave').addEventListener('click', () => {
-  wantPlay = false;
+  wantPlay = joining = false;
+  myColour = null;
+  wantScreen = 'games';
   net.send({ t: 'leave' });            // le commandant retourne tout de suite à l'IA
 });
 document.getElementById('menu-btn').addEventListener('click', () => showMenu(true));
@@ -1500,22 +1685,27 @@ function hallSrc(hall, tier, owner) {
   if (!iconSrcs.has(k)) iconSrcs.set(k, hallThumb(decorTex, hall, tier, owner).toDataURL());
   return iconSrcs.get(k);
 }
-/** Miniature d'un monstre : son image de l'atlas SANS les marges vides (chaque planche a les siennes). */
-function mobSrc(kind) {
-  const k = `mob:${kind}`;
+/** Miniature d'une unité : son image SANS les marges vides (chaque planche a les siennes). */
+function mobSrc(kind, owner = 0) {
+  const k = `mob:${kind}:${owner}`;
   if (iconSrcs.has(k)) return iconSrcs.get(k);
-  const f = atlas.frames[frameIndex(kind, 0, 2, ANIM.IDLE, 0)];
   const src = document.createElement('canvas');
-  src.width = f.w;
-  src.height = f.h;
   const g = src.getContext('2d', { willReadFrequently: true });
-  g.drawImage(atlas.canvas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
-  const d = g.getImageData(0, 0, f.w, f.h).data;
-  let [x0, y0, x1, y1] = [f.w, f.h, 0, 0];
+  if (kind === DRAKE) {                              // le Drake a sa planche à part : tout son corps, de face
+    src.width = src.height = DRAKE_CELL;
+    g.drawImage(drakeSheets[owner], 0, 2 * DRAKE_CELL, DRAKE_CELL, DRAKE_CELL, 0, 0, DRAKE_CELL, DRAKE_CELL);
+  } else {
+    const f = atlas.frames[frameIndex(kind, owner, 2, ANIM.IDLE, 0)];
+    src.width = f.w;
+    src.height = f.h;
+    g.drawImage(atlas.canvas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+  }
+  const d = g.getImageData(0, 0, src.width, src.height).data;
+  let [x0, y0, x1, y1] = [src.width, src.height, 0, 0];
   for (let i = 3; i < d.length; i += 4) {
     if (d[i] < 128) continue;                          // (les ombres translucides ne comptent pas)
-    const x = ((i - 3) / 4) % f.w;
-    const y = Math.floor((i - 3) / 4 / f.w);
+    const x = ((i - 3) / 4) % src.width;
+    const y = Math.floor((i - 3) / 4 / src.width);
     x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
   }
   const side = Math.max(1, x1 - x0, y1 - y0);
@@ -2108,8 +2298,8 @@ function updateGame() {
   for (const h of g.heroes ?? []) if (h.owner !== me && !h.dead) tideFx.sync(h.owner, { ...h, kind: heroPicks[h.owner] }, performance.now() / 1000);
   let html = null;                               // le bandeau n'est réécrit que s'il change (un clic sur un bouton aboutit)
   if (g.phase === 'lobby') {
-    html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Menu (Échap) : « Rejoindre la partie »</small>'
-      : '<h2>Salon</h2><button data-session="start" class="primary">Commencer la partie</button><br><small>Échap : menu (faction, héros, carte)</small>';
+    html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Échap : choisir sa place</small>'
+      : '<h2>Salon</h2><button data-session="start" class="primary">Commencer la partie</button><br><small>Échap : couleur, personnage, faction, carte</small>';
   } else if (g.phase === 'won' || g.phase === 'lost') {
     html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
       ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>

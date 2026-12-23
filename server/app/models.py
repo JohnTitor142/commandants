@@ -22,7 +22,14 @@ class JoinMsg(_Msg):
     seat: Token | None = None
     auth: Token | None = None        # jeton de connexion d'un compte (étape 3b) : la partie compte pour son profil
     faction: Faction | None = None   # faction voulue (étape 4a) : un commandant libre de cette faction de préférence
+    owner: Annotated[int, Field(ge=0, le=3)] | None = None    # couleur voulue ; prise = refus (pas une autre)
     hero: HeroId | None = None       # héros voulu (étape H6) ; inconnu = ignoré par sim.World.claim_commander
+
+
+class SeatMsg(_Msg):
+    """Changer de couleur au salon (place autour du QG) : une place libre."""
+    t: Literal["seat"]
+    owner: Annotated[int, Field(ge=0, le=3)]
 
 
 class LineMsg(_Msg):
@@ -273,6 +280,6 @@ class Bestiary(_Msg):
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
           | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | SupplyMsg | AuthMsg | ResearchMsg
-          | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
+          | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

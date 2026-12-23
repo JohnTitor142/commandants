@@ -849,6 +849,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Un invité sans pseudo porte le nom de sa couleur. Vérifié dans Chromium (deux joueurs en salon privé) ; PAS joué entre
   humains ; sons non écoutés ; Alt + clic peut être pris par le bureau sous Linux (les touches marchent).
 
+- MENU EN DEUX ÉCRANS (23/12/2026 ; remplace la fenêtre à ascenseur, « Rejoindre la partie », `renderLobby` / `buildFactions` d'avant ; tests
+  `client/test/lobby.test.mjs`, `codex.test.mjs`, `server/tests/test_rooms.py`, `test_sheets.py`, e2e étape 1) : `#menu[data-screen]` = `games` (cartes des
+  parties, créer, code), `lobby` (préparer), `pause` (Échap en jeu), `settings` ; `lobby.js screenFor` (pur) décide. PRÉPARATION : 1 la COULEUR = la
+  place autour du QG (carte cliquable + 4 cases ; `join.owner`, refus si prise = `you.owner` null ; en changer au salon = `{"t":"seat","owner"}` ->
+  `World.move_commander`, qui emporte faction, héros, compte et jeton de siège) ; 2 deux cases, personnage et faction ; 3 carte et difficulté. Cliquer une case
+  ouvre `#picker` (`openPicker`, UN volet à la fois : vignettes, fiche, bouton « Choisir » qui valide). Bataille déjà lancée : on choisit une place
+  libre et on reprend son armée. FICHES : textes dans `client/src/codex.js` (style, forces, faiblesses, une note par troupe), chiffres du serveur
+  (`content/sheets.py` -> `hello.troops`, `hello.heroes[].stats / kit`). Changer une faction, une troupe ou un héros = corriger `codex.js` puis
+  `python -m tests.test_sheets` (régénère `client/test/codex.json`). `GET /api/maps/<id>/view` = carte en petit (`map_view`) ; `drawTerrain` (minimap.js) la
+  dessine. `setHtml` n'écrit que si le HTML change (les clics aboutissent) ; l'état du menu est déclaré AVANT `connect()`. Vu dans Chromium
+  (1 280 x 800 et 1 440 x 810, deux joueurs) ; PAS vu : petit écran, téléphone.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
@@ -872,7 +883,7 @@ VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en co
 bougé de plus de ±127 (bond du héros) est renvoyée en entier dans le delta avec le bit 7 des flags (`FLAG_JUMP`) : le client
 la place d'un coup sans la compter morte (avant : elle glissait ~2 s). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
-Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?}` (réponse
+Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?,"hero"?,"owner"?}` (réponse
 `{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé et `factions` =
 faction de chaque commandant), `{"t":"faction","faction"}` (changer de faction au salon : la partie pas encore commencée
 est relancée avec l'armée de départ de cette faction), `{"t":"recruit","kind"}` (un type de SA faction),

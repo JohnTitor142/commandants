@@ -78,9 +78,32 @@ const mineOf = (what) => page.evaluate((k) => window.__commandants.mine[k], what
 
 test('1. rejoindre la partie : 300 or, des ouvriers déjà là, aucune caserne', async () => {
   await page.waitForFunction(() => window.__commandants, null, { timeout: 60000 });   // PixiJS initialisé
-  await page.getByRole('button', { name: /Rejoindre la partie/ }).click();
-  await page.waitForFunction(() => window.__commandants && window.__commandants.me !== null && window.__commandants.mine);
+  // Écran 1 : la liste des parties ; écran 2 : la préparation, où l'on choisit d'abord sa couleur
+  await page.locator('.game-card', { hasText: 'Partie publique' }).click();
+  await page.waitForSelector('#seats [data-seat="2"]');
+  assert.equal(await page.locator('#start').isEnabled(), false, 'pas de départ sans couleur');
+  await page.click('#seats [data-seat="2"]');
+  await page.waitForFunction(() => window.__commandants.me === 2);
+  await page.click('#seats [data-seat="0"]');                            // changer d'avis : la place d'avant se libère
+  await page.waitForFunction(() => window.__commandants.me === 0 && window.__commandants.mine);
+  // Personnage et faction : deux cases, une seule fiche ouverte à la fois ; annuler ne change rien
+  await page.click('#box-hero');
+  assert.equal(await page.locator('#picker .spell').count(), 4);
+  await page.click('#picker .tile[data-id="taiko"]');
+  await page.click('#picker [data-choose]');
+  await page.waitForFunction(() => /Taiko/.test(document.getElementById('box-hero').innerText));
+  await page.click('#box-faction');
+  await page.click('#picker .tile[data-id="nains"]');
+  assert.equal(await page.locator('#picker .troop').count(), 6);
+  assert.equal(await page.locator('#picker .spell').count(), 0);
+  await page.keyboard.press('Escape');                                  // ferme la fiche, pas le menu
+  assert.match(await text('#box-faction'), /Royaume/);
+  await page.click('#box-hero');
+  await page.click('#picker .tile[data-id="socle"]');
+  await page.click('#picker [data-choose]');
+  await page.waitForFunction(() => /Polyvalent/.test(document.getElementById('box-hero').innerText) && !/Taiko/.test(document.getElementById('box-hero').innerText));
   await page.keyboard.press('Escape');                                  // ferme le menu : le salon reste ouvert
+  await page.waitForFunction(() => document.getElementById('menu').hidden);
   assert.equal(await gold(), 300);
   assert.ok((await mineOf('workers')).length >= 4, 'on commence avec plusieurs ouvriers');
   assert.deepEqual(await mineOf('barracks'), []);

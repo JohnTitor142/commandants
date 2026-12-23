@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from .accounts import AccountError, Accounts, Limiter
 from .content.bestiary import MONSTER_IDS
-from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find, parse, path_for, save_user_map
+from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find, load, parse, path_for, save_user_map
 from .content.units import UNITS
 from .models import (
     AbilityMsg,
@@ -49,6 +49,7 @@ from .models import (
     ResearchMsg,
     RoomRequest,
     ScrapMsg,
+    SeatMsg,
     SessionMsg,
     StopMsg,
     SupplyMsg,
@@ -59,7 +60,7 @@ from .models import (
     client_msg,
 )
 from .rooms import HOME, Room, Rooms
-from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview
+from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview, map_view
 
 log = logging.getLogger("commandants")
 
@@ -258,7 +259,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         owners.pop(old, None)
                         await old.close(code=4000)
                 else:
-                    owner = world.claim_commander(name, msg.faction, msg.hero)
+                    owner = world.claim_commander(name, msg.faction, msg.hero, msg.owner)
                     token = seats.create(owner) if owner is not None else None
                     if owner is not None:
                         account_of.pop(owner, None)
@@ -272,6 +273,18 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         bind_account(room, owner, msg.auth)
                     await ws.send_text(dumps(world.player_state(owner)))
                 await broadcast_players(room)
+            elif isinstance(msg, SeatMsg) and owner is not None:
+                if world.move_commander(owner, msg.owner):
+                    old, owner = owner, msg.owner
+                    owners[ws] = owner
+                    seats.move(token, owner)
+                    if old in account_of:
+                        account_of[owner] = account_of.pop(old)
+                    if world.humans[owner] == OWNER_NAMES[old]:      # invité : il porte le nom de sa couleur
+                        world.humans[owner] = OWNER_NAMES[owner]
+                    await ws.send_text(dumps({"t": "you", "owner": owner, "seat": token}))
+                    await ws.send_text(dumps(world.player_state(owner)))
+                    await broadcast_players(room)
             elif isinstance(msg, LeaveMsg) and owner is not None:
                 owners.pop(ws, None)
                 seat_ws.pop(token, None)
@@ -567,6 +580,14 @@ def _can_save() -> bool:
 @app.get("/api/maps")
 def list_maps() -> dict:
     return {"maps": catalog(), "can_save": _can_save(), "can_upload": True}
+
+
+@app.get("/api/maps/{map_id}/view")
+def view_map(map_id: str) -> dict:
+    """La carte en petit, pour le menu : terrain, arrivées de la horde, place de chaque commandant."""
+    if find(map_id) is None:
+        raise HTTPException(404, "carte inconnue")
+    return map_view(load(map_id))
 
 
 @app.get("/api/maps/{map_id}")

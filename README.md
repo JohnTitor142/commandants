@@ -11,7 +11,7 @@ Total War et Cossacks).
 - cartes au choix, et éditeur de cartes. Détail et suite : `CLAUDE.md`, `docs/ROADMAP.md`, `docs/HEROES_DESIGN.md`.
 
 ## Créer une carte
-Éditeur dans le navigateur : `/editor.html` (lien « Créer une carte… » dans le salon). Mode d'emploi pas à pas :
+Éditeur dans le navigateur : `/editor.html` (lien « Éditeur de cartes » en bas du menu). Mode d'emploi pas à pas :
 **[docs/GUIDE_CARTES.md](docs/GUIDE_CARTES.md)**.
 
 ## Lancer en local (Windows)

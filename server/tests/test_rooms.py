@@ -174,3 +174,64 @@ def test_gift_and_ping_over_the_network():
             bob.send_json({"t": "ping", "x": 5, "y": 6})
             seen = [_next_json(ana, "ping") for _ in range(PING_BURST + 1)]
             assert [p["owner"] for p in seen] == [a] * PING_BURST + [b]
+
+
+# ------------------------------------------------------------------ menu : choisir sa couleur, en changer, fiches
+def _lobby() -> World:
+    return World(Settings(monsters=200, lobby=True, factions=("royaume", "nains", "elfes", "moderne")))
+
+
+def test_claim_a_chosen_colour_or_nothing():
+    w = _lobby()
+    assert w.claim_commander("Ana", "orcs", "taiko", want=2) == 2
+    assert w.faction[2] == "orcs" and w.hero_pick[2] == "taiko" and w.faction[0] == "royaume"
+    assert w.claim_commander("Bob", "orcs", None, want=2) is None        # prise : pas une autre couleur à la place
+    assert w.claim_commander("Bob") == 0
+
+
+def test_move_to_another_colour_keeps_my_picks():
+    w = _lobby()
+    w.claim_commander("Ana", "orcs", "taiko", want=2)
+    w.claim_commander("Bob", want=3)
+    assert not w.move_commander(2, 3) and not w.move_commander(2, 2) and not w.move_commander(0, 1)
+    assert w.move_commander(2, 1)
+    assert w.players() == [None, "Ana", None, "Bob"]
+    assert w.faction[1] == "orcs" and w.hero_pick[1] == "taiko"
+    assert w.faction[2] == "nains" and w.hero_pick[2] == "socle"         # l'IA garde la faction de la place d'avant
+    assert w.start_game(1) and not w.move_commander(1, 0)                # partie lancée : on ne bouge plus
+
+
+def test_change_colour_over_the_websocket():
+    room = rooms.add(_lobby(), "Test", False, time.monotonic())
+    url = f"/ws?room={room.code}"
+    with TestClient(app) as client, client.websocket_connect(url) as ws:
+        ws.send_json({"t": "join", "name": "Commandant", "faction": "nains", "owner": 3})
+        you = _next_json(ws, "you")
+        assert you["owner"] == 3 and _next_json(ws, "players")["names"][3] == "Jaune"
+        ws.send_json({"t": "seat", "owner": 1})
+        moved = _next_json(ws, "you")
+        assert moved["owner"] == 1 and moved["seat"] == you["seat"]
+        who = _next_json(ws, "players")
+        assert who["names"] == [None, "Rouge", None, None] and who["factions"][1] == "nains"
+        assert room.seats.resume(you["seat"]) == 1                       # une coupure rend la nouvelle place
+        with client.websocket_connect(url) as other:                   # la place prise est refusée
+            other.send_json({"t": "join", "name": "Bob", "owner": 1})
+            assert _next_json(other, "you")["owner"] is None
+        ws.send_json({"t": "leave"})
+        assert _next_json(ws, "you")["owner"] is None
+
+
+def test_menu_sheets_and_map_view():
+    info = _lobby().static_info()
+    for roster in info["factions"].values():
+        assert all(info["troops"][k]["hp"] > 0 for k in roster)
+    assert info["troops"][4] is None                                     # un monstre a sa fiche au bestiaire
+    for h in info["heroes"]:
+        assert len(h["kit"]) == len(h["spells"]) and h["stats"]["hp"][0] > 0
+    with TestClient(app) as client:
+        v = client.get("/api/maps/grand-carrefour/view").json()
+        assert len(v["seats"]) == 4 and v["spawns"] and v["w"] == 9600
+        assert all(0 < x < v["w"] and 0 < y < v["h"] for x, y in v["seats"])
+        assert client.get("/api/maps/nexiste-pas/view").status_code == 404
+        room = client.get("/api/rooms").json()["rooms"][0]
+        assert room["map_id"] and len(room["names"]) == 4
