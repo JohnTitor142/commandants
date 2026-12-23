@@ -84,8 +84,8 @@ def test_end_of_game_updates_connected_players_only(monkeypatch):
     db = Accounts(":memory:")
     token, _ = db.register("Clovis", "soissons")
     monkeypatch.setattr(main, "accounts", db)
-    monkeypatch.setattr(main, "account_of", {2: db.account_for(token)})
-    asyncio.run(main.record_result({"won": True, "wave": 20, "kills": {2: 55, 3: 99}}))
+    monkeypatch.setattr(main.home, "account_of", {2: db.account_for(token)})
+    asyncio.run(main.record_result(main.home, {"won": True, "wave": 20, "kills": {2: 55, 3: 99}}))
     assert db.profile(db.account_for(token))["kills"] == 55
 
 

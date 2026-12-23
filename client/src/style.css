@@ -458,3 +458,16 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
   #wave { min-width: 180px; padding: 5px 12px 8px; }
   #players { max-width: 12vw; }
 }
+
+/* ---- Salons, don d'or */
+.rooms { margin: 8px auto 0; max-width: 560px; font-size: 13px; }
+.rooms summary { cursor: pointer; text-align: center; color: var(--gold); }
+.rooms .room-row, #room-current, .room-item { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.rooms input:not([type="checkbox"]) { font: inherit; padding: 4px 8px; color: var(--text); background: var(--btn); border: 1px solid var(--edge); border-radius: 4px; }
+#room-error { color: #fca5a5; text-align: center; margin: 6px 0 0; }
+#allies { position: relative; }
+#allies[hidden], #gift[hidden] { display: none; }
+#gift { position: absolute; right: 0; top: calc(100% + 8px); z-index: 25; padding: 8px 10px; background: #14120e;
+  border: 2px solid var(--edge); border-radius: 8px; white-space: nowrap; }
+#gift div { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+#gift b { min-width: 110px; font-size: 13px; }

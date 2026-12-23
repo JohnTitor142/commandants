@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     environment:
       MONSTERS: ${MONSTERS:-4000}     # taille de la horde (prototype de mesure)
+      MAX_ROOMS: ${MAX_ROOMS:-3}     # parties simultanées (salon public compris) : elles partagent un processus
     expose:
       - "8100"
     volumes:

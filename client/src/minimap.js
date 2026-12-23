@@ -161,7 +161,8 @@ export class Minimap {
     for (const pg of pings) {
       const ph = pingPhase(pg, now);
       if (!ph) continue;
-      ctx.strokeStyle = `rgba(255, ${pg.loud ? 60 : 160}, 40, ${ph.alpha})`;
+      ctx.strokeStyle = pg.color === undefined ? `rgba(255, ${pg.loud ? 60 : 160}, 40, ${ph.alpha})`
+        : `rgba(${pg.color >> 16}, ${(pg.color >> 8) & 255}, ${pg.color & 255}, ${ph.alpha})`;   // ping d'un allié
       ctx.lineWidth = pg.loud ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.arc(pg.x * k, pg.y * k, 4 + ph.r * (pg.loud ? 16 : 11), 0, Math.PI * 2);

@@ -32,6 +32,7 @@ from .models import (
     FactionMsg,
     FormationMsg,
     FormMsg,
+    GiveMsg,
     HeroInputMsg,
     HeroMsg,
     JoinMsg,
@@ -40,10 +41,12 @@ from .models import (
     LineMsg,
     MapMsg,
     ParamsMsg,
+    PingMsg,
     PromptAnswerMsg,
     RecruitMsg,
     ReinforceMsg,
     ResearchMsg,
+    RoomRequest,
     ScrapMsg,
     SessionMsg,
     StopMsg,
@@ -53,12 +56,14 @@ from .models import (
     WorkMsg,
     client_msg,
 )
-from .seats import Seats
+from .rooms import HOME, Room, Rooms
 from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview
 
 log = logging.getLogger("commandants")
 
 MAX_CLIENTS = 16
+GUEST_NAME = "Commandant"       # nom envoyé par un client sans pseudo
+OWNER_NAMES = ("Bleu", "Rouge", "Vert", "Jaune")
 MAX_MSGS_PER_SEC = 30
 SEND_TIMEOUT = 0.5
 
@@ -75,21 +80,20 @@ def settings_from_env() -> Settings:
                     map=os.environ.get("MAP", DEFAULT_MAP))       # carte de départ (app/maps/<MAP>.json)
 
 
-world = World(settings_from_env())
-connections: set[WebSocket] = set()
-need_key: set[WebSocket] = set()        # connectés qui attendent leur premier état complet
-owners: dict[WebSocket, int] = {}       # joueur -> son commandant
-seats = Seats()                         # jeton de siège -> commandant (reprise après une coupure, voir seats.py)
-seat_ws: dict[str, WebSocket] = {}      # jeton -> connexion qui tient le siège en ce moment
+# Salons (rooms.py) : le salon public existe toujours, les autres sont créés par les joueurs
+home = Room(HOME, World(settings_from_env()), "Salon public")
+rooms = Rooms(home, int(os.environ.get("MAX_ROOMS", 3)))
+# Raccourcis vers le salon public (santé du serveur, tests)
+world, connections, seats, account_of = home.world, home.connections, home.seats, home.account_of
+loops: dict[str, asyncio.Task] = {}     # code du salon -> sa boucle de jeu
 # Comptes (SQLite dans DATA_DIR : un volume Docker en ligne) et limitation des essais de connexion
 accounts = Accounts(os.path.join(os.environ.get("DATA_DIR", "data"), "commandants.db"))
 met: dict[int, set[str]] = {}           # compte -> monstres que ce serveur a déjà notés dans son bestiaire
 background: set[asyncio.Task] = set()   # tâches de fond en cours (sans référence, Python peut les ramasser)
-account_of: dict[int, int] = {}         # commandant -> compte du joueur qui le tient (s'il est connecté à un compte)
 fails_by_name = Limiter(5, 600)         # 5 mauvais mots de passe par pseudo en 10 min
 tries_by_ip = Limiter(30, 600)          # 30 inscriptions / connexions par adresse en 10 min
+rooms_by_ip = Limiter(10, 600)          # 10 salons créés par adresse en 10 min
 PLAYER_EVERY = 10                       # état privé de chaque joueur (or, file, dépôt) toutes les 0,5 s
-stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
 
 
 def dumps(obj: dict) -> str:
@@ -110,7 +114,16 @@ async def _send_text(ws: WebSocket, text: str) -> None:
         log.debug("envoi impossible", exc_info=True)
 
 
-async def game_loop() -> None:
+def start_loop(room: Room) -> None:
+    """Lance la boucle du salon (dans la boucle asyncio en cours) si elle ne tourne pas déjà."""
+    task = loops.get(room.code)
+    if task is None or task.done():
+        loops[room.code] = asyncio.create_task(game_loop(room))
+
+
+async def game_loop(room: Room) -> None:
+    world, connections, need_key, owners = room.world, room.connections, room.need_key, room.owners
+    seats, account_of, stats = room.seats, room.account_of, room.stats
     dt = 1.0 / TICK_RATE
     next_t = time.perf_counter()
     while True:
@@ -118,7 +131,11 @@ async def game_loop() -> None:
             for owner in expired:
                 world.release_commander(owner)
                 account_of.pop(owner, None)
-            await broadcast_players()
+            await broadcast_players(room)
+        if rooms.get(room.code) is room and room.abandoned(time.monotonic()):
+            rooms.remove(room.code)                 # plus personne depuis longtemps : le salon disparaît
+            loops.pop(room.code, None)
+            return
         if not connections:
             await asyncio.sleep(0.1)  # personne ne regarde : on ne simule pas
             next_t = time.perf_counter()
@@ -136,7 +153,7 @@ async def game_loop() -> None:
                 text = dumps(m)
                 await asyncio.gather(*[_send_text(ws, text) for ws, who in list(owners.items()) if who == o])
         if (result := world.pop_result()) is not None:
-            asyncio.create_task(record_result(result))      # en tâche de fond : la base ne retarde pas le pas
+            asyncio.create_task(record_result(room, result))  # en tâche de fond : la base ne retarde pas le pas
         if world.tick % SNAPSHOT_EVERY == 0:
             # Les clients déjà synchronisés reçoivent les différences ; les nouveaux, un état complet (keyframe).
             fresh = [ws for ws in connections if ws in need_key]
@@ -151,7 +168,7 @@ async def game_loop() -> None:
             g_state = world.game_state()
             game = dumps(g_state)                               # communs à tous (spectateurs compris)
             if account_of and g_state["present"]:
-                task = asyncio.create_task(record_bestiary(g_state["present"]))   # en tâche de fond, comme les profils
+                task = asyncio.create_task(record_bestiary(room, g_state["present"]))   # en tâche de fond
                 background.add(task)
                 task.add_done_callback(background.discard)
             blds = dumps(world.buildings_state())
@@ -162,15 +179,19 @@ async def game_loop() -> None:
             await asyncio.sleep(delay)
         else:
             next_t = time.perf_counter()  # retard : on ne rattrape pas
+            await asyncio.sleep(0)        # mais on laisse tourner les autres salons
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     gc.collect()
     gc.freeze()
-    task = asyncio.create_task(game_loop())
+    for room in rooms.all():
+        start_loop(room)
     yield
-    task.cancel()
+    for task in loops.values():
+        task.cancel()
+    loops.clear()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -179,24 +200,32 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/health")
 def health() -> dict:
     soldiers, monsters = world.counts()
-    return {"ok": True, "clients": len(connections), "tick": world.tick, "soldiers": soldiers,
-            "monsters": monsters, "sim_ms": round(world.sim_ms, 2), "tick_ms_max": round(stats["tick_ms_max"], 2),
-            "snapshot_bytes": stats["snapshot_bytes"],
+    clients = sum(len(r.connections) for r in rooms.all())
+    return {"ok": True, "clients": clients, "tick": world.tick, "soldiers": soldiers, "monsters": monsters,
+            "sim_ms": round(world.sim_ms, 2), "tick_ms_max": round(home.stats["tick_ms_max"], 2),
+            "snapshot_bytes": home.stats["snapshot_bytes"], "rooms": len(rooms.by_code),
             "commit": os.environ.get("SOURCE_COMMIT", "")}  # fourni par Coolify : la CI vérifie la version en ligne
 
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
+    room = rooms.get(ws.query_params.get("room"))
+    if room is None:
+        await ws.close(code=4004)                  # salon inconnu (ou disparu)
+        return
+    world, connections, need_key, owners = room.world, room.connections, room.need_key, room.owners
+    seats, seat_ws, account_of = room.seats, room.seat_ws, room.account_of
     if len(connections) >= MAX_CLIENTS:
         await ws.close(code=1013)
         return
     await ws.send_text(dumps(world.static_info()))
-    await ws.send_text(dumps(players_msg()))
+    await ws.send_text(dumps(players_msg(room)))
     await ws.send_text(dumps(world.buildings_state()))
     await ws.send_text(dumps(world.game_state()))
     need_key.add(ws)
     connections.add(ws)
+    start_loop(room)
     owner: int | None = None
     token: str | None = None
     window_start, count = time.monotonic(), 0
@@ -217,7 +246,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
             if isinstance(msg, JoinMsg):
                 if owner is not None:
                     continue
-                name = msg.name.strip() or "Commandant"
+                name = msg.name.strip() or GUEST_NAME
                 owner = seats.resume(msg.seat)            # il revient : son commandant lui était réservé
                 if owner is not None:
                     token = msg.seat
@@ -226,20 +255,21 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     if old is not None and old is not ws:   # même siège ouvert ailleurs : l'ancienne connexion cède
                         owners.pop(old, None)
                         await old.close(code=4000)
-                    world.humans[owner] = name
                 else:
                     owner = world.claim_commander(name, msg.faction, msg.hero)
                     token = seats.create(owner) if owner is not None else None
                     if owner is not None:
                         account_of.pop(owner, None)
+                if owner is not None:        # un invité sans pseudo porte le nom de sa couleur (dons, pings)
+                    world.humans[owner] = OWNER_NAMES[owner] if name == GUEST_NAME else name
                 await ws.send_text(dumps({"t": "you", "owner": owner, "seat": token}))   # None = spectateur
                 if owner is not None:
                     seat_ws[token] = ws
                     owners[ws] = owner
                     if msg.auth:
-                        bind_account(owner, msg.auth)
+                        bind_account(room, owner, msg.auth)
                     await ws.send_text(dumps(world.player_state(owner)))
-                await broadcast_players()
+                await broadcast_players(room)
             elif isinstance(msg, LeaveMsg) and owner is not None:
                 owners.pop(ws, None)
                 seat_ws.pop(token, None)
@@ -248,10 +278,21 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 account_of.pop(owner, None)
                 owner = token = None
                 await ws.send_text(dumps({"t": "you", "owner": None, "seat": None}))
-                await broadcast_players()
+                await broadcast_players(room)
             elif isinstance(msg, AuthMsg) and owner is not None:
-                bind_account(owner, msg.token)
-                await broadcast_players()
+                bind_account(room, owner, msg.token)
+                await broadcast_players(room)
+            elif isinstance(msg, GiveMsg) and owner is not None:
+                if world.give_gold(owner, msg.to, msg.amount):
+                    for c, o in list(owners.items()):          # les deux bourses à jour tout de suite
+                        if o in (owner, msg.to):
+                            await _send_text(c, dumps(world.player_state(o)))
+            elif isinstance(msg, PingMsg) and owner is not None:
+                stamp = time.monotonic()
+                if 0 <= msg.x <= world.w and 0 <= msg.y <= world.h and not room.pings.blocked(owner, stamp):
+                    room.pings.hit(owner, stamp)
+                    text = dumps({"t": "ping", "owner": owner, "x": msg.x, "y": msg.y, "kind": msg.kind})
+                    await asyncio.gather(*[_send_text(c, text) for c in list(connections)])
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by, msg.queue)
             elif isinstance(msg, StopMsg) and owner is not None:
@@ -285,7 +326,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, HeroMsg) and owner is not None:
                 if world.set_hero(owner, msg.hero):
                     await ws.send_text(dumps(world.player_state(owner)))
-                    await broadcast_players()
+                    await broadcast_players(room)
             elif isinstance(msg, SessionMsg) and owner is not None:
                 act = {"start": world.start_game, "stop": world.stop_game, "restart": world.restart_game}[msg.action]
                 if act(owner):                                  # arrêt / relance : le monde est refait, tout recharge
@@ -294,11 +335,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await asyncio.gather(*[_send_text(c, t) for c in list(connections) for t in (hello, game)])
                     mine = [_send_text(c, dumps(world.player_state(o))) for c, o in list(owners.items())]
                     await asyncio.gather(*mine)
-                    await broadcast_players()
+                    await broadcast_players(room)
             elif isinstance(msg, FactionMsg) and owner is not None:
                 world.set_faction(owner, msg.faction)
                 await ws.send_text(dumps(world.player_state(owner)))
-                await broadcast_players()
+                await broadcast_players(room)
             elif isinstance(msg, RecruitMsg) and owner is not None:
                 world.recruit(owner, msg.kind, msg.b)
                 await ws.send_text(dumps(world.player_state(owner)))
@@ -347,14 +388,14 @@ async def ws_endpoint(ws: WebSocket) -> None:
         if token is not None and seat_ws.get(token) is ws:   # (pas si une autre connexion a repris le siège)
             del seat_ws[token]
             seats.leave(token, time.monotonic())             # commandant réservé : voir seats.py
-            await broadcast_players()
+            await broadcast_players(room)
 
 
-async def record_bestiary(present: list[int]) -> None:
+async def record_bestiary(room: Room, present: list[int]) -> None:
     """Note les monstres présents sur le champ de bataille dans le bestiaire des comptes assis. `met` retient ce qui
     est déjà en base : on n'écrit qu'à une vraie découverte."""
     here = {UNITS[k].id for k in present}
-    for account in set(account_of.values()):
+    for account in set(room.account_of.values()):
         fresh = here - met.setdefault(account, set())
         if not fresh:
             continue
@@ -366,10 +407,10 @@ async def record_bestiary(present: list[int]) -> None:
             log.exception("bestiaire non enregistré")
 
 
-async def record_result(result: dict) -> None:
+async def record_result(room: Room, result: dict) -> None:
     """Fin de partie : chaque joueur connecté à un compte voit son profil mis à jour (et le reçoit aussitôt)."""
     for owner, kills in result["kills"].items():
-        account = account_of.get(owner)
+        account = room.account_of.get(owner)
         if account is None:
             continue
         try:
@@ -377,19 +418,19 @@ async def record_result(result: dict) -> None:
         except Exception:
             log.exception("profil non enregistré")
             continue
-        for ws, o in list(owners.items()):
+        for ws, o in list(room.owners.items()):
             if o == owner:
                 await _send_text(ws, dumps({"t": "profile", "profile": profile}))
 
 
-def bind_account(owner: int, auth: str | None) -> None:
+def bind_account(room: Room, owner: int, auth: str | None) -> None:
     """Rattache le commandant au compte de ce jeton (son pseudo s'affiche) ; jeton absent ou faux = invité."""
     account = accounts.account_for(auth)
     if account is None:
-        account_of.pop(owner, None)
+        room.account_of.pop(owner, None)
         return
-    account_of[owner] = account
-    world.humans[owner] = accounts.profile(account)["name"]
+    room.account_of[owner] = account
+    room.world.humans[owner] = accounts.profile(account)["name"]
 
 
 # ---------------------------------------------------------------------- comptes (HTTP)
@@ -469,20 +510,44 @@ def logout(authorization: str | None = Header(default=None)) -> dict:
     return {"ok": True}
 
 
-def players_msg() -> dict:
+def players_msg(room: Room) -> dict:
     """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé ;
     `factions` = faction de chaque commandant (ses casernes)."""
-    return {"t": "players", "names": world.players(), "away": sorted(seats.absent()), "factions": world.faction,
-            "heroes": world.hero_pick}
+    return {"t": "players", "names": room.world.players(), "away": sorted(room.seats.absent()),
+            "factions": room.world.faction, "heroes": room.world.hero_pick}
 
 
-async def broadcast_players() -> None:
-    payload = dumps(players_msg())
-    for ws in list(connections):
+async def broadcast_players(room: Room) -> None:
+    payload = dumps(players_msg(room))
+    for ws in list(room.connections):
         try:
             await asyncio.wait_for(ws.send_text(payload), SEND_TIMEOUT)
         except Exception:
             log.debug("envoi impossible", exc_info=True)
+
+
+# ---------------------------------------------------------------------- salons
+@app.get("/api/rooms")
+def list_rooms() -> dict:
+    return {"rooms": [r.summary() for r in rooms.listed()], "full": rooms.full()}
+
+
+@app.post("/api/rooms")
+async def create_room(body: RoomRequest, request: Request) -> dict:
+    ip, now = _client_ip(request), time.monotonic()
+    if rooms_by_ip.blocked(ip, now):
+        raise HTTPException(429, "Trop de salons créés : réessayez dans quelques minutes")
+    full = HTTPException(503, "Le serveur héberge déjà le maximum de salons")
+    if rooms.full():
+        raise full
+    rooms_by_ip.hit(ip, now)
+    new_world = await asyncio.to_thread(lambda: World(settings_from_env()))   # ne fige pas les autres parties
+    name = " ".join(body.name.split()) or "Salon sans nom"
+    room = rooms.add(new_world, name, body.public, time.monotonic())
+    if room is None:
+        raise full
+    start_loop(room)
+    return {"code": room.code}
 
 
 # ---------------------------------------------------------------- éditeur de cartes (page /editor.html du client)
@@ -541,7 +606,7 @@ def save_map(map_id: str, data: dict, authorization: str | None = Header(default
 def delete_map(map_id: str, authorization: str | None = Header(default=None)) -> dict:
     """Supprime une carte envoyée par le joueur connecté (pas celles du jeu ; pas celle de la partie en cours)."""
     account = _account(authorization)
-    if world.map.id == map_id:
+    if any(r.world.map.id == map_id for r in rooms.all()):
         raise HTTPException(409, "cette carte est celle de la partie en cours")
     try:
         delete_user_map(map_id, account)

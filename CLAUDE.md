@@ -765,6 +765,19 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`PUT /api/bestiary`). Ajouter un monstre = son `UnitDef` + un conseil dans `TIPS`. Tests : `tests/test_roster.py`,
   `client/test/wavehud.test.mjs`, `bestiary.test.mjs`. Vérifié dans Chromium (partie locale, vagues 1, 6 et 10 forcées) : compteur, vignettes,
   découvertes, compte relu depuis un autre navigateur. PAS vu : partie jouée en entier.
+- COOPÉRATION S1 (23/12/2026, docs/PLAN.md § 10 ; tests `tests/test_rooms.py`, `client/test/rooms.test.mjs`, `teamping.test.mjs`) :
+  SALONS : `app/rooms.py` (pur) = `Room` (monde, connexions, sièges, comptes) et `Rooms` ; salon PUBLIC (code '') permanent,
+  les autres via `POST /api/rooms {name, public}` (code de 5 signes), listés par `GET /api/rooms` s'ils sont publics ;
+  `/ws?room=CODE` (inconnu = fermeture 4004), page `/?room=CODE` ; une boucle 20 Hz PAR salon (`main.game_loop(room)`), salon
+  vide supprimé après 180 s ; `MAX_ROOMS` 3 (un seul processus : mesuré dans la session cloud, début de vague 1 : 1 salon 9 ms
+  par tour, 2 = 18,5 ms, 4 = 38 ms, p95 62 ms > budget 50 ; PAS mesuré sur le VPS ni en fin de partie ; ~14 Mo et 155 ms de
+  création par monde). Les salons sont perdus au redéploiement. `main.world` = monde du salon public.
+  DON D'OR : `{"t":"give","to","amount"}` -> `World.give_gold` (vers un joueur ou une IA, pendant la partie) ; bouton « Don d'or ».
+  PINGS : `{"t":"ping","x","y","kind": here|help|attack|defend}`, rediffusé au salon (`ping`, avec `owner`), 4 au plus par 3 s
+  et par commandant ; client : Alt + clic gauche / droit (carte, mini-carte), touches L P O Maj+O, Retour arrière = y aller.
+  Un invité sans pseudo porte le nom de sa couleur. Vérifié dans Chromium (deux joueurs en salon privé) ; PAS joué entre
+  humains ; sons non écoutés ; Alt + clic peut être pris par le bureau sous Linux (les touches marchent).
+
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

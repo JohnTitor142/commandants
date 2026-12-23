@@ -16,6 +16,8 @@
     <div class="res" id="hq" title="Points de vie du QG : à 0, la partie est perdue"></div>
     <div id="wavebox"><div id="wave"></div><div id="dayclock" hidden><canvas></canvas><span></span></div></div>
     <div id="players"></div>
+    <div id="allies" hidden><button id="gift-btn" title="Donner de l'or à un allié">Don d'or</button>
+      <div id="gift" hidden></div></div>
     <button id="bestiary-btn" title="Bestiaire : les monstres déjà rencontrés">Bestiaire<i hidden></i></button>
     <button id="fullscreen-btn" title="Plein écran : la souris reste dans la fenêtre, le défilement au bord est fiable">⛶</button>
     <button id="menu-btn" title="Menu (Échap)">☰ Menu</button>
@@ -66,6 +68,17 @@
       <h1>COMMANDANTS</h1>
       <p class="tagline">Tenez la base commune face aux hordes, 20 vagues durant.</p>
       <div id="menu-game" class="menu-game"></div>
+      <details id="rooms" class="rooms">
+        <summary id="room-title">Salon public</summary>
+        <div id="room-current" hidden><span></span> <button id="room-copy">Copier le lien</button></div>
+        <div id="room-list"></div>
+        <div class="room-row"><input id="room-name" maxlength="32" placeholder="Nom du salon" aria-label="Nom du salon">
+          <label class="check"><input type="checkbox" id="room-public"> Visible dans la liste</label>
+          <button id="room-create">Créer un salon</button></div>
+        <div class="room-row"><input id="room-code" maxlength="80" placeholder="Code ou lien d'un salon" aria-label="Code du salon">
+          <button id="room-go">Rejoindre ce salon</button></div>
+        <p class="small" id="room-error"></p>
+      </details>
       <div id="lobby" class="lobby" hidden></div>
       <div id="mapchoice" class="mapchoice" hidden></div>
       <details id="paramchoice" class="paramchoice" hidden></details>
@@ -100,6 +113,8 @@
         Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle<br>
         Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
         Molette : zoom · clic molette glissé, flèches, bord de l'écran : caméra · Échap : désélectionner, puis menu<br>
+        Pings aux alliés : Alt + clic = « Ici », Alt + clic droit = « À l'aide » (carte ou mini-carte) ; touches réglables
+        sous la souris (ici, à l'aide, attaquez, défendez)<br>
         Mini-carte : clic (ou glisser) = y aller · clic droit = y envoyer les régiments choisis<br>
         Groupes : Ctrl + chiffre = créer · chiffre = rappeler (deux fois : y aller) · Maj + chiffre = ajouter à la
         sélection · Ctrl + Maj + chiffre = ajouter au groupe<br>

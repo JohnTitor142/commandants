@@ -188,7 +188,7 @@ def test_a_player_returning_cancels_the_abandon_timer():
 @pytest.fixture
 def lobby_server(monkeypatch):
     w = lobby_world()
-    monkeypatch.setattr(main, "world", w)
+    monkeypatch.setattr(main.home, "world", w)     # le salon public joue ce monde
     yield w
     for owner in main.seats.expire(float("inf")):
         w.release_commander(owner)
