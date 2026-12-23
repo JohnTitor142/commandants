@@ -1,13 +1,16 @@
-"""Dessine Hélior et Dracula en pixel art (créations originales du projet, CC0) -> client/public/sprites/Helior.png,
-Dracula.png et leurs planches Alt (ce qui diffère, la couleur d'équipe, est repeint par le client).
-Hélior : crinière et barbe d'or, soleil sur le front, larges épaulières, tunique d'équipe, grand marteau.
+"""Dessine Excanor (fichier Helior.png, son premier nom) et Dracula en pixel art (créations originales du projet, CC0) ->
+client/public/sprites/Helior.png, Dracula.png et leurs planches Alt (ce qui diffère, la couleur d'équipe, est repeint
+par le client).
+Excanor : crinière et barbe d'or, soleil sur le front, larges épaulières, tunique d'équipe, immense hache à deux tranchants.
 Dracula : visage pâle, cheveux noirs plaqués en pointe, haut col, cape noire doublée à la couleur d'équipe.
 
-Même agencement que les soldats MiniWorld : cases de 16 px, 5 colonnes x 8 lignes (marche bas / haut / droite /
-gauche, puis attaque dans le même ordre).
+Même agencement que les soldats MiniWorld : 5 colonnes x 8 lignes (marche bas / haut / droite / gauche, puis attaque dans
+le même ordre). Cases de 16 px pour Dracula, de 32 px pour Excanor (la hache déborde) : corps au milieu, à la même taille.
 
     python tools/build_tide.py
 """
+import math
+
 from build_elves import OUT, WALK, outline, put
 from PIL import Image
 
@@ -21,6 +24,7 @@ HAIR, HAIR_L = (34, 30, 44, 255), (74, 68, 94, 255)
 CAPE, CAPE_L = (46, 38, 58, 255), (78, 64, 94, 255)
 VEST, SHIRT = (110, 24, 40, 255), (240, 236, 236, 255)
 RED = (220, 30, 44, 255)
+STEEL, STEEL_L, STEEL_D = (206, 216, 226, 255), (255, 255, 255, 255), (138, 152, 170, 255)
 
 
 def side(d):
@@ -29,21 +33,30 @@ def side(d):
     return lambda a, y: (c + s * a, y)
 
 
-def hammer(p, d, attack, frame):
-    """Marteau : porté sur l'épaule, abattu vers l'avant à l'attaque."""
-    if attack and frame in (1, 2):
-        dx, dy, hx, hy = {"right": (1, 0, 10, 9), "left": (-1, 0, 5, 9), "down": (0, 1, 11, 10),
-                          "up": (0, -1, 4, 5)}[d]
-        put(p, [(hx + dx * i, hy + dy * i) for i in range(3)], WOOD)
-        cx, cy = hx + dx * 4, hy + dy * 4
-        head = [(cx + a, cy + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
-    else:
-        x = {"right": 3, "left": 12, "down": 13, "up": 2}[d]
-        put(p, [(x, y) for y in range(4, 12)], WOOD)
-        cx, cy = x, 2
-        head = [(cx + a, cy + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
-    put(p, head, STONE)
-    put(p, head[:3], STONE_L)
+# Hache : (main x, main y, angle du manche en degrés : 0 = droite, 90 = bas) portée, puis aux 4 temps du coup (armé,
+# fauche, frappe, retour), dans la case de 32 px. Le profil gauche est le miroir du droit.
+AXE = {"right": ((16, 21, -142), ((17, 18, -122), (17, 18, -35), (17, 18, 22), (17, 19, 0))),
+       "down": ((21, 19, -72), ((21, 18, -65), (18, 17, 12), (16, 17, 68), (15, 17, 98))),
+       "up": ((10, 19, -108), ((13, 18, -172), (13, 17, -130), (16, 15, -88), (18, 15, -65)))}
+
+
+def axe(d, attack, frame):
+    p = {}
+    carry, blows = AXE["right" if d == "left" else d]
+    hx, hy, a = blows[frame] if attack else carry
+    a = math.radians(a)
+    ux, uy = math.cos(a), math.sin(a)
+    for x in range(32):
+        for y in range(32):
+            u, v = (x - hx) * ux + (y - hy) * uy, -(x - hx) * uy + (y - hy) * ux
+            if abs(v) < 0.75 and -4.5 <= u <= 12.5:
+                p[(x, y)] = GOLD_L if u < -3.4 or u > 11.4 else WOOD
+            side = abs(v)
+            if 0.75 <= side <= 6.4 and abs(u - 8.5) <= 1.0 + side * 0.62 - max(0.0, side - 5.2) * 1.4:
+                p[(x, y)] = GOLD if side < 2.0 else STEEL_D if side < 3.2 else STEEL if side < 5.0 else STEEL_L
+    if d == "left":
+        p = {(31 - x, y): c for (x, y), c in p.items()}
+    return outline(p, 32)
 
 
 def helior(d, frame, attack, team):
@@ -82,8 +95,9 @@ def helior(d, frame, attack, team):
         put(p, [at(3, 5)], SKIN_D)
         p[at(2, 4)] = EYE
         put(p, [at(a, 6) for a in range(0, 4)] + [at(1, 7), at(2, 7)], GOLD_D)
-    hammer(p, d, attack, frame)
-    return outline(p)
+    body = {(x + 8, y + 8): c for (x, y), c in outline(p).items()}
+    blade = axe(d, attack, frame)
+    return {**blade, **body} if d == "up" or (d != "down" and not (attack and frame)) else {**body, **blade}
 
 
 def dracula(d, frame, attack, team):
@@ -142,19 +156,19 @@ def dracula(d, frame, attack, team):
     return outline(p)
 
 
-def sheet(draw, team):
-    img = Image.new("RGBA", (80, 128), (0, 0, 0, 0))
+def sheet(draw, team, cell):
+    img = Image.new("RGBA", (5 * cell, 8 * cell), (0, 0, 0, 0))
     for attack in (False, True):
         for row, d in enumerate(("down", "up", "right", "left")):
             for col in range(4 if attack else 5):
                 for (x, y), c in draw(d, col, attack, team).items():
-                    if 0 <= x < 16 and 0 <= y < 16:
-                        img.putpixel((col * 16 + x, (row + 4 * attack) * 16 + y), c)
+                    if 0 <= x < cell and 0 <= y < cell:
+                        img.putpixel((col * cell + x, (row + 4 * attack) * cell + y), c)
     return img
 
 
 if __name__ == "__main__":
-    for name, draw in (("Helior", helior), ("Dracula", dracula)):
-        sheet(draw, (200, 60, 60, 255)).save(OUT / f"{name}.png")
-        sheet(draw, (60, 90, 200, 255)).save(OUT / f"{name}Alt.png")
+    for name, draw, cell in (("Helior", helior, 32), ("Dracula", dracula, 16)):
+        sheet(draw, (200, 60, 60, 255), cell).save(OUT / f"{name}.png")
+        sheet(draw, (60, 90, 200, 255), cell).save(OUT / f"{name}Alt.png")
     print("ok")

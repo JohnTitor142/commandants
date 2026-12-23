@@ -87,18 +87,24 @@ sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
 
 ---
 
-## Hélior et Dracula (jour et nuit)
+## Excanor (id `helior`) et Dracula (jour et nuit)
 
 Demande : un héros fort le jour et faible la nuit, un autre l'inverse (« Escanor et Dracula »). Dracula est dans le
-domaine public ; Escanor est un personnage protégé, donc Hélior est une création originale (nom, dessin, sorts).
+domaine public ; Escanor est un personnage protégé : création originale à sa place (d'abord « Hélior », renommé
+Excanor le 23/12). Le nom affiché est le 2e argument du `HeroDef(…)` en bas de `heroes/helior.py` / `dracula.py`.
 
 - **Heure** (`server/app/content/daytime.py`) : 2 vagues de jour, 2 de nuit ; la pause appartient à la vague qui suit.
 - **Puissance** (`heroes/tide.py`) : de 1,15 à 1,75 pendant leur période (maximum entre les deux vagues), de 0,75 à 0,45
-  pendant l'autre ; leur ultime donne 1,75 pendant 10 s à toute heure. Attaque, sorts, armure, un peu la vitesse ; pas les PV.
-- **Hélior** : Soleil captif (boule lente), Marteau du zénith (zone + recul), Rayonnement (aura + moral), Plein midi.
-- **Dracula** : Nuée de chauves-souris (cône, soigne), Forme de brume (hors d'atteinte), Morsure, Nuit sanglante.
-- **Mesure** (héros seul, niveau 6, 150 rats / gobelins / orcs aux vrais PV, sans ultime, 3 graines ; tués) : Hélior
-  98-103 à midi, 50-58 à minuit ; Dracula 90-97 à minuit, 7-47 à midi ; Basile 59-87.
+  pendant l'autre : attaque, sorts, armure, un peu la vitesse ; pas les PV. Seul l'ultime d'Excanor (Plein midi) y échappe.
+- **Excanor** (revu le 23/12) : hache à deux tranchants, coups de base LENTS (1,6 s) qui fauchent en arc ; Soleil captif
+  (brûle tout ce qu'il traverse, puis explose), Fendoir solaire (coup ciblé : portée, largeur, dégâts selon l'heure),
+  Rayonnement (aura + moral, air qui tremble), Plein midi.
+- **Dracula** (revu le 23/12) : Nuée de chauves-souris (talents : repousse, ralentit, fait saigner), Envol nocturne (3 s en
+  chauve-souris : franchit tout, ni visé ni touché ; au retour repousse et rend vulnérable, x 1,5 pendant 10 s), Morsure (un monstre,
+  ou un régiment ALLIÉ : 15 % de ses PV contre 35 % des PV manquants de Dracula et +10 / 15 / 20 % de dégâts, 10 s),
+  Nuit sanglante (zone qui draine la vie, 15 s, sans la puissance de minuit).
+- **Mesure** (héros seul, niveau 6, 150 rats / gobelins / orcs aux vrais PV, sans ultime, 3 graines ; tués) : Excanor
+  112-118 à midi, 52-60 à minuit (98-103 et 50-58 avant la hache) ; Dracula 64-90 à minuit, 15-38 à midi (90-97 et 7-47 avant).
 
 ## Basile l'Herboriste
 - **Idée centrale / fantasme de jeu** : demandé comme « Mario » (fleur de feu, fleur de glace, fleur de géant, étoile arc-en-ciel).

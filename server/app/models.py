@@ -196,11 +196,13 @@ class ParamsMsg(_Msg):
 
 
 class CastMsg(_Msg):
-    """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par sim.World.cast."""
+    """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par
+    sim.World.cast."""
     t: Literal["cast"]
     slot: Annotated[int, Field(ge=0, le=3)]
     x: Coord | None = None
     y: Coord | None = None
+    reg: Annotated[int, Field(ge=0, le=255)] | None = None       # régiment allié visé (Morsure de Dracula)
 
 
 class TalentMsg(_Msg):

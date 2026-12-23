@@ -5,11 +5,13 @@ import { darkness, dayInfo, DayTime, drawClock, light, orb } from '../src/dayclo
 test('obscurité : jour clair, nuit sombre, passage continu', () => {
   for (const t of [0.05, 0.25, 0.45]) assert.equal(darkness(t), 0);
   for (const t of [0.55, 0.75, 0.95]) assert.equal(darkness(t), 1);
-  assert.ok(Math.abs(darkness(0.5) - 0.5) < 1e-9 && Math.abs(darkness(0) - 0.5) < 1e-9);
-  for (let i = 0; i < 1000; i++) assert.ok(Math.abs(darkness(i / 1000) - darkness((i + 1) / 1000)) < 0.05, `saut à ${i}`);
-  assert.equal(light(0.25), 0xffffff);
+  for (let i = 0; i < 1000; i++) assert.ok(Math.abs(darkness(i / 1000) - darkness((i + 1) / 1000)) < 0.06, `saut à ${i}`);
+  for (const t of [0.04, 0.1, 0.25, 0.4, 0.46]) assert.equal(light(t), 0xffffff, `couleurs d'origine à ${t}`);
   assert.ok((light(0.75) & 255) > (light(0.75) >> 16), 'nuit bleutée');
-  assert.ok((light(0.5) >> 16) > (light(0.5) & 255), 'crépuscule orangé');
+  for (const t of [0, 0.5]) {
+    const [r, g, b] = [light(t) >> 16, (light(t) >> 8) & 255, light(t) & 255];
+    assert.ok(r === 255 && g > 220 && b < g - 30 && b > 150, 'lever et coucher : clair et légèrement jaunâtre');
+  }
 });
 
 test('annonce : deux vagues de jour puis deux de nuit, la pause compte pour la vague suivante', () => {

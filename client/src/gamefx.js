@@ -18,8 +18,8 @@ export const SPELL_CUES = {
   gambler_duel: 'crit', gambler_ultimate: 'thunder',
   drake_trail: 'fireball', drake_cry: 'roar', drake_flight: 'wings', drake_land: 'slam', drake_breath: 'roar', drake_meteor: 'meteor',
   basile_seed: 'whoosh', basile_burst: 'fireball', basile_frost_cone: 'arcane', basile_grow: 'power', basile_halo: 'holy', basile_halo_end: 'chime',
-  helior_orb_go: 'fireball', helior_burst: 'keg', helior_quake: 'slam', helior_glow: 'holy', helior_noon_on: 'boom', helior_peak_end: 'chime',
-  dracula_swarm: 'wings', dracula_fog: 'blink', dracula_fang: 'crit', dracula_blood: 'raise', dracula_peak_end: 'chime',
+  helior_orb_go: 'fireball', helior_burst: 'keg', helior_swing: 'whoosh', helior_cleave: 'slam', helior_glow: 'holy', helior_noon_on: 'boom', helior_peak_end: 'chime',
+  dracula_swarm: 'wings', dracula_bat: 'blink', dracula_rise: 'slam', dracula_drain: 'soul', dracula_fang: 'crit', dracula_blood: 'raise',
   boutefeu_drop: 'fuse', boutefeu_blast: 'keg', boutefeu_rush: 'tumble', boutefeu_flask: 'whoosh', boutefeu_ice: 'freeze',
   boutefeu_charge: 'fuse', boutefeu_boom: 'boom',
 };

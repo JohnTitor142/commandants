@@ -33,7 +33,7 @@ export const impactOf = (kind) => IMPACTS[kind] ?? ARROW;
 // soin, cartes…) ne montrent que leur effet.
 export const DAMAGE_SPELLS = new Set(['whirl', 'leap', 'smite', 'taiko_shot', 'taiko_shock', 'taiko_ultimate',
   'gambler_ultimate', 'drake_land', 'drake_meteor', 'basile_burst',
-  'helior_burst', 'helior_quake', 'helior_noon_on']);
+  'helior_burst', 'helior_noon_on']);
 
 export const HIT_TIME = 0.16;        // s : durée du clignotement d'une unité touchée
 export const HIT_TINT = 0xff5a5a;    // teinte (multipliée) d'une unité touchée : rouge

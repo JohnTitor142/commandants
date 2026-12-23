@@ -111,7 +111,7 @@ export class WorldState {
       for (let id = 0; id < cap; id++) {
         const on = (mask[id >> 3] >> (7 - (id & 7))) & 1;
         if (this.alive[id] && (!on || this.isNew[id] === 1)) {
-          this.gone.push({ x: this.x[id], y: this.y[id], kind: this.kind[id], flags: this.flags[id] });
+          this.gone.push({ id, x: this.x[id], y: this.y[id], kind: this.kind[id], flags: this.flags[id] });
         }
         if (on && this.alive[id] && !this.isNew[id]) {
           this.x[id] += v.getInt8(b);

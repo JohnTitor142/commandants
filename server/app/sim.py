@@ -1000,6 +1000,7 @@ class World:
         self.slow_t = np.zeros(CAP)
         self.slow_m = np.ones(CAP)                          # ralenti seul ; `slow` = 0 tant que l'unité est gelée
         self.ice_t = np.zeros(CAP)
+        self.vuln_t = np.zeros(CAP)                    # s de vulnérabilité (monstre : u_taken > 1 pendant ce temps)
         self.burn_dps = np.zeros(CAP)
         self.burn_t = np.zeros(CAP)
         self.burn_by = np.zeros(CAP, dtype=np.int64)
@@ -1298,8 +1299,10 @@ class World:
         return True
 
     # ------------------------------------------------------------------ sorts des héros (étape H4)
-    def cast(self, owner: int, slot: int, x: float | None = None, y: float | None = None) -> dict | None:
-        """Le héros de ce commandant lance son sort `slot` (vers x, y pour un sort ciblé, ramené à sa portée).
+    def cast(self, owner: int, slot: int, x: float | None = None, y: float | None = None,
+             reg: int | None = None) -> dict | None:
+        """Le héros de ce commandant lance son sort `slot` (vers x, y pour un sort ciblé, ramené à sa portée ; `reg` :
+        régiment désigné, pour les sorts qui en acceptent un, voir HeroMechanic.pick).
         Refusé (None) : partie pas en cours, héros mort, niveau, recharge, mana, bond vers une case impraticable.
         Renvoie l'effet visuel à diffuser à tous (message `fx`)."""
         if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS:
@@ -1324,6 +1327,8 @@ class World:
                 return None
         else:
             x, y = hx, hy
+        if h.mechanic is not None and not h.mechanic.pick(self, owner, sp, x, y, reg):
+            return None
         h.mana -= sp.mana
         h.cooldowns[slot] = sp.cooldown * (1.0 - min(0.5, h.stats.get(Stat.COOLDOWN_REDUCTION, 0.0)))
         if sp.delay > 0:
@@ -1431,6 +1436,21 @@ class World:
         self.slow_t[units] = np.maximum(self.slow_t[units], secs)
         self.slow[units] = np.where(self.ice_t[units] > 0, 0.0, self.slow_m[units])
 
+    def weaken_units(self, units: np.ndarray, mult: float, secs: float) -> None:
+        """Rend ces MONSTRES vulnérables : dégâts reçus (de tout le monde) x `mult` pendant `secs`."""
+        self.u_taken[units] = np.maximum(self.u_taken[units], mult)
+        self.vuln_t[units] = np.maximum(self.vuln_t[units], secs)
+
+    def strike_units(self, owner: int, units: np.ndarray, amount: float) -> float:
+        """`hit_units`, qui renvoie les PV vraiment retirés (vulnérabilité comprise ; rien pour ce qui dépasse la vie
+        d'un mourant)."""
+        if not len(units):
+            return 0.0
+        k = self.u_taken[units]
+        left = np.maximum(0.0, self.hp[units] - self.spell_dmg[units] * k)
+        self.hit_units(owner, units, amount)
+        return float(np.minimum(left, amount * k).sum())
+
     def freeze_units(self, units: np.ndarray, secs: float, boss_slow: float) -> np.ndarray:
         """Gèle ces unités sur place (ni marche, ni attaque, ni poussée de la foule) ; un boss est seulement ralenti.
         Renvoie les unités vraiment gelées."""
@@ -1472,6 +1492,26 @@ class World:
         sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
         sold = sold[self.reg_state[self.reg[sold]] == REG_LINE]
         return sold[np.hypot(self.x[sold] - x, self.y[sold] - y) <= radius]
+
+    def ally_in_reach(self, reg: int, x: float, y: float, reach: float) -> bool:
+        """Régiment d'un commandant quelconque, en ligne, dont un soldat au moins est à `reach` px de (x, y) ?"""
+        if not 0 <= reg < len(self.reg_state) or self.reg_state[reg] != REG_LINE or self.reg_hero[reg]:
+            return False
+        u = np.flatnonzero(self.alive & (self.team == 0) & (self.reg == reg))
+        return bool(len(u)) and float(np.hypot(self.x[u] - x, self.y[u] - y).min()) <= reach
+
+    def bleed_reg(self, reg: int, fraction: float) -> tuple[float, float]:
+        """Chaque soldat du régiment perd cette part de ses PV max, sans jamais en mourir (il reste 1 PV). Renvoie le
+        milieu du régiment."""
+        u = np.flatnonzero(self.alive & (self.team == 0) & (self.reg == reg))
+        self.hp[u] = np.maximum(np.minimum(1.0, self.hp[u]), self.hp[u] - fraction * self.ks[self.kind[u], HP])
+        return float(self.x[u].mean()), float(self.y[u].mean())
+
+    def replan_hero(self, owner: int) -> None:
+        """Le héros vient de se mettre à voler, ou de se poser : son ordre en cours change de route."""
+        r = int(self.hero_reg[owner])
+        if self.reg_moving[r]:
+            self._plan_path(r)
 
     def hold_hero(self, owner: int, lock: bool, mute: bool = False, air: bool = False) -> None:
         """État du héros pendant un sort : `lock` = il ne marche plus (un ordre reçu attend la fin), `mute` = il ne
@@ -1531,6 +1571,10 @@ class World:
             self.ice_t[iced] -= dt
             over = iced[self.ice_t[iced] <= 0]
             self.slow[over] = self.slow_m[over]            # dégelé, peut-être encore ralenti
+        weak = np.flatnonzero(self.vuln_t > 0)
+        if len(weak):
+            self.vuln_t[weak] -= dt
+            self.u_taken[weak[self.vuln_t[weak] <= 0]] = 1.0
 
     def _ruffle(self, sold: np.ndarray, drift: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Un héros volant qui se déplace bouscule les soldats sous ses ailes : vitesse ajoutée à chacun (vers
@@ -1707,14 +1751,17 @@ class World:
         h, r = self.heroes[owner], int(self.hero_reg[owner])
         speed = h.stat(Stat.MOVE_SPEED) * self.s.troop_speed
         self.reg_speed[r] = speed / MARCH_SPEED                         # le « bloc » va au pas du héros
-        self.reg_fly[r] = h.defn.flies
+        flies = h.defn.flies or (h.mechanic is not None and h.mechanic.flying)
+        self.reg_fly[r] = flies
         u = self.reg_unit(r) if self.reg_hero[r] and self.reg_state[r] == REG_LINE else -1
         if u < 0:
             return
-        self.u_fly[u] = h.defn.flies
+        self.u_fly[u] = flies
         self.u_reach[u] = h.stat(Stat.RANGE) if h.stat(Stat.RANGE) > self.ks[HERO, REACH] else 0.0
         self.u_leech[u] = h.stat(Stat.LIFESTEAL)
-        self.u_atk[u] = h.stat(Stat.ATTACK) / self.ks[HERO, DPS]
+        # Coups portés par sa mécanique (espacés, en zone) : aucun dégât continu
+        own = h.mechanic is not None and h.mechanic.own_blows
+        self.u_atk[u] = 0.0 if own else h.stat(Stat.ATTACK) / self.ks[HERO, DPS]
         self.u_taken[u] = 100.0 / (100.0 + max(0.0, h.stat(Stat.ARMOR)))
         self.u_speed[u] = speed / self.ks[HERO, SPEED]
         self.hp[u] = min(h.hp_max, self.hp[u] + hp_gain)
@@ -2006,7 +2053,7 @@ class World:
         self.u_atk[i] = self.u_taken[i] = self.u_speed[i] = 1.0
         self.u_leech[i] = 0.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
-        self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = 0.0
+        self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = self.vuln_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
         self.w_owner[i] = -1
@@ -2040,7 +2087,7 @@ class World:
         self.m_angry[free] = 0.0
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
-        self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = 0.0
+        self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
         self.team[free] = 1
@@ -2338,7 +2385,9 @@ class World:
         np.add.at(dmg, s_target[atk], blow)
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
             u = int(atk[i])
-            self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * min(blow[i], self.hp[s_target[u]]))
+            v = int(s_target[u])
+            drunk = min(blow[i] * self.u_taken[v], self.hp[v])
+            self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * drunk)
         self._visible_shots(atk, s_target, dt)
         mag = atk[ZONE[kind[atk]]]
         if len(mag) and len(mons):
@@ -3638,7 +3687,7 @@ class World:
                 self.boss_cd[b] = cd
                 continue
             if sold is None:
-                sold = np.flatnonzero(self.alive & (self.team == 0))
+                sold = np.flatnonzero(self.alive & (self.team == 0) & ~self.u_air)     # hors d'atteinte = pas visé
             n = self.boss_n.get(b, 0)
             atk = attacks[n % len(attacks)]
             if not len(sold):

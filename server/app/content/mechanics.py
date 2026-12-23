@@ -12,6 +12,8 @@ Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors d
 - `public_state()`                    : champs ajoutés à `game.heroes` (vus par tous) ;
 - `blocks_cast()`                     : vrai tant que le héros ne peut lancer aucun sort (refusé AVANT de payer) ;
 - `refuses(sp)`                       : vrai si CE sort est impossible pour l'instant (refusé AVANT de payer) ;
+- `pick(world, owner, sp, x, y, reg)`  : dernière vérification de la CIBLE avant de payer (faux = rien n'est dépensé) ;
+- `own_blows`, `flying`               : attributs lus par sim.py (coups portés par la mécanique ; vol momentané) ;
 - `aim(sp)`                           : portée si un sort sans cible doit pour l'instant être visé (sinon None).
 
 Principe général : le client JOUE, le serveur PLAFONNE. Un mini-jeu d'adresse est jugé par le client (horloge
@@ -32,6 +34,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class HeroMechanic:
     """Base : ne fait rien. Une mécanique concrète redéfinit les crochets dont elle a besoin."""
+
+    own_blows = False      # vrai : sim.py ne lui fait infliger aucun dégât au contact, la mécanique porte ses coups
+    flying = False         # vrai tant qu'il vole (World.refresh_hero après un changement)
 
     def __init__(self, hero: Hero) -> None:
         self.hero = hero
@@ -62,6 +67,9 @@ class HeroMechanic:
 
     def refuses(self, sp: SpellDef) -> bool:
         return False
+
+    def pick(self, world: World, owner: int, sp: SpellDef, x: float, y: float, reg: int | None) -> bool:
+        return True
 
     def aim(self, sp: SpellDef) -> float | None:
         """Portée (px) si ce sort SANS cible doit pour l'instant être visé (ex. : la carte de tarot en main se pose
