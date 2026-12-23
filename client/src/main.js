@@ -36,6 +36,7 @@ import * as gamefx from './gamefx.js';
 import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
 import { dust, harassers, harassRadii, harassShapes, Lassos, markShapes } from './factions/steppes.js';
 import { cardData, MoraleTrend, gaugeView, moraleColor, TREND_STEPS } from './regbadge.js';
+import { BONE_STYLE, bodyCount, bodyFx, Corpses } from './factions/undead.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
@@ -142,9 +143,10 @@ const corpses = new Sprite();             // cadavres et sang « cuits » (Rende
 const dyingLayer = new Container();       // unités en train de mourir (animation jouée par le client)
 const fx = new Graphics();                // flèches et sorts en vol (redessinés à chaque image)
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
+const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nightVeil, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -325,11 +327,12 @@ function drawMap(h) {
 function syncBuildings() {
   const seen = new Set();
   for (const b of buildings) {
-    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}`;
+    const bone = factions[b.owner] === 'undead';           // sa barricade à lui est un mur d'os
+    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}:${bone}`;
     let e = bldSprites.get(b.id);
     if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
     if (!e) {
-      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier), key };
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier, bone), key };
       decor.addChild(e.c);
       bldSprites.set(b.id, e);
     }
@@ -911,6 +914,7 @@ const net = connect({
   onMessage(msg) {
     if (msg.t === 'you') {
       me = msg.owner;
+      bodies.clear();
       myHeroPrev = null;                                   // autre commandant : pas de « montée de niveau » à tort
       loadGroups(me);
       updateGroups();
@@ -934,7 +938,8 @@ const net = connect({
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
     }
     else if (msg.t === 'prompt') showPrompt(msg);
-    else if (msg.t === 'raise') {         // relève des morts (sim.py : _raise_dead) : un cercle par soldat relevé
+    else if (msg.t === 'corpses') bodies.apply(msg);
+    else if (msg.t === 'raise') {         // relève des morts (content/factions/undead.py : _raise) : un cercle par soldat relevé
       const t = performance.now() / 1000;
       for (const [x, y] of msg.pts) vfx.spawn(vfxList, 'anim', x, y, t, { anim: 'cdx/bloom', size: screenFloor(RAISE_SIZE, cam.z) });
       if (msg.pts.length) playCue('raise', msg.pts[0][0], msg.pts[0][1], 0.8);
@@ -1066,7 +1071,7 @@ const FACTION_HINT = {
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
   orcs: 'FUREUR : mous à froid, ils deviennent plus forts, plus rapides et presque sans peur tant qu\'ils se battent ; une pause les refroidit, sauf près des tambours',
-  undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
+  undead: 'CADAVRES : tout ce qui meurt laisse un corps à dépenser une seule fois : le relever en squelette, l\'exploser, le dévorer, en faire un mur ou une armure. Sans nécromanciens, plus de relève',
   empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
   steppes: 'ÉLAN : toute l\'armée est montée ; en mouvement elle encaisse mieux et frappe plus fort, arrêtée elle est fragile. HARCELER : les tireurs tournent seuls autour d\'une zone',
 };
@@ -1714,8 +1719,24 @@ function abilityFx(msg) {
   vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
   playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
   if (msg.lasso) lassos.add(msg, mx, my, performance.now() / 1000);
-  const pts = gamefx.abilityShape(msg.at ? { x: mx, y: my, ring: fx.size / 2 + 20 } : msg);
-  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : msg.ring || msg.at ? 0xef4444 : 0xfbbf24 });
+  for (const b of bodyFx(msg)) vfx.spawn(vfxList, 'anim', b.x, b.y, performance.now() / 1000, { anim: b.anim, size: screenFloor(b.size, cam.z), delay: b.delay, alpha: b.alpha ?? 1 });
+  const pts = gamefx.abilityShape(msg.ability === 'bloodletting' ? { x: mx, y: my, ring: fx.size / 2 + 20 } : msg);
+  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : msg.ring || msg.ability === 'bloodletting' ? 0xef4444 : 0xfbbf24 });
+}
+// Cadavres utilisables (joueur mort-vivant) : un anneau vert pâle chacun, redessiné seulement si la liste ou le zoom change ;
+// pendant la visée d'une explosion, ceux de la zone sont remplis (drawAbilityAim).
+const bodies = new Corpses();
+let ringSig = '';
+function drawCorpseRings() {
+  const z = cam.z;
+  const sig = `${bodies.version}:${Math.round(Math.log2(z) * 4)}`;
+  if (sig === ringSig) return;
+  ringSig = sig;
+  corpseRings.clear();
+  if (!bodies.at.size) return;
+  const r = Math.max(12, 4 / z);
+  for (const [x, y] of bodies.at.values()) corpseRings.ellipse(x, y + 6, r, r * 0.62);          // (le corps est couché sous ses pieds)
+  corpseRings.stroke({ width: Math.max(1.6, 1.4 / z), color: '#a7f3b0', alpha: 0.85 });
 }
 // Zone touchée par une compétence instantanée : une tache au sol qui s'efface
 const abilShapes = [];
@@ -1935,11 +1956,16 @@ function renderSelection() {
     const pips = gauge ? `<div class="gauge">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
     const note = FURY_NOTE[game?.fury?.[r.id] ?? 0];
     const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}` : '';
+    const nb = bodyCount(r, game?.bodies, info?.corpse);     // morts-vivants : cadavres à portée, armure d'os
+    const bone = game?.bone?.[r.id];
+    const bodyTag = nb ? `<span class="bodies${nb.ok ? ' ok' : ''}">☠${nb.n}</span>` : '';
+    const boneBar = bone ? `<div class="bar bone"><i style="width:${bone}%"></i></div>` : '';
+    const boneTip = `${nb ? `\n${nb.tip}` : ''}${bone ? `\nArmure d'os : ${bone} %` : ''}`;
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
+    return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip + boneTip)}">${tags}${face}${bodyTag}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
-      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}</div>`;
+      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}${boneBar}</div>`;
   }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment ou un ouvrier, ou tracez un rectangle.</span>');
   if (crew.size) { renderCrew(); return; }
   if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
@@ -2111,6 +2137,7 @@ function drawAbilityAim(z) {
   const a = Math.atan2(y - r.cy, x - r.cx) + Math.PI / 2;
   if (aimAbil.def.radius) {                         // zone visée au sol : un cercle, rouge si personne n'est prêt
     const color = ready.length ? '#fcd34d' : '#ef4444';
+    if (aimAbil.def.id === 'corpse_blast') for (const [bx, by] of bodies.within(x, y, aimAbil.def.radius)) orders.circle(bx, by, Math.max(7, 4 / z)).fill({ color: '#a7f3b0', alpha: 0.8 });
     orders.circle(x, y, aimAbil.def.radius).fill({ color, alpha: 0.18 }).stroke({ width: 2 / z, color, alpha: 0.9 });
     return;
   }
@@ -2338,6 +2365,7 @@ function drawWallPreview(def, x, y, lw) {
 }
 
 function resetBattlefield() {
+  bodies.clear();
   clearCorpses();
   flying.length = 0;
   spellFx.length = 0;
@@ -3025,6 +3053,10 @@ function drawHalos(t, alpha) {
     const boost = Math.max(0, 1 - (t - (buffStart[id] ?? 0)) / 0.8);
     for (const style of buffStyles(buffs[id])) add(reg, style, style.shape === 'heal' ? 0 : boost);
   }
+  for (const id of Object.keys(game?.bone || {})) {
+    const reg = state.regById[id];
+    if (reg?.state === REG_STATE.LINE) add(reg, BONE_STYLE, 0);
+  }
   for (const id of selected) {
     const reg = state.regById[id];
     if (reg && !reg.hero && reg.alive && reg.state === REG_STATE.LINE) add(reg, SELECT_STYLE, 0);
@@ -3367,6 +3399,7 @@ function drawSpells(now) {
   vfx.prune(vfxList, now / 1000);
   groundFx.clear();
   drawAbilityShapes(now);
+  drawCorpseRings();
   drawBossAoes(now);
   drawDrums(now / 1000, z);
   vfxSprites.begin();

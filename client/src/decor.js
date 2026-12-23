@@ -216,10 +216,10 @@ export function hallThumb(D, hall, tier, owner) {
 
 /** Sprite d'un bâtiment (étapes C1 à C4) : caserne selon son modèle et son niveau, aux couleurs de son commandant ;
  * tour de garde haute avec un fanion à la couleur du commandant ; palissade ; atelier marqué d'un marteau. Ancré au centre de l'emprise (au sol). */
-export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1) {
+export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = false) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
-  if (type === 4) return barricadeSprite(owner, ang);
+  if (type === 4) return bone ? boneWallSprite(owner, ang) : barricadeSprite(owner, ang);
   if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
     const s = new Sprite(D.workshop[owner] ?? D.workshop[0]);
     s.anchor.set(0.5);
@@ -266,6 +266,38 @@ function barricadeSprite(owner, ang) {
   g.moveTo(-ux * 16, -uy * 16 - 6).lineTo(ux * 16, uy * 16 - 6).stroke({ width: 5, color: '#2b2b30' });
   g.moveTo(-ux * 16, -uy * 16 - 6).lineTo(ux * 16, uy * 16 - 6).stroke({ width: 3, color: '#8b93a1' });
   g.rect(-3, -8, 6, 3).fill(OWNER_COLORS[owner] ?? '#ffffff');
+  const c = new Container();
+  c.addChild(g);
+  return c;
+}
+
+// Mur d'os (lanciers squelettes) : pièces en pixel art, une lettre = un pixel de 2 px de carte (BONE_INK)
+const BONE_INK = { k: '#1c1712', w: '#f1e9cf', s: '#cbbf9c', d: '#93866a', g: '#7dd87d' };
+const SKULL = [
+  '..kkkkk..', '.kwwwwwk.', 'kwwwwwwsk', 'kwkkwkksk', 'kwkgwgksk', 'kwwwkwssk', '.kwwwssk.', '.kwkwksk.', '..kkkkk..',
+];
+const RIB = [                                              // os planté debout, sa tête en haut
+  '.kk.kk.', 'kwwkwwk', 'kwwwwsk', '.kwwsk.', '..kwk..', '..kwk..', '..ksk..', '..kwk..', '..kwk..', '..ksk..', '..kwk..', '.kwwsk.', '.kddsk.',
+];
+const HEAP = ['..kkkkkkk..', '.kwwskwwsk.', 'kswwdkwsdsk', 'kdswkddkwdk', '.kkkkkkkkk.'];
+function stamp(g, art, x, y) {                             // (x, y) = milieu du bas de la pièce
+  const px = 2;
+  const x0 = Math.round(x - (art[0].length * px) / 2);
+  const y0 = Math.round(y - art.length * px);
+  art.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c !== '.') g.rect(x0 + i * px, y0 + j * px, px, px).fill(BONE_INK[c]);
+  }));
+}
+
+/** Tronçon de mur d'os (même emprise qu'une barricade) : os plantés debout, tas au pied, un crâne aux yeux verts. */
+function boneWallSprite(owner, ang) {
+  const g = new Graphics();
+  const ux = Math.cos(ang);
+  const uy = Math.sin(ang) * 0.6;
+  const parts = [[RIB, -13, -1], [RIB, 13, -1], [RIB, -5, 0], [RIB, 5, 0], [HEAP, -9, 3], [HEAP, 9, 3], [SKULL, 0, 4]]
+    .map(([art, s, lift]) => [art, ux * s, uy * s + lift]).sort((a, b) => a[2] - b[2]);
+  for (const [art, x, y] of parts) stamp(g, art, x, y);
+  g.rect(-4, 5, 8, 3).fill(OWNER_COLORS[owner] ?? '#ffffff').stroke({ width: 1, color: BONE_INK.k });
   const c = new Container();
   c.addChild(g);
   return c;

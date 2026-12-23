@@ -126,7 +126,8 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
 - [x] Socle commun (23/12/2026) : tir en marche, jauges de régiment, règles enfichables (voir « Le socle »).
 - [x] Steppes codées (23/12/2026). **Reste : les jouer** (Harceler est peut-être trop fort contre la mêlée au sol).
 - [x] Orcs codés (23/12/2026). **Reste : les jouer.**
-- [ ] En cours, en parallèle : moderne ; Empire et Royaume ; elfes ; morts-vivants.
+- [x] Morts-vivants codés (23/12/2026). **Reste : les jouer** (les Revenants, 380 or, perdent en duel même contre les rats).
+- [ ] En cours, en parallèle : moderne ; Empire et Royaume ; elfes.
 
 ## Le socle : où écrire une faction
 

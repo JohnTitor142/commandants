@@ -375,6 +375,16 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   `src/factions/orcs.js` (teinte, vapeur, battement), `game.fury` (1 tambour, 2 hurlement, 3 roulement = cadre de la jauge), `abilityShape` `ring`.
   Mesures : 0 -> 100 en ~28 s (brutes, vraie vague), IA seule 359 s tenues contre 314 (4 graines), règle ~0,09 ms/pas. Sprite `tools/build_drummer.py`
   branché (type client KINDS[70]). Vu dans Chromium (fureur et monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. Un régiment seul et à froid est faible.
+- MORTS-VIVANTS (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 7 ; `content/factions/undead.py`, tests `tests/test_undead.py`,
+  `client/test/undead.test.mjs`) : ÉCONOMIE DES CADAVRES : tout ce qui meurt au sol (sauf volants, boss, héros) laisse un corps 30 s dans UN stock
+  commun (`CORPSE_MAX` 800 places, `left` = 0 : libre) ; `spend` = chaque corps ne sert qu'une fois. Remplace la relève du 17/12 (retirée de sim.py).
+  RELÈVE : nécromanciens seuls, 3 corps / 3 s, complètent un régiment de SQUELETTES entamé à < 420 px (50 % PV). COMPÉTENCES : Explosion (visée,
+  70 par corps, 5 au plus par monstre ; les nouveaux morts attendent le lancer suivant), Festin, Mur d'os (10 corps, `BARRICADE`), Armure d'os (8 corps,
+  absorbe 2 000 : crochet `FactionRules.hurt`), Sacrifice (10 squelettes -> 10 corps). IA : garde `AI_KEEP` 15 corps. Messages : privé `corpses`
+  (différences ; liste entière toutes les 5 s), `game.bodies` (corps à portée), `game.bone` (% d'armure), `hello.corpse`. Client : `factions/undead.js`,
+  cercles vert pâle (`drawCorpseRings`), « ☠ n » sur la carte, `boneWallSprite` (decor.js). Parties IA : vagues 6 / 4 / 6 (Royaume 6 / 5 / 5,
+  nains 8 / 8 / 8, sans compétences 3 / 3 / 3). Vu dans Chromium (monstres posés à la main). PAS vu : vraie partie jouée ; PAS écouté : sons ; valeurs =
+  premiers jets (Revenants faibles en duel).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -496,11 +506,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `public/vfx/pfx-*.png` + entrées `pfx/*` fusionnées dans index.json (`build_vfx.py` les garde), `blend: "normal"` (vraies
   couleurs, fumée). Dessinés VUS DE CÔTÉ : garder ceux qui montent ou ont un anneau en ellipse. Branchés : sorts smite, rally,
   taiko_morale, gambler_ultimate ; impacts grenade (27), obus (28), cracheur (15). 8 effets = 2,8 Mo, ~25 Mo de mémoire vidéo.
-  RELÈVE DES MORTS (17/12) : `_keep_corpses` / `_raise_dead` (sim.py, constantes `RAISE_*`, `CORPSE_*`) : un mort-vivant de
-  rang (`RAISABLE`) tombé à < `RAISE_R` 420 px d'un régiment de nécromanciens en ligne du même commandant revient dans SON
-  régiment, à 50 % de PV, là où il est tombé (3 par régiment de nécromanciens / 3 s, cadavre gardé 12 s) ; message commun
-  `{"t":"raise","pts":[[x,y]…]}` -> effet `pfx/raise` (summon-rise repeint en vert, fondu de sortie). Tests
-  `tests/test_raise.py` ; vu en vraie partie (relèves au front, cercles verts) ; coût négligeable (5,5 ms/pas avec ou sans).
+  RELÈVE DES MORTS (17/12) : remplacée le 23/12 par l'économie des cadavres (voir MORTS-VIVANTS).
   EFFETS D'ÉVÉNEMENTS (17/12, 2e lot) : 29 effets pfx (~46 Mo de mémoire vidéo). `client/src/gamefx.js` (pur, testé : `test/gamefx.test.mjs`
   vérifie que chaque animation existe dans index.json et chaque son a sa recette) = animation + taille + SON par événement : compétence de
   troupe (message fx `ability` diffusé par `World.use_ability`, avec atk / taken / speed / morale -> famille arcanes `pfx/arcane`, attaque

@@ -101,11 +101,26 @@ export const ICONS = {
     '...nn.......', '..nn........', '............', '.o..o..o..o.', 'o.oo.oo.oo.o', 'oooooooooooo',
   ],
   // --- morts-vivants, empire, steppes (15/12)
-  bone_tide: SWAP(ICONS_GALLOP, 'y', 'w'),
-  bristle: SWAP(ICONS_VOLLEY, 'r', 'w'),
-  frenzy: SWAP(ICONS_FURY, 'r', 'g'),
-  iron_will: SWAP(SHIELD, 'b', 'p'),
-  plague: SWAP(ICONS_OVERLOAD, 'p', 'g'),
+  sacrifice: [
+    '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '.kwkkwwkkwk.', '.kwkgwwgkwk.', '.kwwwkkwwwk.',
+    '..kwwwwwwk..', '..kwkwwkwk..', '...k.kk.k...', '.ww......ww.', 'wwwwwwwwwwww', '.ww......ww.',
+  ],
+  bone_wall: [
+    '.w..w..w..w.', 'www.w.www.ww', '.w..w..w..w.', '.wkwwkkwwkw.', '.kwwwwwwwwk.', '.kwkkwwkkwk.',
+    '.kwkkwwkkwk.', 'wwwwwkkwwwww', 'ssksssssskss', '.wkwkwwkwkw.', '.w.k.kk.k.w.', 'www.w..w.www',
+  ],
+  bone_armor: [
+    '.wwwwkkwwww.', 'wwsswkkwssww', 'wwwwwwwwwwww', '.kkkkwwkkkk.', '.wwwwwwwwww.', '.wkkkwwkkkw.',
+    '.wwwwwwwwww.', '..wkkwwkkw..', '..wwwwwwww..', '...wkwwkw...', '....wwww....', '.....ww.....',
+  ],
+  corpse_blast: [
+    'g....gg....g', '.g..gyyg..g.', '..ggyyyygg..', '..gyyyyyyg..', '.gykkkkkkyg.', 'ggkwwwwwwkgg',
+    'gykwkwwkwkyg', '.gkwwkkwwkg.', '..gkwwwwkg..', '.g.kwkkwk.g.', 'g...gggg...g', '..g......g..',
+  ],
+  feast: [
+    'rr........rr', 'rrrrrrrrrrrr', '.rwwrwwrwwr.', '.rw.rw.rw.r.', '.r........r.', '.....ww.....',
+    '...wwwwww...', '.r...ww...r.', '.r.wr.wr.wr.', '.rwwrwwrwwr.', 'rrrrrrrrrrrr', '.rr......rr.',
+  ],
   bone_hail: SWAP(ICONS_VOLLEY, 'r', 'w'),
   // nains
   thunderclap: [
@@ -264,8 +279,8 @@ export const ICONS = {
 /** Couleur de fond (dégradé) de chaque icône : l'effet d'un coup d'œil (rouge = attaque, bleu = défense, jaune = vitesse,
  * vert = moral / soin, violet = magie). */
 export const TINTS = {
-  bone_hail: '#334155',
   war_cry: '#7f1d1d', howl: '#854d0e', javelin_volley: '#7c2d12', smash: '#7c2d12', drumroll: '#4b3a22', bloodletting: '#450a0a',
+  bone_hail: '#334155', sacrifice: '#3f3f46', bone_wall: '#4b3a22', bone_armor: '#1e3a8a', corpse_blast: '#14532d', feast: '#4c0519',
   thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',

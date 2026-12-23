@@ -59,6 +59,10 @@ const ABILITY_FX = {
   // orcs (fureur)
   war_cry: { anim: 'cdx/aura', cue: 'roar' }, howl: { anim: 'cdx/aura', cue: 'roar' }, smash: { anim: 'cdx/quake', cue: 'slam' },
   drumroll: { anim: 'cdx/aura', cue: 'power' }, bloodletting: { anim: 'impacts/crit-hit', cue: 'crit' },
+  // morts-vivants (cadavres)
+  sacrifice: { anim: 'cdx/puff', cue: 'collapse' }, bone_wall: { anim: 'cdx/puff', cue: 'build' },
+  bone_armor: { anim: 'cdx/barrier', cue: 'shield' }, corpse_blast: { anim: 'cdx/venom', cue: 'boom' },
+  feast: { anim: 'cdx/venom', cue: 'crit' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en

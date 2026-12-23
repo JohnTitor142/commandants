@@ -1,5 +1,5 @@
 """Identités de faction (17/12/2026, docs/UNITES.md § 4 bis) : tortue et discipline de l'Empire. (Relève des
-morts-vivants : test_raise.py ; fureur des orcs : test_orcs.py ; steppes : test_steppes.py.)"""
+morts-vivants : test_undead.py ; fureur des orcs : test_orcs.py ; steppes : test_steppes.py.)"""
 import math
 
 import numpy as np

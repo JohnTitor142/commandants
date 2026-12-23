@@ -56,6 +56,10 @@ class FactionRules:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""
 
+    def hurt(self, loss: np.ndarray) -> None:
+        """PV que chaque unité va perdre à ce pas (armures comprises), juste avant qu'ils soient retirés : un bouclier
+        de régiment les diminue EN PLACE."""
+
     def ability(self, r: int, a: TroopAbility, x: float | None, y: float | None) -> dict | str:
         """Compétence `a` (dont `rule` = cette règle) lancée par le régiment `r`, au point visé si `a.range`. Renvoie ce
         que le client doit dessiner (ajouté au message `fx`), ou la raison du refus (rien n'est alors dépensé)."""
