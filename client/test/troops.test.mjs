@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { buffAnim, buffColor, defsFor, slotView } from '../src/troops.js';
 
 const rempart = { id: 'bulwark', name: 'Rempart', duration: 8, cooldown: 40 };
-const rangs = { id: 'close_ranks', name: 'Serrez les rangs', duration: 0, cooldown: 45 };
-const abilities = [[rempart, rangs], [], []];
+const sursaut = { id: 'surge', name: 'Sursaut', duration: 0, cooldown: 45 };
+const abilities = [[rempart, sursaut], [], []];
 
-test('cases par type, mixte : seulement « Serrez les rangs »', () => {
-  assert.deepEqual(defsFor(abilities, 0), [rempart, rangs]);
+test('cases par type, un régiment mixte n\'en a pas', () => {
+  assert.deepEqual(defsFor(abilities, 0), [rempart, sursaut]);
   assert.deepEqual(defsFor(abilities, 1), []);
-  assert.deepEqual(defsFor(abilities, 255), [null, rangs]);
+  assert.deepEqual(defsFor(abilities, 255), []);
   assert.deepEqual(defsFor(undefined, 0), []);
 });
 
@@ -21,13 +21,13 @@ test('une case est prête quand la recharge est finie', () => {
   assert.equal(slotView(rempart, abil, [3], 0, 11).ready, 1);
 });
 
-test('un effet en cours empêche une autre compétence à durée, pas « Serrez les rangs »', () => {
+test('un effet en cours empêche une autre compétence à durée, pas une instantanée', () => {
   const abil = { 3: [32, 0, 0, 0, 6] };                      // Rempart lancé il y a 8 s... 6 s restantes
   const v = slotView(rempart, abil, [3], 0, 0);
   assert.equal(v.active, true);
   assert.equal(v.ready, 0);
   assert.equal(slotView(rempart, abil, [3], 0, 7).active, false, 'l\'effet est fini');
-  assert.equal(slotView(rangs, abil, [3], 1, 0).ready, 1);
+  assert.equal(slotView(sursaut, abil, [3], 1, 0).ready, 1);
 });
 
 test('couleur du halo : attaque rouge, défense bleue, vitesse jaune, rien sans effet', () => {

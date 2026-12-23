@@ -2,8 +2,9 @@
 // autorité (sim.World.can_build) ; ici on prévoit seulement si un placement sera accepté, pour colorer le fantôme qui
 // suit la souris (vert / rouge) et dire pourquoi.
 //
-// Message `buildings` (toutes les 0,5 s) : b = [[place, type, commandant, x, y, PV %, avancement %, type d'unité,
-// chantier arrêté (1 = plus d'or, 2 = en pause, personne n'y travaille), angle], …].
+// Message `buildings` (toutes les 0,5 s) : b = [[place, type, commandant, x, y, PV %, avancement %, modèle de
+// caserne (-1), chantier arrêté (1 = plus d'or, 2 = en pause, personne n'y travaille), angle, niveau (caserne : 1 à 3),
+// amélioration en cours % (-1 = aucune)], …]. hello.halls = [{ id, name, faction, desc, tiers: [type débloqué à T1, T2, T3] }].
 // hello : buildings (catalogue), build_r, build_near, build_gap, musters, deposits, dep_r,
 // base [x, y, r], obstacles [[x, y, l, h], …], paths [{points, width}, …].
 
@@ -17,13 +18,27 @@ const MUSTER_CLEAR = 70;
 
 /** Lignes du message `buildings` en objets. */
 export function parseBuildings(rows) {
-  return (rows || []).map(([id, type, owner, x, y, hp, prog, kind, stall, ang = 0]) => ({
-    id, type, owner, x, y, hp, prog, kind, stall, done: prog >= 100, ang: (ang * Math.PI) / 180 }));
+  return (rows || []).map(([id, type, owner, x, y, hp, prog, hall, stall, ang = 0, tier = 0, up = -1]) => ({
+    id, type, owner, x, y, hp, prog, hall, stall, done: prog >= 100, ang: (ang * Math.PI) / 180, tier, up }));
 }
 
-/** Casernes de ce type chez ce commandant (terminées si `done`, sinon chantiers compris). */
-export function barracksOf(list, owner, kind, done = true) {
-  return list.filter((b) => b.type === BARRACKS && b.owner === owner && b.kind === kind && (b.done || !done));
+/** Casernes de ce modèle chez ce commandant (terminées si `done`, sinon chantiers compris). */
+export function barracksOf(list, owner, hall, done = true) {
+  return list.filter((b) => b.type === BARRACKS && b.owner === owner && b.hall === hall && (b.done || !done));
+}
+
+/** Modèles de caserne d'une faction (numéros dans hello.halls). */
+export function hallsOf(halls, faction) {
+  return (halls || []).flatMap((h, i) => (h.faction === faction ? [i] : []));
+}
+
+/** Où se forme ce type d'unité : { hall, tier } (niveau nécessaire), ou null. */
+export function hallFor(halls, kind) {
+  for (let i = 0; i < (halls || []).length; i++) {
+    const t = halls[i].tiers.indexOf(kind);
+    if (t >= 0) return { hall: i, tier: t + 1 };
+  }
+  return null;
 }
 
 /** Nombre de bâtiments de ce type chez ce commandant (chantiers compris). */
@@ -31,27 +46,29 @@ export function countOf(list, owner, type) {
   return list.filter((b) => b.owner === owner && b.type === type).length;
 }
 
-/** Type de la prochaine caserne à bâtir au clavier : le premier de la faction qui en a le moins (chantiers compris). */
-export function nextBarracks(roster, list, owner) {
+/** Modèle de la prochaine caserne à bâtir au clavier : le premier de la faction qui en a le moins (chantiers compris). */
+export function nextBarracks(mine, list, owner) {
   const n = (k) => barracksOf(list, owner, k, false).length;
-  return roster.reduce((a, k) => (a < 0 || n(k) < n(a) ? k : a), -1);
+  return mine.reduce((a, k) => (a < 0 || n(k) < n(a) ? k : a), -1);
 }
 
-/** Boutons de construction d'un ouvrier : une caserne par type de la faction (autant qu'on veut), puis les autres
- * bâtiments. [{ b, kind, label, n (déjà bâtis ou en chantier), limit, cost, why ('' = permis), tip }] */
-export function buildMenu(info, roster, list, owner, gold, names) {
+/** Boutons de construction d'un ouvrier : une case par modèle de caserne de la faction (autant qu'on veut), puis les autres
+ * bâtiments. [{ b, hall, label, n (déjà bâtis ou en chantier), limit, cost, why ('' = permis), tip }] */
+export function buildMenu(info, mine, list, owner, gold, names) {
   const poor = (d) => (gold < d.cost ? 'pas assez d’or' : '');
   const out = [];
   info.buildings.forEach((d, b) => {
-    if (d.per_kind) {
-      for (const k of roster) {
-        out.push({ b, kind: k, label: names(k), n: barracksOf(list, owner, k, false).length, limit: 0, cost: d.cost, why: poor(d),
-          tip: `Caserne : ${names(k).toLowerCase()}. ${d.desc} (${d.time} s à un ouvrier, plus vite à plusieurs)` });
+    if (d.hall) {
+      for (const h of mine) {
+        const { name, tiers } = info.halls[h];
+        const troops = tiers.map((k, i) => `T${i + 1} ${names(k).toLowerCase()}`).join(', ');
+        out.push({ b, hall: h, label: name, n: barracksOf(list, owner, h, false).length, limit: 0, cost: d.cost, why: poor(d),
+          tip: `${name} : ${troops}. ${d.desc} (${d.time} s à un ouvrier, plus vite à plusieurs)` });
       }
       return;
     }
     const n = countOf(list, owner, b);
-    out.push({ b, kind: -1, label: d.name, n, limit: d.limit, cost: d.cost, wall: d.wall,
+    out.push({ b, hall: -1, label: d.name, n, limit: d.limit, cost: d.cost, wall: d.wall,
       why: d.limit && n >= d.limit ? 'limite atteinte' : poor(d),
       tip: `${d.desc} (${d.time} s${d.dps ? `, ${d.dps} dégâts/s, portée ${d.reach}` : ''})` });
   });

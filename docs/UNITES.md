@@ -46,7 +46,8 @@ interne). Un régiment = `Effectif` soldats ; sa force totale = effectif × stat
 | Brise-fer | 40 | 95 | 22 | 22 | 62 | 250 | - | x1 | orc x1,3 | Fureur : 8 s, dégâts x1,6, reçus x1,3 (40 s) | |
 | Arquebusiers | 30 | 93 | 13,3 | 210 | 55 | 300 | 2,2 | x1 | orc x2 | Tir groupé : 4 s, dégâts x2 (35 s) | |
 
-Tous : case 2 (X) = « Serrez les rangs » (+30 moral, recharge 45 s). Un régiment mixte n'a que celle-là.
+Une seule compétence par type depuis le 23/12/2026 (« Serrez les rangs », commune à tous, est supprimé). Un régiment mixte n'en a pas.
+Caserne et niveau qui débloquent chaque troupe : docs/PLAN.md § 9.
 
 ## 3. Elfes — PROPOSITION (petits régiments, forts, distants)
 

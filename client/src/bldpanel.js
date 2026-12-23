@@ -13,32 +13,58 @@ export function buildingAt(list, owner, x, y, defs, margin = 10) {
   return best;
 }
 
+/** Troupes d'une caserne, niveau par niveau : [{ kind, tier, cost, locked, disabled, title }]. Celles des niveaux pas
+ * encore atteints sont montrées à l'avance, grisées (`locked`). */
+function troopCards(b, hall, mine, info, names, queue) {
+  const full = queue.length >= info.queue_max;
+  return hall.tiers.map((kind, i) => {
+    const cost = info.costs[kind];
+    const locked = !b.done || b.tier < i + 1;
+    const why = !b.done ? (i ? `au niveau T${i + 1}, une fois la caserne bâtie` : 'dès que la caserne est bâtie')
+      : locked ? `débloqués au niveau T${i + 1}` : full ? 'file de cette caserne pleine' : mine.gold < cost ? 'pas assez d’or'
+        : `un régiment complet sort en ${info.reg_time ?? 30} s`;
+    return { kind, tier: i + 1, cost, locked, disabled: locked || full || mine.gold < cost, title: `${names(kind)} : ${why}` };
+  });
+}
+
+/** Amélioration d'une caserne : { tier visé, cost, running, prog, disabled, title }, ou null au niveau maximal. */
+function upgradeOf(b, hall, mine, info, names) {
+  if (!b.done || b.tier >= hall.tiers.length) return null;
+  const cost = info.tiers.cost[b.tier];
+  const running = b.up >= 0;
+  return { tier: b.tier + 1, cost, running, prog: Math.max(0, b.up), disabled: !running && mine.gold < cost,
+    title: running ? 'Amélioration en cours : la file attend. Cliquez pour annuler (remboursée en entier)'
+      : `Passer au niveau T${b.tier + 1} : débloque ${names(hall.tiers[b.tier]).toLowerCase()} (${info.tiers.time[b.tier]} s ; la file attend pendant ce temps)`
+        + (mine.gold < cost ? ' — pas assez d’or' : '') };
+}
+
 /**
- * Résumé affichable : { title, lines: [texte], queue: [types en file], buttons: [{ act, label, disabled, title }] }.
+ * Résumé affichable : { title, lines: [texte], queue: [types en file], buttons: [{ act, label, disabled, title }],
+ * troops: [cartes des troupes], upgrade } (les deux derniers : casernes seulement).
  * `mine` = état privé (or, barracks, research) ; `info` = hello ; `names(kind)` = nom pluriel du type.
  */
 export function bldSummary(b, def, mine, info, names) {
   const lines = [`PV ${b.hp} %`];
   const buttons = [];
-  const title = b.kind >= 0 ? `${def.name} : ${names(b.kind)}` : def.name;
+  const hall = b.hall >= 0 ? info.halls[b.hall] : null;
+  const title = !hall ? def.name : b.done && hall.tiers.length > 1 ? `${hall.name} · T${b.tier}` : hall.name;
+  const shop = b.done && hall ? mine?.barracks?.find((s) => s[0] === b.id) : null;
+  const troops = hall ? troopCards(b, hall, mine, info, names, shop?.[2] ?? []) : [];
+  const upgrade = hall ? upgradeOf(b, hall, mine, info, names) : null;
   if (!b.done) {
     lines.push(`Chantier : ${b.prog} %${b.stall === 1 ? ' · arrêté faute d’or' : b.stall === 2 ? ' · en pause : personne n’y travaille' : ''}`);
     buttons.push({ act: 'help', label: b.stall === 2 ? 'Reprendre' : 'Un ouvrier de plus',
       title: 'Envoie un ouvrier sans travail, sinon le récolteur le plus proche (ou : choisissez des ouvriers, clic droit sur le chantier)' });
     buttons.push({ act: 'scrap', label: 'Abandonner', title: `Le chantier disparaît, ${Math.round(100 * (info.worker?.refund ?? 0.75))} % de l’or dépensé est rendu` });
-    return { title, lines, queue: [], buttons };
+    return { title, lines, queue: [], buttons, troops, upgrade };
   }
   let queue = [];
-  const shop = mine?.barracks?.find((s) => s[0] === b.id);
-  if (b.kind >= 0 && shop) {                                  // caserne : SA file de recrutement
+  if (shop) {                                                 // caserne : SA file de recrutement
     let out;
     let blocked;
-    [, , queue, out, blocked] = shop;
-    const cost = info.costs[b.kind];
-    lines.push(`En file : ${queue.length}${out >= 0 ? ` · en sortie : encore ${out}` : ''}${blocked ? ' · place d’armes occupée' : ''}`);
-    const full = queue.length >= info.queue_max;
-    buttons.push({ act: 'recruit', label: `Recruter · ${cost}`, disabled: full || mine.gold < cost,
-      title: full ? 'File de cette caserne pleine' : mine.gold < cost ? 'Pas assez d’or' : `Un régiment complet sort en ${info.reg_time ?? 30} s` });
+    let kind;
+    [, , queue, out, blocked, kind] = shop;
+    lines[0] += ` · en file : ${queue.length}${out >= 0 ? ` · ${names(kind).toLowerCase()} : encore ${out}` : ''}${blocked ? ' · place d’armes occupée' : ''}`;
   }
   if (def.research && mine?.research) {
     const st = mine.research;
@@ -46,5 +72,5 @@ export function bldSummary(b, def, mine, info, names) {
       ? `Recherche : ${info.research[st.cur].name} · ${st.prog} %${st.stall ? ' (arrêtée)' : ''}` : 'Aucune recherche en cours');
   }
   if (def.dps) lines.push(`Tir : ${def.dps} dégâts/s, portée ${def.reach}`);
-  return { title, lines, queue, buttons };
+  return { title, lines, queue, buttons, troops, upgrade };
 }

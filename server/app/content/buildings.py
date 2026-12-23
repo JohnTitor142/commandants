@@ -7,8 +7,9 @@ de la construction (`cost` au total) : sans or, il s'arrête, et reprend dès qu
 l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée.
 
 Types (le numéro = la position dans BUILDINGS : il circule dans les messages, ne jamais le changer) :
-- CASERNE : recrute UN type d'unité de sa faction (`kind`), un régiment à la fois, un soldat après l'autre par sa porte.
-  Elle a sa propre file ; en bâtir plusieurs du même type = plusieurs régiments en même temps. Aucune au départ.
+- CASERNE : d'un MODÈLE de sa faction (`hall`, content/halls.py) ; forme plusieurs types d'unités, débloqués en
+  l'améliorant (T1, T2, T3), un régiment à la fois, un soldat après l'autre par sa porte. Elle a sa propre file ; en
+  bâtir plusieurs = plusieurs régiments en même temps. Aucune au départ.
 - TOUR (étape C2) : tire seule sur le monstre le plus proche à portée (volants compris), toutes les `period` s ;
   au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
 - PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
@@ -38,7 +39,7 @@ class BuildingDef:
     hp: float            # PV une fois terminé
     radius: float        # px : emprise (cercle) ; un monstre le frappe à radius + sa portée
     desc: str = ""
-    per_kind: bool = False   # caserne : se bâtit pour un type d'unité de sa faction
+    hall: bool = False       # caserne : se bâtit selon un modèle de sa faction (content/halls.py)
     limit: int = 0           # au plus tant par commandant (0 = sans limite propre)
     reach: float = 0.0       # px : portée de tir depuis le centre (0 = ne tire pas)
     damage: float = 0.0      # dégâts d'un tir
@@ -49,9 +50,8 @@ class BuildingDef:
 
 
 BUILDINGS: tuple[BuildingDef, ...] = (
-    BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 30.0,
-                "Recrute un type d'unité, un régiment à la fois. Plusieurs casernes du même type recrutent en "
-                "parallèle.", per_kind=True),
+    BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 56.0,
+                "Forme un régiment à la fois. L'améliorer débloque de nouvelles troupes.", hall=True),
     # Premier jet (17/12) : ~55 dégâts/s, un peu plus loin que les archers (200) ; une compagnie d'archers fait ~210.
     BuildingDef("tower", "Tour", 300.0, 25.0, 1500.0, 24.0,
                 "Tire seule sur le monstre le plus proche (volants compris), plus loin que les archers.",
@@ -75,7 +75,7 @@ WORKSHOP = BUILDING_INDEX["workshop"]
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
-             "desc": b.desc, "per_kind": b.per_kind, "limit": b.limit, "reach": b.reach,
+             "desc": b.desc, "hall": b.hall, "limit": b.limit, "reach": b.reach,
              "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research}
             for b in BUILDINGS]
 

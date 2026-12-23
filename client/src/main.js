@@ -39,8 +39,8 @@ import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
-import { buildDecor, buildingSprite, loadDecor } from './decor.js';
-import { barracksOf, buildingEvents, buildMenu, countOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
+import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
+import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { centerOn, clampCamera, EDGE_SPEED, edgeDir, miniToWorld, panDelta, viewRect } from './camera.js';
@@ -294,6 +294,7 @@ function alertTick(now) {
   }
   pings = pings.filter((p) => now - p.t < PING_MS);
 }
+let upSent = { b: -1, t: 0 };   // dernière amélioration demandée (bâtiment, heure)
 let pickedBld = null;     // bâtiment à moi choisi d'un clic (panneau : file de recrutement, recherche…)
 let pickedDep = null;     // gisement choisi d'un clic (le panneau dit ce qu'il rapporte)
 let buildings = [];       // bâtiments (message « buildings », commun à tous ; buildings.js parseBuildings)
@@ -312,15 +313,15 @@ function drawMap(h) {
   syncBuildings();
 }
 
-// --- Bâtiments (étape C1) : un sprite par bâtiment, refait quand son type / commandant / type d'unité change
+// --- Bâtiments (étape C1) : un sprite par bâtiment, refait quand son type / commandant / modèle / niveau change
 function syncBuildings() {
   const seen = new Set();
   for (const b of buildings) {
-    const key = `${b.type}:${b.owner}:${b.kind}:${b.ang}`;
+    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}`;
     let e = bldSprites.get(b.id);
     if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
     if (!e) {
-      e = { c: buildingSprite(decorTex, b.type, b.owner, b.kind, b.ang), key };
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier), key };
       decor.addChild(e.c);
       bldSprites.set(b.id, e);
     }
@@ -395,17 +396,18 @@ function startPlacing(type, kind) {
   placing = { type, kind };
   updateEco();
 }
+/** Modèles de caserne de ma faction. */
+const myHalls = () => hallsOf(info?.halls, factions[me] || myFaction);
 /** Raccourcis de construction : lance le placement s'il est permis (même règle que les boutons grisés du panneau). */
 function buildHotkey(act) {
   const defs = info.buildings;
-  const roster = info.factions?.[factions[me] || myFaction] || [];
   let b = -1;
   let kind = -1;
   if (act === 'buildBarracks') {
-    kind = nextBarracks(roster, buildings, me);
+    kind = nextBarracks(myHalls(), buildings, me);
     b = kind >= 0 ? 0 : -1;
   } else {
-    b = defs.findIndex((d) => !d.per_kind && (act === 'buildWall' ? d.wall : act === 'buildTower' ? d.dps && !d.wall
+    b = defs.findIndex((d) => !d.hall && (act === 'buildWall' ? d.wall : act === 'buildTower' ? d.dps && !d.wall
       : act === 'buildWorkshop' ? !d.wall && !d.dps : false));
   }
   const d = defs[b];
@@ -1276,6 +1278,12 @@ function iconSrc(kind, owner) {
   if (!u) { u = unitIcon(kind, owner).toDataURL(); iconSrcs.set(k, u); }
   return u;
 }
+/** Vignette d'une caserne à ce niveau, aux couleurs d'un commandant. */
+function hallSrc(hall, tier, owner) {
+  const k = `hall:${hall}:${tier}:${owner}`;
+  if (!iconSrcs.has(k)) iconSrcs.set(k, hallThumb(decorTex, hall, tier, owner).toDataURL());
+  return iconSrcs.get(k);
+}
 /** Miniature d'un monstre : son image de l'atlas SANS les marges vides (chaque planche a les siennes). */
 function mobSrc(kind) {
   const k = `mob:${kind}`;
@@ -1316,7 +1324,7 @@ function buildEco() {
   }
   recruitEl.innerHTML = '';
   document.getElementById('build-list').dataset.sig = '';
-  const roster = info.factions?.[factions[me] || myFaction] || [0, 1, 2, 3];
+  const roster = myHalls().flatMap((h) => info.halls[h].tiers);       // caserne par caserne, du T1 au T3
   const wkind = workerKind();
   const card = document.createElement('button');        // l'ouvrier de la faction, formé au château
   card.className = 'card worker';
@@ -1331,11 +1339,11 @@ function buildEco() {
     b.dataset.kind = k;
     b.title = `Recruter un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()}`;
     b.append(unitIcon(k));
-    b.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[k]}</span><span class="cost">${info.costs[k]}</span><span class="q"></span>`);
+    b.insertAdjacentHTML('beforeend', `<span>${KIND_PLURAL[k]}</span><span class="cost">${info.costs[k]}</span><span class="tier"></span><span class="q"></span>`);
     b.addEventListener('click', () => net.send({ t: 'recruit', kind: k }));
     recruitEl.append(b);
   }
-  actionsEl.innerHTML = '<div id="bld-box" class="ctx" hidden><div class="btns"></div><div class="lines"></div></div>';
+  actionsEl.innerHTML = '<div id="bld-box" class="ctx" hidden><div class="troops"></div><div class="btns"></div><div class="lines"></div></div>';
   document.getElementById('bld-box').addEventListener('click', (e) => {
     const el = e.target.closest('button[data-act]');
     if (!el) return;
@@ -1344,7 +1352,14 @@ function buildEco() {
     if (act === 'untrain') { net.send({ t: 'train', n: -1 }); return; }
     const b = buildings.find((x) => x.id === pickedBld);
     if (!b) return;
-    if (act === 'recruit') net.send({ t: 'recruit', kind: b.kind, b: b.id });
+    if (act === 'recruit') net.send({ t: 'recruit', kind: Number(el.dataset.kind), b: b.id });
+    else if (act === 'upgrade') {
+      // Même bouton pour lancer et annuler : juste après l'avoir lancée, un double-clic ne doit pas l'annuler
+      const now = performance.now();
+      if (b.up >= 0 && upSent.b === b.id && now - upSent.t < 1000) return;
+      if (b.up < 0) upSent = { b: b.id, t: now };
+      net.send({ t: 'upgrade', b: b.id, cancel: b.up >= 0 });
+    }
     else if (act === 'cancel') net.send({ t: 'cancel_recruit', b: b.id, i: Number(i) });
     else if (act === 'scrap') net.send({ t: 'scrap', b: b.id });
     else if (act === 'help') {
@@ -1364,12 +1379,16 @@ function updateEco() {
   const reg = (k) => `un régiment de ${info.reg_sizes?.[k] ?? info.reg_size} ${KIND_PLURAL[k].toLowerCase()} (${info.reg_time} s)`;
   for (const b of recruitEl.querySelectorAll('button[data-kind]:not(.worker)')) {
     const k = Number(b.dataset.kind);
-    const st = recruitState(mine.barracks, k, info.queue_max);
-    const site = !st.halls && barracksOf(buildings, me, k, false).length > 0;
+    const st = recruitState(mine.barracks, buildings, info.halls, k, info.queue_max);
+    const site = !st.halls && !st.low && barracksOf(buildings, me, st.need?.hall, false).length > 0;
+    const from = info.halls[st.need?.hall]?.name ?? 'caserne';
     b.classList.toggle('nobarracks', !st.halls);
-    b.title = st.halls ? `Recruter ${reg(k)} · ${st.halls} caserne${st.halls > 1 ? 's' : ''} : la moins chargée le forme · clic droit : annuler le dernier en file`
-      : site ? 'Caserne en chantier : le recrutement ouvre quand elle est finie'
-        : `Pas de caserne : ${KIND_PLURAL[k].toLowerCase()}. Choisissez un ouvrier (N) pour en bâtir une`;
+    b.title = st.halls ? `Recruter ${reg(k)} · ${from}${st.halls > 1 ? ` (${st.halls} : la moins chargée le forme)` : ''} · clic droit : annuler le dernier en file`
+      : st.rising ? `${KIND_PLURAL[k]} : « ${from} » passe au niveau T${st.need.tier}, recrutement ouvert à la fin de l'amélioration`
+        : st.low ? `${KIND_PLURAL[k]} : améliorez votre bâtiment « ${from} » au niveau T${st.need.tier} (cliquez dessus)`
+        : site ? `« ${from} » en chantier : ${st.need.tier > 1 ? `une fois fini, améliorez-le au niveau T${st.need.tier}` : 'le recrutement ouvre quand le bâtiment est fini'}`
+          : `${KIND_PLURAL[k]} : il faut le bâtiment « ${from} »${st.need?.tier > 1 ? ` au niveau T${st.need.tier}` : ''}. Choisissez un ouvrier (N) pour le bâtir`;
+    b.querySelector('.tier').textContent = !st.halls && st.need?.tier > 1 ? `T${st.need.tier}` : '';
     b.disabled = !st.halls || mine.gold < info.costs[k] || st.full;
     b.querySelector('.q').textContent = st.queued ? `×${st.queued}` : '';
   }
@@ -1389,7 +1408,7 @@ function updateEco() {
   const nk = binds.nextWorker?.[0] ? keyLabel(binds.nextWorker[0], layout) : '—';
   const label = `<kbd>${nk}</kbd>${idle ? `${idle} sans travail` : `Ouvriers ${workers.length}/${w.max}`}`;
   if (next.dataset.html !== label) { next.innerHTML = label; next.dataset.html = label; }
-  const out = mine.barracks.filter((s) => s[3] >= 0).map((s) => `${KIND_PLURAL[s[1]]} : encore ${s[3]}`);
+  const out = mine.barracks.filter((s) => s[3] >= 0).map((s) => `${KIND_PLURAL[s[5]]} : encore ${s[3]}`);
   if (mine.forming >= 0) out.push(`survivants : encore ${mine.forming}`);
   const blocked = mine.barracks.some((s) => s[4]) ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
@@ -1428,13 +1447,33 @@ function updateContext() {
     const html = `${sm.buttons.map(btn).join('')}${(sm.queue ?? []).map((k, i) => `<button class="qi" data-act="cancel" data-i="${i}"
       title="Annuler ${escape(KIND_PLURAL[k].toLowerCase())} (remboursé)"><img src="${iconSrc(k, me)}" alt=""></button>`).join('')}`;
     // boutons à part des lignes (pourcentages qui changent) : pas recréés sous la souris, un clic en cours aboutit
-    const [btns, lines] = box.children;
+    const [troops, btns, lines] = box.children;
+    renderTroops(troops, sm);
     if (btns.dataset.html !== html) { btns.innerHTML = html; btns.dataset.html = html; }
     lines.innerHTML = sm.lines.map((l) => `<span class="small">${escape(l)}</span>`).join('');
     if (def?.research) renderResearch();
   }
   document.getElementById('ctx-title').textContent = title;
   renderFormations();
+}
+/** Caserne choisie : une carte par troupe (grisée tant que son niveau n'est pas atteint), puis l'amélioration. */
+function renderTroops(el, sm) {
+  const up = sm.upgrade;
+  const cards = (sm.troops ?? []).map((c) => `<button class="troop${c.locked ? ' locked' : ''}" data-act="recruit" data-kind="${c.kind}"
+    ${c.disabled ? 'disabled' : ''} title="${escape(c.title)}"><img src="${iconSrc(c.kind, me)}" alt=""><span>${escape(KIND_PLURAL[c.kind])}</span>
+    <b>${c.cost}</b>${c.tier > 1 || c.locked ? `<em>T${c.tier}</em>` : ''}</button>`);
+  if (up) {
+    cards.push(`<button class="upg${up.running ? ' on' : ''}" data-act="upgrade" ${up.disabled ? 'disabled' : ''} title="${escape(up.title)}">
+      <i>▲</i><span>${up.running ? `T${up.tier} : <u></u> %` : `Améliorer T${up.tier}`}</span>${up.running ? '' : `<b>${up.cost}</b>`}</button>`);
+  }
+  const html = cards.join('');
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  el.hidden = !html;
+  if (up?.running) {                                   // l'avancement change sans recréer le bouton sous la souris
+    const b = el.querySelector('.upg');
+    b.style.setProperty('--p', `${up.prog}%`);
+    b.querySelector('u').textContent = up.prog;
+  }
 }
 /** Château choisi : former des ouvriers. */
 function hqSummary() {
@@ -1455,15 +1494,14 @@ function depSummary() {
     `Vos ouvriers ici : ${here}. Commun à tous les commandants, inépuisable.`, 'Pour récolter : choisissez des ouvriers, clic droit sur le gisement.'] };
 }
 const fmt = (v) => String(v).replace('.', ',');
-// Ouvriers choisis : une case par bâtiment, une caserne par type d'unité (buildings.js buildMenu)
+// Ouvriers choisis : une case par bâtiment, une par modèle de caserne (buildings.js buildMenu)
 function renderBuildList() {
   const el = document.getElementById('build-list');
   if (!el || !info?.buildings || me === null) return;
-  const roster = info.factions?.[factions[me] || myFaction] || [];
-  const items = buildMenu(info, roster, buildings, me, mine?.gold ?? 0, (k) => KIND_PLURAL[k]);
+  const items = buildMenu(info, myHalls(), buildings, me, mine?.gold ?? 0, (k) => KIND_PLURAL[k]);
   const keyOf = (x) => {
     const d = info.buildings[x.b];
-    const a = x.kind >= 0 ? null : d.wall ? 'buildWall' : d.dps ? 'buildTower' : 'buildWorkshop';
+    const a = x.hall >= 0 ? null : d.wall ? 'buildWall' : d.dps ? 'buildTower' : 'buildWorkshop';
     return a && binds[a]?.[0] ? keyLabel(binds[a][0], layout) : '';
   };
   const sig = JSON.stringify(items.map((x) => [x.label, x.cost, x.why, x.n, keyOf(x)]));
@@ -1471,14 +1509,14 @@ function renderBuildList() {
   el.dataset.sig = sig;
   el.innerHTML = items.map((x) => {
     const id = info.buildings[x.b].id;
-    const face = x.kind >= 0 ? `<img src="${iconSrc(x.kind, me)}" alt="">` : `<i class="ic" style="background-image:${iconUrl(id)}"></i>`;
+    const face = x.hall >= 0 ? `<img src="${hallSrc(x.hall, 1, me)}" alt="">` : `<i class="ic" style="background-image:${iconUrl(id)}"></i>`;
     const key = keyOf(x);
-    return `<button data-b="${x.b}" ${x.kind >= 0 ? `data-kind="${x.kind}"` : ''} ${x.why ? 'disabled' : ''}`
+    return `<button data-b="${x.b}" ${x.hall >= 0 ? `data-hall="${x.hall}"` : ''} ${x.why ? 'disabled' : ''}`
       + ` title="${escape(x.tip + (x.why ? ` — ${x.why}` : ''))}">${key ? `<kbd>${key}</kbd>` : ''}${face}`
       + `<span>${escape(x.label)}</span><b>${x.cost}</b>${x.n ? `<em>${x.n}${x.limit ? `/${x.limit}` : ''}</em>` : ''}</button>`;
   }).join('');
   el.querySelectorAll('button[data-b]').forEach((b) => b.addEventListener('click',
-    () => startPlacing(Number(b.dataset.b), b.dataset.kind ? Number(b.dataset.kind) : -1)));
+    () => startPlacing(Number(b.dataset.b), b.dataset.hall ? Number(b.dataset.hall) : -1)));
 }
 
 // Atelier choisi : ses « Recherches » (étape C4) : une à la fois, payée au fil de l'avancement
@@ -2111,7 +2149,7 @@ function drawBuildings(lw) {
   for (const b of buildings) {
     const r = info.buildings?.[b.type]?.r ?? 30;
     const w = 2 * r;
-    const y = b.y + r + 6;
+    const y = b.y + (b.hall >= 0 ? 40 : r + 6);           // (sous la façade d'une caserne)
     if (!b.done) {
       marks.rect(b.x - r, y, w, 6).fill('#111111');
       marks.rect(b.x - r, y, (w * b.prog) / 100, 6).fill(b.stall === 1 ? '#f59e0b' : b.stall === 2 ? '#9ca3af' : '#e8d27a');
@@ -2121,6 +2159,11 @@ function drawBuildings(lw) {
     } else if (b.hp < 100) {
       marks.rect(b.x - r, y, w, 6).fill('#111111');
       marks.rect(b.x - r, y, (w * b.hp) / 100, 6).fill(b.hp > 50 ? '#4ade80' : b.hp > 25 ? '#facc15' : '#ef4444');
+    }
+    if (b.up >= 0) {                                      // amélioration en cours : barre bleue, sous celle des PV
+      const uy = b.done && b.hp < 100 ? y + 8 : y;
+      marks.rect(b.x - r, uy, w, 6).fill('#111111');
+      marks.rect(b.x - r, uy, (w * b.up) / 100, 6).fill('#60a5fa');
     }
   }
   if (!placing || me === null || mouse.x < 0) return;
@@ -2148,7 +2191,7 @@ function drawBuildings(lw) {
   const tip = document.getElementById('place-tip');
   if (tip) {
     tip.hidden = false;
-    const what = def.per_kind ? `${def.name} : ${KIND_PLURAL[placing.kind] ?? ''}` : def.name;
+    const what = def.hall ? info.halls[placing.kind]?.name ?? def.name : def.name;
     tip.textContent = why ? `Impossible : ${why}` : `${what} · clic : bâtir · Maj + clic : à la suite · clic droit : annuler`;
     tip.className = why ? 'bad' : '';
     tip.style.left = `${mouse.x + 16}px`;

@@ -197,7 +197,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
 
 - CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5 ; depuis le 22/12 seuls les OUVRIERS bâtissent, plus de caserne d'office, plusieurs
   casernes par type : voir plus bas) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
-  l'instant la CASERNE seule, une par type d'unité : `per_kind`) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
+  l'instant la CASERNE seule, remplacé le 23/12 par des modèles à niveaux : voir CASERNES À NIVEAUX) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
   350 (autour d'un de ses bâtiments terminés), `BUILD_GAP`, `MAX_BUILDINGS` 96. sim.py : tableaux `b_type` (-1 = libre),
   `b_owner`, `b_kind`, `b_x`, `b_y`, `b_hp`, `b_prog`, `b_stall` ; `can_build` (raison du refus, en français), `construct`
   (message `{"t":"construct","b","x","y","kind"}`), `_update_buildings` (or prélevé au fil du chantier : arrêté faute d'or,
@@ -321,7 +321,19 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Client : `src/workers.js` (pur, testé) ; `crew` = ouvriers choisis (jamais avec des régiments ; dans un rectangle, l'armée passe d'abord) ; clic droit =
   gisement / chantier / sol ; N = ouvrier sans travail suivant ; panneau de droite selon la sélection (`updateContext` : construction, bâtiment, château,
   gisement, ordres). Sprites : `tools/build_workers.py`. Tests : `tests/test_workers.py`, `test_map_ore.py`, `client/test/workers.test.mjs`, e2e.
-  PAS fait (demandé pour plus tard) : plusieurs types d'unités par caserne (mêlée, archerie, écurie, siège).
+
+- CASERNES À NIVEAUX (23/12/2026, docs/PLAN.md § 9) : `content/halls.py` : 16 MODÈLES de caserne (2 par faction, `HallDef.tiers` = unité débloquée à
+  T1, T2, T3 ; numéro = position = ligne de `Halls.png`, ne jamais le changer). Le bâtiment reste `BARRACKS` (rayon 56) ; `b_hall[b]` = modèle (remplace
+  `b_kind`), `b_tier[b]`, `b_up[b]` = s d'amélioration écoulées (-1 = aucune). `sim.HALL_OF[type]` = (modèle, niveau) ; `barracks_of(owner, type)` = caserne
+  terminée du bon niveau. `upgrade` / `cancel_upgrade` (`TIER_COST` 200 / 350 or, `TIER_TIME` 30 / 45 s) : payée d'un coup, rendue si annulée ou détruite, sans
+  ouvrier ; la caserne ne commence plus de régiment pendant ce temps (celui qui sort finit) ; niveau propre à CHAQUE caserne. Messages :
+  `{"t":"upgrade","b","cancel"?}`, `construct.kind` = MODÈLE, `buildings` : 8e valeur = modèle, 11e = niveau, 12e = amélioration % ; `me.barracks` =
+  [bâtiment, modèle, file de types, reste à sortir, bloquée, type qui sort] ; `hello.halls`, `hello.tiers`. IA : `_ai_kind` (remplaçant débloqué de la même
+  catégorie en attendant ; `reg_want` garde le type d'origine du poste, racheté à la mort du remplaçant), `_ai_todo` (postes pas encore servis), `_ai_barracks`
+  (bâtit puis améliore ce que son armée demande, jamais la caserne dont une brèche a besoin). Banc IA : même ordre qu'avant (défaite aux vagues 2-4). Tests : casernes au niveau maximal (`PREBUILT=1`) ; `tests/test_halls.py`.
+  Client : `recruit.js`, `bldpanel.js` (`troops` : toutes les troupes montrées d'avance, grisées ; `upgrade`), `renderTroops`. Sprites : `tools/build_halls.py`
+  + `tools/halls_<faction>.py` -> `Halls.png` / `HallsAlt.png` (cases de 72 px, dessinées x 2, `decor.js`). « Serrez les rangs » SUPPRIMÉ : une compétence par
+  type, aucune pour un mixte (peut-être un jour le sort principal d'UNE troupe). Les unités de chaque faction restent à revoir (changer un `tiers` suffit).
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -419,14 +431,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - COMPÉTENCES DE TROUPE (étape H6, 2e moitié, 17/12/2026) : `content/abilities.py` (`TroopAbility` : recharge, durée, x attaque,
   x dégâts reçus, x vitesse, moral instantané ; `TROOP_ABILITIES` par identifiant de type ; `KIND_ABILITIES` dans units.py).
   Case 1 (touche physique Z) : propre au type (épéistes Rempart, lanciers Piques en avant, archers Salve rapide, mages
-  Surcharge arcanique, cavaliers Galop, gardiens Mur de boucliers, brise-fer Fureur, arquebusiers Tir groupé) ; case 2 (X) :
-  « Serrez les rangs » (+30 moral) pour tous ; un mixte n'a que la case 2. Un seul effet temporaire à la fois par régiment.
+  Surcharge arcanique, cavaliers Galop, gardiens Mur de boucliers, brise-fer Fureur, arquebusiers Tir groupé)  ;
+  plus rien en case 2 depuis le 23/12 (« Serrez les rangs » supprimé), un mixte n'a pas de compétence. Un seul effet temporaire à la fois par régiment.
   `World.use_ability(owner, regs, slot)` (message `{"t":"ability","regs","slot"}`), `_update_abilities` reporte les
   multiplicateurs du régiment sur `u_atk` / `u_taken` / `u_speed` de ses soldats (les héros gardent les leurs) et sur la
   vitesse de marche du bloc ; ne coûte rien sans effet en cours. Recharges dans `me.abil` ({régiment: [4 recharges, effet]}),
   catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
   décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. L'IA les utilise
-  (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px, « Serrez les rangs » sous 50 % du moral ; banc 5,6 ms/pas).
+  (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px ; banc 5,6 ms/pas).
   EFFETS VISUELS (12/12) : `client/src/vfx.js` (pur, testé : `test/vfx.test.mjs`) : effets en données (`EFFECTS` : ring,
   burst, buff, beam ; étincelles à graine déterministe), `spawn` / `primitives` / `prune`, dessinés dans `drawSpells` (main.js) ;
   déclenchés par le message `fx` (burst) et par une nouvelle entrée de `game.buffs` (buff). Ajouter un effet = une entrée.

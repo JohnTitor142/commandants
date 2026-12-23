@@ -13,6 +13,7 @@ from app.sim import (
     BASE_R,
     CELL,
     FACTIONS,
+    HALL_OF,
     MAX_REGS_PER_OWNER,
     ORC,
     OWNERS,
@@ -49,21 +50,21 @@ def until(w: World, cond, limit: float = 120.0) -> float:
     return t
 
 
-def spot(w: World, owner: int, btype: int = BARRACKS, kind: int = 0) -> tuple[float, float]:
+def spot(w: World, owner: int, btype: int = BARRACKS, hall: int = 0) -> tuple[float, float]:
     """Un emplacement permis près du QG."""
     for r in (300, 380, 460, 560, 660):
         for a in np.linspace(-1.2, 1.2, 13):
             x, y = w.bx + r * math.cos(a), w.by + r * math.sin(a)
-            if w.can_build(owner, btype, x, y, kind) is None:
+            if w.can_build(owner, btype, x, y, hall) is None:
                 return x, y
     raise AssertionError("aucun emplacement")
 
 
-def site(w: World, owner: int, crew, btype: int = BARRACKS, kind: int = 0) -> int:
+def site(w: World, owner: int, crew, btype: int = BARRACKS, hall: int = 0) -> int:
     """Pose un chantier, renvoie sa place."""
     before = set(np.flatnonzero(w.b_type >= 0).tolist())
-    x, y = spot(w, owner, btype, kind)
-    assert w.construct(owner, btype, x, y, kind if BUILDINGS[btype].per_kind else -1, crew)
+    x, y = spot(w, owner, btype, hall)
+    assert w.construct(owner, btype, x, y, hall if BUILDINGS[btype].hall else -1, crew)
     return (set(np.flatnonzero(w.b_type >= 0).tolist()) - before).pop()
 
 
@@ -421,9 +422,8 @@ def test_deposit_on_the_very_edge_does_not_crash():
 def test_ai_finds_room_for_all_its_barracks(map_id):
     w = world(workers=0, humans=(), map=map_id)
     for o in range(OWNERS):
-        f = FACTIONS[w.faction[o]]
-        for k in dict.fromkeys([*f["start"], f["guard"]]):
-            assert w._ai_place(o, BARRACKS, k), (map_id, o, k)
+        for h in FACTIONS[w.faction[o]]["halls"] * 2:          # (une seconde de chaque quand elle est riche)
+            assert w._ai_place(o, BARRACKS, h), (map_id, o, h)
 
 
 def test_ai_drops_the_useless_sites_of_a_player_who_left():
@@ -431,7 +431,7 @@ def test_ai_drops_the_useless_sites_of_a_player_who_left():
     crew = w.workers_of(0).tolist()
     w.gold[:] = 5000
     for _ in range(3):
-        site(w, 0, crew, kind=0)
+        site(w, 0, crew, hall=0)
     wall(w, crew)
     site(w, 0, crew, btype=TOWER)
     w.release_commander(0)
@@ -500,10 +500,13 @@ def disband(w: World) -> None:
 
 
 def barracks(w: World, owner: int, kind: int, n: int) -> list[int]:
+    """n casernes terminées, au niveau qui forme ce type."""
     out = []
+    hall, tier = HALL_OF[kind]
     for _ in range(n):
-        x, y = spot(w, owner, BARRACKS, kind)
-        out.append(w._add_building(BARRACKS, owner, x, y, kind, done=True))
+        x, y = spot(w, owner, BARRACKS, hall)
+        out.append(w._add_building(BARRACKS, owner, x, y, hall, done=True))
+        w.b_tier[out[-1]] = tier
     return out
 
 
@@ -617,7 +620,7 @@ def test_player_state_describes_workers_and_barracks():
     w.recruit(0, 0)
     w.step(DT)
     me = w.player_state(0)
-    assert me["barracks"] == [[b, 0, [0], int(KIND_SIZE[0]), 0]]
+    assert me["barracks"] == [[b, 0, [0], int(KIND_SIZE[0]), 0, 0]]
     u = int(w.workers_of(0)[0])
     assert me["workers"] == [[u, wk.TO_ORE, int(w.w_dep[u]), 0, 0]] and me["train"] == [0, 0]
     assert w.static_info()["worker"]["kinds"]["nains"] == FACTIONS["nains"]["worker"]

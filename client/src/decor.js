@@ -4,10 +4,10 @@
 import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { CLIFF, tiles } from './plateau.js';
 import { discCells, forestCells, pathCells } from './terrain.js';
-import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
+import { loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
 const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Tower', 'Rocks', 'Trees', 'PineTrees',
-  'TexturedGrass', 'PunyWorld'];
+  'TexturedGrass', 'PunyWorld', 'Halls', 'HallsAlt'];
 const T = 16;                             // la plupart des cases MiniWorld font 16 x 16
 
 function canvasOf(src) {
@@ -76,7 +76,7 @@ export async function loadDecor() {
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
     tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
-    barracks: owned('Barracks', 'RedBarracks', T, T),
+    halls: OWNER_COLORS.map((c) => texOf(recolor(pixels(img.Halls), pixels(img.HallsAlt), c))),   // casernes, une planche par commandant
     workshop: owned('Barracks', 'RedBarracks', 3 * T, T),   // atelier (étape C4) : bâtisse à grande ouverture
     ore: [0, 1, 2].map((c) => sub(gold, c * T, T)),     // minerai d'or : 3 formes de rocher
     rocks: [0, 1].flatMap((r) => [0, 1, 2].map((c) => sub(tex.Rocks, c * T, r * T))),
@@ -199,9 +199,24 @@ export function buildDecor(D, h, groundLayer, layer) {
   }
 }
 
-/** Sprite d'un bâtiment (étapes C1 à C4) : caserne au toit de son commandant, initiale du type d'unité sur la porte ;
+// Casernes (tools/build_halls.py) : une ligne par modèle (hello.halls), une colonne par niveau ; le centre de l'emprise
+// au sol est en (HALL_AX, HALL_AY) dans la case ; dessinées à l'échelle HALL_SCALE.
+export const HALL_CELL = 72;
+const [HALL_AX, HALL_AY, HALL_SCALE] = [36, 50, 2];
+
+/** Vignette d'une caserne (toile découpée dans la planche de son commandant), pour les menus : cadrée sur le bâtiment. */
+export function hallThumb(D, hall, tier, owner) {
+  const c = document.createElement('canvas');
+  const w = tier === 1 ? 58 : HALL_CELL;                     // un T1 laisse le haut et les côtés de sa case vides
+  c.width = c.height = w;
+  c.getContext('2d').drawImage((D.halls[owner] ?? D.halls[0]).source.resource, (tier - 1) * HALL_CELL + (HALL_CELL - w) / 2,
+    hall * HALL_CELL + HALL_CELL - w, w, w, 0, 0, w, w);
+  return c;
+}
+
+/** Sprite d'un bâtiment (étapes C1 à C4) : caserne selon son modèle et son niveau, aux couleurs de son commandant ;
  * tour de garde haute avec un fanion à la couleur du commandant ; palissade ; atelier marqué d'un marteau. Ancré au centre de l'emprise (au sol). */
-export function buildingSprite(D, type, owner, kind, ang = 0) {
+export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
   if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
@@ -224,16 +239,15 @@ export function buildingSprite(D, type, owner, kind, ang = 0) {
     c.addChild(s, flag);
     return c;
   }
-  const s = new Sprite(D.barracks[owner] ?? D.barracks[0]);
-  s.anchor.set(0.5);
-  s.scale.set(3.4);
-  c.addChild(s);
-  if (kind >= 0 && KIND_NAMES[kind]) {
-    const label = new Text({ text: KIND_NAMES[kind][0], style: labelStyle('#f5ecd8', 18) });
-    label.anchor.set(0.5);
-    label.position.set(0, 4);           // sur la porte
-    c.addChild(label);
+  const key = `${owner}:${hall}:${tier}`;                    // texture partagée : une par commandant, modèle et niveau
+  D.hallCuts ??= new Map();
+  if (!D.hallCuts.has(key)) {
+    D.hallCuts.set(key, sub(D.halls[owner] ?? D.halls[0], (Math.max(1, tier) - 1) * HALL_CELL, Math.max(0, hall) * HALL_CELL, HALL_CELL, HALL_CELL));
   }
+  const s = new Sprite(D.hallCuts.get(key));
+  s.anchor.set(HALL_AX / HALL_CELL, HALL_AY / HALL_CELL);
+  s.scale.set(HALL_SCALE);
+  c.addChild(s);
   return c;
 }
 

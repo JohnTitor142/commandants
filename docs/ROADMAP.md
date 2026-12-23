@@ -49,6 +49,7 @@ désorganisées, qui avancent comme un fluide. Inspirations : **Total War** (ré
   redéploiement Coolify, puis vérification de `/health`. Réparé le 10/12 : Coolify 4.7 exige un **POST** sur
   `/api/v1/deploy`.
 
+- **Casernes à niveaux** (23/12/2026) : 2 bâtiments par faction, une troupe débloquée par niveau T1 / T2 / T3 (docs/PLAN.md § 9).
 - **Ouvriers** (22/12/2026) : récolte sur des gisements communs, bâtiments bâtis à la main, une file par caserne ; les mines ont
   disparu (docs/PLAN.md § 8).
 

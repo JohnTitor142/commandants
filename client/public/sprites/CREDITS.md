@@ -22,6 +22,7 @@ obligatoire. On crédite quand même l'auteur.
 | Boutefeu, BoutefeuBits (+ Alt) (héros Boutefeu et ses explosifs, 22/12/2026) | Création originale du projet (`tools/build_boutefeu.py`) | — | — | CC0 (donnée au domaine public) |
 | Helior, HeliorAlt, Dracula, DraculaAlt (héros Hélior et Dracula, 22/12/2026) | Création originale du projet (`tools/build_tide.py`) | — | — | CC0 (donnée au domaine public) |
 | WorkerPeasant, WorkerMiner, WorkerGatherer, WorkerSapper, WorkerPeon, WorkerThrall, WorkerFabri, WorkerNomad (+ Alt) (ouvriers des huit factions, 22/12/2026) | Création originale du projet (`tools/build_workers.py`) | — | — | CC0 (donnée au domaine public) |
+| Halls, HallsAlt (casernes des huit factions, 16 modèles à 3 niveaux, 23/12/2026) | Création originale du projet (`tools/build_halls.py`, `tools/halls_*.py`) | — | — | CC0 (donnée au domaine public) |
 | Basile, BasileAlt (héros Basile l'Herboriste, 22/12/2026) | Création originale du projet (`tools/build_basile.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la

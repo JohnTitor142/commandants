@@ -372,6 +372,8 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 #place-tip.bad { border-color: #ef4444; color: #fecaca; }
 #place-tip[hidden] { display: none; }
 .card.nobarracks { opacity: 0.45; }
+.card .tier { position: absolute; left: 4px; top: 2px; font: bold 10px/12px inherit; color: #93c5fd; }
+.card .tier:empty { display: none; }
 
 /* ---- Panneau de contexte : construction (ouvriers choisis), fiche d'un bâtiment, recherches de l'atelier */
 .build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px;
@@ -380,6 +382,7 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .build-grid button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   min-height: 52px; padding: 2px; font-size: 11px; line-height: 1.1; text-align: center; }
 .build-grid button img, .build-grid button .ic { width: 28px; height: 28px; image-rendering: pixelated; background-size: contain; background-repeat: no-repeat; }
+.build-grid button[data-hall] img { width: 40px; height: 40px; margin: -4px 0 -2px; }
 .build-grid button b { position: absolute; right: 4px; top: 2px; color: #facc15; font-weight: normal; }
 .build-grid button em { position: absolute; right: 4px; top: 16px; font-style: normal; font-size: 10px; color: #93c5fd; }
 .build-grid button kbd { position: absolute; left: 3px; top: 2px; padding: 0 3px; font: bold 10px/14px inherit; color: #111; background: var(--gold); border-radius: 2px; }
@@ -388,6 +391,21 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .research button.done { color: #86efac; border-color: #166534; opacity: 1; }
 .research button.cur { background: linear-gradient(90deg, rgba(234, 179, 8, 0.45) var(--p), transparent var(--p)); border-color: var(--gold); }
 .research button.cur.stall { background: linear-gradient(90deg, rgba(249, 115, 22, 0.5) var(--p), transparent var(--p)); border-color: #f97316; }
+/* Caserne choisie : une carte par troupe, grisée et cadenassée (T2, T3) tant que le niveau n'est pas atteint */
+#actions .troops { align-self: stretch; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+#actions .troops[hidden], #actions .btns:empty { display: none; }
+#actions #bld-box .troops button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; min-height: 56px; padding: 2px; font-size: 11px; line-height: 1.1; text-align: center; }
+#actions .troops img { width: 28px; height: 28px; image-rendering: pixelated; }
+#actions .troops b { position: absolute; right: 4px; top: 2px; color: #facc15; font-weight: normal; }
+#actions .troops em { position: absolute; left: 4px; top: 2px; font: bold 11px/13px inherit; color: #93c5fd; }
+#actions .troops button:disabled { opacity: 0.55; }
+#actions .troops .locked { border-style: dashed; cursor: not-allowed; }
+#actions .troops .locked img { filter: grayscale(1) brightness(0.75); }
+#actions .troops .upg { border-color: #60a5fa; }
+#actions .troops .upg i { font-style: normal; font-size: 18px; line-height: 20px; color: #93c5fd; }
+#actions .troops .upg u { text-decoration: none; }
+#actions .troops .upg.on { background: linear-gradient(90deg, rgba(96, 165, 250, 0.45) var(--p), transparent var(--p)); }
 #actions .btns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 #actions .qi { padding: 1px !important; line-height: 0; }
 #actions .qi img { width: 28px; height: 28px; image-rendering: pixelated; }

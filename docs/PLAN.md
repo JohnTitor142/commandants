@@ -361,8 +361,36 @@ Demande : retrouver l'économie d'un RTS classique (villageois d'Age of Empires,
 | Abandon d'un chantier | 75 % de l'or dépensé rendu | `SCRAP_REFUND` |
 | Sortie d'un régiment | 30 s, quel que soit l'effectif | `REG_TIME` (sim.py) |
 
-À faire ensuite (demandé, hors de cette étape) : **plusieurs types d'unités par caserne** (caserne de mêlée : épéistes et
-lanciers ; archerie ; écurie ; atelier de siège selon la faction). Aujourd'hui `b_kind` = le seul type d'une caserne ; sa file
-`b_queue[b]` contient déjà des TYPES : il suffira de remplacer `b_kind` par une liste de types permis.
+La suite demandée (plusieurs types d'unités par caserne) est le § 9.
 
 À régler en jouant : valeurs ci-dessus, richesse des gisements lointains, exposition des ouvriers à la horde.
+
+## 9. Casernes à plusieurs troupes et niveaux T1 / T2 / T3 (23/12/2026) — FAIT
+
+Demande : une caserne forme plusieurs types ; l'améliorer débloque une troupe plus forte à chaque niveau, visible d'avance mais
+grisée ; de vrais bâtiments, plus imposants et de formes diverses ; plus de compétence de moral commune à toutes les troupes.
+
+| Faction | Bâtiment | T1 | T2 | T3 |
+|---|---|---|---|---|
+| Royaume | Caserne | Lanciers | Épéistes | Cavaliers |
+| | Archerie | Archers | Mages | |
+| Nains | Salle de guerre | Gardiens au pavois | Brise-fer | |
+| | Arquebuserie | Arquebusiers | | |
+| Elfes | Salle des lames | Gardes-lames | Chevaucheurs de cerf | |
+| | Pavillon des archers | Veilleurs | Sentinelles | Arcanistes |
+| Moderne | Quartier d'infanterie | Pistoliers | Mitrailleurs légers | Mitrailleurs lourds |
+| | Usine de guerre | Grenadiers | Chars | |
+| Orcs | Fosse de guerre | Brutes | Chevaucheurs de loups | Ogres |
+| | Hutte des chasseurs | Lanceurs de javelots | Chamans de guerre | |
+| Morts-vivants | Ossuaire | Squelettes | Lanciers squelettes | Revenants |
+| | Crypte | Goules | Nécromanciens | |
+| Empire | Castra | Légionnaires | Prétoriens | Cataphractaires |
+| | Champ de siège | Archers auxiliaires | Balistes | |
+| Steppes | Écurie | Lanciers légers | Archers à cheval | Gardes du khan |
+| | Camp de chasse | Chasseurs | Chamans du vent | |
+
+Choix faits (réglables dans `server/app/content/halls.py`) : T2 = 200 or et 30 s, T3 = 350 or et 45 s, payés d'un coup, rendus si on annule ou si
+le bâtiment tombe ; pas d'ouvrier ; la file attend pendant l'amélioration ; chaque caserne a son propre niveau.
+
+À faire ensuite : revoir les unités de chaque faction (5 au plus aujourd'hui, 3 chez les nains, d'où les cases vides) ; un troisième bâtiment
+(écurie, siège) quand il y aura assez de troupes ; peut-être « Serrez les rangs » comme sort principal d'une seule troupe.

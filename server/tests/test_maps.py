@@ -11,9 +11,11 @@ import pytest
 from app.content.maps import CLASSIC, available, catalog, load, parse, path_for, reachable, validate
 from app.models import client_msg
 from app.sim import (
+    BARRACKS_R,
     BASE_X,
     BASE_Y,
     DEPOSITS,
+    HALL_SPOTS,
     OBSTACLES,
     PHASE_LOBBY,
     PHASE_PAUSE,
@@ -47,8 +49,8 @@ def test_the_classic_map_keeps_its_historic_values():
     n = math.hypot(ox, oy)
     assert (x, y) == pytest.approx((480 + 230 * ox / n, 1600 + 230 * oy / n))
     bx, by, _, _ = _barracks()[0]
-    a0 = (0.5 / 20 - 0.5) * 2.3
-    assert (bx, by) == pytest.approx((480 + 290 * math.cos(a0), 1600 + 290 * math.sin(a0) * 1.3))
+    a0 = (0.5 / (4 * HALL_SPOTS) - 0.5) * 2.3        # 2 casernes par commandant (halls.py)
+    assert (bx, by) == pytest.approx((480 + BARRACKS_R * math.cos(a0), 1600 + BARRACKS_R * math.sin(a0) * 1.3))
 
 
 def test_crossroads_puts_one_commander_on_each_side():
@@ -151,7 +153,7 @@ def test_editor_api_checks_lists_and_saves_only_when_allowed(tmp_path, monkeypat
         assert client.get("/api/maps/inconnue").status_code == 404
         assert client.get("/api/maps/A..B").status_code == 400
         r = client.post("/api/maps/check", json=good).json()
-        assert r["ok"] and len(r["places"]) == 4 * 6 + 4 + 4 * 5
+        assert r["ok"] and len(r["places"]) == 4 * 6 + 4 + 4 * HALL_SPOTS
         r = client.post("/api/maps/check", json={**good, "base": [100, 100]}).json()
         assert not r["ok"] and any("QG" in e for e in r["errors"])
         assert not client.post("/api/maps/check", json={**good, "sectors": 3}).json()["ok"]

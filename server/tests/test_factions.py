@@ -16,9 +16,7 @@ def _regiments(w, kind):
 def test_every_roster_type_can_be_recruited(faction, kind):
     """Un régiment commandé sort de sa caserne : son type apparaît chez le commandant (un type par monde)."""
     w = sim.World(sim.Settings(waves=0, factions=(faction,) + ("royaume",) * (sim.OWNERS - 1)))
-    if w.barracks_of(0, kind) < 0:                           # pas dans l'armée de départ : on lui bâtit sa caserne
-        x, y, _, _ = w.barracks[w._slot(0, kind)]
-        w._add_building(sim.BARRACKS, 0, x, y, kind, done=True)
+    assert w.barracks_of(0, kind) >= 0                       # (casernes des tests : bâties, au niveau maximal)
     w.gold[0] = 10_000.0
     before = _regiments(w, kind)
     assert w.recruit(0, kind)

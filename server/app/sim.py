@@ -61,6 +61,7 @@ from .content.formations import DESCS as FORM_DESCS
 from .content.formations import LABELS as FORM_LABELS
 from .content.formations import NAMES as FORM_NAMES
 from .content.formations import extent as form_extent
+from .content.halls import HALLS, TIER_COST, TIER_TIME
 from .content.heroes import DEFAULT_HERO, HEROES
 from .content.maps import CLASSIC, CLIFF, MapDef, catalog, ore_warnings, path_warnings, plateau_warnings, reachable
 from .content.maps import load as load_map
@@ -85,6 +86,7 @@ from .content.units import (
     KIND_CHARGE,
     KIND_FORM,
     KIND_FORMS,
+    KIND_INDEX,
     KIND_SIZE,
     KIND_STATS,  # noqa: F401  (réexporté : table BRUTE, la partie lit self.ks)
     KITE,
@@ -236,6 +238,12 @@ FACTIONS = {
 for _f, _w in zip(FACTIONS, WORKER_KINDS, strict=True):       # l'ouvrier de chaque faction (types 51-58, même ordre)
     FACTIONS[_f]["worker"] = _w
 ROSTER_MAX = 5
+# Casernes (content/halls.py) : types débloqués à chaque niveau par modèle ; l'inverse, type -> (modèle, niveau)
+HALL_TIERS = tuple(tuple(KIND_INDEX[u] for u in h.tiers) for h in HALLS)
+HALL_OF = {k: (h, t + 1) for h, tiers in enumerate(HALL_TIERS) for t, k in enumerate(tiers)}
+for _f in FACTIONS:                                           # modèles de chaque faction (numéros dans HALLS)
+    FACTIONS[_f]["halls"] = tuple(h for h, d in enumerate(HALLS) if d.faction == _f)
+HALL_SPOTS = 2                 # emplacements de caserne par commandant sur l'anneau du QG (tests, IA)
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
 SPLASH_CELL = 48               # px : taille de la zone touchée
 # Tirs VISIBLES (purement visuels : les dégâts restent continus) : un archer / un mage qui a une cible « tire » une
@@ -264,7 +272,7 @@ BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file d'UNE caserne
-BARRACKS_R = BASE_R + 110      # les casernes forment un anneau (aplati comme la ligne) autour du QG
+BARRACKS_R = BASE_R + 95       # les casernes forment un anneau (aplati comme la ligne) autour du QG
 MUSTER_R = (BASE_R + 220, BASE_R + 310)   # place d'armes de chaque commandant : 2 rangées de 2 emplacements
 MUSTER_SIDE = 62.0             # écart latéral des 2 emplacements d'une rangée (de part et d'autre du milieu)
 REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu du secteur, plus loin que les recrues ;
@@ -311,6 +319,7 @@ W_STUCK = 1.5                  # s sans s'approcher de son but avant qu'un ouvri
 AI_WORKERS = 10                # ouvriers qu'une IA cherche à garder
 AI_WORKERS_FIRST = 6           # ... dont tant avant même de remplacer ses régiments perdus
 AI_BARRACKS_AT = 350.0         # or à partir duquel une IA bâtit une caserne dont elle n'a pas besoin tout de suite
+AI_UPGRADE_SPARE = 250.0       # or qu'une IA garde en plus du prix d'une amélioration qui ne presse pas
 AI_RICH = 800.0                # or à partir duquel une IA est « riche » (garde du QG, 2e caserne, tours, atelier)
 AI_TOWERS = 2                  # tours qu'une IA riche bâtit devant son secteur (étape C2), après la garde
 TOWER_SHOT = 0xFFFF            # tir visible d'une tour : tireur = TOWER_SHOT - place du bâtiment (jamais une unité)
@@ -393,7 +402,6 @@ STEER = (0.5, 1.0, 1.57, 2.1)  # rad : écarts de cap essayés (des deux côtés
 STUCK_WAIT = 3.0               # s sans se rapprocher du but : le régiment passe en force (les soldats s'écartent)
 AI_ABILITY_RANGE = 160.0        # l'IA lance une compétence de troupe quand des monstres sont à moins de 160 px...
 AI_ABILITY_MIN = 8              # ... au moins 8 d'entre eux
-AI_CLOSE_RANKS_AT = 0.5         # « Serrez les rangs » sous 50 % du moral maximum
 AI_EVERY = 10                 # l'IA des commandants sans joueur réfléchit toutes les 0,5 s
 AI_COVER_RANGE = 600.0         # px : distance max à laquelle un régiment IA de la ligne va boucher une brèche
 AI_RESERVE_N = 2               # réserve d'un commandant IA (achetée avec son or), entre ses deux lignes (types :
@@ -675,13 +683,13 @@ def _nearest_in_reach(x, y, src, reach, tgt, cell, w: float = W, h: float = H, r
 
 
 def _barracks(m: MapDef = CLASSIC) -> list[tuple[float, float, int, int]]:
-    """Casernes : ROSTER_MAX emplacements par commandant (la i-e troupe de sa faction sort de la i-e), en anneau autour
+    """Casernes : HALL_SPOTS emplacements par commandant (un par modèle de sa faction), en anneau autour
     du QG, chacune dans le secteur de son commandant (même découpage de l'arc que la ligne de départ).
     (x, y, commandant, emplacement)."""
     out = []
     for owner in range(OWNERS):
-        for k in range(ROSTER_MAX):
-            ang = m.angle((owner * ROSTER_MAX + k + 0.5) / (OWNERS * ROSTER_MAX))
+        for k in range(HALL_SPOTS):
+            ang = m.angle((owner * HALL_SPOTS + k + 0.5) / (OWNERS * HALL_SPOTS))
             out.append((*m.at(ang, BARRACKS_R, 1.3), owner, k))
     return out
 
@@ -1067,6 +1075,7 @@ class World:
         self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
         self.events: list[dict] = []                        # déroutes récentes (à diffuser aux clients)
         self.reg_reserve = np.zeros(n_reg, dtype=np.int8)     # rang du poste d'un régiment IA (POST_*)
+        self.reg_want = np.full(n_reg, -1, dtype=np.int64)    # type VOULU à son poste (-1 = le sien)
         # Héros (étape H2) : place de régiment de chaque commandant, temps avant sa réapparition, repli de l'IA
         self.reg_hero = np.zeros(n_reg, dtype=bool)          # cette place est celle d'un héros
         self.reg_fly = np.zeros(n_reg, dtype=bool)           # … d'un héros volant (marche en ligne droite)
@@ -1118,11 +1127,14 @@ class World:
         self.reg_todo: list[list[int]] = [[] for _ in range(n_reg)]   # recrues encore à faire sortir (types)
         self.reg_door = np.zeros((n_reg, 2))                 # d'où sortent ses recrues
         self.barracks = _barracks(self.map)                  # emplacements par défaut des casernes (départ, IA)
-        # Bâtiments (étape C1, content/buildings.py) : type (-1 = place libre), commandant, type d'unité (caserne),
-        # position, PV, avancement du chantier (0 à 1 ; 1 = terminé), chantier arrêté faute d'or
+        # Bâtiments (étape C1, content/buildings.py) : type (-1 = place libre), commandant ; caserne : modèle
+        # (content/halls.py), niveau (1 à 3) et amélioration en cours (s écoulées, -1 = aucune) ; position, PV,
+        # avancement du chantier (0 à 1 ; 1 = terminé), chantier arrêté faute d'or
         self.b_type = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
         self.b_owner = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
-        self.b_kind = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
+        self.b_hall = np.full(MAX_BUILDINGS, -1, dtype=np.int64)
+        self.b_tier = np.zeros(MAX_BUILDINGS, dtype=np.int64)
+        self.b_up = np.full(MAX_BUILDINGS, -1.0)
         self.b_x = np.zeros(MAX_BUILDINGS)
         self.b_y = np.zeros(MAX_BUILDINGS)
         self.b_hp = np.zeros(MAX_BUILDINGS)
@@ -1142,10 +1154,10 @@ class World:
         self.res_stall = np.zeros(OWNERS, dtype=np.int64)
         self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
-        for o in range(OWNERS if self.s.prebuilt else 0):    # une caserne terminée par type de l'armée de départ
-            for k in dict.fromkeys(FACTIONS[self.faction[o]]["start"]):
-                x, y, _, _ = self.barracks[o * ROSTER_MAX + self._slot(o, k)]
-                self._add_building(BARRACKS, o, x, y, k, done=True)
+        for o in range(OWNERS if self.s.prebuilt else 0):    # ses casernes, terminées et au niveau maximal
+            for i, h in enumerate(FACTIONS[self.faction[o]]["halls"]):
+                x, y, _, _ = self.barracks[o * HALL_SPOTS + i]
+                self.b_tier[self._add_building(BARRACKS, o, x, y, h, done=True)] = len(HALL_TIERS[h])
         # Gisements d'or (communs à tous) : x, y, or/s ; distance à pied jusqu'au QG et charge d'un ouvrier
         self.dep = np.array(self.map.deposits, dtype=np.float64).reshape(-1, 3)
         self.dep_dist, self.dep_load = self._ore_loads()
@@ -1743,7 +1755,7 @@ class World:
 
     def use_ability(self, owner: int, regs: list[int], slot: int) -> int:
         """Compétence de troupe `slot` (0-3) lancée par chacun des régiments donnés qui la possèdent, en ligne, prêts
-        (recharge finie, pas d'autre effet temporaire en cours). Un mixte n'a que « Serrez les rangs » (case 2).
+        (recharge finie, pas d'autre effet temporaire en cours). Un régiment MIXTE n'a pas de compétence.
         Renvoie le nombre de régiments qui l'ont lancée."""
         if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS or not 0 <= slot < 4:
             return 0
@@ -1753,7 +1765,7 @@ class World:
                     and not self.reg_hero[r]):
                 continue
             abilities = KIND_ABILITIES[int(self.reg_kind[r])]
-            if slot >= len(abilities) or (self.reg_mixed[r] and slot != 1) or self.reg_cd[r, slot] > 0:
+            if slot >= len(abilities) or self.reg_mixed[r] or self.reg_cd[r, slot] > 0:
                 continue
             a = abilities[slot]
             if a.duration > 0 and self.reg_buff[r] > 0:
@@ -1932,6 +1944,10 @@ class World:
                     if (np.hypot(self.x[inr] - self.x[c], self.y[inr] - self.y[c]) <= sp.radius).sum() >= AI_HERO_SMITE:
                         self.cast(owner, slot, float(self.x[c]), float(self.y[c]))
 
+    def _post_kind(self, r: int) -> int:
+        """Type voulu au poste de ce régiment IA : le sien, sauf s'il y remplace un type pas encore débloqué."""
+        return int(self.reg_want[r] if self.reg_want[r] >= 0 else self.reg_kind[r])
+
     def _free_regiment(self, r: int) -> None:
         """Le régiment disparaît : sa place redevient libre (ses soldats doivent déjà avoir quitté le terrain).
 
@@ -1939,14 +1955,15 @@ class World:
         devient vacant ; sinon c'est le poste du disparu. Un régiment IA neuf ira occuper un poste vacant."""
         owner = int(self.reg_owner[r])
         post = (float(self.home_x[r]), float(self.home_y[r]), float(self.home_face[r]), int(self.home_files[r]),
-                int(self.reg_kind[r]), int(self.reg_reserve[r]))
+                self._post_kind(r), int(self.reg_reserve[r]))
         for c in np.flatnonzero(self.reg_cover == r):
             post = (float(self.home_x[c]), float(self.home_y[c]), float(self.home_face[c]),
-                    int(self.home_files[c]), int(self.reg_kind[c]), int(self.reg_reserve[c]))
+                    int(self.home_files[c]), self._post_kind(c), int(self.reg_reserve[c]))
             owner = int(self.reg_owner[c])
             self.home_x[c], self.home_y[c] = self.home_x[r], self.home_y[r]
             self.home_face[c], self.home_files[c] = self.home_face[r], self.home_files[r]
             self.reg_reserve[c] = self.reg_reserve[r]        # il hérite du poste : de la ligne (ou de réserve)
+            self.reg_want[c] = self._post_kind(r)
         self.regs_lost += 1
         if owner not in self.humans and post[5] == POST_HIGH:
             self.high_lost[owner] = self.wave                # plateau perdu : on n'y renvoie personne de la vague
@@ -1954,6 +1971,7 @@ class World:
             self.vacant[owner].append(post)
             self.vacant[owner].sort(key=lambda p: p[5])      # la ligne d'abord, la réserve ensuite
         self.reg_reserve[r] = False
+        self.reg_want[r] = -1
         self._refund_todo(r)
         self.b_reg[self.b_reg == r] = -1
         self.corpses = self.corpses[self.corpses[:, 2] != r]   # sa place sera reprise : ses morts ne reviennent plus
@@ -2598,6 +2616,7 @@ class World:
             self.gold += inc
             self.gold_earned += inc
         self._update_workers(dt)
+        self._update_upgrades(dt)                           # casernes qui changent de niveau
         self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
         self._update_research(dt)                           # recherches de l'atelier (étape C4), idem
 
@@ -3392,14 +3411,16 @@ class World:
             self.grant_xp(int(owner), float(xp[owner]))
 
     # ------------------------------------------------------------------ bâtiments (étape C1, content/buildings.py)
-    def _add_building(self, btype: int, owner: int, x: float, y: float, kind: int = -1, done: bool = False) -> int:
-        """Occupe une place de bâtiment (chantier neuf, ou bâtiment terminé si `done`) ; -1 si plus de place."""
+    def _add_building(self, btype: int, owner: int, x: float, y: float, hall: int = -1, done: bool = False) -> int:
+        """Occupe une place de bâtiment (chantier neuf, ou bâtiment terminé si `done`) ; -1 si plus de place.
+        `hall` : modèle d'une caserne, au niveau 1."""
         free = np.flatnonzero(self.b_type < 0)
         if not len(free):
             return -1
         b = int(free[0])
         d = BUILDINGS[btype]
-        self.b_type[b], self.b_owner[b], self.b_kind[b] = btype, owner, kind
+        self.b_type[b], self.b_owner[b], self.b_hall[b] = btype, owner, hall
+        self.b_tier[b], self.b_up[b] = int(hall >= 0), -1.0
         self.b_shot_t[b] = 0.0
         self.b_ang[b] = 0.0
         self.b_version += 1
@@ -3411,19 +3432,72 @@ class World:
         self.b_queue.pop(b, None)
         return b
 
-    def barracks_of(self, owner: int, kind: int, done: bool = True) -> int:
-        """Caserne de ce type chez ce commandant (terminée si `done`, sinon même en chantier) ; -1 s'il n'en a pas."""
-        b = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
-                           & ((self.b_prog >= 1.0) | (not done)))
+    def _halls_for(self, owner: int, kind: int) -> np.ndarray:
+        """Casernes terminées de ce commandant qui forment ce type (modèle ET niveau)."""
+        hall, tier = HALL_OF.get(kind, (-2, 0))
+        return np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_hall == hall)
+                              & (self.b_tier >= tier) & (self.b_prog >= 1.0))
+
+    def barracks_of(self, owner: int, kind: int) -> int:
+        """Une caserne terminée de ce commandant qui forme ce type ; -1 s'il n'en a pas (ou d'un niveau trop bas)."""
+        b = self._halls_for(owner, kind)
         return int(b[0]) if len(b) else -1
 
-    def can_build(self, owner: int, btype: int, x: float, y: float, kind: int = -1) -> str | None:
+    def can_upgrade(self, owner: int, b: int) -> str | None:
+        """Raison pour laquelle cette caserne ne peut pas passer au niveau suivant (None = possible)."""
+        if not (0 <= b < MAX_BUILDINGS and 0 <= owner < OWNERS) or self.b_type[b] != BARRACKS \
+                or self.b_owner[b] != owner:
+            return "ce n'est pas une de vos casernes"
+        if self.b_prog[b] < 1.0:
+            return "la caserne est encore en chantier"
+        if self.b_up[b] >= 0:
+            return "elle est déjà en cours"
+        if self.b_tier[b] >= len(HALL_TIERS[int(self.b_hall[b])]):
+            return "la caserne est déjà au niveau maximal"
+        if self.gold[owner] < TIER_COST[int(self.b_tier[b])]:
+            return "pas assez d'or"
+        return None
+
+    def upgrade(self, owner: int, b: int) -> bool:
+        """Améliorer une caserne (payé d'un coup) : au bout de TIER_TIME s, le type du niveau suivant est débloqué. En
+        attendant, elle ne commence plus de régiment ; celui qui sortait finit de sortir."""
+        why = self.can_upgrade(owner, b)
+        if why:
+            if 0 <= owner < OWNERS:
+                self.notify(owner, f"Amélioration impossible : {why}.")
+            return False
+        self.gold[owner] -= TIER_COST[int(self.b_tier[b])]
+        self.b_up[b] = 0.0
+        return True
+
+    def cancel_upgrade(self, owner: int, b: int) -> bool:
+        """Annuler l'amélioration en cours : remboursée en entier, l'avancement est perdu."""
+        if not 0 <= b < MAX_BUILDINGS or self.b_owner[b] != owner or self.b_up[b] < 0:
+            return False
+        self.gold[owner] += TIER_COST[int(self.b_tier[b])]
+        self.b_up[b] = -1.0
+        self.notify(owner, f"{HALLS[int(self.b_hall[b])].name} : amélioration annulée, or remboursé.")
+        return True
+
+    def _update_upgrades(self, dt: float) -> None:
+        """Améliorations de casernes en cours (une poignée à la fois : boucle)."""
+        for b in np.flatnonzero(self.b_up >= 0).tolist():
+            self.b_up[b] += dt
+            t = int(self.b_tier[b])
+            if self.b_up[b] < TIER_TIME[t] - 1e-9:
+                continue
+            self.b_tier[b], self.b_up[b] = t + 1, -1.0
+            h = int(self.b_hall[b])
+            self.notify(int(self.b_owner[b]), f"{HALLS[h].name} : niveau T{t + 1}, "
+                                              f"{UNITS[HALL_TIERS[h][t]].name.lower()} disponibles.")
+
+    def can_build(self, owner: int, btype: int, x: float, y: float, hall: int = -1) -> str | None:
         """Raison pour laquelle ce commandant ne peut PAS bâtir ici (None = permis). Règles : content/buildings.py."""
         if not (0 <= owner < OWNERS and 0 <= btype < len(BUILDINGS)):
             return "bâtiment inconnu"
         d = BUILDINGS[btype]
-        if d.per_kind and kind not in FACTIONS[self.faction[owner]]["roster"]:
-            return "type d'unité étranger à votre faction"
+        if d.hall and hall not in FACTIONS[self.faction[owner]]["halls"]:
+            return "caserne étrangère à votre faction"
         if d.limit and int(((self.b_type == btype) & (self.b_owner == owner)).sum()) >= d.limit:
             return f"vous avez déjà {d.limit} bâtiments de ce type"
         if not (self.b_type < 0).any():
@@ -3456,30 +3530,30 @@ class World:
         rad = np.array([BUILDINGS[t].radius for t in self.b_type[used]])
         gap = np.hypot(self.b_x[used] - x, self.b_y[used] - y)
         # Emplacement par défaut d'une caserne (anneau autour du QG, serré par construction) : seulement s'il est libre
-        spot = d.per_kind and any(math.hypot(bx - x, by - y) < 1.0 for bx, by, _, _ in self.barracks)
+        spot = d.hall and any(math.hypot(bx - x, by - y) < 1.0 for bx, by, _, _ in self.barracks)
         # deux tronçons de palissade (ou une palissade contre un bâtiment) se touchent : pas d'écart exigé
         wall = np.array([BUILDINGS[t].wall for t in self.b_type[used]], dtype=bool) | d.wall
         need = np.where(wall, rad + r - 1.0, rad + r + BUILD_GAP)
         if (gap < (1.0 if spot else need)).any():
             return "sur un autre bâtiment"
-        for o in range(OWNERS):
+        for o in range(0 if spot else OWNERS):               # (l'anneau par défaut longe la place d'armes)
             for k in range(ROSTER_MAX):
                 mx, my, _ = _muster(o, k, self.map)
                 if math.hypot(mx - x, my - y) < MUSTER_CLEAR + r:
                     return "sur une place d'armes"
         return None
 
-    def construct(self, owner: int, btype: int, x: float, y: float, kind: int = -1, workers: list[int] = (),
+    def construct(self, owner: int, btype: int, x: float, y: float, hall: int = -1, workers: list[int] = (),
                   queue: bool = False) -> bool:
         """Des ouvriers posent un chantier et vont le bâtir (payé au fil de la construction) ; `queue` : après les
         chantiers qu'ils ont déjà. La raison d'un refus est envoyée au joueur."""
         crew = self.workers_of(owner, workers)
-        why = self.can_build(owner, btype, x, y, kind) if len(crew) else "il faut un ouvrier"
+        why = self.can_build(owner, btype, x, y, hall) if len(crew) else "il faut un ouvrier"
         if why:
             if 0 <= owner < OWNERS:
                 self.notify(owner, f"Construction impossible : {why}.")
             return False
-        b = self._add_building(btype, owner, x, y, kind if BUILDINGS[btype].per_kind else -1)
+        b = self._add_building(btype, owner, x, y, hall if BUILDINGS[btype].hall else -1)
         self._give_jobs(crew, [b], queue)
         return b >= 0
 
@@ -3878,14 +3952,14 @@ class World:
                * self.res_bld[self.b_owner[m_bld[att]]])          # maçonnerie (C4)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
-            o, t, k = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_kind[b])
-            what = BUILDINGS[t].name.lower() + (f" ({UNITS[k].name})" if k >= 0 else "")
+            o, t, h = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_hall[b])
+            what = (f"Bâtiment détruit : {HALLS[h].name} (T{int(self.b_tier[b])})." if h >= 0 else
+                    f"Votre {BUILDINGS[t].name.lower()} est détruit{'e' if BUILDINGS[t].fem else ''}.")
             back = self._empty_barracks(int(b))
             self._free_building(int(b))
             if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
                 continue
-            self.notify(o, f"Votre {what} est détruit{'e' if BUILDINGS[t].fem else ''}."
-                        + (f" Recrues en attente remboursées : {back} or." if back else ""))
+            self.notify(o, what + (f" Recrues et amélioration en cours remboursées : {back} or." if back else ""))
 
     def _refund_todo(self, r: int) -> int:
         """Recrues d'un régiment pas encore sorties de la caserne : rayées et remboursées (or rendu, arrondi)."""
@@ -3896,10 +3970,10 @@ class World:
         return round(gold)
 
     def _empty_barracks(self, b: int) -> int:
-        """Caserne détruite : sa file et les recrues pas encore sorties sont remboursées ; ceux qui sont dehors
-        forment un régiment incomplet. Renvoie l'or rendu."""
+        """Caserne détruite : sa file, son amélioration en cours et les recrues pas encore sorties sont remboursées ;
+        ceux qui sont dehors forment un régiment incomplet. Renvoie l'or rendu."""
         q = self.b_queue.pop(b, [])
-        back = int(sum(REG_COST[k] for k in q))
+        back = int(sum(REG_COST[k] for k in q) + (TIER_COST[int(self.b_tier[b])] if self.b_up[b] >= 0 else 0))
         self.gold[self.b_owner[b]] += back
         if self.b_reg[b] >= 0:
             back += self._refund_todo(int(self.b_reg[b]))
@@ -3916,7 +3990,8 @@ class World:
 
     def _free_building(self, b: int) -> None:
         """La place du bâtiment est libérée ; plus aucun ouvrier ne la garde dans sa liste (elle resservira)."""
-        self.b_type[b], self.b_owner[b], self.b_kind[b], self.b_hp[b] = -1, -1, -1, 0.0
+        self.b_type[b], self.b_owner[b], self.b_hall[b], self.b_hp[b] = -1, -1, -1, 0.0
+        self.b_tier[b], self.b_up[b] = 0, -1.0
         self.b_version += 1
         self.w_job[self.w_job == b] = -1                         # (_update_workers lui donne la suite)
         for jobs in self.w_jobs.values():
@@ -3925,52 +4000,96 @@ class World:
 
     def buildings_state(self) -> dict:
         """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
-        type d'unité (-1), chantier arrêté (0 non / 1 faute d'or / 2 en pause, sans ouvrier), orientation en degrés
-        (palissade)]."""
+        modèle de caserne (-1), chantier arrêté (0 non / 1 faute d'or / 2 en pause, sans ouvrier), orientation en
+        degrés (palissade), niveau de la caserne (0 = autre bâtiment), amélioration en cours % (-1 = aucune)]."""
         out = []
         for b in np.flatnonzero(self.b_type >= 0):
             d = BUILDINGS[int(self.b_type[b])]
             out.append([int(b), int(self.b_type[b]), int(self.b_owner[b]), round(float(self.b_x[b])),
                         round(float(self.b_y[b])), int(math.ceil(100 * max(0.0, self.b_hp[b]) / d.hp)),
-                        int(100 * self.b_prog[b]), int(self.b_kind[b]), int(self.b_stall[b]),
-                        round(math.degrees(float(self.b_ang[b])))])
+                        int(100 * self.b_prog[b]), int(self.b_hall[b]), int(self.b_stall[b]),
+                        round(math.degrees(float(self.b_ang[b]))), int(self.b_tier[b]),
+                        int(100 * self.b_up[b] / TIER_TIME[int(self.b_tier[b])]) if self.b_up[b] >= 0 else -1])
         return {"t": "buildings", "b": out}
 
     def _ai_sort_sites(self, owner: int) -> None:
-        """Un joueur s'en va : l'IA abandonne ses chantiers en trop (palissades, casernes en double ou d'un type
+        """Un joueur s'en va : l'IA abandonne ses chantiers en trop (palissades, casernes en double ou d'un modèle
         dont elle ne se sert pas), sinon elle y mettrait tout son or avant de bâtir ce qui lui manque."""
         f = FACTIONS[self.faction[owner]]
-        want = {*f["start"], f["guard"]}
+        want = {HALL_OF[k][0] for k in (*f["start"], f["guard"])}
         own = (self.b_owner == owner) & (self.b_type >= 0)
-        want -= set(self.b_kind[own & (self.b_type == BARRACKS) & (self.b_prog >= 1.0)].tolist())
+        want -= set(self.b_hall[own & (self.b_type == BARRACKS) & (self.b_prog >= 1.0)].tolist())
         sites = np.flatnonzero(own & (self.b_prog < 1.0))
         for b in sites[np.argsort(-self.b_prog[sites], kind="stable")].tolist():      # (les plus avancés d'abord)
-            k = int(self.b_kind[b])
-            if BUILDINGS[int(self.b_type[b])].wall or (self.b_type[b] == BARRACKS and k not in want):
+            h = int(self.b_hall[b])
+            if BUILDINGS[int(self.b_type[b])].wall or (self.b_type[b] == BARRACKS and h not in want):
                 self.scrap(owner, b)
-            want.discard(k)
+            want.discard(h)
 
     def _ai_barracks(self, owner: int) -> None:
-        """IA : fait bâtir ses casernes, UNE à la fois (l'or manque au début) : d'abord celles des postes à pourvoir,
-        puis celles de son armée et de la garde du QG quand elle a un peu d'avance. Riche et débordée (deux postes à
-        pourvoir, sa caserne du type occupée), elle en ajoute une seconde pour recruter deux fois plus vite."""
-        if ((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_prog < 1.0)).any():
+        """IA : ses casernes, UN chantier à la fois (l'or manque au début). D'abord celles des postes à pourvoir, puis,
+        avec un peu d'avance, celles de son armée et de la garde du QG. Un type d'un niveau pas encore atteint : elle
+        améliore la caserne, tout de suite si rien ne peut le remplacer, sinon quand elle a de la marge. Riche et
+        débordée (deux postes pour une même caserne occupée), elle en ajoute une seconde."""
+        own = (self.b_type == BARRACKS) & (self.b_owner == owner)
+        if (own & (self.b_prog < 1.0)).any():
             return
-        f = FACTIONS[self.faction[owner]]
-        want = [self._roster_kind(owner, p[4]) for p in self.vacant[owner]]
-        if self.gold[owner] >= AI_BARRACKS_AT:
-            want += list(f["start"]) + [f["guard"]]
+        f, gold = FACTIONS[self.faction[owner]], self.gold[owner]
+        posts = [self._roster_kind(owner, p[4]) for p in self.vacant[owner]]
+        todo = {HALL_OF[k][0] for k in self._ai_todo(owner)}     # casernes dont un poste vide a besoin MAINTENANT
+        want = posts + ([*f["start"], f["guard"]] if gold >= AI_BARRACKS_AT else [])
         for k in dict.fromkeys(want):
-            have = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == k))
-            more = (len(have) == 1 and self.gold[owner] >= AI_RICH and want.count(k) >= 2 and self.vacant[owner]
+            h, tier = HALL_OF[k]
+            have = np.flatnonzero(own & (self.b_hall == h))
+            more = (len(have) == 1 and gold >= AI_RICH and sum(HALL_OF[p][0] == h for p in posts) >= 2
                     and self.b_reg[have[0]] >= 0)
-            if (not len(have) or more) and self._ai_place(owner, BARRACKS, k):
-                return
+            if not len(have) or more:
+                if self._ai_place(owner, BARRACKS, h):
+                    return
+            elif self.b_tier[have].max() < tier and (self.b_up[have] < 0).all():
+                b = int(have[np.argmax(self.b_tier[have])])
+                urgent = k in posts and self._ai_kind(owner, k) < 0
+                spare = 0.0 if urgent else AI_UPGRADE_SPARE
+                free = not self.b_queue.get(b) and (urgent or h not in todo)
+                if free and gold >= TIER_COST[int(self.b_tier[b])] + spare:
+                    self.upgrade(owner, b)
+                    return
 
-    def _ai_place(self, owner: int, btype: int, kind: int) -> bool:
+    def _ai_coming(self, owner: int) -> list[int]:
+        """Types des régiments déjà en route vers un poste vide d'une IA : en file, en sortie, survivants en rang."""
+        mine = [b for b, q in self.b_queue.items() if q and self.b_owner[b] == owner]
+        out = self.b_reg[(self.b_owner == owner) & (self.b_reg >= 0)]
+        regs = [int(r) for r in out if self.reg_state[r] == REG_REFORM]
+        if self.forming[owner] >= 0:
+            regs.append(int(self.forming[owner]))
+        return [int(k) for b in mine for k in self.b_queue[b]] + [int(self.reg_kind[r]) for r in regs]
+
+    def _ai_todo(self, owner: int) -> list[int]:
+        """À recruter maintenant : un type par poste vide que l'IA PEUT pourvoir, sauf ceux déjà servis par un régiment
+        en route (de ce type, sinon de même catégorie, sinon n'importe lequel)."""
+        kinds = [k for k in (self._ai_kind(owner, p[4]) for p in self.vacant[owner]) if k >= 0]
+        shoots = self.ks[:, REACH] >= 60
+        for c in self._ai_coming(owner):
+            if kinds:
+                kinds.remove(min(kinds, key=lambda k: (k != c, shoots[k] != shoots[c])))
+        return kinds
+
+    def _ai_kind(self, owner: int, kind: int) -> int:
+        """Ce que l'IA peut recruter MAINTENANT pour un poste de ce type : lui, sinon le meilleur type débloqué de la
+        même catégorie (mêlée ou tir) ; -1 si rien ne convient."""
+        k = self._roster_kind(owner, kind)
+        if self.barracks_of(owner, k) >= 0:
+            return k
+        ranged = self.ks[k, REACH] >= 60
+        ok = [x for x in FACTIONS[self.faction[owner]]["roster"]
+              if (self.ks[x, REACH] >= 60) == ranged and self.barracks_of(owner, x) >= 0]
+        return max(ok, key=lambda x: REG_COST[x]) if ok else -1
+
+    def _ai_place(self, owner: int, btype: int, hall: int) -> bool:
         """Chantier d'une caserne IA : son emplacement par défaut, sinon un autre de son secteur, sinon plus loin."""
-        slots = [self._slot(owner, kind)] + list(range(ROSTER_MAX))
-        spots = [self.barracks[owner * ROSTER_MAX + i][:2] for i in slots]
+        halls = FACTIONS[self.faction[owner]]["halls"]
+        slots = [halls.index(hall) if hall in halls else 0, *range(HALL_SPOTS)]
+        spots = [self.barracks[owner * HALL_SPOTS + i][:2] for i in slots]
         _, _, face = hero_spawn(owner, self.map)
         spots += [(self.bx + math.cos(face + da) * d, self.by + math.sin(face + da) * d)
                   for d in (380.0, 560.0, 680.0) for da in (0.45, -0.45, 0.7, -0.7)]
@@ -3978,8 +4097,8 @@ class World:
         spots += [(self.bx + math.cos(face + s * da) * d, self.by + math.sin(face + s * da) * d)
                   for da in np.arange(0.0, math.pi, 0.2) for s in (1, -1) for d in range(300, 881, 58)]
         for x, y in spots:
-            if self.can_build(owner, btype, x, y, kind) is None:
-                return self._add_building(btype, owner, x, y, kind) >= 0
+            if self.can_build(owner, btype, x, y, hall) is None:
+                return self._add_building(btype, owner, x, y, hall) >= 0
         return False
 
     # ------------------------------------------------------------------ ouvriers (content/workers.py)
@@ -4357,11 +4476,10 @@ class World:
         return total
 
     def _idle_barracks(self, owner: int, kind: int) -> int:
-        """Caserne terminée de ce type qui ne fait rien sortir et n'a rien en file ; -1 s'il n'y en a pas."""
-        for b in np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
-                                & (self.b_prog >= 1.0) & (self.b_reg < 0)):
-            if not self.b_queue.get(int(b)):
-                return int(b)
+        """Caserne qui forme ce type, ne fait rien sortir, n'a rien en file ni d'amélioration en cours ; -1 sinon."""
+        for b in self._halls_for(owner, kind).tolist():
+            if self.b_reg[b] < 0 and self.b_up[b] < 0 and not self.b_queue.get(b):
+                return b
         return -1
 
     def queued(self, owner: int) -> int:
@@ -4369,7 +4487,7 @@ class World:
         return sum(len(q) for b, q in self.b_queue.items() if self.b_owner[b] == owner)
 
     def _slot(self, owner: int, kind: int) -> int:
-        """Emplacement de caserne d'un type chez ce commandant (0 si sa faction ne l'a pas : vieille troupe)."""
+        """Emplacement de la place d'armes d'un type chez ce commandant (0 si sa faction ne l'a pas)."""
         roster = FACTIONS[self.faction[owner]]["roster"]
         return roster.index(kind) if kind in roster else 0
 
@@ -4396,17 +4514,16 @@ class World:
 
     def recruit(self, owner: int, kind: int, b: int = -1) -> bool:
         """Commander un régiment de `kind` (un type des casernes de sa faction) à la caserne `b`, ou, par défaut, à la
-        moins chargée des casernes terminées de ce type : payé tout de suite, il sort dès qu'elle est libre. Refusé sans
-        caserne, sans assez d'or, file de la caserne pleine ou plafond de régiments atteint."""
+        moins chargée des casernes qui forment ce type : payé tout de suite, il sort dès qu'elle est libre. Refusé sans
+        caserne du bon niveau, sans assez d'or, file de la caserne pleine ou plafond de régiments atteint."""
         if not (0 <= owner < OWNERS and 0 <= kind < NK and kind in FACTIONS[self.faction[owner]]["roster"]):
             return False
-        ok = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_kind == kind)
-                            & (self.b_prog >= 1.0))
+        ok = self._halls_for(owner, kind)
         if b >= 0:
             ok = ok[ok == b]
         if not len(ok):
             return False
-        load = [len(self.b_queue.get(int(i), [])) + (self.b_reg[i] >= 0) for i in ok]
+        load = [len(self.b_queue.get(int(i), [])) + int(self.b_reg[i] >= 0) + int(self.b_up[i] >= 0) for i in ok]
         b = int(ok[int(np.argmin(load))])
         q = self.b_queue.setdefault(b, [])
         if (len(q) >= QUEUE_MAX or self._used_regs(owner) + self.queued(owner) >= MAX_REGS_PER_OWNER
@@ -4448,10 +4565,10 @@ class World:
         return None
 
     def _update_recruits(self) -> None:
-        """Chaque caserne terminée et libre prend le premier régiment de SA file et commence à le faire sortir : deux
-        casernes du même type font donc sortir deux régiments à la fois."""
+        """Chaque caserne libre (ni sortie ni amélioration en cours) prend le premier régiment de SA file et commence à
+        le faire sortir : deux casernes font donc sortir deux régiments à la fois."""
         for b, q in list(self.b_queue.items()):
-            if not q or self.b_reg[b] >= 0:
+            if not q or self.b_reg[b] >= 0 or self.b_up[b] >= 0:
                 continue
             owner, kind = int(self.b_owner[b]), q[0]
             spot = self._free_muster(owner, self._slot(owner, kind))
@@ -4520,23 +4637,27 @@ class World:
         fit = [p for p in posts if p[5] != POST_HIGH or (                # plateau : tireurs au bord, mêlée à la rampe
             not self.reg_mixed[r] and shoots[self._roster_kind(owner, p[4])] == shoots[self.reg_kind[r]])]
         if fit:
-            post = min(fit, key=lambda p: (p[5], self._roster_kind(owner, p[4]) != self.reg_kind[r]))
+            # (une mêlée ne prend un poste de tir, et l'inverse, que s'il n'y a rien d'autre)
+            post = min(fit, key=lambda p: (not self.reg_mixed[r] and shoots[p[4]] != shoots[self.reg_kind[r]], p[5],
+                                            self._roster_kind(owner, p[4]) != self.reg_kind[r]))
             posts.remove(post)
         else:                                                # rien pour lui : en réserve (il libère la place d'armes)
             post = _reserve_post(owner, 0, int(self.reg_kind[r]), self.map)
         self.reg_reserve[r] = post[5]
+        self.reg_want[r] = post[4]                           # à sa mort, l'IA rachètera le type d'origine
         self._send(r, post[0], post[1], post[2], post[3])
         self._set_home([r])
 
     def player_state(self, owner: int) -> dict:
         """Ce que seul ce commandant voit (envoyé en JSON, hors snapshot commun)."""
         bar = np.flatnonzero((self.b_type == BARRACKS) & (self.b_owner == owner) & (self.b_prog >= 1.0))
-        # Casernes terminées : [bâtiment, type, file (types), recrues pas encore sorties (-1 = rien en cours), bloquée]
+        # Casernes terminées : [bâtiment, modèle, file (types), recrues pas encore sorties (-1 = rien en cours),
+        # bloquée (plus de place pour sortir), type en train de sortir (-1)]
         shops = []
         for b in bar.tolist():
             r, q = int(self.b_reg[b]), self.b_queue.get(b, [])
-            shops.append([b, int(self.b_kind[b]), list(q), len(self.reg_todo[r]) if r >= 0 else -1,
-                          int(bool(q) and r < 0)])
+            shops.append([b, int(self.b_hall[b]), list(q), len(self.reg_todo[r]) if r >= 0 else -1,
+                          int(bool(q) and r < 0 and self.b_up[b] < 0), int(self.reg_kind[r]) if r >= 0 else -1])
         return {"t": "me", "gold": int(self.gold[owner]), "barracks": shops, "regs": self._used_regs(owner),
                 "workers": self.workers_state(owner),
                 "yield": round(float(self.res_mine[owner] * self._gold_mult()[owner]), 3),   # x prospection
@@ -4554,9 +4675,8 @@ class World:
 
     def _ai_abilities(self, mask: np.ndarray) -> None:
         """Compétences de troupe des régiments IA en ligne (`mask`) : la compétence propre (case 1) dès que des monstres
-        sont à moins de AI_ABILITY_RANGE du centre du régiment, « Serrez les rangs » (case 2) sous AI_CLOSE_RANKS_AT du
-        moral maximum au contact. Les recharges et l'effet unique par régiment sont vérifiés par use_ability."""
-        regs = np.flatnonzero(mask & ((self.reg_cd[:, 0] <= 0) | (self.reg_cd[:, 1] <= 0)))
+        sont à moins de AI_ABILITY_RANGE du centre du régiment. Recharge et effet unique : voir use_ability."""
+        regs = np.flatnonzero(mask & (self.reg_cd[:, 0] <= 0) & ~self.reg_mixed)
         if not len(regs) or self.phase != PHASE_WAVE:
             return
         mons = np.flatnonzero(self.alive & (self.team == 1))
@@ -4568,10 +4688,7 @@ class World:
             near = int(np.count_nonzero(np.hypot(mx - self.reg_cx[r], my - self.reg_cy[r]) < AI_ABILITY_RANGE))
             if near < AI_ABILITY_MIN:
                 continue
-            owner = int(self.reg_owner[r])
-            if self.reg_morale[r] < AI_CLOSE_RANKS_AT * self.reg_max_morale[r]:
-                self.use_ability(owner, [r], 1)
-            self.use_ability(owner, [r], 0)
+            self.use_ability(int(self.reg_owner[r]), [r], 0)
 
     def _update_ai(self) -> None:
         """IA minimale des commandants sans joueur : tenir son poste et boucher les brèches.
@@ -4636,14 +4753,10 @@ class World:
             # (jamais pour un plateau : il lui faut des tireurs au bord, pas les survivants qui se présentent)
             if any(p[5] != POST_HIGH for p in posts) and self.depot[owner].sum() >= need:
                 self.form(owner)
-            coming = self.b_reg[(self.b_owner == owner) & (self.b_reg >= 0)]
-            pending = (self.queued(owner) + int((self.reg_state[coming] == REG_REFORM).sum())
-                       + int(self.forming[owner] >= 0))            # déjà en route
-            for post in self.vacant[owner][pending:]:
-                k = self._roster_kind(owner, post[4])
-                if self.barracks_of(owner, k) >= 0 and not self.recruit(owner, k):
+            for k in self._ai_todo(owner):
+                if not self.recruit(owner, k):
                     break
-            if self.vacant[owner] or pending:
+            if self.vacant[owner] or self._ai_coming(owner):
                 continue
             # Rien à remplacer : compléter les régiments les plus entamés...
             mine = np.flatnonzero((self.reg_owner == owner) & line & ~self.reg_moving & ~self.reg_hero
@@ -4654,7 +4767,7 @@ class World:
             # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
             used = self._used_regs(owner)
             guard = FACTIONS[self.faction[owner]]["guard"]
-            if (self.guards[owner] < AI_GUARDS and used < MAX_REGS_PER_OWNER
+            if (self.guards[owner] < AI_GUARDS and self.barracks_of(owner, guard) >= 0 and used < MAX_REGS_PER_OWNER
                     and self.gold[owner] >= AI_RICH + REG_COST[guard]):
                 self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard, self.map))
                 self.guards[owner] += 1
@@ -4926,6 +5039,9 @@ class World:
                 "worker": {"kinds": {f: d["worker"] for f, d in FACTIONS.items()}, "cost": wk.WORKER_COST,
                            "time": wk.WORKER_TIME, "max": wk.WORKERS_MAX, "queue": wk.TRAIN_QUEUE,
                            "team": wk.ORE_TEAM, "base": BASE_INCOME, "refund": wk.SCRAP_REFUND},
+                "halls": [{"id": h.id, "name": h.name, "faction": h.faction, "desc": h.desc,
+                           "tiers": list(HALL_TIERS[i])} for i, h in enumerate(HALLS)],
+                "tiers": {"cost": list(TIER_COST), "time": list(TIER_TIME)},
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
                 "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits],

@@ -49,6 +49,7 @@ from .models import (
     StopMsg,
     TalentMsg,
     TrainMsg,
+    UpgradeMsg,
     WorkMsg,
     client_msg,
 )
@@ -312,6 +313,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, ScrapMsg) and owner is not None:
                 world.scrap(owner, msg.b)
+                await ws.send_text(dumps(world.player_state(owner)))
+                await ws.send_text(dumps(world.buildings_state()))
+            elif isinstance(msg, UpgradeMsg) and owner is not None:
+                if msg.cancel:
+                    world.cancel_upgrade(owner, msg.b)
+                else:
+                    world.upgrade(owner, msg.b)
                 await ws.send_text(dumps(world.player_state(owner)))
                 await ws.send_text(dumps(world.buildings_state()))
             elif isinstance(msg, ConstructMsg) and owner is not None:

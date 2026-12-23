@@ -943,7 +943,7 @@ def test_game_result_is_published_once_for_the_players():
 
 # ---------------------------------------------------------------- étape 4a : factions
 def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
-    from app.sim import FACTIONS, GUN, OWNERS, ROSTER_MAX, SWORD, WARDEN, _muster
+    from app.sim import FACTIONS, GUN, OWNERS, SWORD, WARDEN, _muster
     w = World(Settings(monsters=0, factions=("nains",) * OWNERS))
     assert set(w.reg_kind[(w.reg_state == REG_LINE) & ~w.reg_hero].tolist()) == set(FACTIONS["nains"]["start"])
     w.gold[0] = 1000
@@ -954,17 +954,15 @@ def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
     assert r >= 0 and w.reg_kind[r] == GUN
     slot = FACTIONS["nains"]["roster"].index(GUN)
     assert (w.reg_cx[r], w.reg_cy[r]) == pytest.approx(_muster(0, slot)[:2])
-    assert tuple(w.reg_door[r]) == pytest.approx(w.barracks[0 * ROSTER_MAX + slot][:2])
+    assert tuple(w.reg_door[r]) == pytest.approx(w.barracks[1][:2])      # l'arquebuserie : 2e modèle des nains
     assert w._roster_kind(0, SWORD) == WARDEN                    # un poste IA d'épéistes : des gardiens à la place
 
 
 def test_knights_muster_beside_the_reform_square_if_it_is_busy():
-    from app.sim import BARRACKS, KNIGHT, MUSTER_CLEAR
+    from app.sim import KNIGHT, MUSTER_CLEAR
     w = World(Settings(monsters=0))
     w.gold[0] = 2000
     w.depot[0, 0] = 30
-    x, y, _, _ = w.barracks[w._slot(0, KNIGHT)]
-    w._add_building(BARRACKS, 0, x, y, KNIGHT, done=True)         # (pas de cavaliers dans l'armée de départ)
     assert w.form(0)                                              # des survivants occupent la place de reformation
     assert w.recruit(0, KNIGHT)
     w.step(DT)

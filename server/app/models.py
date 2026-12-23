@@ -104,9 +104,16 @@ class ScrapMsg(_Msg):
     b: Annotated[int, Field(ge=0, le=1023)]
 
 
+class UpgradeMsg(_Msg):
+    """Améliorer la caserne `b` (T1 -> T2 -> T3), ou annuler l'amélioration en cours (`cancel`, remboursée)."""
+    t: Literal["upgrade"]
+    b: Annotated[int, Field(ge=0, le=1023)]
+    cancel: bool = False
+
+
 class ConstructMsg(_Msg):
     """Faire poser un chantier par les ouvriers `u` : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ;
-    `kind` = type d'unité d'une caserne. Le placement est vérifié par sim.World.can_build."""
+    `kind` = modèle d'une caserne (numéro dans hello.halls). Le placement est vérifié par sim.World.can_build."""
     t: Literal["construct"]
     u: Workers
     queue: bool = False              # Maj : après les chantiers déjà prévus
@@ -225,7 +232,7 @@ class Bestiary(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
-          | WorkMsg | TrainMsg | ScrapMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
+          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | AuthMsg | ResearchMsg
           | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
           | HeroInputMsg | PromptAnswerMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

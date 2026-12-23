@@ -4,9 +4,8 @@
 
 export const MIXED = 255;
 
-/** Compétences à afficher pour un sous-groupe : celles du type ; un régiment mixte n'a que « Serrez les rangs » (case 2). */
+/** Compétences à afficher pour un sous-groupe : celles du type ; un régiment mixte n'en a pas. */
 export function defsFor(abilities, kind) {
-  if (kind === MIXED) return abilities?.[0]?.[1] ? [null, abilities[0][1]] : [];
   return abilities?.[kind] ?? [];
 }
 

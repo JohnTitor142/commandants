@@ -71,7 +71,8 @@ def blocked_reason(w: World, owner: int) -> str | None:
     if w._used_regs(owner) + w.queued(owner) >= MAX_REGS_PER_OWNER:
         return "plafond"
     kind = w._roster_kind(owner, want[0][4])
-    if w.barracks_of(owner, kind) < 0:
+    kind = w._ai_kind(owner, kind)
+    if kind < 0:
         return "caserne"
     if w.gold[owner] < REG_COST[kind]:
         return "or"

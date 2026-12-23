@@ -84,7 +84,7 @@ def test_recruit_spends_gold_and_player_state_is_private():
         me = _next_json(ws, "me")
         while me["gold"] != 750:
             me = _next_json(ws, "me")
-        (shop,) = [s for s in me["barracks"] if s[1] == 2]         # [bâtiment, type, file, recrues à sortir, bloquée]
+        (shop,) = [s for s in me["barracks"] if s[2] == [2] or s[5] == 2]
         assert shop[2] == [2] or shop[3] > 0
         assert len(me["depot"]) == NK                             # un compteur par type d'unité (héros compris)
 

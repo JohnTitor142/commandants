@@ -125,7 +125,7 @@ test('3. bestiaire (I) puis vague annoncée : les vignettes totalisent les ennem
 
 test('4. un ouvrier pose une caserne et la bâtit ; arrêté, le chantier est en pause ; un autre le reprend', async () => {
   await page.keyboard.press('n');
-  await page.locator('#build-list button[data-kind]').first().click();
+  await page.locator('#build-list button[data-hall]').first().click();
   const [bx, by] = await page.evaluate(() => window.__commandants.info.base);
   let spot = null;
   for (const [dx, dy] of [[275, -206], [-275, -206], [330, 130], [-330, 130], [230, 260], [-230, 260], [0, 330]]) {
@@ -155,24 +155,40 @@ test('4. un ouvrier pose une caserne et la bâtit ; arrêté, le chantier est en
   await page.waitForFunction(() => { const c = window.__commandants; return c.buildings.some((b) => b.owner === c.me && b.done); }, null, { timeout: 40000 });
 });
 
-test('5. la caserne finie recrute dans SA file ; clic droit sur la carte = annuler', async () => {
+test('5. la caserne finie montre ses troupes à venir, s\'améliore, recrute dans SA file ; clic droit sur la carte = annuler', async () => {
   const b = await page.evaluate(() => { const c = window.__commandants; return c.buildings.find((x) => x.owner === c.me && x.done); });
   await page.keyboard.press('Escape');
   await clickAt(b.x, b.y);
   await page.waitForSelector('#bld-box button[data-act=recruit]');
+  const [kind, next] = await page.evaluate((h) => window.__commandants.info.halls[h].tiers, b.hall);
+  const card = (k) => page.locator(`#bld-box button[data-act=recruit][data-kind="${k}"]`);
+  assert.match(await card(next).innerText(), /T2/);                       // annoncée à l'avance...
+  assert.ok(await card(next).isDisabled(), '... mais pas cliquable avant l\'amélioration');
   assert.match(await text('#ctx-title'), /caserne/i);
   // Assez d'or pour deux régiments : les ouvriers en rapportent, mais on n'attend pas si longtemps ici
-  const cost = await page.evaluate((k) => window.__commandants.info.costs[k], b.kind);
+  const cost = await page.evaluate((k) => window.__commandants.info.costs[k], kind);
   await page.evaluate(() => { const c = window.__commandants; c.net.send({ t: 'work', do: 'mine', id: 0, u: c.workers.map((w) => w.id) }); });
   await page.waitForFunction((n) => window.__commandants.mine.gold >= n, cost, { timeout: 60000 });
   // Le bouton ne doit pas être recréé quand rien ne change : un clic à cheval sur deux boutons serait perdu
   await page.waitForSelector('#bld-box button[data-act=recruit]:not([disabled])');
+  // Améliorer puis annuler : remboursé en entier, la file attend pendant ce temps
+  const up = () => page.evaluate((id) => window.__commandants.buildings.find((x) => x.id === id).up, b.id);
+  const spent = await gold();
+  await page.locator('#bld-box button[data-act=upgrade]').click();
+  await page.waitForFunction((id) => window.__commandants.buildings.find((x) => x.id === id).up >= 0, b.id);
+  assert.ok(await gold() < spent);
+  await page.locator('#bld-box button[data-act=upgrade]').click();      // tout de suite = double-clic : ignoré
+  await page.waitForTimeout(1100);
+  assert.ok(await up() >= 0, 'un double-clic ne doit pas annuler');
+  await page.locator('#bld-box button[data-act=upgrade]').click();
+  await page.waitForFunction((id) => window.__commandants.buildings.find((x) => x.id === id).up < 0, b.id);
+  assert.ok(await up() === -1 && await gold() >= spent);
   await page.evaluate(() => { window.__btn = document.querySelector('#bld-box button[data-act=recruit]'); });
   await page.waitForTimeout(1500);
   assert.ok(await page.evaluate(() => window.__btn.isConnected), 'le panneau recrée ses boutons sans raison');
-  await page.locator('#bld-box button[data-act=recruit]').click();
+  await card(kind).click();
   await page.waitForFunction(() => window.__commandants.mine.barracks[0]?.[3] >= 0);       // un régiment sort, homme par homme
-  await page.waitForFunction((k) => document.querySelector(`#recruit button[data-kind="${k}"] .q`)?.textContent === '×1', b.kind);
+  await page.waitForFunction((k) => document.querySelector(`#recruit button[data-kind="${k}"] .q`)?.textContent === '×1', kind);
   await page.locator('#recruit button.worker').click({ button: 'right', force: true });    // rien en formation : sans effet
 });
 
