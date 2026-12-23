@@ -67,8 +67,7 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   59: 65,   // archers squelettes
   60: 66, 61: 67, 62: 68,   // nains
   63: 24, 64: 72, 65: 73, 66: 74,   // armée moderne : sergent, fusilier, tireur d'élite, mortier
-  // 67-69 : PROVISOIRE (planches existantes) en attendant les sprites de chaque faction
-  67: 43, 68: 41, 69: 3, 70: 71, 71: 69, 72: 70,
+  67: 75, 68: 76, 69: 77, 70: 71, 71: 69, 72: 70,
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
@@ -110,7 +109,7 @@ export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0
   11, 11, 11, 11, 0, 2, 3, 3, 8, 10];                                        // 59 : archers squelettes
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48, 59, 61, 62, 63, 64, 65, 66, 68, 69, 70, 71, 72]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
-export const GUNS = new Set([11, 24, 25, 26, 27, 28, 61, 62, 63, 64, 65, 66]);
+export const GUNS = new Set([11, 24, 25, 26, 27, 28, 61, 62, 63, 64, 65, 66, 68]);
 export const MAGES = new Set([3, 22, 33, 38, 48]);
 /** Cracheur : tire une boule de bave verte. */
 export const SPITTER = 15;
@@ -300,6 +299,15 @@ const KINDS = [
   mw('ModernRifle', 'ModernRifleAlt', 5, 8, 5, 4),   // KINDS[72..74] : types 64-66 (tools/build_modern_squads.py)
   mw('ModernSniper', 'ModernSniperAlt', 5, 8, 5, 4),
   mw('ModernMortar', 'ModernMortarAlt', 5, 8, 5, 4),
+  mw('EmpireCommissar', 'EmpireCommissarAlt', 5, 8, 5, 4),   // KINDS[75] : type 67, Commissaires (tools/build_empire.py)
+  mw('EmpireCrier', 'EmpireCrierAlt', 5, 8, 5, 4, {          // KINDS[76] : type 68, Crieurs : sur leur podium à l'arrêt
+    frames(dir, anim) {
+      const r = MW_ROW[dir];
+      if (anim === 2) return range(0, 3).map((c) => [r + 4, c]);
+      if (anim === 0) return [[r, 0]];
+      return (anim === DEATH ? [1] : range(1, 4)).map((c) => [r, c]);
+    } }),
+  mw('RoyalCleric', 'RoyalClericAlt', 5, 8, 5, 4),           // KINDS[77] : type 69, Clercs (tools/build_royaume.py)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.

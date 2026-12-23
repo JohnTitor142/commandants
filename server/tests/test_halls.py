@@ -71,9 +71,12 @@ def test_each_upgrade_unlocks_one_more_troop():
     assert any("Cavaliers" in m.get("text", "") for m in [{"text": m["text"].title()} for _, m in w.private_out])
 
 
-def test_a_short_hall_stops_at_its_last_troop():
+def test_a_short_hall_stops_at_its_last_troop(monkeypatch):
+    monkeypatch.setattr(sim, "HALL_TIERS", (sim.HALL_TIERS[0], sim.HALL_TIERS[1][:2], *sim.HALL_TIERS[2:]))
     w = world()
-    b = hall(w, 1)                                                    # archerie : deux types
+    b = hall(w, 1)                                                    # archerie réduite à deux types
+    w.b_tier[b] = 1
+    assert w.can_upgrade(0, b) is None
     w.b_tier[b] = 2
     assert w.can_upgrade(0, b) is not None and w.recruit(0, sim.MAGE)
 
@@ -158,7 +161,7 @@ def test_messages_and_public_state():
     row = w.buildings_state()["b"][0]
     assert row[7] == ARCHERIE and row[10] == 1 and row[11] == pytest.approx(50, abs=1)
     hello = w.static_info()
-    assert hello["halls"][ARCHERIE]["tiers"] == [sim.ARCHER, sim.MAGE] and len(hello["halls"]) == len(HALLS)
+    assert hello["halls"][ARCHERIE]["tiers"] == [sim.ARCHER, sim.MAGE, sim.CLERIC] and len(hello["halls"]) == len(HALLS)
     assert hello["tiers"]["cost"][1] == TIER_COST[1]
 
 

@@ -84,6 +84,12 @@ test('compétences des nains : image, son, et contour de la zone touchée', () =
   const ys = line.map((p) => p[1]);
   assert.ok(Math.abs(Math.max(...xs) - 90) < 1 && Math.abs(Math.min(...xs) + 90) < 1);
   assert.ok(Math.abs(Math.max(...ys) - 140) < 1 && Math.abs(Math.min(...ys) + 140) < 1);
+  for (const [l, ang] of [[[0, -50, 0, 50], 0], [[0, 50, 0, -50], 0], [[-50, 0, 50, 0], Math.PI / 2]]) {   // pilums : rien derrière
+    const f = abilityShape({ line: l, zone: 90, ang, ahead: true });
+    const on = f.map(([x, y]) => x * Math.cos(ang) + y * Math.sin(ang));
+    const side = f.map(([x, y]) => Math.abs(-x * Math.sin(ang) + y * Math.cos(ang)));
+    assert.ok(Math.min(...on) > -1e-6 && Math.abs(Math.max(...on) - 90) < 1e-6 && Math.abs(Math.max(...side) - 140) < 1e-6);
+  }
   const cone = abilityShape({ x: 0, y: 0, ang: 0, cone: 230, back: 60, half: 0.61 });
   assert.ok(Math.abs(Math.max(...cone.map((p) => p[0])) - 230) < 1);
   assert.ok(Math.min(...cone.map((p) => p[0])) > -1, "rien derrière les pièces");

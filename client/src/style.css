@@ -233,6 +233,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 @keyframes rc-low { to { background: #ef4444; box-shadow: 0 0 4px #ef4444; opacity: 0.35; } }
 .rc .trip { position: absolute; left: 1px; right: 1px; top: 19px; font: bold 9px/11px sans-serif; text-align: center;
   color: #111; background: #e8c94a; border-radius: 2px; }                /* en ravitaillement */
+.rc .rk { position: absolute; left: 0; bottom: 17px; padding: 0 2px; font: bold 9px/11px sans-serif; background: #0b0a08cc; border-radius: 2px; }   /* risque de révolte */
+.rc .bonds { position: absolute; left: 1px; top: 13px; display: flex; flex-direction: column; gap: 1px; }   /* Royaume : armes des voisins liés */
+.rc .bonds img { width: 15px; height: 15px; background: #0b0a08cc; border: 1px solid #facc15; border-radius: 2px; }
+.rc.steady { border-color: #fcd34d; }                               /* Répression : ne peut pas se débander */
 .rc .bar.mana { height: 3px; }
 .rc .bar.mana > i { background: #3b82f6; }
 .rc .bar.xp { height: 2px; }                                       /* XP du héros (étape H3) */

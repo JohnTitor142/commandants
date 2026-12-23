@@ -57,6 +57,10 @@ GAUGES: tuple[GaugeDef, ...] = (
     GaugeDef("ammo", "Munitions", (33.0, 66.0, 100.0), ("#c9b458", "#d9c46a", "#f0dc8c"),
              ("moins d'un tiers ; à 0, plus aucun tir", "plus d'un tiers", "plus des deux tiers", "plein"),
              unit="%", low=25.0),
+    # Empire : 0 à 100, risque de révolte (content/factions/empire.py)
+    GaugeDef("tension", "Tension", (40.0, 70.0, 100.0), ("#4ade80", "#fb923c", "#ef4444"),
+             ("calme : un Discours ne risque rien", "sous pression : chaque Discours ou Répression risque une révolte",
+              "à bout", "prêt à se révolter")),
 )
 GAUGE_INDEX: dict[str, int] = {g.id: i for i, g in enumerate(GAUGES)}
 

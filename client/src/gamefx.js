@@ -69,6 +69,9 @@ const ABILITY_FX = {
   // escouades modernes (la grenade et les obus ont en plus leur vol et leur explosion : factions/moderne.js)
   frag: { anim: 'cdx/puff', cue: 'whoosh', size: 44 }, sweep: { anim: 'cdx/aura', cue: 'power' }, suppress: { anim: 'cdx/puff', cue: 'crit', size: 44 },
   headshot: { anim: 'cdx/puff', cue: 'crit', size: 44 }, shelling: { anim: 'cdx/puff', cue: 'fuse', size: 44 }, breakthrough: { anim: 'cdx/quake', cue: 'tumble' },
+  pila: { anim: 'cdx/puff', cue: 'whoosh', size: 60 }, piercing: { anim: 'impacts/crit-hit', cue: 'crit' },
+  prayer: { anim: 'cdx/verdant', cue: 'holy' },
+  discourse: { anim: 'pfx/rally', cue: 'horn' }, repression: { anim: 'px/hit-spark-fire-24', cue: 'keg' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -90,6 +93,13 @@ export function abilityShape(m) {
     return pts;
   }
   if (m.ring) return Array.from({ length: 32 }, (_, i) => [m.x + Math.cos(i * Math.PI / 16) * m.ring, m.y + Math.sin(i * Math.PI / 16) * m.ring]);
+  if (m.line && m.ahead) {                                // devant le premier rang seulement (pilums)
+    const [ax, ay, bx, by] = m.line;
+    const turn = Math.sign((bx - ax) * Math.sin(m.ang) - (by - ay) * Math.cos(m.ang)) || 1;    // de b vers l'avant
+    const arc = (x, y, from) => Array.from({ length: 7 }, (_, i) => from + turn * (Math.PI / 12) * i)
+      .map((a) => [x + Math.cos(a) * m.zone, y + Math.sin(a) * m.zone]);
+    return [[ax, ay], [bx, by], ...arc(bx, by, m.ang - turn * Math.PI / 2), ...arc(ax, ay, m.ang)];
+  }
   if (m.line) {
     const [ax, ay, bx, by] = m.line;
     const a0 = Math.hypot(bx - ax, by - ay) > 1 ? Math.atan2(by - ay, bx - ax) : m.ang + Math.PI / 2;
@@ -120,6 +130,10 @@ export const EVENTS = {
   levelUp: { anim: 'cdx/relic', size: 200, cue: 'levelup' },   // un héros monte de niveau
   heroDeath: { anim: 'pfx/soul', size: 70, cue: 'soul' },         // un héros tombe : son âme s'élève
   heroBack: { anim: 'cdx/bloom', size: 90, cue: 'respawn' },    // il réapparaît près du QG
+  revoltWarn: { anim: 'pfx/power', size: 130, cue: 'roar' },       // Empire : un régiment va se révolter
+  revolt: { anim: 'cdx/burn', size: 150, cue: 'defeat' },          // il passe à l'ennemi
+  revoltCrushed: { anim: 'cdx/barrier', size: 130, cue: 'keg' },   // ou la Répression l'en empêche
+  rupture: { anim: 'impacts/crit-hit', size: 70, cue: 'collapse' }, // Royaume : un régiment lié est tombé, le lien se rompt
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },

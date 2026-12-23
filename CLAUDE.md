@@ -182,18 +182,11 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Vu dans le navigateur (Carrefour, zoom 0,4 à 3) : les 18 effets posés à la main, la zone de visée, rats / loups /
   araignées dans la mêlée (loups et araignées affichés en changeant le type côté client : les vraies vagues 3-4 pas vues).
 
-- IDENTITÉS DE FACTION (17/12/2026, nuit ; docs/UNITES.md § 4 bis ; tests `tests/test_identities.py`) : champs `UnitDef.rage`,
-  `kite`, `flank`, `discipline` (tableaux `RAGE`, `KITE`, `FLANK_MULT`, `DISCIPLINE`), règles dans sim.py (constantes `RAGE_*`,
-  `KITE_*`, `FLANK_ANGLE`, `DISCIPLINE_*`). `_morale_factor()` = multiplicateur du moral PERDU (morts, flanc, panique) : ORCS
-  (rage) x 0,5 au-dessus de 35 % du moral max, x 2 en dessous, + 2 de moral par monstre tué (`_rage_kills`, partagé comme
-  l'or) ; EMPIRE (discipline) x (1 - 0,2 n) et régénération x (1 + 0,5 n), n = voisins alliés alignés (`_update_discipline`,
-  tous les `AI_EVERY` pas). STEPPES : tir parthe des archers à cheval (`_update_kite` : arrêtés, ils reculent sans se
-  retourner quand un monstre au sol est à < 110 px, jusqu'à 320 px de la position ordonnée ; l'IA ne les ramène à leur poste
-  qu'après 4 s sans recul) ; flancs (`_flank_bonus` : x 1,5 contre un monstre frappé à > 60° de sa face, selon `self.face`
-  des monstres). TORTUE = 5e formation (`TESTUDO` = 4, `FORM_TAKEN`, `FORM_SHOT_FRONT`, `FORM_SHOT_BACK`, `_guard_mult` sur
-  les coups des monstres ; disposition = la ligne) pour légionnaires et prétoriens (`TESTUDO_FORMS`) ; formation sur 3 bits
-  (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche physique G. Cartes de faction du salon
-  (`FACTION_HINT`) décrivent les identités. Pas fait : IA qui passe en tortue, prêtres soigneurs, retour visuel de la rage.
+- TORTUE ET IDENTITÉS (17/12/2026 ; tests `tests/test_identities.py`) : les premières identités (rage, tir parthe, flancs, alignement) sont remplacées
+  par les règles du 23/12 (`content/factions/<faction>.py`, paragraphes plus bas) ; `_morale_factor()` = `f_morale` seul. Reste d'alors : TORTUE = 5e
+  formation (`TESTUDO` = 4, `FORM_TAKEN`, `FORM_SHOT_FRONT`, `FORM_SHOT_BACK`, `_guard_mult` sur les coups des monstres ; disposition = la ligne) pour
+  légionnaires et prétoriens (`TESTUDO_FORMS`) ; formation sur 3 bits (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche
+  physique G. Pas fait : IA qui passe en tortue.
 
 - CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5 ; depuis le 22/12 seuls les OUVRIERS bâtissent, plus de caserne d'office, plusieurs
   casernes par type : voir plus bas) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
@@ -406,6 +399,16 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Client : `src/factions/moderne.js`, `KINDS[72..74]`. Sprites originaux : `tools/build_modern_tank.py`, `build_modern_squads.py`. Mesures : IA seule encore en
   jeu vague 8 à 1 200 s (nains pareil, Royaume battu vague 3-4) ; une escouade isolée se débande en 3 à 14 s (duels). Vu dans Chromium (monstres posés à la
   main). PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- EMPIRE ET ROYAUME (23/12/2026 ; fiches docs/FICHES_FACTIONS.md § 2-3 ; tests `tests/test_empire.py`, `test_royaume.py`) : EMPIRE
+  (`factions/empire.py`) : jauge `tension` ; Discours (Crieurs, 68) +20, Répression (Commissaires, 67) +30, risque de révolte tiré à chaque usage
+  (`risk`, affiché AVANT le clic) ; révolte annoncée 3 s, écrasée par une Répression, sinon le régiment passe à l'ennemi : `team` 1, type et stats de
+  SOLDAT, `turned`, bit 7 du type (`impacts.js isRebel / isFoe`), ni or ni XP, 1 PV de QG. Pilums, Trait perforant. Alignement supprimé, cataphractaires retirés.
+  ROYAUME (`factions/royaume.py`) : deux armes différentes côte à côte (64 px) ou l'une derrière l'autre (96 px) se LIENT (2 au plus) : bonus du voisin,
+  moitié de ses compétences, -10 moral s'il tombe ; `game.links / bonds`, `hello.royaume` ; jumeau client `factions/royaume.js linksOf` (aperçu pendant le
+  tracé ; `python -m tests.test_royaume` régénère `client/test/links.json`). Clercs (69), Prière. Départ resserré par paires. Réutilisable : crochets
+  `start / cast / ai_kind`, facteurs `f_flank / f_cool`, `World.aid_reg`, `reg_steady`, `UnitDef.support` ; client `mapText`, `floatTexts`. Sprites :
+  `tools/build_empire.py`, `build_royaume.py`, `KINDS[75..77]`. Mesure IA : Empire ~800 s, Royaume ~730 s (légionnaires 150 PV / 15 dps, balistes au
+  départ). Vu dans Chromium (partie locale, monstres posés à la main). PAS vu : vraie partie jouée ; PAS écouté : sons.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

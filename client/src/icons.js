@@ -180,7 +180,18 @@ export const ICONS = {
   ],
   pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
-  heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
+  piercing: [
+    '............', '............', '..s.........', '...s........', 'r..ss.......', 'nnnnnnnnnnsw',
+    'nnnnnnnnnnsw', 'r..ss.......', '...s........', '..s.........', '............', '............',
+  ],
+  discourse: [
+    '............', '.......yy...', '.....yyyy.o.', '...yyyyyy..o', 'nyyyyyyyy.o.', 'nyyyyyyyy..o',
+    'nyyyyyyyy.o.', '...yyyyyy..o', '..nnyyyyy.o.', '..nn...yy...', '..nn........', '............',
+  ],
+  repression: [
+    '............', '..kkkkkkkkk.', '..ksssssssk.', '.kkkkkkkkkk.', '.knnk.......', '.knnkr......',
+    'knnk..r.....', 'knnk.....r..', '.kk...r.....', '....r...rr..', '......rrrrr.', '.....rrrrr..',
+  ],
   iron_charge: SWAP(ICONS_GALLOP, 'y', 's'),
   guard_stance: SWAP(SHIELD, 'b', 'y'),
   barbed: SWAP(ICONS_VOLLEY, 'r', 'c'),
@@ -193,6 +204,10 @@ export const ICONS = {
   khan_charge: SWAP(ICONS_FURY, 'r', 'c'),
   gale: SWAP(ICONS_OVERLOAD, 'p', 'c'),
   // --- sorts de héros (content/spells.py et content/heroes/)
+  prayer: [
+    '.....yy.....', '.....yy.....', '...yyyyyy...', '...yyyyyy...', '.....yy.....', '.....yy.....',
+    '.w...yy...w.', 'www.gyyg.www', '.wwgggggggw.', '..wwggggww..', '...wwggww...', '.....ww.....',
+  ],
   whirl: [
     '...yyyyyy...', '..yy....yy..', '.yy......yy.', '.y........y.', '.y........y.', '.y...ww...y.',
     '.y...ww...y.', '.y........y.', '.yy......yy.', '..yy....yy..', '...yyyyyy...', '............',
@@ -323,6 +338,7 @@ export const TINTS = {
   gallop: '#854d0e',
   precision: '#14532d', blade_dance: '#155e75', designate: '#14532d', detonation: '#365314', sap: '#14532d', ghost_charge: '#14532d',
   run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
+  prayer: '#14532d', pila: '#7c2d12', piercing: '#5b3a1e', discourse: '#7f1d1d', repression: '#334155',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',

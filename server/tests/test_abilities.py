@@ -11,7 +11,7 @@ from app.content import abilities
 from app.content.halls import HALLS
 from app.content.units import KIND_ABILITIES, UNITS
 from app.models import client_msg
-from app.sim import MAGE, REG_LINE, REG_ROUT, SWORD, TICK_RATE, Settings, World
+from app.sim import MAGE, REG_LINE, REG_ROUT, SPEAR, SWORD, TICK_RATE, Settings, World
 
 DT = 1.0 / TICK_RATE
 
@@ -190,6 +190,7 @@ def test_active_effects_are_public_in_the_game_state():
     assert w.game_state()["buffs"] == {}
     r = reg_of(w, SWORD)
     w.use_ability(0, [r], 0)
-    assert w.game_state()["buffs"] == {r: [1.0, 0.5, 1.0, 0.0]}
+    assert w.game_state()["buffs"] == {r: [1.0, 0.5, 1.0, 0.0],
+                                       reg_of(w, SPEAR): [1.0, 0.75, 1.0, 0.0]}     # lanciers liés : la moitié
     run(w, 9)
     assert w.game_state()["buffs"] == {}

@@ -30,7 +30,7 @@ class HallDef:
 
 HALLS: tuple[HallDef, ...] = (
     HallDef("royaume_melee", "Caserne", "royaume", ("spear", "sword", "knight"), "Mêlée et cavalerie."),
-    HallDef("royaume_range", "Archerie", "royaume", ("archer", "mage"), "Tireurs et mages."),
+    HallDef("royaume_range", "Archerie", "royaume", ("archer", "mage", "cleric"), "Tir, magie, prière."),
     HallDef("nains_melee", "Salle de guerre", "nains", ("warden", "axe", "hammer"), "Mêlée lourde."),
     HallDef("nains_range", "Arquebuserie", "nains", ("gun", "engineer", "cannon"), "Poudre et machines."),
     HallDef("elfes_melee", "Salle des lames", "elfes", ("blade", "stag", "treewarden"), "Mêlée, cavalerie, soin."),
@@ -42,8 +42,8 @@ HALLS: tuple[HallDef, ...] = (
             "Lanceurs, tambours et chamans."),
     HallDef("undead_bones", "Ossuaire", "undead", ("skeleton", "bonespear", "revenant"), "Mêlée nombreuse."),
     HallDef("undead_crypt", "Crypte", "undead", ("bonearcher", "necromancer", "ghoul"), "Tireurs, magie, goules."),
-    HallDef("empire_melee", "Castra", "empire", ("legionary", "praetorian", "cataphract"), "Légion et cavalerie."),
-    HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "ballista"), "Archers et machines."),
+    HallDef("empire_melee", "Castra", "empire", ("legionary", "commissar", "praetorian"), "Légion et discipline."),
+    HallDef("empire_siege", "Champ de siège", "empire", ("auxiliary", "crier", "ballista"), "Tir et propagande."),
     HallDef("steppes_stable", "Écurie", "steppes", ("lightlancer", "horsearcher", "kheshig"), "Cavalerie."),
     HallDef("steppes_hunt", "Camp de chasse", "steppes", ("hunter", "windshaman", "lasso"), "Tireurs à cheval."),
 )

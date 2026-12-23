@@ -7,7 +7,10 @@ et de rendre la main tout de suite s'il n'y en a pas. Boucler sur les régiments
 unités.
 
 Pour changer la force d'un régiment, `update` MULTIPLIE les facteurs du pas (remis à 1 juste avant) :
-    w.f_atk, w.f_taken, w.f_reach, w.f_morale (moral perdu), w.f_speed, w.f_fire (cadence des tireurs, 0 = muets)
+    w.f_atk, w.f_taken, w.f_reach, w.f_morale (moral perdu), w.f_speed, w.f_fire (cadence des tireurs, 0 = muets),
+    w.f_flank (moral perdu de flanc ou de dos), w.f_cool (recharge des compétences)
+Un effet temporaire donné à un AUTRE régiment (discours, ordre partagé) : `w.aid_reg`. `w.reg_steady` = s pendant
+lesquelles un régiment ne peut pas se débander.
 La jauge du régiment est `w.reg_gauge` ; ses crans (`w.reg_cran`) et leurs multiplicateurs sont dans content/gauges.py.
 """
 from __future__ import annotations
@@ -30,6 +33,9 @@ class FactionRules:
 
     def new_regiment(self, r: int) -> None:
         """Un régiment vient d'occuper la place `r` (numéros réutilisés : remettre son état à zéro)."""
+
+    def start(self, owner: int, regs: range) -> None:
+        """L'armée de départ d'un commandant de cette faction vient d'être posée (soldats compris) : l'arranger."""
 
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
@@ -91,6 +97,14 @@ class FactionRules:
         """Compétence `a` (dont `rule` = cette règle) lancée par le régiment `r`, au point visé si `a.range`. Renvoie ce
         que le client doit dessiner (ajouté au message `fx`), ou la raison du refus (rien n'est alors dépensé)."""
         return "sans effet"
+
+    def cast(self, r: int, a: TroopAbility) -> None:
+        """Le régiment `r` vient de lancer sa compétence `a` (de n'importe quelle faction)."""
+
+    def ai_kind(self, owner: int, post: tuple, kind: int, options: list[int]) -> int:
+        """IA : type à recruter pour ce poste vacant (x, y, orientation, largeur, type, rang). `kind` = celui prévu,
+        `options` = types débloqués de même catégorie (`kind` compris)."""
+        return kind
 
     def ai_aim(self, r: int, a: TroopAbility) -> bool | tuple[float, float] | None:
         """IA : lancer `a` maintenant ? None = règle commune (assez de monstres proches) ; False = non ; True = oui ;

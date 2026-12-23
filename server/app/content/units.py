@@ -61,7 +61,8 @@ class UnitDef:
     # Identités de faction (17/12/2026, docs/UNITES.md § 4 bis ; règles dans sim.py) :
     kite: bool = False         # steppes : tireur monté qui recule de lui-même quand la horde s'approche (tir parthe)
     flank: float = 1.0         # steppes : x dégâts contre un monstre pris de flanc ou de dos (il regarde ailleurs)
-    discipline: bool = False   # empire : moral plus solide quand un régiment allié est aligné à côté
+    support: bool = False      # soutien (commissaires, crieurs…) : posté juste DERRIÈRE la ligne, l'IA ne lui fait
+                               # jamais boucher une brèche
     gauge: str = ""            # jauge de son régiment (content/gauges.py) : "root" = enracinement des nains, "fury" =
                                # fureur des orcs
     root_min: int = 0          # nains : ne frappe qu'à partir de ce cran (canons : il faut les mettre en batterie)
@@ -173,17 +174,18 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("revenant", "Revenants", "tank", 52.0, 123.75, 5.25, 26.0, cost=380.0, morale_taken=0.0, size=15),
     UnitDef("necromancer", "Nécromanciens", "ranged", 62.0, 35.0, 4.5, 190.0, cost=420.0, shot_period=1.8, size=10,
             zone=True),
-    # 39-43 : EMPIRE DU SOLEIL : lignes disciplinées, artillerie, cavalerie lourde
-    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6,
-            formations=TESTUDO_FORMS, discipline=True),
+    # 39-43 : EMPIRE DU SOLEIL : tension et révoltes (content/factions/empire.py). `base_dmg` = PV du QG perdus quand un
+    # RÉVOLTÉ y arrive (seuls les types qui ont une tension se révoltent).
+    UnitDef("legionary", "Légionnaires", "tank", 60.0, 150.0, 15.0, 24.0, cost=260.0, morale_taken=0.6,
+            formations=TESTUDO_FORMS, gauge="tension", base_dmg=1.0),
     UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30,
-            discipline=True),
+            gauge="tension", base_dmg=1.0),
     UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8,
-            discipline=True, march_fire=0.0),
+            gauge="tension", march_fire=0.0, base_dmg=1.0),
     UnitDef("cataphract", "Cataphractaires", "melee", 100.0, 114.0, 8.4, 24.0, cost=420.0, charge=5.0,
-            morale_taken=0.8, size=12, formations=CAVALRY, discipline=True),
+            morale_taken=0.8, size=12, formations=CAVALRY),    # retirés de l'Empire le 23/12/2026 (numéro gardé)
     UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20,
-            formations=TESTUDO_FORMS, discipline=True),
+            formations=TESTUDO_FORMS, bonus={"legionary": 1.5, "auxiliary": 1.5, "ballista": 1.5}),  # les révoltés
     # 44-48 : CLANS DES STEPPES (23/12/2026, docs/FICHES_FACTIONS.md § 5) : toute l'armée est montée. Élan (jauge),
     # tir en marche, recul automatique des tireurs (`kite`), flancs ; règles : content/factions/steppes.py.
     UnitDef("hunter", "Éclaireurs", "ranged", 115.0, 53.125, 5.0, 160.0, cost=220.0, shot_period=1.2, size=25,
@@ -231,8 +233,9 @@ UNITS: tuple[UnitDef, ...] = (
             march_fire=0.0, burst=True, gauge="ammo"),
     UnitDef("mortar", "Mortiers", "ranged", 55.0, 24.0, 8.0, 700.0, cost=450.0, shot_period=4.0, size=8, zone=True,
             march_fire=0.0, settle=2.0, burst=True, min_reach=250.0, gauge="ammo"),
-    UnitDef("commissar", "Commissaires", "melee", 62.0, 36.0, 4.0, 24.0, cost=300.0, size=8),
-    UnitDef("crier", "Crieurs", "ranged", 60.0, 24.0, 1.6, 120.0, cost=320.0, shot_period=1.5, size=8),
+    UnitDef("commissar", "Commissaires", "melee", 62.0, 36.0, 4.0, 24.0, cost=300.0, size=8, support=True),
+    UnitDef("crier", "Crieurs", "ranged", 60.0, 24.0, 1.6, 120.0, cost=320.0, shot_period=1.5, size=8,
+            support=True),
     UnitDef("cleric", "Clercs", "ranged", 60.0, 39.0, 2.4, 140.0, cost=380.0, shot_period=1.6, size=12),
     UnitDef("treewarden", "Gardiens de l'arbre", "ranged", 65.0, 40.0, 2.0, 140.0, cost=420.0, shot_period=1.6,
             size=10),
@@ -344,7 +347,7 @@ KIND_CHARGE = np.array([u.charge for u in UNITS])
 MORALE_TAKEN = np.array([u.morale_taken for u in UNITS])
 KITE = np.array([u.kite for u in UNITS])                 # identités de faction (lues par sim.py)
 FLANK_MULT = np.array([u.flank for u in UNITS])
-DISCIPLINE = np.array([u.discipline for u in UNITS])
+SUPPORT = np.array([u.support for u in UNITS])           # soutien : derrière la ligne
 BONUS = np.ones((NK, NK))                              # BONUS[attaquant, cible]
 for _a, _u in enumerate(UNITS):
     for _target, _mult in _u.bonus.items():
@@ -380,7 +383,7 @@ def validate() -> list[str]:
         forms = unit_formations(u)
         if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
             errors.append(f"{u.id} : formations invalides {forms!r}")
-        if u.role in ("monster", "hero") and (u.kite or u.flank != 1.0 or u.discipline or u.gauge):
+        if u.role in ("monster", "hero") and (u.kite or u.flank != 1.0 or u.support or u.gauge):
             errors.append(f"{u.id} : les identités de faction sont réservées aux troupes")
         if u.kite and u.role != "ranged":
             errors.append(f"{u.id} : seul un tireur fait du tir parthe")

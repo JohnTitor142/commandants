@@ -29,6 +29,8 @@ obligatoire. On crédite quand même l'auteur.
 | DwarfHammer, DwarfEngineer, DwarfCannon (+ Alt) (nains, 23/12/2026) | Création originale du projet (`tools/build_dwarves.py`) | — | — | CC0 (donnée au domaine public) |
 | HordeDrummer (+ Alt) (tambours de guerre orques, 23/12/2026) | Création originale du projet (`tools/build_drummer.py`) | — | — | CC0 (donnée au domaine public) |
 | SteppeScout, SteppeLancer, SteppeLasso, SteppeShaman (+ Alt) (steppes, 23/12/2026) | Création originale du projet (`tools/build_steppes.py`) | — | — | CC0 (donnée au domaine public) |
+| EmpireCommissar, EmpireCrier (+ Alt) (Empire, 23/12/2026) | Création originale du projet (`tools/build_empire.py`) | — | — | CC0 (donnée au domaine public) |
+| RoyalCleric (+ Alt) (Royaume, 23/12/2026) | Création originale du projet (`tools/build_royaume.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

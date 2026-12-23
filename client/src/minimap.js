@@ -6,7 +6,7 @@ import { CLIFF, rampRect } from './plateau.js';
 // commandants (les miens cerclés de blanc), ouvriers, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
 import { VAMPIRE } from './protocol.js';
-import { MONSTER_KINDS as MONSTERS } from './impacts.js';   // bestiaire et bêtes compris (avant : 4-7 seulement)
+import { isFoe } from './impacts.js';                         // bestiaire, bêtes et révoltés de l'Empire compris
 const [WORKER_MIN, WORKER_MAX] = [51, 58];       // types des ouvriers (content/units.py)
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
 const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
@@ -96,7 +96,7 @@ export class Minimap {
         const py = (state.y[i] * f) | 0;
         if (px < 0 || py < 0 || px >= w || py >= h) continue;
         const o = (py * w + px) * 4;
-        if (MONSTERS.has(state.kind[i])) {
+        if (isFoe(state.kind[i])) {
           d[o] = Math.min(255, d[o] + 90);
           d[o + 1] >>= 1;
           d[o + 2] >>= 1;

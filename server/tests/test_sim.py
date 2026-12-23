@@ -822,8 +822,10 @@ def test_attacks_from_the_rear_cost_more_morale_than_from_the_front():
     assert front < 0.01 < flank < rear
 
 
-def test_a_rout_makes_neighbours_panic_once_and_the_chain_stops():
+def test_a_rout_makes_neighbours_panic_once_and_the_chain_stops(monkeypatch):
+    from app.content.factions import royaume
     from app.sim import PANIC_HIT, PANIC_R
+    monkeypatch.setattr(royaume, "compute_links", lambda *a: [])  # la panique seule, sans liens (test_royaume.py)
     w = World(Settings(monsters=0, waves=0))
     for name in "abcd":
         w.claim_commander(name)                                   # pas d'IA qui bouge les régiments
