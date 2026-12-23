@@ -30,7 +30,6 @@ from app.sim import (
     AI_EVERY,
     CAUSES,
     FACTIONS,
-    MAX_REGS_PER_OWNER,
     OWNERS,
     REG_EMPTY,
     REG_LINE,
@@ -68,7 +67,7 @@ def blocked_reason(w: World, owner: int) -> str | None:
     want = w.vacant[owner][pending:]
     if not want:
         return None
-    if w._used_regs(owner) + w.queued(owner) >= MAX_REGS_PER_OWNER:
+    if w._used_regs(owner) + w.queued(owner) >= w.max_regs(owner):
         return "plafond"
     kind = w._roster_kind(owner, want[0][4])
     kind = w._ai_kind(owner, kind)

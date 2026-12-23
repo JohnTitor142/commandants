@@ -36,6 +36,7 @@ class TroopAbility:
     wall: int = 0              # tronçons de barricade posés au point visé, en travers
     range: float = 0.0         # px : portée d'une compétence visée au sol (0 = pas de cible à choisir)
     radius: float = 0.0        # px : rayon de la zone visée (cercle montré pendant la visée)
+    ammo: float = 0.0          # munitions dépensées (armée moderne) ; refusée s'il en reste moins
     rule: str = ""             # règle de faction qui exécute la compétence (content/factions/, crochet `ability`)
 
     @property
@@ -86,14 +87,24 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
                           cooldown=35, duration=5, atk=1.5, speed=1.6),),
     "pistol": (TroopAbility("run_and_gun", "Tir en mouvement", "6 s : dégâts x1,5.",
                             cooldown=30, duration=6, atk=1.5),),
-    "smg": (TroopAbility("burst", "Rafale", "4 s : dégâts x2.",
-                         cooldown=30, duration=4, atk=2.0),),
-    "hmg": (TroopAbility("emplace", "Mise en batterie", "10 s : dégâts x2,5, mais vitesse x0,1.",
-                         cooldown=45, duration=10, atk=2.5, speed=0.1),),
-    "grenadier": (TroopAbility("barrage", "Barrage", "5 s : dégâts x2.",
-                               cooldown=35, duration=5, atk=2.0),),
-    "tank": (TroopAbility("armor", "Blindage renforcé", "8 s : dégâts reçus x0,4.",
-                          cooldown=40, duration=8, taken=0.4),),
+    # Escouades modernes (23/12/2026) : règle dans content/factions/moderne.py ; presque toutes coûtent des munitions
+    "rifleman": (TroopAbility("frag", "Grenades", "Cliquez où les lancer (300 px au plus) : 180 dégâts à tout ce qui "
+                              "est dans la zone de 90 px (escouade au complet). Coûte 15 munitions.",
+                              cooldown=25, range=300, radius=90, ammo=15, rule="moderne"),),
+    "smg": (TroopAbility("sweep", "Nettoyage", "4 s : dégâts x 2, vitesse x 1,3. Coûte 20 munitions.",
+                         cooldown=25, duration=4, atk=2.0, speed=1.3, ammo=20, rule="moderne"),),
+    "hmg": (TroopAbility("suppress", "Tir de barrage", "5 s, à l'arrêt : les monstres devant l'escouade (240 px) "
+                         "avancent et frappent deux fois moins vite. Coûte 25 munitions.",
+                         cooldown=30, duration=5, ammo=25, rule="moderne"),),
+    "sniper": (TroopAbility("headshot", "Cible prioritaire", "À l'arrêt : un tir chacun, dégâts x 3, sur les monstres "
+                            "qui ont le plus de PV à portée. Coûte 20 munitions.",
+                            cooldown=30, ammo=20, rule="moderne"),),
+    "mortar": (TroopAbility("shelling", "Pilonnage", "À l'arrêt, cliquez où tirer (de 250 à 700 px) : 8 obus en 4 s "
+                            "(2 par mortier), 160 dégâts dans 60 px chacun. Coûte 30 munitions.",
+                            cooldown=40, range=700, radius=110, ammo=30, rule="moderne"),),
+    "tank": (TroopAbility("breakthrough", "Percée", "Les chars foncent tout droit sur 250 px : ils écrasent les petits "
+                          "monstres, blessent et repoussent les autres. Ne coûte pas de munitions.",
+                          cooldown=30, rule="moderne"),),
     # Horde orque (15/12/2026) : premiers jets (la rage, moral gagné à chaque monstre tué, est dans sim.py)
     "grunt": (TroopAbility("war_cry", "Cri de guerre", "6 s : dégâts x1,4 ; rend 20 de moral.",
                            cooldown=40, duration=6, atk=1.4, morale=20),),
@@ -152,9 +163,9 @@ def validate(table: dict[str, tuple[TroopAbility, ...]] = TROOP_ABILITIES) -> li
         for a in abilities:
             if a.cooldown <= 0 or a.duration < 0 or min(a.atk, a.taken, a.speed) <= 0 or a.morale < 0:
                 errors.append(f"{a.id} : valeurs invalides")
-            if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time) < 0 or a.slow <= 0:
+            if min(a.zone, a.cone, a.damage, a.knock, a.salvo, a.wall, a.range, a.slow_time, a.ammo) < 0 or a.slow <= 0:
                 errors.append(f"{a.id} : effet instantané invalide")
-            if bool(a.wall) != (a.range > 0) or (a.damage and not (a.zone or a.cone)):
+            if (bool(a.wall) != (a.range > 0) and not a.rule) or (a.damage and not (a.zone or a.cone)):
                 errors.append(f"{a.id} : portée ou zone manquante")
             if a.duration == 0 and a.morale == 0 and not a.instant:
                 errors.append(f"{a.id} : aucun effet")

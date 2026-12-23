@@ -72,10 +72,12 @@ from .content.maps import load as load_map
 from .content.research import AI_RESEARCH, REQUIRES, RESEARCH, RESEARCH_INDEX
 from .content.research import info as research_info
 from .content.spells import Damage, Dash, Play, Rally, SpellDef
+from .content.squads import SQUAD_MEN, men_of
 from .content.stats import Stat
 from .content.units import (
     BASE_DMG,
     BONUS,
+    BURST,
     CHARGE_MULT,  # noqa: F401  (réexporté : multiplicateur de charge par défaut)
     DISCIPLINE,
     DPS,
@@ -111,6 +113,7 @@ from .content.units import (
     REACH,
     REG_COST,
     ROOT_MIN,
+    SETTLE,
     SHOT_PERIOD,
     SPEED,
     SPLASH_MULT,
@@ -156,6 +159,7 @@ DEPOSITS = list(CLASSIC.deposits)
 SWORD, SPEAR, ARCHER, MAGE, RAT, GOBLIN, ORC, BAT, KNIGHT, WARDEN, AXE, GUN = range(12)
 # Elfes (19-23) et armée moderne (24-28), à la suite du bestiaire (content/units.py)
 SENTINEL, BLADE, WATCHER, ARCANIST, STAG, PISTOL, SMG, HMG, GRENADIER, TANK = range(19, 29)
+SERGEANT, RIFLEMAN, SNIPER, MORTAR = range(63, 67)      # escouades modernes (23/12/2026, content/squads.py)
 GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN = range(29, 34)      # horde orque (29-33)
 SKELETON, BONESPEAR, GHOUL, REVENANT, NECROMANCER = range(34, 39)         # morts-vivants
 LEGIONARY, AUXILIARY, BALLISTA, CATAPHRACT, PRAETORIAN = range(39, 44)    # empire
@@ -240,9 +244,10 @@ FACTIONS = {
     "elfes": {"roster": (SENTINEL, BLADE, WATCHER, ARCANIST, STAG),
               "start": (BLADE, BLADE, STAG, SENTINEL, WATCHER, ARCANIST),
               "reserve": (BLADE, SENTINEL), "guard": SENTINEL},
-    "moderne": {"roster": (PISTOL, SMG, HMG, GRENADIER, TANK),
-                "start": (TANK, SMG, PISTOL, PISTOL, HMG, GRENADIER),
-                "reserve": (TANK, HMG), "guard": HMG},
+    # (toutes ses escouades tirent ; elles sont petites, d'où un plafond plus haut)
+    "moderne": {"roster": (RIFLEMAN, SMG, HMG, SNIPER, MORTAR, TANK),
+                "start": (RIFLEMAN, TANK, SMG, RIFLEMAN, HMG, MORTAR),
+                "reserve": (RIFLEMAN, HMG), "guard": SNIPER, "max_regs": 14},
     "orcs": {"roster": (GRUNT, WOLF, JAVELIN, OGRE, WARSHAMAN),
              "start": (OGRE, GRUNT, GRUNT, WOLF, JAVELIN, WARSHAMAN),
              "reserve": (GRUNT, JAVELIN), "guard": JAVELIN},
@@ -1110,6 +1115,8 @@ class World:
         self._f_on = False                                  # un facteur au moins n'est pas à 1
         self.rules = {c.id: c(self) for c in FACTION_RULES}
         self.reg_gap = np.full(n_reg, SPACING)              # px entre deux soldats (canons : plus écartés)
+        self.reg_away = np.zeros(n_reg, dtype=bool)         # envoyé ailleurs par sa règle de faction (ravitaillement) :
+        #                                                     l'IA ne le compte pas et ne le rappelle pas à son poste
         self.reg_hold = np.zeros(n_reg, dtype=bool)         # « tenir position » : ne recule pas (tir parthe)
         # File d'ordres (Maj + clic droit) : objectifs suivants (x, y, face, largeur), pris à l'arrivée du précédent
         self.reg_queue: list[list[tuple[float, float, float, int]]] = [[] for _ in range(n_reg)]
@@ -1220,7 +1227,8 @@ class World:
             self.reg_form[r] = KIND_FORM[kinds[k]]
             self.reg_gap[r] = SPACING * KIND_SPREAD[kinds[k]]
             self.reg_speed[r] = self.ks[kinds[k], SPEED]
-            if self.ks[kinds[k], REACH] >= 60:
+            shoots = [self.ks[i, REACH] >= 60 for i in kinds]
+            if shoots[k] and not (all(shoots) and k < 4):     # (que des tireurs : les 4 premiers tiennent la ligne)
                 u = (owner * 2 + ri % 2 + 0.5) / ranged_n
                 ri += 1
                 rad = 620.0
@@ -1233,9 +1241,9 @@ class World:
             self.reg_face[r] = self.map.face(ang)
             self.reg_tx[r], self.reg_ty[r] = self.reg_cx[r], self.reg_cy[r]
             self.reg_tface[r] = self.reg_face[r]
-            for s in range(int(self.reg_cap[r])):
+            for s, man in enumerate(men_of(kinds[k])):          # (une escouade a plusieurs types de soldats)
                 sx, sy = self._slot_pos(r, s)
-                self._spawn(0, kinds[k], sx, sy, reg=r, slot=s)
+                self._spawn(0, man, sx, sy, reg=r, slot=s)
         for owner in range(OWNERS):                           # un héros par commandant, près du QG
             self._place_hero(owner)
 
@@ -1263,9 +1271,9 @@ class World:
     def _new_regiment(self, owner: int, kind: int, cx: float, cy: float, face: float,
                       state: int = REG_REFORM) -> int:
         """Occupe une place libre pour un nouveau régiment (vide : ses soldats arriveront ensuite). -1 si plus de
-        place, ou si le commandant a déjà MAX_REGS_PER_OWNER régiments."""
+        place, ou si le commandant est à son plafond de régiments (max_regs)."""
         used = self.reg_state != REG_EMPTY
-        if self._used_regs(owner) >= MAX_REGS_PER_OWNER:
+        if self._used_regs(owner) >= self.max_regs(owner):
             return -1
         free = np.flatnonzero(~used)
         if not len(free):
@@ -1298,13 +1306,17 @@ class World:
         self.reg_cover[r] = -1
         self.reg_reserve[r] = False
         self.reg_disc[r], self.reg_kite_t[r] = 0, np.inf
-        self.reg_hold[r] = False
+        self.reg_hold[r] = self.reg_away[r] = False
         self.reg_queue[r] = []
         self._set_home([r])
         return r
 
+    def max_regs(self, owner: int) -> int:
+        """Plafond de régiments d'un commandant, héros non compris (plus haut pour les petites escouades modernes)."""
+        return FACTIONS[self.faction[owner]].get("max_regs", MAX_REGS_PER_OWNER)
+
     def _used_regs(self, owner: int) -> int:
-        """Régiments d'un commandant qui comptent dans MAX_REGS_PER_OWNER (son héros n'y compte pas)."""
+        """Régiments d'un commandant qui comptent dans son plafond (son héros n'y compte pas)."""
         return int(((self.reg_state != REG_EMPTY) & (self.reg_owner == owner) & ~self.reg_hero).sum())
 
     # ------------------------------------------------------------------ héros (étape H2)
@@ -2025,6 +2037,7 @@ class World:
         règles de faction : munitions…). None = tout le monde tire à pleine cadence."""
         r = self.reg[ranged]
         f = np.where(self.reg_moving[r], MARCH_FIRE[self.kind[ranged]], 1.0) * self.f_fire[r]
+        f[SETTLE[self.kind[ranged]] > self.reg_idle[r]] = 0.0        # arme lourde pas encore en place
         if (f == 1.0).all():
             return None
         out = np.ones(CAP)
@@ -2548,10 +2561,13 @@ class World:
             rr = rr * self.f_reach[self.reg[ranged]]
         least = MIN_REACH[kind[ranged]]
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
-        for rings in np.unique(need):
+        need[BURST[kind[ranged]]] = 0                     # tireurs par coups : leur règle de faction choisit leur cible
+        for rings in np.unique(need[need > 0]):
             grp = ranged[need == rings]
             s_target[grp] = _nearest_in_reach(x, y, grp, rr[need == rings], mons, 128, self.w, self.h,
                                               int(rings), least[need == rings])
+        for rule in self.rules.values():
+            rule.aim(s_target, mons, hi)
         routing = np.zeros(CAP, dtype=bool)
         routing[sold] = self.reg_state[self.reg[sold]] == REG_ROUT
         s_target[routing | self.u_mute] = -1              # une troupe en déroute ne se bat plus
@@ -2574,6 +2590,8 @@ class World:
         v_target = self._vampire_targets(vamp, mons)
         cast = self.spell_by.copy()                       # sorts seuls, sans les tours (_hero_kills)
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
+        for rule in self.rules.values():                  # coups retardés, munitions
+            rule.strike(s_target, fire, dt)
 
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
@@ -2606,6 +2624,9 @@ class World:
         if fl.any():
             boost[fl] *= self._flank_bonus(atk[fl], s_target[atk[fl]])
         blow = self.ks[kind[atk], DPS] * boost * dt
+        one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
+        if len(one):
+            blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt)
         np.add.at(dmg, s_target[atk], blow)
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
             u = int(atk[i])
@@ -2613,7 +2634,7 @@ class World:
             drunk = min(blow[i] * self.u_taken[v], self.hp[v])
             self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * drunk)
         self._visible_shots(atk, s_target, dt if fire is None else dt * fire)
-        mag = atk[ZONE[kind[atk]]]
+        mag = atk[ZONE[kind[atk]] & ~BURST[kind[atk]]]
         if len(mag) and len(mons):
             # Dégâts de zone : chaque sort touche aussi tous les monstres de la case de sa cible
             rows = self.h // SPLASH_CELL + 1                   # index de case = colonne * nb de lignes + ligne
@@ -4871,7 +4892,8 @@ class World:
     def reinforce(self, owner: int, regs: list[int]) -> int:
         """Compléter des régiments entamés : les soldats manquants (prix d'un régiment au prorata) sortent un par un
         de la caserne de leur type et rejoignent le régiment là où il est. Un mixte est complété avec son type
-        majoritaire. Autant que l'or le permet, dans l'ordre donné ; renvoie le nombre de soldats commandés."""
+        majoritaire, une escouade avec les spécialistes qui lui manquent. Autant que l'or le permet, dans l'ordre
+        donné ; renvoie le nombre de soldats commandés."""
         total = 0
         for r in dict.fromkeys(regs):
             if not (0 <= r < len(self.reg_state) and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
@@ -4879,20 +4901,34 @@ class World:
                 continue
             if self.reg_todo[r]:                              # des renforts sont déjà en route
                 continue
-            missing = int(self.reg_cap[r]) - int(self.reg_alive[r])
+            missing = self._missing(r)
             k = int(self.reg_kind[r])
             b = self._idle_barracks(owner, k)
             unit = REG_COST[k] / self.reg_cap[r]
-            n = min(missing, int(self.gold[owner] // unit))
+            n = min(len(missing), int(self.gold[owner] // unit))
             if n <= 0 or b < 0:                               # pas de caserne de ce type, ou toutes occupées
                 continue
             self.gold[owner] -= n * unit
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
             self.reg_interval[r] = self.reg_timer[r] = REG_TIME / self.reg_cap[r]
-            self.reg_todo[r] = [k] * n
+            self.reg_todo[r] = missing[:n]
             self.b_reg[b] = r                                 # la caserne est occupée jusqu'au dernier renfort
             total += n
         return total
+
+    def _missing(self, r: int) -> list[int]:
+        """Types des soldats qui manquent à un régiment, dans l'ordre des places (escouade : ses spécialistes morts)."""
+        k = int(self.reg_kind[r])
+        if self.reg_mixed[r] or k not in SQUAD_MEN:
+            return [k] * (int(self.reg_cap[r]) - int(self.reg_alive[r]))
+        here = np.bincount(self.kind[self.alive & (self.team == 0) & (self.reg == r)], minlength=NK)
+        out = []
+        for man in men_of(k):
+            if here[man] > 0:
+                here[man] -= 1
+            else:
+                out.append(man)
+        return out
 
     def _idle_barracks(self, owner: int, kind: int) -> int:
         """Caserne qui forme ce type, ne fait rien sortir, n'a rien en file ni d'amélioration en cours ; -1 sinon."""
@@ -4945,7 +4981,7 @@ class World:
         load = [len(self.b_queue.get(int(i), [])) + int(self.b_reg[i] >= 0) + int(self.b_up[i] >= 0) for i in ok]
         b = int(ok[int(np.argmin(load))])
         q = self.b_queue.setdefault(b, [])
-        if (len(q) >= QUEUE_MAX or self._used_regs(owner) + self.queued(owner) >= MAX_REGS_PER_OWNER
+        if (len(q) >= QUEUE_MAX or self._used_regs(owner) + self.queued(owner) >= self.max_regs(owner)
                 or self.gold[owner] < REG_COST[kind]):
             return False
         self.gold[owner] -= REG_COST[kind]
@@ -5000,7 +5036,7 @@ class World:
             if r < 0:
                 continue                                     # plus de place de régiment : on réessaie au pas suivant
             self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
-            self.reg_todo[r] = [kind] * int(KIND_SIZE[kind])
+            self.reg_todo[r] = list(men_of(kind))
             self.reg_interval[r] = self.reg_timer[r] = REG_TIME / KIND_SIZE[kind]
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
             self.b_reg[b] = r
@@ -5009,7 +5045,8 @@ class World:
     def form(self, owner: int) -> bool:
         """Reformer un régiment avec les survivants du dépôt : au plus REG_SIZE, en commençant par le type le plus
         nombreux. Un seul type : régiment PUR (incomplet s'il en manque). Plusieurs : régiment MIXTE (moral max 70,
-        pas du plus lent, pivot ralenti ; mêlée devant, tireurs derrière). Gratuit."""
+        pas du plus lent, pivot ralenti ; mêlée devant, tireurs derrière). Une faction à escouades refait l'escouade
+        que ses survivants remplissent le mieux (incomplète : à compléter). Gratuit."""
         if not 0 <= owner < OWNERS or self.forming[owner] >= 0 or self.depot[owner].sum() == 0:
             return False
         take = np.zeros(NK, dtype=np.int64)
@@ -5019,22 +5056,29 @@ class World:
         for k in np.argsort(-self.depot[owner], kind="stable"):
             n = min(room, int(self.depot[owner, k]))
             take[k], room = n, room - n
+        lead, men = int(np.argmax(take)), []
+        squads = [k for k in FACTIONS[self.faction[owner]]["roster"] if k in SQUAD_MEN]
+        if squads:
+            lead, men = max(((k, self._survivors(owner, k)) for k in squads), key=lambda s: len(s[1]))
+            if not men or (owner not in self.humans and 2 * len(men) < KIND_SIZE[lead]):   # (IA : pas un moignon)
+                return False
+            take = np.bincount(men, minlength=NK)
         ox, oy = self.map.out(self.map.angle((owner + 0.5) / OWNERS), 1.3)
         mx, my, face = _muster(owner, 4, self.map)
         if ((self.reg_state != REG_EMPTY) & (np.hypot(self.reg_cx - mx, self.reg_cy - my) < MUSTER_CLEAR)).any():
             return False                                     # la place est prise : il faut la dégager
-        lead = int(np.argmax(take))
         r = self._new_regiment(owner, lead, mx, my, face)
         if r < 0:
             return False
         kinds = np.flatnonzero(take)
         self.depot[owner] -= take
-        self.reg_todo[r] = [int(k) for k in sorted(kinds, key=lambda k: self.ks[k, REACH]) for _ in range(take[k])]
+        self.reg_todo[r] = men or [int(k) for k in sorted(kinds, key=lambda k: self.ks[k, REACH])
+                                   for _ in range(take[k])]
         self.reg_interval[r] = POOL_SPAWN
         self.reg_door[r] = (self.bx + (BASE_R + 10) * ox, self.by + (BASE_R + 10) * oy)
         self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
-        self.reg_cap[r] = REG_SIZE if len(kinds) > 1 else KIND_SIZE[lead]
-        if len(kinds) > 1:
+        self.reg_cap[r] = REG_SIZE if len(kinds) > 1 and not men else KIND_SIZE[lead]
+        if len(kinds) > 1 and not men:
             self.reg_mixed[r] = True
             self.reg_gap[r] = SPACING
             self.reg_form[r] = LINE
@@ -5043,6 +5087,20 @@ class World:
             self.reg_speed[r] = self.ks[kinds, SPEED].min()
         self.forming[owner] = r
         return True
+
+    def _survivors(self, owner: int, lead: int) -> list[int]:
+        """Soldats du dépôt qui peuvent tenir une place dans l'escouade de ce type, dans l'ordre des places."""
+        left, out = self.depot[owner].copy(), []
+        for man in men_of(lead):
+            if left[man] > 0:
+                left[man] -= 1
+                out.append(man)
+        return out
+
+    def supply(self, owner: int, regs: list[int], auto: bool | None = None) -> int:
+        """Armée moderne (content/factions/moderne.py) : envoyer ces escouades se ravitailler, ou, si `auto` est donné,
+        régler leur départ automatique à sec. Renvoie le nombre d'escouades concernées."""
+        return self.rules["moderne"].supply(owner, regs, auto)
 
     def _on_ready(self, r: int) -> None:
         """Un régiment vient d'être formé. Celui d'un commandant IA va occuper un poste vacant (du même type si
@@ -5150,7 +5208,7 @@ class World:
                 if line[r]:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
-        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0)
+        idle = ai & line & ~self.reg_moving & (self.reg_cover < 0) & ~self.reg_away
 
         def nearest(mask, c, reach):
             cand = np.flatnonzero(mask)
@@ -5207,7 +5265,7 @@ class World:
             # ... puis, riche, la garde du QG (archers contre les volants qui passent les lignes)...
             used = self._used_regs(owner)
             guard = FACTIONS[self.faction[owner]]["guard"]
-            if (self.guards[owner] < AI_GUARDS and self.barracks_of(owner, guard) >= 0 and used < MAX_REGS_PER_OWNER
+            if (self.guards[owner] < AI_GUARDS and self.barracks_of(owner, guard) >= 0 and used < self.max_regs(owner)
                     and self.gold[owner] >= AI_RICH + REG_COST[guard]):
                 self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard, self.map))
                 self.guards[owner] += 1
@@ -5219,7 +5277,8 @@ class World:
             # ... puis l'atelier et ses recherches (étape C4)
             self._ai_research(owner)
         # Retour au poste des régiments IA désœuvrés
-        for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0) & (self.reg_kite_t > KITE_HOLD)):
+        for r in np.flatnonzero(ai & line & ~self.reg_moving & (self.reg_cover < 0) & (self.reg_kite_t > KITE_HOLD)
+                                & ~self.reg_away):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
                 self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         self._update_hero_ai()
@@ -5469,7 +5528,7 @@ class World:
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
                                 "duration": a.duration, "spend": a.spend, "range": a.range, "wall": a.wall,
-                                "radius": a.radius}
+                                "radius": a.radius, "ammo": a.ammo}
                                for a in abs_] for abs_ in KIND_ABILITIES],
                 "gauges": [g.info() for g in GAUGES],
                 **{k: v for rule in self.rules.values() for k, v in rule.info().items()},
@@ -5489,12 +5548,25 @@ class World:
                            "tiers": list(HALL_TIERS[i])} for i, h in enumerate(HALLS)],
                 "tiers": {"cost": list(TIER_COST), "time": list(TIER_TIME)},
                 "factions": {f: list(d["roster"]) for f, d in FACTIONS.items()},
-                "queue_max": QUEUE_MAX, "max_regs": MAX_REGS_PER_OWNER,
+                "queue_max": QUEUE_MAX,
+                "max_regs": {f: d.get("max_regs", MAX_REGS_PER_OWNER) for f, d in FACTIONS.items()},
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits],
                 "loads": [round(float(v), 1) for v in self.dep_load], "dep_r": DEP_R, "bestiary": bestiary(self.ks),
                 "params": {k: [getattr(self.s, k), *PARAM_LIMITS[k]] for k in PARAM_LIMITS},
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
+
+    def _burst_blows(self, u: np.ndarray, s_target: np.ndarray, boost: np.ndarray, dt: float) -> np.ndarray:
+        """Dégâts de ce pas des tireurs par coups `u` (UnitDef.burst) : tout le coup au moment du tir, rien entre deux.
+        Même horloge que les tirs visibles (_visible_shots, appelé juste après, la remet à zéro)."""
+        k, out = self.kind[u], np.zeros(len(u))
+        now = np.flatnonzero(self.shot_t[u] + dt >= SHOT_PERIOD[k] * (1 + 0.25 * self.wobble[u]))
+        if len(now):
+            power = self.ks[k[now], DPS] * SHOT_PERIOD[k[now]] * boost[now]
+            for rule in self.rules.values():
+                power = rule.burst(u[now], s_target[u[now]], power)
+            out[now] = power
+        return out
 
     def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float | np.ndarray) -> None:
         """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD). `dt` : tableau par

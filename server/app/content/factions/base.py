@@ -34,6 +34,19 @@ class FactionRules:
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
 
+    def aim(self, s_target: np.ndarray, mons: np.ndarray, high: np.ndarray | None) -> None:
+        """Choisir la cible (`s_target[unité]`, -1 = aucune) de ses tireurs par COUPS (`UnitDef.burst`), que la
+        recherche commune ignore. `high` = masque des unités sur un plateau (None : carte plate)."""
+
+    def burst(self, units: np.ndarray, targets: np.ndarray, power: np.ndarray) -> np.ndarray:
+        """Ces tireurs par coups viennent de tirer. Renvoie les dégâts à infliger tout de suite à leur cible : `power`
+        (dégâts du coup, tous multiplicateurs compris), ou 0 pour un obus qui tombera plus tard."""
+        return power
+
+    def strike(self, s_target: np.ndarray, fire: np.ndarray | None, dt: float) -> None:
+        """Les cibles du pas sont connues, les dégâts pas encore appliqués : coups retardés (`w.hit_units`, comptés
+        comme ceux d'une tour), munitions… `fire` = cadence de chaque unité (None : tous à pleine cadence)."""
+
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""
