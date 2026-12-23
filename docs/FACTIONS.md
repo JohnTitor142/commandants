@@ -124,7 +124,8 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
   l'utilisateur les joue** et qu'on règle les chiffres.
 - [x] Fiches des sept autres factions **validées le 23/12/2026** : [FICHES_FACTIONS.md](FICHES_FACTIONS.md).
 - [x] Socle commun (23/12/2026) : tir en marche, jauges de régiment, règles enfichables (voir « Le socle »).
-- [ ] Les sept factions, en parallèle : moderne ; Empire et Royaume ; elfes ; steppes ; orcs ; morts-vivants.
+- [x] Steppes codées (23/12/2026). **Reste : les jouer** (Harceler est peut-être trop fort contre la mêlée au sol).
+- [ ] En cours, en parallèle : moderne ; Empire et Royaume ; elfes ; orcs ; morts-vivants.
 
 ## Le socle : où écrire une faction
 

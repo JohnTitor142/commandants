@@ -355,6 +355,16 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   `hello.gauges`, `hello.spreads`. Client : `gaugeView` (regbadge.js ; trois cases sur l'étiquette et la carte), `aimAbil` / `drawAbilityAim`,
   `abilityShape` (gamefx.js, zone touchée au sol), `gapOf` / `setSpreads` (formations.js). Sprites : `tools/build_dwarves.py`. Vu dans Chromium (partie locale, orcs posés à la main) : jauge,
   barricade, coup de tonnerre, onde de choc, canons. PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- STEPPES (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 5 ; `content/factions/steppes.py`, tests `tests/test_steppes.py`) : ÉLAN (jauge `momentum`,
+  0-100, suit le déplacement RÉEL : pleine en 6 s, vide en 8 s d'arrêt) : 0 = reçus x 1,25 ; 50 = reçus x 0,7 ; 100 = dégâts x 1,35. Tir parthe et
+  flancs ont quitté sim.py pour cette règle ; TOUS les tireurs steppes reculent. HARCELER (message `harass {regs,x,y}`, `World.order_harass`,
+  Maj+G) : anneau de points praticables, cap choisi parmi 24 (`_steer`), demi-tour si l'anneau est coupé ; tout autre ordre l'annule (crochet
+  `ordered`). Compétences : flèches barbelées, tir et fuite, FUITE FEINTE (appât 10 s, un monstre bloqué renonce), charge du khan (dépense l'élan,
+  x 1 à x 3), bourrasque, lasso (type 71). Crochets neufs de `FactionRules` : `ordered`, `aim_monsters`, `steer_monsters`, `strike`. Messages :
+  `game.harass / baited / barbed`, `hello.harass`. Client : `src/factions/steppes.js` (pur, testé), `drawSteppes`, `drawHarass`. IA : ses tireurs
+  harcèlent la tête de la horde (4 steppes, graines 1 / 2 : 297 / 350 s -> 638 / 786 s). Sprites montés : `tools/build_steppes.py` (4 planches,
+  PAS encore branchées). Vu dans Chromium (monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. À régler : Harceler ne perd
+  personne contre la mêlée au sol (contre : cracheurs) ; mêlée à l'arrêt faible.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
