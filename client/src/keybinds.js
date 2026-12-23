@@ -42,6 +42,7 @@ export const ACTIONS = [
   // Ordres classiques (comme StarCraft : S = arrêter, H = tenir) : Maj + S / Maj + H, car S et H plain sont déjà pris
   { id: 'orderStop', label: 'Ordre : arrêter', keys: ['Shift+KeyS'] },
   { id: 'orderHold', label: 'Ordre : tenir position', keys: ['Shift+KeyH'] },
+  { id: 'orderSupply', label: 'Ordre : se ravitailler (armée moderne)', keys: ['Shift+KeyR'] },
   // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
   { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
   // Ouvriers : N = le suivant sans travail (sinon un récolteur). Construction, ouvriers choisis : B = tour, Maj+B =

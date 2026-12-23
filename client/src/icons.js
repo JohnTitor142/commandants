@@ -118,6 +118,31 @@ export const ICONS = {
     '..........o.', '.......o....', '.........s.o', '......s.....', 'kkkky...o.s.', 'kssskyo.....',
     'kssskyy.s.o.', 'kkkky.o....s', '.nn....s.o..', 'nkkn.....s..', 'nkkn...o....', '.nn.......s.',
   ],
+  // escouades modernes
+  frag: [
+    '.....kk.....', '....kssk.yy.', '....kssk.y..', '...kkkkkky..', '..kggggggk..', '.kggwggggnk.',
+    '.kgwgkggknk.', '.kggggggnnk.', '.kggkggkgnk.', '.kgggggnnnk.', '..kgnnnnnk..', '...kkkkkk...',
+  ],
+  sweep: [
+    '............', '..........yy', 'kkk..kkkk.yo', 'ksskkssssyoo', 'kssssssssyyo', '.kkskkkk..yo',
+    '..ksk.k...yy', '..ksk.......', '..kkk..yy...', '......y..y..', '...yy..yy..y', '..y..y......',
+  ],
+  suppress: [
+    'y....y....y.', '.y...y...y..', '..y..y..y...', '...y.y.y....', '...ooooo....', '....oyo.....',
+    '....kkk.....', '....ksk.....', '....ksk.....', '...kkskk....', '..k.nnn.k...', '.k..nnn..k..',
+  ],
+  headshot: [
+    '....rrrr....', '..rr.rr.rr..', '.r...rr...r.', '.r........r.', 'r....kk....r', 'rrr.kwwk.rrr',
+    'rrr.kwwk.rrr', 'r....kk....r', '.r........r.', '.r...rr...r.', '..rr.rr.rr..', '....rrrr....',
+  ],
+  shelling: [
+    '.kk......kk.', '.kskk....ksk', '.kssk...kssk', '..kk.....kk.', '.....kk.....', '.....ksk....',
+    '....kssk....', '.....kk.....', '.o....y...o.', 'oyo.oyyo.oyo', 'oyyoyyyyoyyo', 'rooyoooyoorr',
+  ],
+  breakthrough: [
+    '............', '..kkkkk.....', '.kgggggkkkkk', '.kggwggsssss', '.kgggggkkkkk', 'kkkkkkkkkk..',
+    'kggggggggggk', 'kggggggggggk', 'kskskskskskk', 'ksksksksksk.', '.kkkkkkkkk..', 'yy.yy.yy.yy.',
+  ],
   pila: SWAP(ICONS_VOLLEY, 'r', 's'),   // volée de pilums des légionnaires (la tortue est devenue une formation)
   auxiliary_volley: SWAP(ICONS_VOLLEY, 'r', 'y'),
   heavy_bolts: SWAP(ICONS_FIRE, 'r', 'y'),
@@ -252,6 +277,7 @@ export const ICONS = {
 export const TINTS = {
   bone_hail: '#334155',
   thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
+  frag: '#4b3a22', sweep: '#7c2d12', suppress: '#334155', headshot: '#1f2937', shelling: '#7c2d12', breakthrough: '#854d0e',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e',

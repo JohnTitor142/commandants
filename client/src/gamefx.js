@@ -48,11 +48,14 @@ export function abilityFamily(a) {
   if ((a.speed ?? 1) > 1) return 'gallop';
   return 'horn';
 }
-// Compétences instantanées des nains : leur propre image et leur propre son (la forme touchée est dessinée à part)
+// Compétences propres à une faction (nains, armée moderne) : leur propre image et leur propre son (la forme touchée est dessinée à part)
 const ABILITY_FX = {
   thunderclap: { anim: 'cdx/quake', cue: 'slam' }, salvo: { anim: 'cdx/aura', cue: 'boom' },
   shockwave: { anim: 'impacts/shockwave-ring', cue: 'slam' }, barricade: { anim: 'cdx/puff', cue: 'build' },
   grapeshot: { anim: 'cdx/fireball', cue: 'keg' },
+  // escouades modernes (la grenade et les obus ont en plus leur vol et leur explosion : factions/moderne.js)
+  frag: { anim: 'cdx/puff', cue: 'whoosh' }, sweep: { anim: 'cdx/aura', cue: 'power' }, suppress: { anim: 'cdx/puff', cue: 'crit' },
+  headshot: { anim: 'cdx/puff', cue: 'crit' }, shelling: { anim: 'cdx/puff', cue: 'fuse' }, breakthrough: { anim: 'cdx/quake', cue: 'tumble' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en

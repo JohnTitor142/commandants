@@ -25,8 +25,8 @@ export const IMPACTS = {
   27: { hitR: ZONE_R + 4, anim: 'cdx/fireball', size: 80, zone: 0xfb923c, scorch: 16, boom: 1 },  // grenades
   28: { hitR: 16, anim: 'cdx/fireball', size: 100, scorch: 20, boom: 2 },                // obus du char
   41: { hitR: 14, anim: 'impacts/crit-hit', size: 36, scorch: 8 },                                // carreau de baliste
-  61: BULLET, 63: BULLET, 64: BULLET, 65: { ...BULLET, size: 18 },
-  66: { hitR: ZONE_R, anim: 'cdx/fireball', size: 90, zone: 0xfb923c, scorch: 18, boom: 1 },      // obus de mortier
+  61: BULLET, 63: BULLET, 64: BULLET, 65: { ...BULLET, size: 26, spark: false },
+  66: { hitR: 60, anim: 'cdx/fireball', size: 130, zone: 0xfb923c, scorch: 18, boom: 1 },      // obus de mortier
   62: { hitR: ZONE_R, anim: 'cdx/fireball', size: 100, zone: 0xfb923c, scorch: 22, boom: 2 },     // boulet de canon nain
   15: { hitR: 10, anim: 'cdx/venom', size: 34 },                                      // cracheur (vise les soldats)
 };

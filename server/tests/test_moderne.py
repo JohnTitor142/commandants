@@ -351,7 +351,7 @@ def test_grenades_hit_the_zone_after_their_flight(w):
     r = reg(w, sim.RIFLEMAN)
     a, b = foe(w, r, 280, 0), foe(w, r, 280, 130)
     x, y = front(w, r, 280)
-    assert cast(w, r, *front(w, r, 400)) == 0 and w.reg_gauge[r] == 100          # trop loin
+    assert cast(w, r, *front(w, r, 100)) == 0 and w.reg_gauge[r] == 100          # personne dans la zone
     assert cast(w, r, x, y) == 1 and w.reg_gauge[r] == 85
     run(w, 0.4)
     assert w.hp[a] == 1e6
@@ -391,7 +391,7 @@ def test_priority_target_is_one_triple_shot_each(w):
 
 def test_shelling_drops_eight_shells(w):
     r = reg(w, sim.MORTAR)
-    assert cast(w, r, *front(w, r, 200)) == 0 and cast(w, r, *front(w, r, 760)) == 0
+    assert cast(w, r, *front(w, r, 200)) == 0                       # trop près
     assert w.reg_gauge[r] == 100
     m = [foe(w, r, 500, 25 * i) for i in range(-3, 4)]
     w.fx_out.clear()

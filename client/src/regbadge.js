@@ -84,7 +84,7 @@ export function cardData(r, cap, level) {
 
 /** Jauge de faction d'un régiment (enracinement des nains…) : `value` = sa valeur, `def` = sa définition
  * (hello.gauges, voir server/app/content/gauges.py). Renvoie le cran atteint, le remplissage de
- * chaque case (0 à 1), leurs couleurs et la phrase de l'infobulle ; null = pas de jauge. */
+ * chaque case (0 à 1), leurs couleurs, `low` (à faire clignoter : munitions presque vides) et la phrase de l'infobulle ; null = pas de jauge. */
 export function gaugeView(value, def) {
   if (value === undefined || value === null || !def) return null;
   const fill = def.at.map((t, i) => {
@@ -92,6 +92,6 @@ export function gaugeView(value, def) {
     return Math.max(0, Math.min(1, (value - from) / (t - from)));
   });
   const cran = def.at.filter((t) => value >= t).length;
-  return { cran, fill, colors: def.colors,
+  return { cran, fill, colors: def.colors, low: value < (def.low ?? 0),
     tip: `${def.name} ${Math.round(value)}${def.unit ? ` ${def.unit}` : ''} : ${def.labels[cran]}` };
 }

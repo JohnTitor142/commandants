@@ -408,14 +408,19 @@ class Moderne(FactionRules):
 
     def _frag(self, r: int, a, x: float, y: float) -> dict | str:
         w = self.w
-        if math.hypot(x - w.reg_cx[r], y - w.reg_cy[r]) > a.range + 5.0:
-            return "trop loin"
+        x, y = self._clamp(r, x, y, a.range)
         if not len(w.monsters_near(x, y, a.radius + 30.0)):
             return "aucun monstre dans la zone"
         u = np.flatnonzero(w.alive & (w.team == 0) & (w.reg == r))
         u = u[np.argsort(np.hypot(w.x[u] - x, w.y[u] - y))[:1]]
         self._shoot(u, np.array([x]), np.array([y]), np.array([FRAG_DMG * self._force(r)]), a.radius, FRAG_FLY, "frag")
         return {}
+
+    def _clamp(self, r: int, x: float, y: float, reach: float) -> tuple[float, float]:
+        """Point visé, ramené à la portée (comme l'aperçu du client)."""
+        cx, cy = float(self.w.reg_cx[r]), float(self.w.reg_cy[r])
+        k = min(1.0, reach / max(1.0, math.hypot(x - cx, y - cy)))
+        return cx + (x - cx) * k, cy + (y - cy) * k
 
     def _sweep(self, r: int, a, x, y) -> dict | str:
         return {}                                              # tout est dans l'effet temporaire (x 2, x 1,3)
@@ -465,6 +470,7 @@ class Moderne(FactionRules):
     def _shelling(self, r: int, a, x: float, y: float) -> dict | str:
         w = self.w
         who = self._men(r, MORTAR)
+        x, y = self._clamp(r, x, y, a.range)
         d = math.hypot(x - w.reg_cx[r], y - w.reg_cy[r])
         if not self._still(r, 0.0):
             return "l'escouade doit être à l'arrêt"
@@ -472,8 +478,6 @@ class Moderne(FactionRules):
             return "plus aucun mortier"
         if d < UNITS[MORTAR].min_reach:
             return "trop près (250 px au moins)"
-        if d > a.range + 5.0:
-            return "trop loin"
         n = SHELLING_N * len(who)
         power = float(w.ks[MORTAR, DPS] * SHOT_PERIOD[MORTAR] * w.res_atk[w.reg_owner[r], MORTAR])
         for i in range(n):                                     # points de chute en tournesol : zone bien couverte
@@ -567,7 +571,8 @@ class Moderne(FactionRules):
         return {"supply": {int(r): [int(self.trip[r]), int(self.auto[r])] for r in mine}} if len(mine) else {}
 
     def info(self) -> dict:
-        return {"squads": squads.info(), "supply": {"r": DEPOT_R, "halls": list(DEPOT_HALLS), "secs": REFILL_TIME}}
+        return {"squads": squads.info(), "supply": {"r": DEPOT_R, "halls": list(DEPOT_HALLS), "secs": REFILL_TIME,
+                                                     "least": float(UNITS[MORTAR].min_reach)}}
 
 
 assert all(KIND_ABILITIES[k] for k in squads.SQUAD_OF)          # une compétence par escouade
