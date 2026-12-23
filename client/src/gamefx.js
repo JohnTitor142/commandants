@@ -56,10 +56,13 @@ const ABILITY_FX = {
   // Steppes
   gale: { anim: 'impacts/shockwave-ring', cue: 'whoosh' }, feint: { anim: 'cdx/puff', cue: 'horn', k: 0.6 },
   khan_charge: { anim: 'cdx/aura', cue: 'gallop' }, lasso: { anim: 'cdx/puff', cue: 'whoosh', k: 0.5 }, barbed: { anim: 'cdx/aura', cue: 'power' },
+  // orcs (fureur)
+  war_cry: { anim: 'cdx/aura', cue: 'roar' }, howl: { anim: 'cdx/aura', cue: 'roar' }, smash: { anim: 'cdx/quake', cue: 'slam' },
+  drumroll: { anim: 'cdx/aura', cue: 'power' }, bloodletting: { anim: 'impacts/crit-hit', cue: 'crit' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
- * fondu. Couloir autour du premier rang (`line` + `zone`), éventail (`cone`), ou rien. [[x, y], …] ou null.
+ * fondu. Couloir autour du premier rang (`line` + `zone`), éventail (`cone`), cercle (`ring`), ou rien. [[x, y], …] ou null.
  */
 export function abilityShape(m) {
   if (m.cone) {
@@ -76,6 +79,7 @@ export function abilityShape(m) {
     }
     return pts;
   }
+  if (m.ring) return Array.from({ length: 32 }, (_, i) => [m.x + Math.cos(i * Math.PI / 16) * m.ring, m.y + Math.sin(i * Math.PI / 16) * m.ring]);
   if (m.line) {
     const [ax, ay, bx, by] = m.line;
     const a0 = Math.hypot(bx - ax, by - ay) > 1 ? Math.atan2(by - ay, bx - ax) : m.ang + Math.PI / 2;

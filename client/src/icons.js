@@ -85,11 +85,21 @@ export const ICONS = {
   barrage: SWAP(ICONS_FIRE, 'r', 'o'),
   armor: SWAP(SHIELD, 'b', 'g'),
   // --- horde orque (15/12)
-  war_cry: SWAP(ICONS_FURY, 'r', 'o'),
+  war_cry: [
+    '..........r.', 'kkk......r..', 'ksskk...r..r', 'kssssknn..r.', 'kssssnnnn.r.', 'kssssnnnn.rr',
+    'kssssnnnn.r.', 'kssssknn..r.', 'ksskk...r..r', 'kkk......r..', '..........r.', '............',
+  ],
+  drumroll: DRUM,
+  bloodletting: [
+    '.....rr.....', '.....rr.....', '....rrrr....', '....rrrr....', '...rrrrrr...', '..rrwrrrrr..',
+    '..rwrrrrrr..', '.rrwrrrrrrr.', '.rrrrrrrrrr.', '..rrrrrrrr..', '...rrrrrr...', '............',
+  ],
   howl: SWAP(ICONS_GALLOP, 'y', 'o'),
   javelin_volley: SWAP(ICONS_VOLLEY, 'r', 'o'),
-  smash: SWAP(ICONS_FURY, 'r', 'y'),
-  spirit_fury: SWAP(ICONS_OVERLOAD, 'p', 'g'),
+  smash: [
+    '.......nnnn.', '......nnnnnn', '......nnnnnn', '......nnnnnn', '.....nnnnnn.', '....nn......',
+    '...nn.......', '..nn........', '............', '.o..o..o..o.', 'o.oo.oo.oo.o', 'oooooooooooo',
+  ],
   // --- morts-vivants, empire, steppes (15/12)
   bone_tide: SWAP(ICONS_GALLOP, 'y', 'w'),
   bristle: SWAP(ICONS_VOLLEY, 'r', 'w'),
@@ -255,6 +265,7 @@ export const ICONS = {
  * vert = moral / soin, violet = magie). */
 export const TINTS = {
   bone_hail: '#334155',
+  war_cry: '#7f1d1d', howl: '#854d0e', javelin_volley: '#7c2d12', smash: '#7c2d12', drumroll: '#4b3a22', bloodletting: '#450a0a',
   thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',

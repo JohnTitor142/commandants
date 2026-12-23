@@ -30,6 +30,7 @@ import {
 } from './atlas.js';
 import { bossBars } from './bosses.js';
 import { defsFor, slotView } from './troops.js';
+import { beat, FURY_FRAME, FURY_NOTE, FuryLook, furyOf, steam, targetAt } from './factions/orcs.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
 import { extent, formChoices, gapOf, middle, setSpreads, slotPoints } from './formations.js';
@@ -1064,7 +1065,7 @@ const FACTION_HINT = {
   nains: 'ENRACINEMENT : immobiles, ils deviennent plus solides, puis plus forts, puis inébranlables ; leurs coups spéciaux dépensent ces crans. Barricades et canons',
   elfes: 'Peu nombreux mais redoutables : archers à longue portée, duellistes et cavalerie de cerfs',
   moderne: 'Armes à feu et blindés : mitrailleuses, grenades et chars (sprites provisoires)',
-  orcs: 'RAGE : chaque monstre tué rend du moral ; ils tiennent jusqu\'au bout puis s\'effondrent d\'un coup. Brutes, loups, ogres',
+  orcs: 'FUREUR : mous à froid, ils deviennent plus forts, plus rapides et presque sans peur tant qu\'ils se battent ; une pause les refroidit, sauf près des tambours',
   undead: 'RELÈVE : les nécromanciens relèvent les morts tombés près d\'eux. Peu chers, presque sans panique',
   empire: 'TORTUE (aucun tir de face) et DISCIPLINE : moral plus solide en ligne côte à côte. Balistes, cataphractaires',
   steppes: 'ÉLAN : toute l\'armée est montée ; en mouvement elle encaisse mieux et frappe plus fort, arrêtée elle est fragile. HARCELER : les tireurs tournent seuls autour d\'une zone',
@@ -1708,13 +1709,13 @@ function heroProgress(hero) {
 function abilityFx(msg) {
   const r = state?.regById[msg.reg];
   if (!r || !info) return;
-  const [mx, my] = msg.wall ?? middle(r, info.spacing);      // barricade : la poussière est sur le mur, pas sur les ingénieurs
+  const [mx, my] = msg.wall ?? msg.at ?? middle(r, info.spacing);      // barricade, saignée : l'effet est sur le mur, sur le régiment saigné
   const fx = gamefx.abilityFx(msg, extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width);
   vfx.spawn(vfxList, 'anim', mx, my, performance.now() / 1000, { anim: fx.anim, size: screenFloor(fx.size, cam.z) });
   playCue(fx.cue, mx, my, msg.owner === me ? 1.3 : 0.6);
   if (msg.lasso) lassos.add(msg, mx, my, performance.now() / 1000);
-  const pts = gamefx.abilityShape(msg);
-  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : 0xfbbf24 });
+  const pts = gamefx.abilityShape(msg.at ? { x: mx, y: my, ring: fx.size / 2 + 20 } : msg);
+  if (pts) abilShapes.push({ pts, t0: performance.now(), color: msg.ability === 'shockwave' ? 0x67e8f9 : msg.ring || msg.at ? 0xef4444 : 0xfbbf24 });
 }
 // Zone touchée par une compétence instantanée : une tache au sol qui s'efface
 const abilShapes = [];
@@ -1932,7 +1933,8 @@ function renderSelection() {
     const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const gauge = gaugeOf(r);
     const pips = gauge ? `<div class="gauge">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
-    const gaugeTip = gauge ? `\n${gauge.tip}` : '';
+    const note = FURY_NOTE[game?.fury?.[r.id] ?? 0];
+    const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}` : '';
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
     return `<div class="rc${off}${st}" data-reg="${r.id}" title="${escape(tip + gaugeTip)}">${tags}${face}${high ? '<span class="hi">⛰</span>' : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
@@ -2102,6 +2104,7 @@ function drawAbilityAim(z) {
   const [mx, my] = toWorld(mouse.x, mouse.y);
   const elapsed = (performance.now() - mineAt) / 1000;
   const ready = regs.filter((r) => (mine?.abil?.[r.id]?.[aimAbil.slot] ?? 0) <= elapsed);
+  if (aimAbil.def.id === 'bloodletting') { drawBleedAim(z, ready, mx, my); return; }
   const dist = (r) => Math.hypot(r.cx - mx, r.cy - my);
   const r = (ready.length ? ready : regs).reduce((a, b) => (dist(b) < dist(a) ? b : a));
   const [x, y] = clampToRange(r.cx, r.cy, mx, my, aimAbil.def.range);
@@ -2114,6 +2117,21 @@ function drawAbilityAim(z) {
   const half = aimAbil.def.wall * 16;
   orders.moveTo(x - Math.cos(a) * half, y - Math.sin(a) * half).lineTo(x + Math.cos(a) * half, y + Math.sin(a) * half)
     .stroke({ width: Math.max(14, 4 / z), color: ready.length ? '#fcd34d' : '#ef4444', alpha: 0.75 });
+}
+// Saignée : le régiment orque désigné par la souris, relié aux chamans qui la lanceront ; rouge = le serveur refuserait
+function drawBleedAim(z, ready, mx, my) {
+  const target = targetAt(state.regs.filter((r) => r.state === REG_STATE.LINE), game?.gauges, info.gauges, mx, my, info.fury?.pick_r ?? 0);
+  if (!target) {
+    orders.circle(mx, my, 9 / z).stroke({ width: 2 / z, color: '#ef4444', alpha: 0.8 });
+    return;
+  }
+  const f = furyOf(target.id, game.gauges, info.gauges);
+  const from = ready.find((r) => Math.hypot(r.cx - target.cx, r.cy - target.cy) <= aimAbil.def.range);
+  const color = from && f.value < f.def.at.at(-1) ? '#fcd34d' : '#ef4444';
+  const e = extent(target.form, target.files, target.alive, info.spacing);
+  const [x, y] = middle(target, info.spacing);
+  orders.circle(x, y, Math.max(e.width, e.depth) / 2 + 22).fill({ color, alpha: 0.14 }).stroke({ width: 2.5 / z, color, alpha: 0.95 });
+  if (from) orders.moveTo(from.cx, from.cy).lineTo(x, y).stroke({ width: 1.5 / z, color, alpha: 0.6 });
 }
 function flashSlot(i) {
   const b = document.querySelectorAll('#abil .slot')[i];
@@ -2648,6 +2666,7 @@ function frame(ticker) {
     pendingBooms.pop();
   }
   flushHeroFx(now);
+  updateFury(t);
   drawMarks(t, alpha);
   const scale = 1 / (info.pos_scale || 8);
   const { alive, x, y, px, py, kind, flags } = state;
@@ -2702,7 +2721,7 @@ function frame(ticker) {
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
-    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || fury.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
@@ -2735,6 +2754,7 @@ function frame(ticker) {
   }
   drawBasile(tideLayer.air, vampires.ashes(t), cam.z);
   drawHalos(t, alpha);
+  drawSteam(t, alpha);
   drawHeroBars();
   drawSpells(now);
   drawGambler(now);
@@ -2937,6 +2957,8 @@ function drawBadge(r, fx, fy, s0, mine, now) {
       if (f > 0) marks.rect(cx, y1, cw * f, bh).fill({ color: gauge.colors[i], alpha: f < 1 ? 0.55 : 1 });
     });
   }
+  const frame = gauge && FURY_FRAME[game?.fury?.[r.id] ?? 0];             // tambour, hurlement, roulement : cadre de la jauge
+  if (frame) marks.rect(x0 - 2 * s, y0 + 2 * bh + 2 * s, w + 4 * s, bh + 3 * s).stroke({ width: 1.5 * s, color: frame });
   const n = Math.min(TREND_STEPS.length, d.arrows.length);
   const up = d.dir === 'up';
   for (let i = 0; i < n; i++) {
@@ -3034,6 +3056,40 @@ function drawHalos(t, alpha) {
       }
       break;
     }
+  }
+}
+
+// --- Fureur des orcs (factions/orcs.js) : soldats qui rougissent, vapeur, battement des tambours
+const fury = new FuryLook();
+let furyRegs = [];                // [{ reg, cran }] : régiments orques en ligne, refaite à chaque image (64 au plus)
+const drumBeat = {};              // tambours qui roulent : dernier coup entendu
+function updateFury(t) {
+  furyRegs = [];
+  if (game?.gauges && state && info) {
+    for (const reg of state.regs) {
+      const f = reg.state === REG_STATE.LINE && reg.alive ? furyOf(reg.id, game.gauges, info.gauges) : null;
+      if (f) furyRegs.push({ reg, cran: f.cran });
+    }
+  }
+  if (state && info) fury.assign(t, state, furyRegs, info.spacing, 1 / (info.pos_scale || 8));
+}
+function drawSteam(t, alpha) {
+  const v = view();
+  for (const { reg, cran } of furyRegs) {
+    if (cran < 2 || !inView(reg.cx, reg.cy, v)) continue;
+    for (const p of steam({ ...reg, ...regPose(reg, alpha) }, info.spacing, cran, t, cam.z)) fx.circle(p.x, p.y, p.r).fill({ color: p.color, alpha: p.a });
+  }
+}
+function drawDrums(t, z) {
+  for (const { reg } of furyRegs) {
+    if (reg.kind !== info.fury?.drummer) continue;
+    const rolling = (game.buffs?.[reg.id] ?? null) !== null;
+    const [x, y] = middle(reg, info.spacing);
+    const b = beat(t, rolling, info.fury.drum_r, reg.id);
+    groundFx.circle(x, y, b.r).stroke({ width: Math.max(3, 2 / z), color: rolling ? 0xef4444 : 0xd6a45a, alpha: b.a });
+    if (selected.has(reg.id)) groundFx.circle(reg.cx, reg.cy, info.fury.drum_r).stroke({ width: 2 / z, color: 0xd6a45a, alpha: 0.7 });
+    if (rolling && drumBeat[reg.id] !== b.n) playCue('slam', x, y, reg.owner === me ? 0.45 : 0.25);
+    drumBeat[reg.id] = b.n;
   }
 }
 
@@ -3312,6 +3368,7 @@ function drawSpells(now) {
   groundFx.clear();
   drawAbilityShapes(now);
   drawBossAoes(now);
+  drawDrums(now / 1000, z);
   vfxSprites.begin();
   if (aimAt) {                                         // zone du sort visé : cercle rouge animé au sol
     if (aimT0 === null) aimT0 = now;

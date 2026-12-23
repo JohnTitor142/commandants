@@ -41,11 +41,11 @@ export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
   1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 2.6,
   1.25, 1.15, 1.25, 2.2, 1.25,
-  1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.25, 1.15, 1.25, 1.15, 1.25,
+  1.25, 1.25, 1.25, 1.5, 1.25, 1.3, 1.25, 1.6, 1.15, 1.3, 1.15, 1.15, 1.15, 1.15, 1.15,
   1.4, 1.2,
   1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.25,
   1.55, 1.4, 2.1,
-  1.5, 1.5, 1.5, 1.5, 1.3, 1.25, 1.15, 1.2, 1.15, 1.25,   // 63-72 : réservés aux sept fiches
+  1.5, 1.5, 1.5, 1.5, 1.3, 1.25, 1.15, 1.2, 1.15, 1.25,   // 63-72 : fiches du 23/12
 ];   // 60-62 : nains (marteliers, ingénieurs, canons)   // 51-58 : ouvriers, un peu plus petits qu'un soldat   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
 function mountedFrames(dir, anim) {
@@ -67,7 +67,7 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   59: 65,   // archers squelettes
   60: 66, 61: 67, 62: 68,   // nains
   // 63-72 : PROVISOIRE (planches existantes) en attendant les sprites de chaque faction
-  63: 26, 64: 26, 65: 27, 66: 28, 67: 43, 68: 41, 69: 3, 70: 23, 71: 47, 72: 31,
+  63: 26, 64: 26, 65: 27, 66: 28, 67: 43, 68: 41, 69: 3, 70: 23, 71: 69, 72: 70,
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
@@ -156,6 +156,8 @@ const mw = (src, alt, cols, rows, walkN, atkN, extra = {}) => ({
   },
   ...extra,
 });
+// Cavalier dessiné par nos scripts (cases de 32 px, voir mountedFrames)
+const rider = (src) => ({ src, alt: `${src}Alt`, cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames });
 // Ouvriers (tools/build_workers.py) : 12 lignes = marche, travail (pioche, marteau), marche avec une hotte pleine d'or
 const worker = (name) => mw(`Worker${name}`, `Worker${name}Alt`, 5, 12, 5, 4, {
   carries: true,                   // anim 3 du protocole = il porte de l'or (voir frameIndex)
@@ -263,11 +265,11 @@ const KINDS = [
   mw('Ballista', 'BallistaAlt', 5, 8, 5, 4),   // KINDS[42] : Balistes
   mw('Praetorian', 'PraetorianAlt', 5, 8, 5, 4),   // KINDS[43] : Prétoriens
   { src: 'Cataphract', alt: 'CataphractAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[44] : Cataphractaires
-  mw('Hunter', 'HunterAlt', 5, 8, 5, 4),   // KINDS[45] : Éclaireurs
+  rider('SteppeScout'),    // KINDS[45] : Éclaireurs
   { src: 'HorseArcher', alt: 'HorseArcherAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[46] : Archers à cheval
-  mw('LightLancer', 'LightLancerAlt', 5, 8, 5, 4),   // KINDS[47] : Lanciers légers
+  rider('SteppeLancer'),   // KINDS[47] : Lanciers légers
   { src: 'Kheshig', alt: 'KheshigAlt', cols: 4, rows: 12, dirs: 4, fall: true, frames: mountedFrames },   // KINDS[48] : Gardes du khan
-  mw('WindShaman', 'WindShamanAlt', 5, 8, 5, 4),   // KINDS[49] : Chamans du vent
+  rider('SteppeShaman'),   // KINDS[49] : Chamans du vent
   // Gelée (Puny, 15 images sur une ligne, une seule direction) : 0-5 saut, 10-14 éclatement. KINDS[50] : la gelée
   // mère (type 17) ; c'était le rat jusqu'au 17/12.
   { src: 'Slime', cols: 15, rows: 1, dirs: 1, idle: [0, 1], walk: range(0, 5), attack: range(3, 5), death: range(10, 14) },
@@ -289,6 +291,8 @@ const KINDS = [
   mw('DwarfHammer', 'DwarfHammerAlt', 5, 8, 5, 4),       // KINDS[66..68] : types 60-62 (tools/build_dwarves.py)
   mw('DwarfEngineer', 'DwarfEngineerAlt', 5, 8, 5, 4),
   mw('DwarfCannon', 'DwarfCannonAlt', 5, 8, 5, 4),
+  rider('SteppeLasso'),                                  // KINDS[69] : type 71 (tools/build_steppes.py)
+  mw('HordeDrummer', 'HordeDrummerAlt', 5, 8, 5, 4),     // KINDS[70] : type 72 (tools/build_drummer.py)
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.

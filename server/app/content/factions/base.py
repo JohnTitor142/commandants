@@ -48,6 +48,10 @@ class FactionRules:
         """Les soldats `atk` frappent chacun `target` à ce pas ; `boost` = multiplicateur de ses dégâts, à modifier en
         place (bonus contre certaines cibles) ; c'est aussi le moment de poser un effet sur les monstres touchés."""
 
+    def fight(self, atk: np.ndarray, struck: np.ndarray) -> None:
+        """À chaque pas, qui se bat : `atk` = soldats qui frappent (mêlée comme tir), `struck` = unités frappées par des
+        monstres (avec répétitions ; ouvriers et vampires compris, `w.reg` = -1)."""
+
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque
         des unités mortes à ce pas (monstres et soldats ; positions encore lisibles)."""

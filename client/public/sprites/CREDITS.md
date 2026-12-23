@@ -25,6 +25,7 @@ obligatoire. On crédite quand même l'auteur.
 | Halls, HallsAlt (casernes des huit factions, 16 modèles à 3 niveaux, 23/12/2026) | Création originale du projet (`tools/build_halls.py`, `tools/halls_*.py`) | — | — | CC0 (donnée au domaine public) |
 | Basile, BasileAlt (héros Basile l'Herboriste, 22/12/2026) | Création originale du projet (`tools/build_basile.py`) | — | — | CC0 (donnée au domaine public) |
 | DwarfHammer, DwarfEngineer, DwarfCannon (+ Alt) (nains, 23/12/2026) | Création originale du projet (`tools/build_dwarves.py`) | — | — | CC0 (donnée au domaine public) |
+| HordeDrummer (+ Alt) (tambours de guerre orques, 23/12/2026) | Création originale du projet (`tools/build_drummer.py`) | — | — | CC0 (donnée au domaine public) |
 | SteppeScout, SteppeLancer, SteppeLasso, SteppeShaman (+ Alt) (steppes, 23/12/2026) | Création originale du projet (`tools/build_steppes.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la

@@ -362,9 +362,19 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   `ordered`). Compétences : flèches barbelées, tir et fuite, FUITE FEINTE (appât 10 s, un monstre bloqué renonce), charge du khan (dépense l'élan,
   x 1 à x 3), bourrasque, lasso (type 71). Crochets neufs de `FactionRules` : `ordered`, `aim_monsters`, `steer_monsters`, `strike`. Messages :
   `game.harass / baited / barbed`, `hello.harass`. Client : `src/factions/steppes.js` (pur, testé), `drawSteppes`, `drawHarass`. IA : ses tireurs
-  harcèlent la tête de la horde (4 steppes, graines 1 / 2 : 297 / 350 s -> 638 / 786 s). Sprites montés : `tools/build_steppes.py` (4 planches,
-  PAS encore branchées). Vu dans Chromium (monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. À régler : Harceler ne perd
+  harcèlent la tête de la horde (4 steppes, graines 1 / 2 : 297 / 350 s -> 638 / 786 s). Sprites montés : `tools/build_steppes.py` (4 planches
+  branchées, `rider` dans atlas.js). Vu dans Chromium (monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. À régler : Harceler ne perd
   personne contre la mêlée au sol (contre : cracheurs) ; mêlée à l'arrêt faible.
+- HORDE ORQUE (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 6 ; tests `tests/test_orcs.py`, `client/test/orcs.test.mjs`) : FUREUR (jauge `fury`,
+  `content/factions/orcs.py`) REMPLACE la rage : +1,5/s au combat (frapper, même de loin, ou être frappé), +1 par tué partagé comme l'or, 4/s au plus ;
+  après 5 s de calme -5/s. Paliers 0 / 25 / 60 / 100 : dégâts x 0,85 / 1,1 / 1,35 / 1,7, vitesse x 1 / 1,05 / 1,15 / 1,25, moral perdu x 1,2 / 1 / 0,5 / 0,25.
+  Type 72 Tambours (Hutte T2, chamans en T3) : à < 300 px la fureur baisse 3 fois moins vite. Compétences `rule="orcs"` : Cri de guerre (+25 à < 200 px),
+  Hurlement (vitesse, fureur gardée 15 s), Fracas (x 1 à x 3 selon le palier, ne dépense rien), Roulement (montée x 2, 6 s), Saignée (visée : -15 % PV,
+  + 1 palier ; `target_at`, jumeau `targetAt`). Réutilisable : crochet `FactionRules.fight(atk, struck)`, `World.ai_lead` (régiment mené par sa règle : ni
+  brèche ni retour), `SUPPORT_KINDS` (jamais remplaçant). IA : loups en sortie une fois par vague, tambours en réserve entre les lignes. Client :
+  `src/factions/orcs.js` (teinte, vapeur, battement), `game.fury` (1 tambour, 2 hurlement, 3 roulement = cadre de la jauge), `abilityShape` `ring`.
+  Mesures : 0 -> 100 en ~28 s (brutes, vraie vague), IA seule 359 s tenues contre 314 (4 graines), règle ~0,09 ms/pas. Sprite `tools/build_drummer.py`
+  branché (type client KINDS[70]). Vu dans Chromium (fureur et monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. Un régiment seul et à froid est faible.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
