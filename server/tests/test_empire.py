@@ -100,7 +100,7 @@ def test_the_start_army_has_criers_and_commissars_close_behind_the_line(w):
     kinds = [int(w.reg_kind[r]) for r in range(sim.REGS_PER_OWNER)]
     assert sim.CRIER in kinds and sim.COMMISSAR in kinds and sim.CATAPHRACT not in kinds
     d = {int(w.reg_kind[r]): math.hypot(w.reg_cx[r] - w.bx, w.reg_cy[r] - w.by) for r in range(sim.REGS_PER_OWNER)}
-    assert d[sim.AUXILIARY] < d[sim.CRIER] < d[sim.LEGIONARY]
+    assert d[sim.BALLISTA] < d[sim.CRIER] < d[sim.LEGIONARY]
     line = [r for r in range(sim.REGS_PER_OWNER) if w.reg_kind[r] in (sim.LEGIONARY, sim.PRAETORIAN)]
     crier = reg(w, sim.CRIER)                              # un Discours porte vraiment jusqu'à la ligne
     assert any(r in w.rules["empire"]._near(crier, emp.SPEECH_R) for r in line)
@@ -307,7 +307,7 @@ def test_a_wave_with_rebels_still_ends(w, rule):
     """Les révoltés comptent comme des monstres : ils marchent sur le QG et finissent par y mourir."""
     for name in ("b", "c", "d"):                          # plus d'IA : rien ne se rebâtit sur leur route
         w.claim_commander(name)
-    r = reg(w, sim.AUXILIARY)
+    r = reg(w, sim.BALLISTA)
     alone(w, r)
     rule._betray(r)
     w.b_type[:] = -1                                      # ni bâtiment à abattre

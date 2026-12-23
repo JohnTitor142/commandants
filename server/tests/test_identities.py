@@ -166,7 +166,7 @@ def test_testudo_is_allowed_to_imperial_heavy_infantry_only(empire):
     w = empire
     leg = _reg(w, sim.LEGIONARY)
     assert TESTUDO in w.allowed_forms(leg)
-    assert TESTUDO not in w.allowed_forms(_reg(w, sim.AUXILIARY))
+    assert TESTUDO not in w.allowed_forms(_reg(w, sim.BALLISTA))
     assert TESTUDO not in w.allowed_forms(_reg(w, sim.SWORD, owner=1))
     assert w.set_formation(0, [leg], TESTUDO) == [leg]
     assert w.reg_form[leg] == TESTUDO

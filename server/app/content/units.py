@@ -170,7 +170,7 @@ UNITS: tuple[UnitDef, ...] = (
             zone=True),
     # 39-43 : EMPIRE DU SOLEIL : tension et révoltes (content/factions/empire.py). `base_dmg` = PV du QG perdus quand un
     # RÉVOLTÉ y arrive (seuls les types qui ont une tension se révoltent).
-    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6,
+    UnitDef("legionary", "Légionnaires", "tank", 60.0, 150.0, 15.0, 24.0, cost=260.0, morale_taken=0.6,
             formations=TESTUDO_FORMS, gauge="tension", base_dmg=1.0),
     UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30,
             gauge="tension", base_dmg=1.0),
