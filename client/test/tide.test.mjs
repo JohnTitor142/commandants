@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aimRange, LATE, powerGauge, sizeFor, TIDE_FX, tideAim, TideFx, TideMarks } from '../src/heroes/tidefx.js';
+import { aimRange, LATE, powerGauge, sizeFor, swarmPips, TIDE_FX, tideAim, TideFx, TideMarks, Vampires } from '../src/heroes/tidefx.js';
+import { Frozen } from '../src/heroes/boutefeufx.js';
+import { Marks } from '../src/heroes/drakefx.js';
+import { MONSTER_KINDS } from '../src/impacts.js';
+import { KIND_MASK, VAMPIRE } from '../src/protocol.js';
 import { DELAY } from '../src/heroes/drakefx.js';
 import { SPELL_CUES } from '../src/gamefx.js';
 import { fxAnim } from '../src/vfx.js';
@@ -152,4 +156,39 @@ test('visée : cône des chauves-souris, couloir et éclatement de la boule', ()
   assert.equal(aimRange({ id: 'helior_slam', radius: 150, range: 150 }, { kind: 'helior', grow: 1.4 }), 210);
   assert.equal(aimRange({ id: 'dracula_bite', range: 200 }, { kind: 'dracula' }), 200);
   assert.equal(tideAim({ id: 'dracula_bite', radius: 90 }, { kind: 'dracula', half: 0.42 }, 0, 0, 9, 9), null);
+});
+
+test('un vampire apparaît, vacille avant la fin, puis part en poussière', () => {
+  const v = new Vampires();
+  const alive = [0, 0, 0, 1], kind = [0, 0, 0, 0x80 | 6];
+  v.see(3, 10); v.see(3, 11);
+  assert.equal(v.born.get(3), 10, 'daté une seule fois');
+  assert.ok(v.alpha(3, 10.1) < 0.6 && v.alpha(3, 14) === 1);
+  assert.ok([18.2, 18.3, 18.4, 18.5].some((t) => v.alpha(3, t) < 1));
+  for (let t = 10; t < 21; t += 0.13) assert.ok(finite(v.air(3, 5, 5, t)) && finite(v.ground(3, 5, 5, t, 2)));
+  v.prune(15, alive, kind);
+  assert.equal(v.born.size, 1);
+  v.gone(3, 5, 5, 20);
+  assert.ok(v.born.size === 0 && v.ashes(20.1).length && finite(v.ashes(20.4)));
+  v.prune(21, alive, kind);
+  assert.equal(v.ashes(21).length, 0);
+  v.see(3, 21);
+  v.prune(21, alive, [0, 0, 0, 6]);
+  assert.equal(v.born.size, 0, 'numéro repris par un vrai monstre');
+});
+
+test('le compteur de la Nuée annonce la triple', () => {
+  assert.deepEqual([0, 1, 2].map((stack) => swarmPips({ kind: 'dracula', stack })), ['○○', '●○', '×3 vagues']);
+  assert.equal(swarmPips({ kind: 'drake' }), '');
+});
+
+test('un vampire n\'est pas un monstre pour le client', () => {
+  assert.ok(MONSTER_KINDS.has(6) && !MONSTER_KINDS.has(6 | VAMPIRE) && ((6 | VAMPIRE) & KIND_MASK) === 6);
+});
+
+test('un vampire né à la place d\'un monstre gelé ou en feu n\'en garde pas les marques', () => {
+  const ice = new Frozen(), fire = new Marks();
+  ice.add(3, 0, 5); fire.add(3, 0, 5, 5);
+  ice.forget(3); fire.forget(3);
+  assert.ok(!ice.has(3) && !fire.tint(3));
 });

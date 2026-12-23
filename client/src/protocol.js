@@ -10,11 +10,15 @@
 //          chaque autre vivant (id croissant) : dx i8, dy i8, flags u8.
 // flags : bits 0-2 direction (8 secteurs de 45°), bits 3-4 animation, bits 5-6 commandant ; bit 7 (FLAG_JUMP, unités
 // entières d'un delta seulement) = l'unité n'est pas nouvelle, elle a SAUTÉ plus loin qu'un delta ne le permet.
+// type d'une unité : bit 7 (VAMPIRE) = monstre relevé par Dracula, allié ; `kind` le garde (MONSTER_KINDS ne le contient
+// donc pas), `& KIND_MASK` donne le monstre qu'il était.
 // Puis, dans les deux types : nombre de tirs visibles (u16) et les tirs de 6 o (id du tireur u16, point visé x, y
 // en px u16) ; purement visuels, seuls les deltas en contiennent.
 
 export const HEADER_SIZE = 16;
 export const FLAG_JUMP = 0x80;
+export const VAMPIRE = 0x80;
+export const KIND_MASK = 0x7f;
 export const REG_SIZE = 19;
 export const REG_STATE = { LINE: 0, ROUT: 1, REFORM: 2 };
 // Héros (étape H2) : régiment d'un seul homme de type 12. Mort, son régiment reste envoyé à l'état REFORM avec

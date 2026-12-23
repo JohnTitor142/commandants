@@ -185,6 +185,9 @@ export class Frozen {
 
   has(id) { return this.until.has(id); }
 
+  /** Unité morte : son numéro peut resservir dans le même état reçu (vampire de Dracula). */
+  forget(id) { this.until.delete(id); }
+
   /** Oublie les effets finis et les unités mortes (leur numéro resservira). */
   prune(now, alive) { for (const [id, end] of this.until) if (now > end || !alive[id]) this.until.delete(id); }
 }

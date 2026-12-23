@@ -105,6 +105,9 @@ Excanor le 23/12). Le nom affiché est le 2e argument du `HeroDef(…)` en bas d
   Nuit sanglante (zone qui draine la vie, 15 s, sans la puissance de minuit).
 - **Mesure** (héros seul, niveau 6, 150 rats / gobelins / orcs aux vrais PV, sans ultime, 3 graines ; tués) : Excanor
   112-118 à midi, 52-60 à minuit (98-103 et 50-58 avant la hache) ; Dracula 64-90 à minuit, 15-38 à midi (90-97 et 7-47 avant).
+  Dracula faible, revu encore le 23/12 : 10 % de ses victimes se relèvent en **vampires** alliés (10 s, incontrôlables, dégâts x 4 et
+  résistance x 2 par rapport au monstre d'origine) ; tous les 3 lancers, la Nuée part en **trois vagues** (soin 10 / 20 / 30 % des PV
+  pris). Mesure sur 16 graines, avant -> après : minuit 71,6 -> 79,8 tués (PV 91 -> 99 %), midi 23,9 -> 32,8 (mort à 29 -> 33 s).
 
 ## Basile l'Herboriste
 - **Idée centrale / fantasme de jeu** : demandé comme « Mario » (fleur de feu, fleur de glace, fleur de géant, étoile arc-en-ciel).

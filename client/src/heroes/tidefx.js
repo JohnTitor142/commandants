@@ -313,15 +313,16 @@ export class TideFx {
         const p = heroAt[f.owner] ?? f.from;
         out.push(...slash(f, p[0], p[1] - 8, clamp01(age / f.end)));
       } else if (f.spell === 'dracula_swarm') {
-        const rand = rng(Math.round(f.x * 13 + f.y * 7) + 3);
-        for (let i = 0; i < 30; i++) {
+        const rand = rng(Math.round(f.x * 13 + f.y * 7) + 3 + (f.wave ?? 0) * 101);
+        const red = f.wave ? 5 - f.wave : 4;                        // nuée triple : chaque vague plus nombreuse et plus rouge
+        for (let i = 0; i < 30 + 8 * (f.wave ?? 0); i++) {
           const side = rand() * 2 - 1, late = rand() * 0.25, size = 7 + rand() * 6, seed = rand() * TAU;
           const k = clamp01((age / SWARM_TIME - late) / (1 - late));
           if (k <= 0 || k >= 1) continue;
           const a = f.ang + side * f.half + Math.sin(now * 9 + seed) * 0.05;
           const d = f.len * k;
           out.push({ k: 'poly', pts: batShape(f.from[0] + Math.cos(a) * d, f.from[1] + Math.sin(a) * d - 14, size, Math.sin(now * 32 + seed)),
-            color: i % 4 ? 0x1c0f22 : 0x5c1030, a: Math.min(1, (1 - k) * 4), fill: 1, w: 1 });
+            color: i % red ? 0x1c0f22 : f.wave ? 0xb3122a : 0x5c1030, a: Math.min(1, (1 - k) * 4), fill: 1, w: 1 });
         }
       } else if (f.spell === 'dracula_rise') {                     // onde violette qui repousse, petites chauves-souris qui s'envolent
         const k = clamp01(age / RISE_TIME), wide = f.r * (1 - (1 - k) ** 2);
@@ -414,6 +415,65 @@ export class TideFx {
 }
 
 /** Monstres marqués par Dracula : ralentis, qui saignent, vulnérables (numéro d'unité -> fin en s). */
+export const VAMP_TINT = 0xc79bff;      // teint livide
+const VAMP_LIFE = 10, VAMP_RISE = 0.6, VAMP_DUST = 0.7;
+
+/** Vampires de Dracula : une unité dont le type porte le bit VAMPIRE (protocol.js). On date chacun à sa première image. */
+export class Vampires {
+  constructor() { this.clear(); }
+
+  clear() { this.born = new Map(); this.dust = []; }
+
+  /** Il disparaît (temps écoulé ou tué) : une volée de chauves-souris, pas de cadavre. */
+  gone(id, x, y, now) { this.born.delete(id); this.dust.push({ x, y, t0: now }); }
+
+  prune(now, alive, kind) {
+    for (const id of this.born.keys()) if (!alive[id] || !(kind[id] & 0x80)) this.born.delete(id);
+    this.dust = this.dust.filter((d) => now - d.t0 < VAMP_DUST);
+  }
+
+  see(id, now) { if (!this.born.has(id)) this.born.set(id, now); }
+
+  /** Transparence : il apparaît, puis vacille pendant ses 2 dernières secondes. */
+  alpha(id, now) {
+    const age = now - (this.born.get(id) ?? now);
+    if (age < VAMP_RISE) return 0.25 + 0.75 * (age / VAMP_RISE);
+    return age > VAMP_LIFE - 2 ? 0.65 + 0.3 * Math.sin(now * 16) : 1;
+  }
+
+  /** Sous ses pieds : flaque de sang cerclée. */
+  ground(id, x, y, now, size = 1) {
+    const k = clamp01((now - (this.born.get(id) ?? now)) / VAMP_RISE);
+    return [{ k: 'ring', x, y: y + 5, r: 11 * size * (1 + 0.8 * (1 - k)), color: 0xff2f55, a: 0.9, w: 2, fill: 0.35 }];
+  }
+
+  /** Au-dessus : une petite chauve-souris rouge, son signe distinctif ; à sa naissance, d'autres s'élèvent. */
+  air(id, x, y, now, size = 1) {
+    const age = now - (this.born.get(id) ?? now);
+    const out = [{ k: 'poly', pts: batShape(x, y - 20 * size - 6 + Math.sin(now * 4 + id), 7, Math.sin(now * 14 + id)), color: 0xff2f55, a: 0.95, fill: 1 }];
+    if (age < VAMP_RISE) out.push(...bats(x, y - 26 * size * (age / VAMP_RISE), 6 + 10 * (age / VAMP_RISE), now, 1 - age / VAMP_RISE));
+    return out;
+  }
+
+  /** Poussière des vampires disparus. */
+  ashes(now) {
+    return this.dust.flatMap((d) => {
+      const k = clamp01((now - d.t0) / VAMP_DUST);
+      return [{ k: 'disc', x: d.x, y: d.y, r: 6 + 10 * k, color: 0x8d86a8, a: 0.35 * (1 - k) }, ...bats(d.x, d.y - 24 * k, 6 + 24 * k, now, 1 - k)];
+    });
+  }
+}
+
+function bats(x, y, r, now, a) {
+  return [0, 1, 2, 3].map((i) => ({ k: 'poly', pts: batShape(x + Math.cos(i * 1.6 + 0.5) * r, y + Math.sin(i * 1.6 + 0.5) * r * 0.7, 6, Math.sin(now * 30 + i)), color: 0x2a1030, a, fill: 1 }));
+}
+
+/** Compteur de la Nuée sur sa case : lancers déjà faits, ou « ×3 » quand le prochain part en trois vagues. */
+export function swarmPips(mech) {
+  if (mech?.kind !== 'dracula' || mech.stack === undefined) return '';
+  return mech.stack >= 2 ? '×3 vagues' : '●'.repeat(mech.stack) + '○'.repeat(2 - mech.stack);
+}
+
 export class TideMarks {
   constructor() { this.clear(); }
 

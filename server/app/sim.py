@@ -245,6 +245,8 @@ for _f in FACTIONS:                                           # modèles de chaq
     FACTIONS[_f]["halls"] = tuple(h for h, d in enumerate(HALLS) if d.faction == _f)
 HALL_SPOTS = 2                 # emplacements de caserne par commandant sur l'anneau du QG (tests, IA)
 SPLASH = 0.6                   # un sort de mage touche aussi les monstres de la case de sa cible (x 0,6)
+VAMPIRE = 3                    # équipe (`team`) des monstres relevés par Dracula
+VAMP_EVERY = 6                 # pas entre deux choix de proie d'un vampire
 SPLASH_CELL = 48               # px : taille de la zone touchée
 # Tirs VISIBLES (purement visuels : les dégâts restent continus) : un archer / un mage qui a une cible « tire » une
 # fois par période (± 25 % selon l'unité, pour désynchroniser les rangs) ; le snapshot envoie (tireur, point visé).
@@ -343,6 +345,7 @@ MUSTER_CLEAR = 70.0            # un emplacement est libre si aucun autre régime
 ANIM_IDLE, ANIM_WALK, ANIM_ATTACK, ANIM_ROUT = range(4)
 
 SNAP_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2"), ("kind", "u1"), ("flags", "u1")])
+KIND_VAMPIRE = 0x80            # bit 7 du TYPE d'une unité envoyée : vampire de Dracula (protocol.js)
 FLAG_JUMP = 0x80               # flags d'une unité envoyée en entier dans un delta : elle a sauté (pas une nouvelle)
 # Tir visible (6 o) : id du tireur, point visé en px. Bloc final de chaque snapshot : nombre (u16) puis les tirs.
 SHOT_DTYPE = np.dtype([("id", "<u2"), ("x", "<u2"), ("y", "<u2")])
@@ -957,7 +960,7 @@ class World:
         self.vy = np.zeros(CAP)
         self.hp = np.zeros(CAP)
         self.alive = np.zeros(CAP, dtype=bool)
-        self.team = np.zeros(CAP, dtype=np.int8)       # 0 soldat, 1 monstre, 2 ouvrier (ni régiment ni moral)
+        self.team = np.zeros(CAP, dtype=np.int8)       # 0 soldat, 1 monstre, 2 ouvrier, 3 vampire (VAMPIRE)
         self.kind = np.zeros(CAP, dtype=np.int64)
         self.reg = np.full(CAP, -1, dtype=np.int64)
         # Ouvriers (content/workers.py) : commandant (-1 = pas un ouvrier), tâche, gisement où il retourne (-1 = aucun),
@@ -979,6 +982,12 @@ class World:
         self.train_n = np.zeros(OWNERS, dtype=np.int64)          # ouvriers en formation au QG (payés)
         self.train_t = np.zeros(OWNERS)                          # s écoulées pour le premier de la file
         self.ore_gold = np.zeros(OWNERS)                         # or rapporté par ses ouvriers (bilan, tools.diag)
+        # Vampires de Dracula (équipe VAMPIRE) : commandant, s restantes, monstre visé ; naissances du pas en cours
+        self.v_owner = np.zeros(CAP, dtype=np.int64)
+        self.v_t = np.zeros(CAP)
+        self.v_goal = np.full(CAP, -1, dtype=np.int64)
+        self.v_born: list[tuple] = []
+        self.vamp_rng = np.random.default_rng(self.s.seed + 104729)   # tirages à part : le reste ne change pas
         self.slot = np.zeros(CAP, dtype=np.int64)
         self.anim = np.zeros(CAP, dtype=np.uint8)
         self.face = np.zeros(CAP)                      # angle en radians
@@ -2056,7 +2065,7 @@ class World:
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = self.vuln_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
-        self.w_owner[i] = -1
+        self.w_owner[i] = self.v_goal[i] = -1
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
         self.m_angry[i] = 0.0
@@ -2313,7 +2322,8 @@ class World:
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
-        prey = np.r_[sold[~self.u_air[sold]], work]       # un héros en plein vol est hors d'atteinte
+        vamp = self._live_vampires(dt)
+        prey = np.r_[sold[~self.u_air[sold]], work, vamp]  # un héros en plein vol est hors d'atteinte
         m_reach = self.ks[kind[mons], REACH]
         m_target = _nearest_in_reach(x, y, mons, m_reach, prey, CELL, self.w, self.h)
         far = np.flatnonzero(m_reach >= 60)               # cracheurs : leur portée dépasse les cases voisines de CELL
@@ -2354,6 +2364,8 @@ class World:
         self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
         # Les monstres qui n'ont personne à leur portée attaquent un bâtiment (C1)
         m_bld = self._building_targets(mons, (m_target < 0) & ~frozen)
+        v_target = self._vampire_targets(vamp, mons)
+        cast = self.spell_by.copy()                       # sorts seuls, sans les tours (_hero_kills)
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
 
         # --- 2. Dégâts (continus : dps x dt)
@@ -2367,6 +2379,7 @@ class World:
             m_dmg = np.where(up, m_dmg * HIGH_COVER, m_dmg)
         np.add.at(dmg, m_target[m_target >= 0], m_dmg)
         self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
+        bitten = self._vampire_blows(vamp, v_target, mons, dmg, dt)
         if self.tick % HEAL_EVERY == 0:
             self._shaman_heal(mons, dt * HEAL_EVERY)
         atk = sold[s_target[sold] >= 0]
@@ -2428,6 +2441,8 @@ class World:
             self._rage_kills(atk, s_target, dead)
             if len(spelled):
                 self._spell_kills(spelled, atk, s_target, dead)
+            self._vampire_kills(bitten, atk, s_target, dead)
+            self._hero_kills(cast, s_target, dead)
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
@@ -2445,6 +2460,8 @@ class World:
             work = work[~dead[work]]
             sold = sold[~dead[sold]]
             mons = mons[~dead[mons]]
+            v_target = v_target[~dead[vamp]]
+            vamp = vamp[~dead[vamp]]
 
         if len(spelled):
             self.spell_by[spelled] = -1
@@ -2455,7 +2472,7 @@ class World:
         fly = self.ks[kind[mons], FLY] > 0
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
-            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold), work)
+            fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold), np.r_[work, vamp])
         elif self.has_high:
             fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
@@ -2487,6 +2504,7 @@ class World:
         ty = np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
                       np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
+        self._move_vampires(vamp, v_target, mons)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
         if self.tick % AI_EVERY == 0:
@@ -2592,6 +2610,9 @@ class World:
         in_line = (self.team[act] == 0) & (self.reg_state[np.maximum(self.reg[act], 0)] != REG_ROUT)
         push_x[in_line] *= 0.15                            # les rangs tiennent ; les monstres s'écartent
         push_y[in_line] *= 0.15
+        among = self.team[act] == VAMPIRE                  # un vampire naît dans la horde : elle ne l'en chasse pas
+        push_x[among] *= 0.15
+        push_y[among] *= 0.15
         fly_act = (self.ks[kind[act], FLY] > 0) | self.u_fly[act]  # les volants survolent la foule (sinon une
         push_x[fly_act] = 0.0                              # chauve-souris reste en vol stationnaire devant la ligne,
         push_y[fly_act] = 0.0                              # hors de portée de tous : la vague ne finit jamais)
@@ -2669,6 +2690,7 @@ class World:
         self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
         self._update_research(dt)                           # recherches de l'atelier (étape C4), idem
 
+        self._birth_vampires()
         # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
         n_mons = int((self.alive & (self.team == 1)).sum())
         if self.s.waves:
@@ -2793,6 +2815,121 @@ class World:
                 if i >= 0:
                     self.m_seg[i], self.m_lane[i] = seg, lane
                     self.anim[i] = ANIM_WALK
+
+    # ------------------------------------------------------------------ vampires de Dracula (équipe VAMPIRE)
+    # Un vampire a le type du monstre qu'il était, en plus fort (les coups des monstres sont réglés contre des
+    # soldats) ; il chasse les monstres : personne ne le commande, il traverse les lignes alliées, les monstres se
+    # défendent contre lui, il tombe en poussière à la fin. Il ne compte ni dans la vague, ni dans les cibles des
+    # soldats, des tours et des sorts. Pas de pouvoir spécial (soin du chaman, attaques annoncées des boss, division
+    # des gelées), sauf le coup de zone des gros.
+    def raise_vampires(self, owner: int, units: np.ndarray, secs: float, atk: float = 1.0, tough: float = 1.0) -> None:
+        """Ces monstres, qui meurent à ce pas, se relèvent au service de `owner` pour `secs` secondes : dégâts x `atk`,
+        dégâts reçus / `tough`."""
+        self.v_born += [(owner, int(self.kind[u]), float(self.x[u]), float(self.y[u]), secs, atk, tough) for u in units]
+
+    def _birth_vampires(self) -> None:
+        """En fin de pas : la place (numéro) d'un mort n'est jamais reprise pendant qu'on lit encore ses attaquants."""
+        for owner, kind, x, y, secs, atk, tough in self.v_born:
+            i = self._spawn(VAMPIRE, kind, x, y)
+            if i < 0:
+                break
+            self.v_owner[i], self.v_t[i] = owner, secs
+            self.u_atk[i], self.u_taken[i] = atk, 1.0 / tough
+        self.v_born.clear()
+
+    def _live_vampires(self, dt: float) -> np.ndarray:
+        """Vampires encore debout à ce pas ; ceux dont le temps est écoulé tombent en poussière."""
+        v = np.flatnonzero(self.alive & (self.team == VAMPIRE))
+        if len(v):
+            self.v_t[v] -= dt
+            over = self.v_t[v] <= 1e-9
+            self.alive[v[over]] = False
+            v = v[~over]
+        return v
+
+    def _vampire_targets(self, vamp: np.ndarray, mons: np.ndarray) -> np.ndarray:
+        """Monstre frappé par chaque vampire (-1 : aucun à sa portée)."""
+        if not len(vamp) or not len(mons):
+            return np.full(len(vamp), -1, dtype=np.int64)
+        reach = self.ks[self.kind[vamp], REACH]
+        out = _nearest_in_reach(self.x, self.y, vamp, reach, mons, CELL, self.w, self.h)
+        far = np.flatnonzero(reach >= 60)
+        if len(far):
+            out[far] = _nearest_in_reach(self.x, self.y, vamp[far], reach[far], mons, 128, self.w, self.h,
+                                         math.ceil(float(reach[far].max()) / 128.0))
+        return out
+
+    def _vampire_blows(self, vamp: np.ndarray, target: np.ndarray, mons: np.ndarray, dmg: np.ndarray,
+                       dt: float) -> tuple[np.ndarray, np.ndarray]:
+        """Dégâts des vampires, ajoutés à `dmg` ; renvoie (monstres blessés, commandant du vampire)."""
+        on = target >= 0
+        v, t = vamp[on], target[on]
+        if not len(v):
+            return t, t
+        k = self.kind[v]
+        blow = self.ks[k, DPS] * self.u_atk[v] * self.slow[v] * dt
+        np.add.at(dmg, t, blow)
+        hurt, by = [t], [self.v_owner[v]]
+        for i in np.flatnonzero(SPLASH_R[k] > 0):              # gros monstres relevés : une poignée au plus
+            near = mons[(np.hypot(self.x[mons] - self.x[t[i]], self.y[mons] - self.y[t[i]]) < SPLASH_R[k[i]])
+                        & (mons != t[i])]
+            dmg[near] += blow[i] * SPLASH_MULT[k[i]]
+            hurt.append(near)
+            by.append(np.full(len(near), self.v_owner[v[i]]))
+        full = np.full(CAP, -1, dtype=np.int64)
+        full[v] = t
+        self._visible_shots(v, full, dt)
+        return np.concatenate(hurt), np.concatenate(by)
+
+    def _vampire_kills(self, bitten: tuple[np.ndarray, np.ndarray], atk: np.ndarray, s_target: np.ndarray,
+                       dead: np.ndarray) -> None:
+        """Monstres achevés par les SEULS vampires : or et XP à leur commandant (sinon déjà comptés)."""
+        hurt, by = bitten
+        if not len(hurt):
+            return
+        hurt, first = np.unique(hurt, return_index=True)
+        k = dead[hurt] & (self.spell_by[hurt] < 0) & ~np.isin(hurt, s_target[atk])
+        self._credit(hurt[k], by[first][k])
+
+    def _hero_kills(self, cast: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
+        """Prévient chaque héros des monstres qui meurent à ce pas sous SES coups ou SES sorts (`cast` : lanceur du
+        sort par unité, tours exclues), même si des soldats frappaient aussi."""
+        for owner, h in enumerate(self.heroes):
+            if h.mechanic is None or not h.mechanic.counts_kills:
+                continue
+            mine = cast == owner
+            if (u := self.hero_unit(owner)) >= 0 and s_target[u] >= 0 and not h.mechanic.own_blows:
+                mine[s_target[u]] = True
+            units = np.flatnonzero(mine & dead & (self.team == 1))
+            if len(units):
+                h.mechanic.on_kills(self, owner, units)
+
+    def _move_vampires(self, vamp: np.ndarray, target: np.ndarray, mons: np.ndarray) -> None:
+        """Chacun se rue tout droit sur le monstre le plus proche (choix refait toutes les VAMP_EVERY pas, ou dès que
+        sa proie est morte)."""
+        if not len(vamp):
+            return
+        g = self.v_goal[vamp]
+        lost = (g < 0) | ~self.alive[np.maximum(g, 0)] | (self.team[np.maximum(g, 0)] != 1)
+        new = np.flatnonzero(lost | ((self.tick + vamp) % VAMP_EVERY == 0))
+        if len(new):
+            if len(mons):
+                v = vamp[new]
+                d2 = ((self.x[v][:, None] - self.x[mons][None, :]) ** 2
+                      + (self.y[v][:, None] - self.y[mons][None, :]) ** 2)
+                g[new] = mons[np.argmin(d2, axis=1)]
+            else:
+                g[new] = -1
+            self.v_goal[vamp] = g
+        fight = (target >= 0) & self.alive[np.maximum(target, 0)]
+        to = np.where(fight, target, g)
+        has = to >= 0
+        dx = np.where(has, self.x[np.maximum(to, 0)] - self.x[vamp], 0.0)
+        dy = np.where(has, self.y[np.maximum(to, 0)] - self.y[vamp], 0.0)
+        spd = np.where(fight, 0.0, self.ks[self.kind[vamp], SPEED] * self.slow[vamp]) / (np.hypot(dx, dy) + 1e-9)
+        self.vx[vamp], self.vy[vamp] = dx * spd, dy * spd
+        self.anim[vamp] = np.where(fight, ANIM_ATTACK, np.where(has, ANIM_WALK, ANIM_IDLE))
+        self.face[vamp] = np.where(has, np.arctan2(dy, dx), self.face[vamp])
 
     def _flank_pressure(self, mons: np.ndarray, m_target: np.ndarray, dt: float) -> None:
         """Moral perdu par les régiments attaqués de flanc ou de dos : angle entre la face du régiment et la
@@ -3447,9 +3584,12 @@ class World:
         struck = np.zeros(CAP, dtype=bool)
         struck[s_target[atk]] = True
         k = spelled[dead[spelled] & (self.team[spelled] == 1) & ~struck[spelled]]
+        self._credit(k, self.spell_by[k])
+
+    def _credit(self, k: np.ndarray, owners: np.ndarray) -> None:
+        """Or et XP de ces monstres tués, chacun en entier à son commandant de `owners`."""
         if not len(k):
             return
-        owners = self.spell_by[k]
         gold = GOLD_BY_KIND[self.kind[k]] * self._gold_mult()[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
@@ -3736,7 +3876,7 @@ class World:
         s'arrête devant un obstacle ou au bord de la carte."""
         for b in list(self.boss_dash):
             ux, uy, left = self.boss_dash[b]
-            if not self.alive[b]:
+            if not self.alive[b] or self.team[b] != 1:      # mort, ou sa place reprise par un vampire
                 del self.boss_dash[b]
                 continue
             step = min(left, BOSS_DASH_SPEED * dt)
@@ -5126,6 +5266,7 @@ class World:
         d8 = np.round(self.face[idx] / (math.pi / 4)).astype(np.int64) % 8
         owner = np.where(self.reg[idx] >= 0, self.reg_owner[np.maximum(self.reg[idx], 0)],
                          np.maximum(self.w_owner[idx], 0))         # ouvriers : pas de régiment, leur commandant
+        owner = np.where(self.team[idx] == VAMPIRE, self.v_owner[idx], owner)
         return (d8 | (self.anim[idx].astype(np.int64) << 3) | (owner << 5)).astype(np.uint8)
 
     def _records(self, idx: np.ndarray, jump: np.ndarray | None = None) -> bytes:
@@ -5135,7 +5276,7 @@ class World:
         units["id"] = idx
         units["x"] = self.known_x[idx]
         units["y"] = self.known_y[idx]
-        units["kind"] = self.kind[idx]
+        units["kind"] = self.kind[idx] | np.where(self.team[idx] == VAMPIRE, KIND_VAMPIRE, 0)
         flags = self._flags(idx)
         if jump is not None:
             flags = np.where(jump[idx], flags | FLAG_JUMP, flags).astype(np.uint8)

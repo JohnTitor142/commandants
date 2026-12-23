@@ -734,6 +734,15 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `ally_in_reach`, `bleed_reg`, `replan_hero`. Client : `heroes/bite.js` (pur) choisit UNE cible, la même pour le surlignage et pour le clic ;
   `TideMarks` (ralenti, saignement, vulnérable sur les monstres). LUMIÈRE : couleurs d'origine toute la journée, jaune clair seulement au lever et
   au coucher (`dayclock.js warmth`). PAS vu : vraie partie jouée ; PAS écouté : sons ; valeurs = premiers jets.
+- VAMPIRES ET NUÉE TRIPLE (23/12/2026 ; `tests/test_vampires.py`, `client/test/tide.test.mjs`) : un monstre qui meurt sous les coups, sorts ou
+  saignements de DRACULA (pas de ses tours ni de ses vampires) a 10 % de chances (`VAMP_CHANCE`, tirages à part `vamp_rng`) de se relever en VAMPIRE :
+  équipe `VAMPIRE` = 3 dans `team`, `v_owner` / `v_t` / `v_goal`, naissance en FIN de pas (`v_born`), 10 s, incontrôlable, se rue sur le monstre le
+  plus proche, traverse les lignes alliées ; les monstres l'attaquent. Dégâts x 4, résistance x 2 (`VAMP_ATK`, `VAMP_TOUGH` : à x 1, 5 vampires ne
+  tuaient que 0,2 monstre). Ses victimes paient or et XP à Dracula ; il ne compte ni dans la vague, ni comme cible. Réutilisable : crochet
+  `HeroMechanic.on_kills` (si `counts_kills`), `World.raise_vampires`, `_credit`. Protocole : bit 7 du TYPE d'une unité (`KIND_VAMPIRE`,
+  `protocol.js VAMPIRE` / `KIND_MASK`) : `state.kind` le garde, donc `MONSTER_KINDS` exclut les vampires ; MASQUER avant d'indexer un tableau.
+  NUÉE : tous les 3 lancers, 3 vagues (0,45 s d'écart) qui soignent 10, 20 puis 30 % des PV pris ; compteur sur la case (`swarmPips`).
+  PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),

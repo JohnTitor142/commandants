@@ -15,7 +15,7 @@ import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as B
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
 import { aimFar, aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basilefx.js';
 import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
-import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, TideFx, TideMarks } from './heroes/tidefx.js';
+import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, TideFx, TideMarks, VAMP_TINT, Vampires } from './heroes/tidefx.js';
 import { biteTarget, preys } from './heroes/bite.js';
 import { dayInfo, DayTime, drawClock, light } from './dayclock.js';
 import { iconUrl, tintOf } from './icons.js';
@@ -23,7 +23,7 @@ import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spel
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
   resolve } from './keybinds.js';
-import { ANIM, Playback, REG_STATE, regPose, WorldState } from './protocol.js';
+import { ANIM, KIND_MASK, Playback, REG_STATE, regPose, VAMPIRE, WorldState } from './protocol.js';
 import {
   ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
@@ -125,6 +125,7 @@ const basileFx = new BasileFx();          // effets du héros Basile (heroes/bas
 const basileLayer = new BasileLayer(basileFx);
 const tideFx = new TideFx();              // Excanor et Dracula (heroes/tidefx.js)
 const tideMarks = new TideMarks();        // monstres ralentis, qui saignent ou vulnérables (Dracula)
+const vampires = new Vampires();          // monstres relevés par Dracula, alliés
 const tideLayer = new BasileLayer(tideFx);
 // Lumière du jour : un voile qui MULTIPLIE le terrain et les bâtiments, et la même teinte sur les calques d'unités ; les
 // effets, zones rouges, repères et barres gardent leurs couleurs
@@ -2233,6 +2234,7 @@ function resetBattlefield() {
   drakeMarks.clear();
   tideFx.clear();
   tideMarks.clear();
+  vampires.clear();
   basileFx.clear();
   boutefeuFx.clear();
   frozen.clear();
@@ -2295,11 +2297,14 @@ function updateDeaths(t) {
   const seenKind = new Array(KIND_NAMES.length).fill(0);           // morts visibles par type (chaque espèce a sa voix)
   for (const g of state.gone) {
     tideMarks.forget(g.id);
+    frozen.forget(g.id);
+    drakeMarks.forget(g.id);
     if (g.kind === HERO) tideFx.drop((g.flags >> 5) & 3);
     if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
     const x = g.x * scale;
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
+    if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
     if (big) eventFx(big, x, y);
@@ -2379,22 +2384,23 @@ function updateShots(t, alpha) {
     const id = sh.id;
     if (id >= TOWER_SHOT - 255) { towerShot(sh, t, v); continue; }   // tir d'une tour (étape C2) : pas une unité
     if (!alive[id] || flying.length >= MAX_FLYING) continue;
+    const k = kind[id] & KIND_MASK;
     const seen = inView(sh.x, sh.y, v);
-    if (seen) { attackKinds[kind[id]]++; attackX += sh.x; attackN++; }
+    if (seen) { attackKinds[k]++; attackX += sh.x; attackN++; }
     const sx = (px[id] + (x[id] - px[id]) * alpha) * scale;
     const sy = (py[id] + (y[id] - py[id]) * alpha) * scale - 6;     // depuis les mains, pas les pieds
-    const mage = MAGES.has(kind[id]);
-    const gun = GUNS.has(kind[id]);
-    const spit = kind[id] === SPITTER;
+    const mage = MAGES.has(k);
+    const gun = GUNS.has(k);
+    const spit = k === SPITTER;
     const dist = Math.hypot(sh.x - sx, sh.y - sy);
     // petite dispersion des flèches : elles ne se plantent pas toutes au même pixel
     const j = mage ? 0 : 6;
-    const lob = kind[id] === GRENADIER;
+    const lob = k === GRENADIER;
     const f = { sx, sy, tx: sh.x + (Math.random() - 0.5) * j, ty: sh.y + (Math.random() - 0.5) * j, t0: t,
       dur: Math.max(gun ? 0.06 : 0.12, dist / (mage ? SPELL_SPEED : lob ? 420 : gun ? BULLET_SPEED : spit ? 420 : ARROW_SPEED)),
       mage, gun: gun && !lob, spit: spit || lob, lob };
     flying.push(f);
-    if (seen) shotImpact(kind[id], f, t);
+    if (seen) shotImpact(k, f, t, kind[id] & VAMPIRE);
   }
   state.shots.length = 0;
   fx.clear();
@@ -2457,10 +2463,10 @@ function towerShot(sh, t, v) {
   flying.push(f);
   if (inView(sh.x, sh.y, v)) { attackKinds[ARCHER]++; attackX += sh.x; attackN++; shotImpact(ARCHER, f, t); }
 }
-function shotImpact(k, f, t) {
+function shotImpact(k, f, t, vamp = 0) {
   const imp = impactOf(k);
   const at = t + f.dur;
-  pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !MONSTER_KINDS.has(k) });
+  pendingHits.push({ at, x: f.tx, y: f.ty, r: imp.hitR, monsters: !MONSTER_KINDS.has(k) || vamp > 0 });
   if (imp.boom) pendingBooms.push({ at, x: f.tx, big: imp.boom > 1 });
   if (imp.spark) {
     if (sparkTokens < 1) return;
@@ -2553,6 +2559,7 @@ function frame(ticker) {
   let fighters = 0;
   let fightX = 0;
   tideMarks.prune(t, alive);
+  vampires.prune(t, alive, kind);
   markTide(t);                                                      // avant l'effacement : positions des héros à l'image d'avant
   const heat = tideFx.heat(t, heroAt);
   heroAt.fill(null);
@@ -2571,7 +2578,8 @@ function frame(ticker) {
       if (s.visible) s.visible = false;
       continue;
     }
-    const k = kind[id];
+    const vamp = (kind[id] & VAMPIRE) > 0;
+    const k = kind[id] & KIND_MASK;
     const fl = flags[id];
     const owner = (fl >> 5) & 3;
     // Pose de lancer : le héros qui joue du tambour (mon Taiko) ou lance dés / cartes (Gambler) fait son geste d'attaque
@@ -2597,9 +2605,10 @@ function frame(ticker) {
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
-    s.tint = hitUntil[id] > t ? HIT_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || (KIND_TINT[k] ?? 0xffffff);
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
-    s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : 1;
+    s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
+    if (vamp) vampires.see(id, t);
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);
     const roll = k === HERO && heroPicks[owner] === 'boutefeu' ? boutefeuFx.roll(owner, t) : null;
@@ -2619,6 +2628,14 @@ function frame(ticker) {
     const s = sprites[id];
     if (s?.visible && inView(s.x, s.y, v)) drawBasile(tideLayer.air, tideMarks.shapes(id, s.x, s.y, t), cam.z);
   }
+  for (const id of vampires.born.keys()) {
+    const s = sprites[id];
+    if (!s?.visible || !inView(s.x, s.y, v)) continue;
+    const size = Math.max(0.7, s.height / 40);
+    drawBasile(tideLayer.ground, vampires.ground(id, s.x, s.y, t, size), cam.z);
+    drawBasile(tideLayer.air, vampires.air(id, s.x, s.y, t, size), cam.z);
+  }
+  drawBasile(tideLayer.air, vampires.ashes(t), cam.z);
   drawHalos(t, alpha);
   drawHeroBars();
   drawSpells(now);
@@ -2744,7 +2761,8 @@ function drawBoutefeu(t) {
     s.texture = bitTex[0][ICE_COL];
     s.anchor.set(0.5);
     s.position.set(u.x, u.y);
-    s.scale.set(KIND_SCALE[state.kind[id]] * (state.kind[id] > 12 ? 0.6 : 0.8));
+    const k = state.kind[id] & KIND_MASK;
+    s.scale.set(KIND_SCALE[k] * (k > 12 ? 0.6 : 0.8));
   }
   hideFrom(iceLayer, n);
 }
@@ -2866,7 +2884,7 @@ function drawHalos(t, alpha) {
   const { alive, x, y, px, py, kind, flags } = state;
   const rr = 1.6 / z;
   for (let id = 0; id < sprites.length; id++) {
-    if (!alive[id]) continue;
+    if (!alive[id] || kind[id] & VAMPIRE) continue;                 // un vampire traverse les rangs sans en être
     const owner = (flags[id] >> 5) & 3;
     for (const h of list) {
       if (h.reg.owner !== owner || (h.reg.kind !== 255 && h.reg.kind !== kind[id])) continue;
@@ -3103,6 +3121,7 @@ function updateSpellbar(now) {
     b.classList.toggle('nomana', hero.mana < s.mana);
     b.classList.toggle('aim', aiming === i);
     if (s.id === 'boutefeu_keg' && hero.mech) b.querySelector('.held').textContent = `${hero.mech.kegs_max - hero.mech.kegs}/${hero.mech.kegs_max}`;   // barils disponibles
+    if (s.id === 'dracula_bats') b.querySelector('.held').textContent = swarmPips(hero.mech);   // tous les 3 lancers : trois vagues
     if (s.id === 'gambler_tarot') b.querySelector('.held').textContent = hero.mech?.card ?? '';   // carte piochée
   });
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
@@ -3232,6 +3251,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, tideMarks, biteAt, dayTime, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

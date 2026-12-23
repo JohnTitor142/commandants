@@ -4,7 +4,7 @@ soignent (Stat.LIFESTEAL).
 
 Le SERVEUR décide de tout ; le client dessine les messages `fx` (client/src/heroes/tidefx.js).
 1. Nuée de chauves-souris (`dracula_swarm`) : cône ; une part des PV pris le soigne. Talents : elle repousse, ralentit,
-   fait saigner.
+   fait saigner. Tous les SWARM_EVERY lancers, elle part en trois vagues, de plus en plus nourrissantes.
 2. Envol nocturne (`dracula_bat`, puis `dracula_rise`) : BAT_TIME en chauve-souris, par-dessus tout le terrain, ignoré
    des monstres ; en reprenant forme il les repousse et les rend vulnérables. Au-dessus d'un obstacle à la fin, il
    plane d'abord jusqu'au terrain libre le plus proche.
@@ -13,6 +13,8 @@ Le SERVEUR décide de tout ; le client dessine les messages `fx` (client/src/her
    manquants et frappe plus fort un moment). Personne à mordre : rien n'est dépensé.
 4. Ultime, Nuit sanglante (`dracula_blood`) : pendant NIGHT_TIME, les monstres proches se vident de leur sang, qui le
    soigne, et sont ralentis. Sa puissance reste celle de l'heure.
+Propriété : chaque monstre qu'il tue (coups, sorts, saignement) a VAMP_CHANCE de se relever en vampire, qui se rue sur
+les monstres pendant VAMP_TIME puis tombe en poussière (sim.py `raise_vampires`). Les vampires n'en créent pas d'autres.
 """
 from __future__ import annotations
 
@@ -28,6 +30,11 @@ from .tide import SOURCE, TideMechanic, aim_dir, at
 SWARM_HALF = math.radians(24)
 SWARM_HIT = (60.0, 7.0)
 SWARM_HEAL = 0.10             # part des PV pris rendue à Dracula
+SWARM_EVERY = 3               # tous les 3 lancers : une vague par valeur ci-dessous (part des PV pris rendue)
+TRIPLE_HEAL = (0.10, 0.20, 0.30)
+TRIPLE_GAP = 0.45             # s entre deux vagues
+VAMP_CHANCE, VAMP_TIME = 0.10, 10.0
+VAMP_ATK, VAMP_TOUGH = 4.0, 2.0         # x les dégâts et la résistance du monstre d'origine (x1 : 0,2 victime à cinq)
 GUST_TALENT, GUST_PUSH = "bourrasque", 50.0                # px
 NUMB_TALENT, NUMB_SLOW, NUMB_TIME = "engourdissement", 0.6, 3.0
 BLEED_TALENT, BLEED_DPS, BLEED_TIME = "hemorragie", (14.0, 1.6), 4.0
@@ -53,6 +60,7 @@ BAT_SOURCE, FURY_SOURCE = "sort:envol", "sort:sang"
 class DraculaMechanic(TideMechanic):
     kind = "dracula"
     night = True
+    counts_kills = True
 
     def __init__(self, hero) -> None:
         super().__init__(hero)
@@ -60,6 +68,8 @@ class DraculaMechanic(TideMechanic):
         self.glide: dict | None = None
         self.fury = self.fury_t = 0.0          # bonus de dégâts (0,1 = +10 %) et s restantes
         self.blood = self.night_r = self.night_hit = self.night_acc = 0.0
+        self.stack = 0                         # nuées lancées depuis la dernière triple
+        self.waves: list[dict] = []            # vagues suivantes d'une nuée triple
         self.prey: int | None = None           # régiment allié mordu par le sort en cours de lancement
 
     def modify(self, power: float) -> None:
@@ -97,18 +107,15 @@ class DraculaMechanic(TideMechanic):
         k = play.power * self.might
         if play.mode == "swarm":
             ux, uy, _ = aim_dir(pos, x, y)
-            units = world.monsters_in_cone(*pos, ux, uy, sp.radius, SWARM_HALF)
-            self._drink(world, owner, self.strike(world, owner, units, at(SWARM_HIT, level) * k), SWARM_HEAL)
-            has = self.hero.ranks
-            if has.get(GUST_TALENT):
-                world.knock_units(*pos, units, GUST_PUSH)
-            if has.get(NUMB_TALENT):
-                world.slow_units(units, NUMB_SLOW, NUMB_TIME)
-            if has.get(BLEED_TALENT):
-                world.ignite_units(owner, units, at(BLEED_DPS, level) * k, BLEED_TIME)
-            self.fx(world, owner, "swarm", (pos[0] + ux * sp.radius, pos[1] + uy * sp.radius), 0, pos,
-                    len=round(sp.radius), half=round(SWARM_HALF, 3), slow=NUMB_TIME if has.get(NUMB_TALENT) else 0,
-                    bleed=BLEED_TIME if has.get(BLEED_TALENT) else 0)
+            self.stack = (self.stack + 1) % SWARM_EVERY
+            shot = {"dir": (ux, uy), "sp": sp, "hit": at(SWARM_HIT, level) * play.power,
+                    "bleed": at(BLEED_DPS, level) * play.power}
+            if self.stack:
+                self._swarm(world, owner, shot, SWARM_HEAL)
+                return
+            self.waves = [{**shot, "n": i, "heal": part, "left": i * TRIPLE_GAP}
+                          for i, part in enumerate(TRIPLE_HEAL)][1:]
+            self._swarm(world, owner, shot, TRIPLE_HEAL[0], 1)
         elif play.mode == "bat":
             self.bat, self.rise_r, self.flying = BAT_TIME, sp.radius, True
             self.hero.mods.add(BAT_SOURCE, Stat.MOVE_SPEED, mult=BAT_SPEED)
@@ -134,10 +141,35 @@ class DraculaMechanic(TideMechanic):
             self.night_r, self.night_hit, self.night_acc = sp.radius, at(NIGHT_HIT, level) * play.power, 0.0
             self.fx(world, owner, "blood", pos, 0, pos, dur=NIGHT_TIME, ring=round(sp.radius))
 
+    def _swarm(self, world, owner: int, shot: dict, heal: float, wave: int = 0) -> None:
+        """Une vague de chauves-souris, de là où il se trouve ; `wave` : 1 à 3 pour une nuée triple."""
+        pos, sp, (ux, uy) = world.hero_position(owner), shot["sp"], shot["dir"]
+        units = world.monsters_in_cone(*pos, ux, uy, sp.radius, SWARM_HALF)
+        self._drink(world, owner, self.strike(world, owner, units, shot["hit"] * self.might), heal)
+        has = self.hero.ranks
+        if has.get(GUST_TALENT):
+            world.knock_units(*pos, units, GUST_PUSH)
+        if has.get(NUMB_TALENT):
+            world.slow_units(units, NUMB_SLOW, NUMB_TIME)
+        if has.get(BLEED_TALENT):
+            world.ignite_units(owner, units, shot["bleed"] * self.might, BLEED_TIME)
+        self.fx(world, owner, "swarm", (pos[0] + ux * sp.radius, pos[1] + uy * sp.radius), 0, pos,
+                len=round(sp.radius), half=round(SWARM_HALF, 3), slow=NUMB_TIME if has.get(NUMB_TALENT) else 0,
+                bleed=BLEED_TIME if has.get(BLEED_TALENT) else 0, wave=wave)
+
+    def on_kills(self, world, owner: int, units) -> None:
+        up = units[world.vamp_rng.random(len(units)) < VAMP_CHANCE]
+        world.raise_vampires(owner, up, VAMP_TIME, VAMP_ATK, VAMP_TOUGH)
+
     def on_tick(self, world, owner: int, dt: float, alive: bool) -> None:
         super().on_tick(world, owner, dt, alive)
         if not alive:
             return
+        for shot in self.waves:
+            shot["left"] -= dt
+        while self.waves and self.waves[0]["left"] <= 1e-9:
+            shot = self.waves.pop(0)
+            self._swarm(world, owner, shot, shot["heal"], shot["n"] + 1)
         if self.fury_t > 0:
             self.fury_t -= dt
             if self.fury_t <= 1e-9:
@@ -211,6 +243,7 @@ class DraculaMechanic(TideMechanic):
         if self.flying:
             self._settle(world, owner)
         self.blood = 0.0
+        self.waves = []
         self._calm(world, owner)
         super().on_death(world, owner)
 
@@ -221,7 +254,7 @@ class DraculaMechanic(TideMechanic):
 
     def state_for_client(self) -> dict:
         return {**super().state_for_client(), **self.public_state(), "half": round(SWARM_HALF, 3),
-                "bonus": round(100 * self.fury_bonus)}
+                "bonus": round(100 * self.fury_bonus), "stack": self.stack}
 
 
 ARRIVED = 16.0          # px : plus loin que ça de son objectif au retour, il continue à pied
@@ -234,8 +267,9 @@ def _spell(id: str, name: str, desc: str, mode: str, mana: float, cooldown: floa
 
 DRACULA_SPELLS = (
     _spell("dracula_bats", "Nuée de chauves-souris",
-           "Lâche une nuée devant lui : blesse tous les monstres du cône et lui rend une part des PV volés. Des "
-           "talents la font repousser, ralentir et saigner.", "swarm",
+           "Lâche une nuée devant lui : blesse tous les monstres du cône et lui rend une part des PV volés. Tous "
+           "les 3 lancers : trois vagues à la suite, qui rendent 10, 20 puis 30 % des PV volés. Des talents la font "
+           "repousser, ralentir et saigner.", "swarm",
            mana=35, cooldown=8, radius=280, target="point", range=280),
     _spell("dracula_mist", "Envol nocturne",
            "3 s en chauve-souris : rapide, au-dessus de tout, ignoré des monstres (il ne frappe pas). En reprenant "
@@ -303,5 +337,6 @@ DRACULA = HeroDef("dracula", "Dracula", Stats({
     Stat.MANA: (210.0, 11.0),
     Stat.MANA_REGEN: (3.2, 0.25),
 }), DRACULA_SPELLS, DRACULA_TALENTS, desc="Le comte vampire : se nourrit de la horde la nuit, au plus fort à minuit ; "
-                                          "affaibli le jour.",
+                                          "affaibli le jour. Ses victimes se relèvent parfois en vampires "
+                                          "à son service.",
    role="Fort la nuit", mechanic=DraculaMechanic)
