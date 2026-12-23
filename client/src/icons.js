@@ -76,8 +76,18 @@ export const ICONS = {
   // --- elfes et armée moderne (15/12) : premiers jets, réemploient les images ci-dessus avec d'autres couleurs
   precision: SWAP(ICONS_VOLLEY, 'r', 'g'),
   blade_dance: SWAP(ICONS_FURY, 'r', 'c'),
-  rain: SWAP(ICONS_VOLLEY, 'r', 'b'),
-  nova: SWAP(ICONS_OVERLOAD, 'p', 'c'),
+  designate: [
+    '...gggggg...', '..g......g..', '.g...gg...g.', 'g...gggg...g', 'g...gwwg...g', 'g...gwwg...g',
+    'g...gggg...g', 'g....gg....g', '.g...gg...g.', '..g......g..', '...gggggg...', '............',
+  ],
+  detonation: [
+    'y....gg....y', '.y...gg...y.', '..y.gggg.y..', '....gwwg....', '..gggwwggg..', 'gggwwwwwwggg',
+    'gggwwwwwwggg', '..gggwwggg..', '....gwwg....', '..y.gggg.y..', '.y...gg...y.', 'y....gg....y',
+  ],
+  sap: [
+    '.........gg.', '.......gggg.', '.....ggggwg.', '....gggwwgg.', '...ggggwggg.', '...gggwgggg.',
+    '...ggwgggg..', '...gwgggg...', '...wggg.....', '..n.....w...', '.n.....www..', 'n.......w...',
+  ],
   ghost_charge: SWAP(ICONS_GALLOP, 'y', 'g'),
   run_and_gun: SWAP(ICONS_GALLOP, 'y', 's'),
   burst: SWAP(ICONS_FIRE, 'r', 'y'),
@@ -285,7 +295,7 @@ export const TINTS = {
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e',
-  precision: '#14532d', blade_dance: '#155e75', rain: '#1e3a8a', nova: '#155e75', ghost_charge: '#14532d',
+  precision: '#14532d', blade_dance: '#155e75', designate: '#14532d', detonation: '#365314', sap: '#14532d', ghost_charge: '#14532d',
   run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',

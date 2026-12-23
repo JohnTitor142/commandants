@@ -34,6 +34,12 @@ class FactionRules:
     def update(self, dt: float) -> None:
         """Au début de chaque pas, avant le choix des cibles : faire bouger la jauge, multiplier les facteurs `f_*`."""
 
+    def aim(self, melee: np.ndarray, ranged: np.ndarray, reach: np.ndarray, least: np.ndarray,
+            s_target: np.ndarray) -> None:
+        """Choix des cibles, AVANT celui des tireurs : écrire `s_target[tireur]` donne sa cible à un tireur (celui qui
+        reste à -1 prend le monstre le plus proche). `reach`, `least` : portées de `ranged`.
+        La mêlée a déjà choisi."""
+
     def ordered(self, r: int) -> None:
         """Le régiment `r` reçoit un nouvel ordre de déplacement ou d'arrêt (joueur ou IA) : oublier un ordre propre à
         la faction."""
@@ -51,6 +57,14 @@ class FactionRules:
     def fight(self, atk: np.ndarray, struck: np.ndarray) -> None:
         """À chaque pas, qui se bat : `atk` = soldats qui frappent (mêlée comme tir), `struck` = unités frappées par des
         monstres (avec répétitions ; ouvriers et vampires compris, `w.reg` = -1)."""
+
+    def zone(self, dmg: np.ndarray, mag: np.ndarray, cell: np.ndarray, power: np.ndarray, mons: np.ndarray,
+             m_cell: np.ndarray, rows: int) -> None:
+        """Après les dégâts de zone des tireurs `mag` (chacun `power` dans la case `cell` de sa cible ; `m_cell` = case
+        de chaque monstre ; case = colonne * rows + ligne) : corriger `dmg`."""
+
+    def shots(self, men: np.ndarray, target: np.ndarray) -> None:
+        """Ces soldats viennent de lâcher un tir VISIBLE, chacun sur sa cible."""
 
     def kills(self, atk: np.ndarray, s_target: np.ndarray, dead: np.ndarray) -> None:
         """Des unités viennent de mourir. `atk` = soldats qui frappaient, `s_target[atk]` = leur cible, `dead` = masque

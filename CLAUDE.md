@@ -385,6 +385,16 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   cercles vert pâle (`drawCorpseRings`), « ☠ n » sur la carte, `boneWallSprite` (decor.js). Parties IA : vagues 6 / 4 / 6 (Royaume 6 / 5 / 5,
   nains 8 / 8 / 8, sans compétences 3 / 3 / 3). Vu dans Chromium (monstres posés à la main). PAS vu : vraie partie jouée ; PAS écouté : sons ; valeurs =
   premiers jets (Revenants faibles en duel).
+- ELFES (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 4 ; tests `tests/test_elfes.py`, `client/test/elfes.test.mjs`) : MARQUE par monstre (`World.mark_t`,
+  8 s, sans cumul, remise à zéro quand le numéro resservira ; `content/factions/elfes.py`) : elfes x 0,85 contre un non-marqué, alliés x 1,1 contre un
+  marqué, Sentinelles x 1,5, charge des cerfs x 2. Les flèches des Veilleurs marquent ; EUX visent d'abord un monstre PAS marqué (mesuré : 25-35 marques
+  tenues contre 0-7), les autres tireurs elfes un marqué. Compétences (`rule="elfes"`) : Désigner (visée), Tir de précision, Détonation (consomme les
+  marques à 260 px), Danse des lames, Charge fantôme (`reg_pass`), Sève. Type 70 Gardiens de l'arbre (Salle des lames T3, soin ; l'IA n'en sort pas).
+  Crochets NEUFS de `FactionRules` : `aim` (cibles des tireurs), `zone`, `shots` (dégâts selon la cible : `strike`, commun avec les steppes). Messages :
+  `game.marked` (numéros en écarts, < 1 Ko/s ; absent = aucune marque), `{"t":"elf","heal"}`, `hello.elves`. Client : `src/factions/elfes.js` (pur),
+  `drawElves` dans main.js. Sprite : `tools/build_treewarden.py`, `KINDS[71]`. Vu dans Chromium (orcs posés à la main) : marques, 6 compétences, Gardiens.
+  Ligne avec Sentinelles ou Arcanistes plus forte que le Royaume au banc (Royaume sans compétences), partie IA à peu près neutre : à rééquilibrer.
+  PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :

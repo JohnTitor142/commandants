@@ -72,18 +72,26 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
     "cannon": (TroopAbility("grapeshot", "Mitraille", "Tir à bout portant : tout ce qui est devant les canons, à "
                             "moins de 230 px, est blessé et repoussé. Marche même sans être en batterie.",
                             cooldown=20, cone=230, damage=150, knock=50),),
-    # Elfes et armée moderne (15/12/2026) : premiers jets, tous des effets temporaires sur le régiment (les actifs à
-    # mécanique nouvelle, comme un tir ciblé ou une zone au sol, viendront avec la description de l'utilisateur)
-    "sentinel": (TroopAbility("precision", "Tir de précision", "5 s : dégâts x3.",
-                              cooldown=35, duration=5, atk=3.0),),
-    "blade": (TroopAbility("blade_dance", "Danse des lames", "6 s : vitesse x1,5, dégâts x1,4.",
-                           cooldown=35, duration=6, atk=1.4, speed=1.5),),
-    "watcher": (TroopAbility("rain", "Pluie de flèches", "5 s : cadence de tir doublée.",
-                             cooldown=30, duration=5, atk=2.0),),
-    "arcanist": (TroopAbility("nova", "Nova", "5 s : dégâts x2,5.",
-                              cooldown=45, duration=5, atk=2.5),),
-    "stag": (TroopAbility("ghost_charge", "Charge fantôme", "5 s : vitesse x1,6, dégâts x1,5.",
-                          cooldown=35, duration=5, atk=1.5, speed=1.6),),
+    # Elfes (23/12/2026, docs/FICHES_FACTIONS.md § 4) : la marque ; tout est exécuté par content/factions/elfes.py
+    "watcher": (TroopAbility("designate", "Désigner", "Cliquez une zone : tous les monstres du cercle sont marqués "
+                             "pendant 8 s. Les tireurs elfes visent d'abord les marqués.",
+                             cooldown=20, range=350, radius=120, rule="elfes"),),
+    "sentinel": (TroopAbility("precision", "Tir de précision", "Un tir chacune, dégâts x 4, seulement sur des monstres "
+                              "marqués à portée.",
+                              cooldown=25, rule="elfes"),),
+    "arcanist": (TroopAbility("detonation", "Détonation", "Toutes les marques à moins de 260 px éclatent et "
+                              "disparaissent : chacune blesse à 40 px autour (4 éclats au plus par monstre).",
+                              cooldown=30, rule="elfes"),),
+    "blade": (TroopAbility("blade_dance", "Danse des lames", "6 s : vitesse x 1,5, dégâts x 1,4 ; + 0,5 s par monstre "
+                           "marqué tué (12 s au plus).",
+                           cooldown=35, duration=6, atk=1.4, speed=1.5, rule="elfes"),),
+    "stag": (TroopAbility("ghost_charge", "Charge fantôme", "5 s : vitesse x 1,6 ; ils traversent la mêlée sans "
+                          "s'arrêter jusqu'au plus gros groupe de marqués (à moins de 500 px).",
+                          cooldown=30, duration=5, speed=1.6, rule="elfes"),),
+    "treewarden": (TroopAbility("sap", "Sève", "5 s : les soldats alliés à moins de 250 px regagnent 6 % de leurs PV "
+                                "par seconde.",
+                                cooldown=35, duration=5, rule="elfes"),),
+    # Armée moderne (15/12/2026) : premiers jets, tous des effets temporaires sur le régiment
     "pistol": (TroopAbility("run_and_gun", "Tir en mouvement", "6 s : dégâts x1,5.",
                             cooldown=30, duration=6, atk=1.5),),
     "smg": (TroopAbility("burst", "Rafale", "4 s : dégâts x2.",

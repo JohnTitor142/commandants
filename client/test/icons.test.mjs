@@ -9,7 +9,7 @@ const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'ove
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',
   'helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night',
   'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',
-  'precision', 'blade_dance', 'rain', 'nova', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor',
+  'precision', 'blade_dance', 'designate', 'detonation', 'sap', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor',
   'thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot',
   'war_cry', 'howl', 'javelin_volley', 'smash', 'drumroll', 'bloodletting'];
 

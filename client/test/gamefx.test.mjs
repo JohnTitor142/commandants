@@ -75,7 +75,7 @@ test('chaque son d\'événement finit avant d\'être débranché (VOICE_LIFE 1,8
 });
 
 test('compétences des nains : image, son, et contour de la zone touchée', () => {
-  for (const ability of ['thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot']) {
+  for (const ability of ['thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot', 'designate', 'precision', 'detonation', 'sap']) {
     const fx = abilityFx({ ability, atk: 1 }, 100);
     assert.ok(index[fx.anim] && CUES.includes(fx.cue) && fx.size >= 60, ability);
   }

@@ -63,6 +63,9 @@ const ABILITY_FX = {
   sacrifice: { anim: 'cdx/puff', cue: 'collapse' }, bone_wall: { anim: 'cdx/puff', cue: 'build' },
   bone_armor: { anim: 'cdx/barrier', cue: 'shield' }, corpse_blast: { anim: 'cdx/venom', cue: 'boom' },
   feast: { anim: 'cdx/venom', cue: 'crit' },
+  // elfes : la marque (éclats, cercles et sève : factions/elfes.js)
+  designate: { anim: 'cdx/verdant', cue: 'chime' }, precision: { anim: 'cdx/aura', cue: 'crit' },
+  detonation: { anim: 'cdx/surge', cue: 'boom' }, sap: { anim: 'cdx/verdant', cue: 'regen' },
 };
 /**
  * Formes au sol d'une compétence instantanée (message fx « ability ») : contour de ce qui a été touché, à dessiner en
@@ -103,7 +106,7 @@ const FAMILY_SIZE = { arcane: 1.1, power: 0.8, shield: 1.15, gallop: 1.2, horn: 
 /** Effet d'une compétence de troupe lancée : { anim, size, cue } pour un régiment large de `width` px. */
 export function abilityFx(a, width) {
   const own = ABILITY_FX[a?.ability];
-  if (own) return { ...own, size: Math.max(own.k ? 50 : 80, width * (own.k ?? (a.ability === 'salvo' ? 0.6 : 1))) };
+  if (own) return { ...own, size: a.at && a.r ? a.r * 2 : Math.max(own.k ? 50 : 80, width * (own.k ?? (a.ability === 'salvo' ? 0.6 : 1))) };
   const fam = abilityFamily(a);
   return { anim: FAMILY_ANIM[fam], size: Math.max(60, width * FAMILY_SIZE[fam]), cue: fam };
 }

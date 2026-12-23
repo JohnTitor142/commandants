@@ -33,7 +33,7 @@ HALLS: tuple[HallDef, ...] = (
     HallDef("royaume_range", "Archerie", "royaume", ("archer", "mage"), "Tireurs et mages."),
     HallDef("nains_melee", "Salle de guerre", "nains", ("warden", "axe", "hammer"), "Mêlée lourde."),
     HallDef("nains_range", "Arquebuserie", "nains", ("gun", "engineer", "cannon"), "Poudre et machines."),
-    HallDef("elfes_melee", "Salle des lames", "elfes", ("blade", "stag"), "Mêlée rapide et cavalerie."),
+    HallDef("elfes_melee", "Salle des lames", "elfes", ("blade", "stag", "treewarden"), "Mêlée, cavalerie, soin."),
     HallDef("elfes_range", "Pavillon des archers", "elfes", ("watcher", "sentinel", "arcanist"), "Tireurs et mages."),
     HallDef("moderne_infantry", "Quartier d'infanterie", "moderne", ("pistol", "smg", "hmg"), "Infanterie à poudre."),
     HallDef("moderne_factory", "Usine de guerre", "moderne", ("grenadier", "tank"), "Explosifs et blindés."),
