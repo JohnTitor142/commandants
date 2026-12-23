@@ -122,7 +122,8 @@ Pour chaque faction : **fiche** (unités, niveaux de caserne, compétences, chif
   faction (`ROSTER_MAX`).
 - [x] Étape 2 (23/12/2026) : nains codés (fiche ci-dessous) ; types 60 Marteliers, 61 Ingénieurs, 62 Canons. **Reste : que
   l'utilisateur les joue** et qu'on règle les chiffres.
-- [ ] Étape 3 : armée moderne (fiche à écrire puis valider).
+- [ ] Étapes 3 à 5 : fiches des sept autres factions écrites, **à valider avant de coder** :
+  [FICHES_FACTIONS.md](FICHES_FACTIONS.md).
 
 ## Fiche pilote : les nains (validée et codée ; chiffres à régler en jouant)
 

@@ -336,7 +336,8 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   type, aucune pour un mixte (peut-être un jour le sort principal d'UNE troupe). Les unités de chaque faction restent à revoir (changer un `tiers` suffit).
 
 - RÉVISION DES FACTIONS (23/12/2026) : plan validé avec l'utilisateur dans **docs/FACTIONS.md** (une boucle de jeu par
-  faction ; une fiche validée AVANT de coder chaque faction ; pilote = nains). Étape 1 faite : toute faction touche les
+  faction ; une fiche validée AVANT de coder chaque faction ; pilote = nains ; sept autres fiches PROPOSÉES dans
+  docs/FICHES_FACTIONS.md, pas encore validées). Étape 1 faite : toute faction touche les
   volants dès le niveau 1 d'une caserne (`halls.validate`) ; type 59 « Archers squelettes » (Crypte T1, nécromanciens T2,
   goules T3, garde IA des morts-vivants) ; `ROSTER_MAX` 6.
 - NAINS (23/12/2026, étape 2 ; fiche docs/FACTIONS.md ; tests `tests/test_dwarves.py`) : ENRACINEMENT (`UnitDef.root`, `reg_root` = s sans
