@@ -259,5 +259,8 @@ export class Marks {
     for (const m of [this.slow, this.fire]) for (const [id, end] of m) if (now > end || !alive[id]) m.delete(id);
   }
 
+  /** Unité morte : son numéro peut resservir dans le même état reçu (vampire de Dracula). */
+  forget(id) { this.slow.delete(id); this.fire.delete(id); }
+
   tint(id) { return this.fire.has(id) ? 0xffa060 : this.slow.has(id) ? 0x9fb4ff : 0; }
 }

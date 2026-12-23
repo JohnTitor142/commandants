@@ -265,7 +265,7 @@ const KINDS = [
   beast('BeastSpider'),   // KINDS[52] : araignée (type 50)
   mw('Boutefeu', 'BoutefeuAlt', 5, 8, 5, 4),   // KINDS[53] : héros Boutefeu (tools/build_boutefeu.py)
   mw('Basile', 'BasileAlt', 5, 8, 5, 4),   // KINDS[54] : héros Basile (tools/build_basile.py)
-  mw('Helior', 'HeliorAlt', 5, 8, 5, 4),   // KINDS[55] : héros Hélior (tools/build_tide.py)
+  mw('Helior', 'HeliorAlt', 5, 8, 5, 4, { cell: 32 }),   // KINDS[55] : héros Excanor (tools/build_tide.py ; la hache déborde des 16 px)
   mw('Dracula', 'DraculaAlt', 5, 8, 5, 4), // KINDS[56] : héros Dracula (idem)
   worker('Peasant'),    // KINDS[57] : type 51, Paysans (Royaume)
   worker('Miner'),      // KINDS[58] : type 52, Mineurs nains

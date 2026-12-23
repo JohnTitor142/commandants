@@ -5,6 +5,7 @@ import { CLIFF, rampRect } from './plateau.js';
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
 // commandants (les miens cerclés de blanc), ouvriers, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
+import { VAMPIRE } from './protocol.js';
 import { MONSTER_KINDS as MONSTERS } from './impacts.js';   // bestiaire et bêtes compris (avant : 4-7 seulement)
 const [WORKER_MIN, WORKER_MAX] = [51, 58];       // types des ouvriers (content/units.py)
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
@@ -99,6 +100,8 @@ export class Minimap {
           d[o] = Math.min(255, d[o] + 90);
           d[o + 1] >>= 1;
           d[o + 2] >>= 1;
+        } else if (state.kind[i] & VAMPIRE) {
+          d[o] = 200; d[o + 1] = 90; d[o + 2] = 255;                 // vampire de Dracula : violet
         } else {
           const wk = state.kind[i] >= WORKER_MIN && state.kind[i] <= WORKER_MAX;     // ouvrier : point jaune pâle
           d[o] = wk ? 255 : 200; d[o + 1] = wk ? 236 : 200; d[o + 2] = wk ? 130 : 185;

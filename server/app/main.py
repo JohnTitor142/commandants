@@ -271,7 +271,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     mine = [_send_text(c, dumps(world.player_state(o))) for c, o in list(owners.items())]
                     await asyncio.gather(*mine)
             elif isinstance(msg, CastMsg) and owner is not None:
-                if (fx := world.cast(owner, msg.slot, msg.x, msg.y)) is not None:
+                if (fx := world.cast(owner, msg.slot, msg.x, msg.y, msg.reg)) is not None:
                     text = dumps(fx)                            # tout le monde voit le sort (effet visuel)
                     await asyncio.gather(*[_send_text(c, text) for c in list(connections)])
                     await ws.send_text(dumps(world.player_state(owner)))   # mana et recharge à jour tout de suite

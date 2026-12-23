@@ -1,9 +1,9 @@
-"""Héros liés au jour ou à la nuit : base commune de Hélior (le jour) et de Dracula (la nuit).
+"""Héros liés au jour ou à la nuit : base commune d'Excanor (le jour) et de Dracula (la nuit).
 
 Leur PUISSANCE suit l'heure de la partie (content/daytime.py) : au-dessus de 1 pendant leur période, au plus haut à midi
 (ou à minuit) ; en dessous de 1 pendant l'autre, au plus bas à minuit (ou à midi). Elle multiplie l'attaque et les
 dégâts des sorts, l'armure (au carré : la différence se sent) et, plus légèrement, la vitesse. Les PV ne changent pas.
-Leur ultime impose l'heure de leur apogée pour eux seuls, à n'importe quelle heure (`peak`).
+L'ultime d'Excanor impose l'heure de son apogée pour lui seul, à n'importe quelle heure (`peak`).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from ..stats import Stat
 
 STRONG = (1.15, 0.60)          # bonne période : au bord, puis en plus à l'apogée (1,75)
 WEAK = (0.75, 0.30)            # mauvaise période : au bord, puis en moins au pire moment (0,45)
-PEAK = 1.75                    # pendant l'ultime
+PEAK = 1.75                    # pendant l'ultime d'Excanor
 SPEED_PART = 0.25              # part de la puissance qui passe dans la vitesse
 STEP = 0.05                    # statistiques recalculées par paliers (pas à chaque pas de simulation)
 SOURCE = "heure"
@@ -39,7 +39,7 @@ class TideMechanic(HeroMechanic):
         super().__init__(hero)
         self.power = 1.0
         self.applied = 1.0             # palier recopié dans les statistiques
-        self.peak = 0.0                # s restantes de l'ultime
+        self.peak = 0.0                # s restantes à la puissance de l'apogée
 
     def set_power(self, world, owner: int) -> None:
         """Puissance du moment, recopiée dans les statistiques quand elle change de palier."""
@@ -76,11 +76,7 @@ class TideMechanic(HeroMechanic):
 
     def strike(self, world, owner: int, units: np.ndarray, amount: float) -> float:
         """Blesse ces monstres ; renvoie les PV vraiment retirés (rien pour ce qui dépasse la vie d'un mourant)."""
-        if not len(units):
-            return 0.0
-        left = np.maximum(0.0, world.hp[units] - world.spell_dmg[units])
-        world.hit_units(owner, units, amount)
-        return float(np.minimum(left, amount).sum())
+        return world.strike_units(owner, units, amount)
 
     def public_state(self) -> dict:
         return {"power": round(self.power, 2), "peak": round(self.peak, 1)}

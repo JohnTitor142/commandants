@@ -3,27 +3,32 @@
 // ici on la fait glisser sans à-coups et on la dessine. Calculs PURS (testés : test/dayclock.test.mjs), sauf drawClock.
 
 const NIGHT_LIGHT = 0xa3aeec;      // la carte est multipliée par cette couleur en pleine nuit (blanc = jour)
-const DUSK_LIGHT = 0xffb27a;       // … tirée vers l'orangé à l'aube et au crépuscule
-const EDGE = 0.03;                 // demi-durée de l'aube et du crépuscule (part du cycle)
+const WARM_LIGHT = 0xffeaae;       // … légèrement jaunâtre au lever et au coucher du soleil, sinon couleurs d'origine
+const EDGE = 0.04;                 // durée du passage jour / nuit (part du cycle) : juste avant l'aube, juste après le soir
+const WARM = 0.035;                // la teinte jaune s'éteint à cette distance du lever et du coucher
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const wrap = (t) => ((t % 1) + 1) % 1;
 export const mix = (a, b, k) => [16, 8, 0].reduce((c, s) => c | (Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k) << s), 0);
 const css = (c) => `#${c.toString(16).padStart(6, '0')}`;
 
-/** Obscurité : 0 en plein jour, 1 en pleine nuit, entre les deux autour de l'aube et du crépuscule. */
+const smooth = (v) => { const k = clamp01(v); return k * k * (3 - 2 * k); };
+
+/** Obscurité : 0 de l'aube au crépuscule, 1 en pleine nuit ; elle tombe juste après 0,5 et se lève juste avant 1. */
 export function darkness(t) {
   const h = wrap(t);
-  const smooth = (v) => { const k = clamp01(v); return k * k * (3 - 2 * k); };
-  if (h < EDGE) return 1 - smooth((h + EDGE) / (2 * EDGE));
-  if (h > 1 - EDGE) return 1 - smooth((h - 1 + EDGE) / (2 * EDGE));
-  return smooth((h - 0.5 + EDGE) / (2 * EDGE));
+  return h < 0.5 ? 0 : Math.min(smooth((h - 0.5) / EDGE), smooth((1 - h) / EDGE));
+}
+
+/** Teinte du soleil bas : 1 pile au lever et au coucher, 0 dès qu'on s'en éloigne un peu. */
+export function warmth(t) {
+  const h = wrap(t);
+  return smooth(1 - Math.min(h, 1 - h, Math.abs(h - 0.5)) / WARM);
 }
 
 /** Couleur qui multiplie l'image de la carte. */
 export function light(t) {
-  const d = darkness(t);
-  return mix(mix(0xffffff, NIGHT_LIGHT, d), DUSK_LIGHT, 4 * d * (1 - d) * 0.65);
+  return mix(mix(0xffffff, NIGHT_LIGHT, darkness(t)), WARM_LIGHT, warmth(t));
 }
 
 /** Heure affichée : rejoint celle du serveur en douceur, toujours vers l'avant ; nouvelle partie = saut direct. */
@@ -86,7 +91,7 @@ export function drawClock(ctx, size, t) {
   // --- miniature : ciel, étoiles, soleil et lune, collines, château
   ctx.save();
   ctx.beginPath(); ctx.arc(c, c, r, 0, 2 * Math.PI); ctx.clip();
-  const warm = 4 * d * (1 - d);
+  const warm = warmth(t);
   const sky = ctx.createLinearGradient(0, c - r, 0, c + r * 0.5);
   sky.addColorStop(0, css(mix(0x4f9bd9, 0x0b1030, d)));
   sky.addColorStop(1, css(mix(mix(0xbfe3f5, 0x2a3570, d), 0xff9a52, warm * 0.85)));

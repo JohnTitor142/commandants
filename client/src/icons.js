@@ -186,8 +186,8 @@ export const ICONS = {
     '...oyyyo....', '....ooo.....', '..y.....y...', '.y...y...y..', '.....y......', '............',
   ],
   helior_slam: [
-    '..ssssss....', '..swwwws....', '..ssssss....', '....nn......', '....nn......', '....nn......',
-    '....nn......', 'y...nn....y.', '.y..nn...y..', '..yyyyyyy...', '.o.o.o.o.o..', 'o..o...o..o.',
+    '..s..nn..s..', '.ws..nn..sw.', 'wwsssnnsssww', 'wwsssyysssww', 'wwsssyysssww', '.ws..nn..sw.',
+    '..s..nn..s..', '.....nn.....', 'o....nn....o', '.oo..nn..oo.', '..yyooooyy..', '....yyyy....',
   ],
   helior_shine: [
     '............', '.....yy.....', '..y..yy..y..', '...y....y...', '....yyyy....', '.yy.ywwy.yy.',
@@ -202,8 +202,8 @@ export const ICONS = {
     '....p..p....', 'p.p.........', 'ppp....p.p..', '.p.....ppp..', '........p...', '............',
   ],
   dracula_mist: [
-    '............', '...ssss.....', '..s....s....', '.s..ww..sss.', '.s.w..w....s', '..ss...ww..s',
-    '....sss..ss.', '.ss...sss...', 's..s.....ss.', 's...sss....s', '.ss....sss.s', '...sss....s.',
+    '............', '.p...pp...p.', 'pp..pppp..pp', 'ppp.prrp.ppp', 'pppppppppppp', 'pppppppppppp',
+    'p.pp.pp.pp.p', 'p..p.pp.p..p', '.....pp.....', '............', '..s..ss..s..', 's..ss..ss..s',
   ],
   dracula_bite: [
     '............', '.rrrrrrrrrr.', 'rrrrrrrrrrrr', 'rwwkkkkkkwwr', '.wwkkkkkkww.', '.ww......ww.',
