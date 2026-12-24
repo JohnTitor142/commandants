@@ -32,7 +32,10 @@ jobs:
           cache-dependency-path: server/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: python -m pytest -q
+      # 4 processus (les 4 cœurs de la machine GitHub) ; worksteal : un processus qui a fini prend du travail aux autres
+      - run: python -m pytest -q -n 4 --dist worksteal --durations=10
+        env:
+          OMP_NUM_THREADS: "1"
 
   client:
     name: Client (tests + build)
