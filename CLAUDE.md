@@ -668,15 +668,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   animations d'aura (feuilles CC0) et l'anneau `buff` ne sont plus lancés (`buffAnim` / `EFFECTS.buff` restent, inutilisés).
   Vérifié dans le navigateur (Rempart, Piques, Surcharge) ; coût à 4 000 unités non mesuré (une passe sur les unités seulement
   quand un effet est en cours).
-- DÉCOR PIXEL ART (13/12/2026) : les « ronds » de l'herbe étaient 160 grandes taches VECTORIELLES (`drawMap`), supprimées. Pack
-  CC0 « 16x16 Puny World Tileset » (Shade, `public/sprites/PunyWorld.png`, 100 Ko, cases de 16 px lues en (colonne, ligne) dans
-  `decor.js`) : herbe = tuile de 256 px tirée au hasard parmi les cases d'herbe (unie (0,0), touffes (1..2,0) (0..2,1..2)),
-  agrandie 2 fois, teinte légère ; TERRE BATTUE posée case par case (`terrain.js`, pur, testé : `pathCells`, `discCells`) pour les
-  chemins de la horde, la place du QG et les gisements ; FORÊT de pins sur chaque obstacle (`forestCells` : bloc 3 x 3 coins /
-  bords / centre, cases de 48 px, rangée (7..9) du pack). Les rochers / arbres MiniWorld ne sont plus posés sur les obstacles ;
-  château, casernes, mines, filons restent MiniWorld. Vérifié dans le navigateur (carte classique : herbe, forêts, place du QG
-  et gisements) ; PAS vérifié : chemins de terre d'une carte à chemins (Grand carrefour), bordures de la terre (cases carrées,
-  sans raccord), nombre de sprites sur les très grandes cartes.
+- NATURE (24/12/2026, client seul, remplace le décor Puny World du 13/12) : `client/src/scenery.js` (pur, déterministe, testé :
+  `test/scenery.test.mjs`) : `paintGround` = sol peint une fois par carte (1 px de sol = 4 px de carte, tramage de Bayer, nappes
+  d'herbe grasse / sèche, terre aux bords irréguliers, sous-bois, terres corrompues à moins de ~600 px des arrivées de la horde) ;
+  `plant` = où pousse quoi. FLORE basse partout (on marche dessus) ; GRANDS éléments (bosquets, ruines, menhirs, cristaux,
+  champignons géants) seulement en zone sauvage : > 80 px des chemins / gisements, hors du rayon constructible. Un arbre par
+  case dans les obstacles. RIEN ne bloque hors des obstacles du serveur : un grand élément devient translucide (0,4) quand une unité
+  passe dessus, invisible sous un bâtiment. `client/src/nature.js` = affichage par carrés de 640 px (seuls ceux à l'écran),
+  vent (`skew`), lueurs, papillons, lucioles, lapins et cerfs qui fuient les troupes, oiseaux, ombres de nuages SOUS les unités ;
+  menu : « Décor animé » (`localStorage['commandants.scenery']`). Sprites originaux : `tools/build_nature.py` (Pillow) ->
+  `public/sprites/Nature.png` + `src/nature.json`. Ajouter une plante = un dessin + son nom dans `plant`.
+  PLATEAUX : falaises et escaliers restent dans `decor.js` (couche `plateauLayer`, herbe des tuiles retirée : `bareCliffs`) ; le sol
+  peint est plus clair en haut, rien ne pousse sur falaises et rampes, aucun grand élément en haut. NUIT : lucioles et lueurs
+  renforcées, pas de papillons ni d'oiseaux (`darkness`). Un nid cache les arbres qu'il recouvre.
+  Mesuré (navigateur sans carte graphique) : `Nature.update` 0,3 à 0,7 ms médian par image, p95 2 ms ; images/s sur un vrai PC : PAS mesurées.
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
   (positions en 1/pos_scale px : 8 jusqu'à 8 191 px, 6 à 9 600, 4 à 16 000) dans `hello`. Champ facultatif `paths`
@@ -820,7 +825,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   NUÉE : tous les 3 lancers, 3 vagues (0,45 s d'écart) qui soignent 10, 20 puis 30 % des PV pris ; compteur sur la case (`swarmPips`).
   PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
-  `src/decor.js` (décor MiniWorld de la carte), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
+  `src/decor.js` (décor bâti MiniWorld), `src/nature.js` (sol et nature), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).

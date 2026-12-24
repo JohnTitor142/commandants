@@ -135,12 +135,13 @@ class CastGroup {
     this.shadows = new Container({ isRenderGroup: true });
     this.fronts = new Container({ isRenderGroup: true });   // les objets eux-mêmes : ils effacent l'ombre tombée sur eux
     this.at = [];
+    this.fades = [];                                         // arbres translucides quand une troupe passe dessous : leur ombre aussi
     this.key = null;
   }
 
   clear() {
     for (const c of [this.shadows, this.fronts]) for (const s of c.removeChildren()) s.destroy();
-    this.at.length = 0;
+    this.at.length = this.fades.length = 0;
     this.key = null;
   }
 
@@ -154,14 +155,18 @@ class CastGroup {
     front.rotation = src.rotation;
     front.blendMode = 'erase';                              // (sur chaque image : le calque ne le transmet pas)
     this.fronts.addChild(front);
+    front.alpha = src.alpha;
     const s = new Sprite(src.texture);
     s.anchor.set(src.anchor.x, foot);
     s.scale.set(sx, sy);
     this.shadows.addChild(s);
+    s.alpha = src.alpha;
+    if (src.fades) this.fades.push({ src, front, s });
     this.at.push(x, y + (foot - src.anchor.y) * src.texture.height * sy);
   }
 
   lean(m, inv, key) {
+    for (const f of this.fades) if (f.front.alpha !== f.src.alpha) f.front.alpha = f.s.alpha = f.src.alpha;
     if (this.key === key) return;
     this.key = key;
     this.shadows.setFromMatrix(m);
@@ -211,7 +216,11 @@ export class LightLayer {
     this.extras = new Container();                            // boss : leur image est sur une planche à part
     this.still = new CastGroup();                             // décor fixe
     this.blds = new CastGroup();                              // bâtiments
-    this.maskCam.addChild(this.unitCam, this.extras, this.still.shadows, this.blds.shadows, this.still.fronts, this.blds.fronts);
+    this.woodShadows = new Container();                       // forêts et bosquets (nature.js), par carré de carte
+    this.woodFronts = new Container();
+    this.woods = [];
+    this.maskCam.addChild(this.unitCam, this.extras, this.woodShadows, this.still.shadows, this.blds.shadows,
+      this.woodFronts, this.still.fronts, this.blds.fronts);
     this.pool = [];
 
     // --- lampes
@@ -284,6 +293,32 @@ export class LightLayer {
     this.bldSig = '';
   }
 
+  /** Forêts, bosquets, ruines (nature.js) : un groupe d'ombres par carré de carte, créé la première fois qu'on le voit. */
+  setNature(nature) {
+    this.nature = nature;
+    if (!this.ok || this.woodKey === nature.key) return;
+    this.woodKey = nature.key;
+    for (const w of this.woods) w?.clear();
+    for (const l of [this.woodShadows, this.woodFronts]) for (const c of l.removeChildren()) c.destroy();
+    this.woods = nature.chunks.map(() => null);
+  }
+
+  leanWoods(m, inv, key) {
+    this.nature?.chunks.forEach(({ tall, fade }, i) => {
+      let w = this.woods[i];
+      if (tall.visible && !w) {
+        w = this.woods[i] = new CastGroup();
+        this.woodShadows.addChild(w.shadows);
+        this.woodFronts.addChild(w.fronts);
+        for (const s of fade) s.fades = true;
+        for (const s of tall.children) if (s.blendMode !== 'add') w.add(s, s.x, s.y, s.scale.x, s.scale.y);
+      }
+      if (!w) return;
+      w.shadows.visible = w.fronts.visible = tall.visible;
+      if (tall.visible) w.lean(m, inv, key);
+    });
+  }
+
   torch(x, y, post) {
     if (post) {
       const p = new Sprite(Texture.WHITE);
@@ -341,6 +376,10 @@ export class LightLayer {
       for (const l of this.torchAt) all.push({ ...l, a: l.a * flicker(l.x, now) });
       for (const l of this.lampAt) all.push({ ...l, a: l.a * flicker(l.seed, now) });
       if (this.hq) all.push({ ...this.hq, color: 0xffc070, a: 0.6 });
+      for (const { tall, glow } of this.nature?.chunks ?? []) {               // cristaux, champignons, arbres lumineux
+        if (!tall.visible) continue;
+        for (const { s } of glow) if (s.width > 60 && s.tint !== 0xffffff) all.push({ x: s.x, y: s.y + 10, r: s.width * 0.9, color: s.tint, a: 0.9 * s.alpha });
+      }
     }
     this.lights = keepLights(all, view, MAX_LIGHTS);
     this.grid.begin(view, this.sky.unit);
@@ -363,6 +402,7 @@ export class LightLayer {
     const key = Math.round(sky.dx * 150) + 1000 * Math.round(sky.dy * 150);
     this.still.lean(m, inv, key);
     this.blds.lean(m, inv, key);
+    this.leanWoods(m, inv, key);
     this.maskCam.position.set(cam.x * mk, cam.y * mk);
     this.maskCam.scale.set(cam.z * mk);
     this.units.setFromMatrix(m);
@@ -411,7 +451,7 @@ export class LightLayer {
     u.uLit.set(rgb(sky.lit));
     u.uShade.set(rgb(sky.shade));
     u.uLampOn = night ? 1 : 0;
-    u.uCloud = CLOUD * (1 - 0.6 * sky.dark);
+    u.uCloud = this.nature?.animated === false ? 0 : CLOUD * (1 - 0.6 * sky.dark);
     u.uTime = now;
     this.mesh.position.set(x0, y0);
     this.mesh.scale.set(x1 - x0, y1 - y0);
