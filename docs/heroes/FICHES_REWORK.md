@@ -1,6 +1,6 @@
 # Reworks de héros (24/12/2026)
 
-État : les deux fiches sont **validées** (24/12) ; Gambler et Paladin **codés**. Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
+État : Gambler et Paladin **validés et codés** (24/12) ; Taiko : fiche **proposée**, à valider avant de coder. Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
 Repère de force (héros seul contre une horde renouvelée, dégâts par seconde, niveaux 6 / 16) : Gambler 181 / 341,
 Héros de base 1 819 / 3 168, Drake 2 205 / 4 919.
 
@@ -98,9 +98,69 @@ quand la ligne cède) et une nouvelle mesure de la difficulté.
 
 ---
 
+## 3. Taiko : le tambour qui mène l'armée
+
+**Boucle de jeu** : jouer des phrases courtes, les enchaîner sans casser le rythme, et composer ainsi son propre final. Le bon joueur
+connaît ses rythmes par cœur : il les joue à l'oreille, les yeux sur la bataille. **Faiblesse** : fragile, faible au début d'un combat (il doit monter
+en Transe), et tout retombe s'il se tait ou se trompe.
+
+**Ce qui ne va pas aujourd'hui**
+- Les quatre sorts ouvrent le même mini-jeu : 8 notes, deux partitions par sort, du début à la fin de la partie.
+- Une partie prend 7,5 s, décompte compris, les yeux en haut de l'écran : autant de temps sans regarder ses régiments.
+- Rien à viser ni à placer. Le tambour ne dépend pas de la bataille : le Tambour des marchands parfait rapporte ~75 or toutes les 24 s (~185 par
+  minute, calculé au niveau 1), même sans un seul monstre.
+- Dégâts mesurés, en jouant parfaitement : 1 858 au niveau 6, 1 957 au 16. Aucun talent ne change la façon de jouer.
+
+### Mécanique : les phrases et la Transe (0 à 4)
+- Un sort = une **phrase de 4 notes** (2,5 s), toujours la même pour ce sort. On garde les deux touches (J = centre, K = bord) et
+  le jugement actuel (parfait, bon, raté). Le tambour de l'écran reste, plus petit : il sert à apprendre.
+- **Chaque note juste agit tout de suite** : on voit et on entend ce qu'on vient de jouer.
+- Départ : 2 temps de décompte au lieu de 4 ; si une phrase est déjà en cours, la suivante s'enchaîne pile sur la mesure d'après.
+- **Transe** : une phrase avec 3 notes justes ou plus = +1. Une phrase ratée = -1. Plus de 10 s sans jouer = -1, puis -1 toutes les 5 s.
+  Chaque cran donne +20 % à tous les effets et ajoute un instrument à la musique : on entend sa Transe monter.
+- Il peut marcher et donner des ordres en jouant. S'il meurt, la phrase s'arrête et la Transe retombe à 0.
+
+### Sorts
+| Touche | Sort | Phrase | Effet |
+|---|---|---|---|
+| 1 | **Roulement de guerre** (direction, 7 s) | don don don ka | Chaque note juste envoie une onde de choc droit devant (320 px) qui traverse les monstres. Parfait : onde plus large. La 4e repousse. |
+| 2 | **Appel au butin** (visé, 16 s) | don ka don ka | Marque une zone de 200 px pendant 10 s : les monstres qui y meurent rapportent +20 % d'or par note juste, +30 % si elle est parfaite. Le bonus va à ceux qui tuent, et le Taiko touche la moitié en plus. Plafond de 80 or par phrase pour lui. |
+| 3 | **Chant de cadence** (autour de lui, 10 s) | don don ka ka | Régiments à moins de 320 px, alliés compris : moral à chaque note, puis cadence de frappe et de marche +5 % par note juste pendant 8 s. |
+| 4 | **Grand Taiko** (niv. 6, 90 s) | **ses 3 dernières phrases**, enchaînées et plus rapides (12 notes, 5 s) | Chaque phrase refait son effet x 1,5. Trois Roulements = dégâts purs ; un de chaque = tout à la fois. 11 parfaits sur 12 : onde de choc géante (450 px). Moins de 3 phrases en mémoire : complété par des Roulements. |
+
+**L'enchaînement type** : la horde arrive -> Appel au butin sur le point de contact -> Chant de cadence pour les régiments qui y tiennent ->
+Roulements dans la masse, Transe à 4 -> Grand Taiko, qui rejoue exactement cette suite. Les 3 prochaines phrases du final sont affichées à côté
+de la barre de sorts : on sait ce qu'on compose.
+
+### Pour que ce soit jouable par tous
+- **Réglage du décalage audio** (casque Bluetooth, écran lent) : on tape 8 fois sur un battement, le jeu mesure et corrige. Il manque aujourd'hui.
+- **Rythme facile**, à cocher dans les réglages : fenêtre de jugement élargie, mais aucune note ne peut être « parfaite ».
+- Jamais de punition pour les troupes : une note ratée ne fait rien, c'est tout.
+
+### Talents qui changent le jeu (le reste : des bonus chiffrés, comme aujourd'hui)
+Au niveau 5, chaque branche débloque une **mélodie** : la phrase du sort passe à 6 notes dans le même temps, plus dure et plus forte.
+
+| Niveau | Percussion | Marchand | Chef de guerre |
+|---|---|---|---|
+| 5 | **Mélodie : Rafale** : 6 ondes au lieu de 4 | **Mélodie : Foire** : zone de 280 px, plafond porté à 120 or | **Mélodie : Pas de charge** : sur une phrase sans faute, la mêlée retrouve son bonus de charge |
+| 13 | **Écho** : l'onde d'une note parfaite revient vers lui et frappe une 2e fois | **Tournée générale** : une phrase parfaite donne 15 or à chaque commandant | **Reprise en chœur** : le Chant couvre aussi 320 px autour du régiment choisi |
+| 17 | **Mur du son** : à Transe 4, les ondes ralentissent de moitié pendant 3 s | **Prime** : boss et nids marqués rapportent le double | **Cœur de l'armée** : à Transe 4, le Chant sauve les régiments chancelants à portée |
+
+**Cible** : en jouant parfaitement, ~1 500 dégâts/s au niveau 6 et ~2 700 au 16, Transe pleine ; environ 60 % de cela pour un joueur moyen (une note sur
+quatre ratée, la moitié des autres parfaites). Or : jamais plus que le tambour actuel, et 0 sans combat. À mesurer avec un robot « parfait »,
+un robot « moyen » et un robot sans héros, comme pour le Paladin.
+
+**Commandants IA** : ils continuent de jouer le Paladin.
+
+**Apparence** : ton idée de départ : on voit le héros frapper un vrai tambour posé devant lui, et des notes de musique s'en échappent, plus
+nombreuses avec la Transe. Tambour et animation dessinés pour le jeu.
+
+---
+
 ## Décisions
 1. Gambler : le dé ne blesse plus ses propres troupes.
 2. Paladin : les commandants IA le jouent aussi (réflexes simples, difficulté à mesurer de nouveau).
+3. Taiko (**à décider**) : l'or dépend-il des monstres tués (proposé), ou reste-t-il versé à chaque note ?
 
 ## Ordre conseillé
 Gambler d'abord (son marché casse les parties), Paladin ensuite, puis le Taiko.
