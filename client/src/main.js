@@ -22,7 +22,7 @@ import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
 import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, TideFx, TideMarks, VAMP_TINT, Vampires } from './heroes/tidefx.js';
 import { biteTarget, preys } from './heroes/bite.js';
 import { blessedSpell, fervorHtml, fervorView, KEEP_OP, oathShapes, PALADIN_FX, PaladinFx, paladinAim, unlinkText } from './heroes/paladinfx.js';
-import { dayInfo, DayTime, drawClock, light, nightText } from './dayclock.js';
+import { dayInfo, darkness, DayTime, drawClock, light, nightText } from './dayclock.js';
 import { Creep, PX as CREEP_PX, SIZE as CREEP_SIZE } from './creep.js';
 import { ICONS, iconUrl, PALETTE, SIZE, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
@@ -59,6 +59,7 @@ import { bearersHtml, iconOf, relicAt, relicChip, relicNews, sheetHtml, slotsHtm
 import { chipTitle, NEST, NEST_CELL, NEST_R, NEST_SCALE, nestAt, nestChip, nestLabel, nestNews, urgent } from './nests.js';
 import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
+import { loadNature } from './nature.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
@@ -113,6 +114,7 @@ const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
 base.source.scaleMode = 'nearest';
 const decorTex = await loadDecor();
+const nature = await loadNature();         // sol, flore, arbres, animaux, nuages (décoratif : nature.js)
 const nestImg = await loadImage('Nest');
 const nestBase = Texture.from(nestImg);
 nestBase.source.scaleMode = 'nearest';
@@ -170,9 +172,9 @@ const drakeTex = drakeSheets.map((c) => {
 
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
 const world = new Container();
-const grassLayer = new Container();       // sol (herbe répétée)
 const ground = new Graphics();            // emprises : terre des obstacles, dalles du QG, gisements
-const decor = new Container();            // bâtiments, rochers, arbres (triés de haut en bas)
+const plateauLayer = new Container();     // falaises et escaliers des plateaux, posés sur le sol peint
+const decor = new Container();            // bâtiments, filons (triés de haut en bas)
 const marks = new Graphics();
 const unitsLayer = new Container();
 const flyLayer = new Container();
@@ -224,7 +226,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, creepLayer, corpses, decor, nestLayer, nightVeil, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(nature.ground, plateauLayer, ground, creepLayer, corpses, nature.props, decor, nestLayer, nature.shade, nightVeil, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, nature.sky, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -428,9 +430,8 @@ let game = null;          // état de la partie (message « game ») : phase, va
 
 function drawMap(h) {
   ground.clear();
-  // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
-  // chemins, obstacles, place du QG et gisements : posés en cases pixel art par buildDecor (decor.js, terrain.js)
-  buildDecor(decorTex, h, grassLayer, decor);
+  nature.build(h);                          // sol, chemins, forêts des obstacles, flore, animaux
+  buildDecor(decorTex, h, plateauLayer, decor);
   bldSprites.clear();                       // (buildDecor a vidé la couche du décor)
   placeGhost = null;
   syncBuildings();
@@ -645,6 +646,14 @@ window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
   on.addEventListener('change', () => { camOpts.edge = on.checked; save(); });
   speed.addEventListener('input', () => { camOpts.speed = speed.value / 100; save(); });
   show();
+}
+
+// Décor animé (nature.js) : réglage du menu, gardé dans ce navigateur ; coupé d'office si le système demande moins d'animations
+{
+  const on = document.getElementById('scenery-on');
+  const saved = localStorage.getItem('commandants.scenery');
+  on.checked = nature.animated = saved === null ? !matchMedia('(prefers-reduced-motion: reduce)').matches : saved === '1';
+  on.addEventListener('change', () => { nature.animated = on.checked; localStorage.setItem('commandants.scenery', on.checked ? '1' : '0'); });
 }
 
 // Tambour : rythme facile, et réglage du décalage du son (on tape sur 10 bips, le jeu mesure le retard)
@@ -4107,6 +4116,8 @@ function frame(ticker) {
   const dtDay = Math.min(0.1, ticker.deltaMS / 1000);
   drawDay(now, dtDay);
   placeIncoming();
+  nature.update(now / 1000, dtDay, view(), cam.z, state, game?.nests?.length ? [...buildings, ...game.nests] : buildings,
+    info?.pos_scale || 8, darkness(dayTime.t ?? 0.25));
   updateHud(now);
   updateSpellbar(now);
   updateTaiko(now);
@@ -5074,7 +5085,7 @@ function drawGambler(now) {
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
-  window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
+  window.__commandants = { app, net, nature, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
     selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

@@ -1,13 +1,12 @@
-// Décor de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
-// public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes au toit du commandant, tas de minerai d'or sur les gisements.
+// Décor BÂTI de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
+// public/sprites/CREDITS.md) : donjon et tours au QG, casernes au toit du commandant, tas de minerai d'or sur les
+// gisements, falaises des plateaux. Le sol, les forêts et la nature : nature.js.
 // Tout est statique (créé une fois par carte), sauf les bâtiments (buildingSprite, posés par main.js).
-import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { CLIFF, tiles } from './plateau.js';
-import { discCells, forestCells, pathCells } from './terrain.js';
 import { loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
-const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Tower', 'Rocks', 'Trees', 'PineTrees',
-  'TexturedGrass', 'PunyWorld', 'Halls', 'HallsAlt'];
+const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Tower', 'Rocks', 'PunyWorld', 'Halls', 'HallsAlt'];
 const T = 16;                             // la plupart des cases MiniWorld font 16 x 16
 
 function canvasOf(src) {
@@ -37,6 +36,19 @@ function goldRocks(img) {
   return texOf(d);
 }
 
+/** Falaises sans leur herbe (couleurs de la case d'herbe unie et des touffes) : le sol peint se voit au travers. */
+function bareCliffs(img) {
+  const d = pixels(img);
+  const at = (x, y) => (y * d.width + x) * 4;
+  const rgb = (i) => (d.data[i] << 16) | (d.data[i + 1] << 8) | d.data[i + 2];
+  const grass = new Set();
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) grass.add(rgb(at(x, y)));
+  for (let y = 4 * T; y < 7 * T; y++) {
+    for (let x = 11 * T; x < 14 * T; x++) if (grass.has(rgb(at(x, y)))) d.data[at(x, y) + 3] = 0;
+  }
+  return texOf(d);
+}
+
 const sub = (tex, x, y, w = T, h = T) => new Texture({ source: tex.source, frame: new Rectangle(x, y, w, h) });
 
 /** Charge les planches du décor et prépare les textures (dont les versions aux couleurs des commandants). */
@@ -47,31 +59,11 @@ export async function loadDecor() {
   const owned = (a, b, x, y) => OWNER_COLORS.map((c) => sub(texOf(recolor(pixels(img[a]), pixels(img[b]), c)), x, y));
 
   const gold = goldRocks(img.Rocks);
-
-  // Sol : une tuile de 256 px répétée sur toute la carte, tirée au hasard parmi les cases d'herbe du pack Puny World
-  // (une unie pour 55 %, le reste avec des touffes) ; en (col, ligne) de 16 px : unie (0,0), touffes (1,0) (2,0) (0..2, 1..2)
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 256;
-  const ctx = tile.getContext('2d');
-  let seed = 11;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const TUFTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];
-  for (let y = 0; y < 256; y += T) {
-    for (let x = 0; x < 256; x += T) {
-      const [c, r] = rnd() < 0.55 ? [0, 0] : TUFTS[Math.floor(rnd() * TUFTS.length)];
-      ctx.drawImage(img.PunyWorld, c * T, r * T, T, T, x, y, T, T);
-    }
-  }
-  const grass = Texture.from(tile);
-  grass.source.scaleMode = 'nearest';
+  const bare = bareCliffs(img.PunyWorld);
 
   return {
-    grass,
-    dirt: [[7, 1], [8, 1], [9, 1]].map(([c, r]) => sub(tex.PunyWorld, c * T, r * T)),
-    // forêt : bloc 3 x 3 de pins (coins, bords, centre) ; forest[ligne][colonne]
-    forest: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, c * T, (7 + r) * T))),
-    // plateaux : falaise (bloc 3 x 3, colonnes 11-13, bords transparents) et escaliers (par côté)
-    cliff: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, (11 + c) * T, (4 + r) * T))),
+    // plateaux : falaise (bloc 3 x 3, colonnes 11-13, herbe retirée) et escaliers (par côté)
+    cliff: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(bare, (11 + c) * T, (4 + r) * T))),
     stairs: { n: sub(tex.PunyWorld, 17 * T, 4 * T), o: sub(tex.PunyWorld, 16 * T, 5 * T), e: sub(tex.PunyWorld, 18 * T, 5 * T), s: sub(tex.PunyWorld, 17 * T, 6 * T) },
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
@@ -79,8 +71,6 @@ export async function loadDecor() {
     halls: OWNER_COLORS.map((c) => texOf(recolor(pixels(img.Halls), pixels(img.HallsAlt), c))),   // casernes, une planche par commandant
     workshop: owned('Barracks', 'RedBarracks', 3 * T, T),   // atelier (étape C4) : bâtisse à grande ouverture
     ore: [0, 1, 2].map((c) => sub(gold, c * T, T)),     // minerai d'or : 3 formes de rocher
-    rocks: [0, 1].flatMap((r) => [0, 1, 2].map((c) => sub(tex.Rocks, c * T, r * T))),
-    trees: [sub(tex.Trees, T, 0), sub(tex.Trees, 3 * T, 0), sub(tex.PineTrees, T, 0), sub(tex.Trees, 2 * T, 0)],
   };
 }
 
@@ -110,43 +100,20 @@ export function orePile(rich) {
 const labelStyle = (fill, size) => ({ fill, fontSize: size, fontWeight: '700', stroke: { color: '#14100a', width: 4 } });
 
 /**
- * Construit le décor de la carte `h` (message « hello ») : `groundLayer` reçoit le sol, `layer` les bâtiments et la
- * nature (triés de haut en bas pour que ce qui est devant passe devant).
+ * Construit le décor bâti de la carte `h` (message « hello ») : `groundLayer` reçoit les falaises des plateaux, `layer`
+ * les bâtiments et les gisements (triés de haut en bas pour que ce qui est devant passe devant).
  */
 export function buildDecor(D, h, groundLayer, layer) {
   for (const c of [...groundLayer.removeChildren(), ...layer.removeChildren()]) c.destroy();
   layer.sortableChildren = true;
-  const grass = new TilingSprite({ texture: D.grass, width: h.w / 2, height: h.h / 2 });
-  grass.scale.set(2);
-  grass.tint = 0xb4bca4;                  // herbe un peu éteinte : les unités ressortent
-  groundLayer.addChild(grass);
-  const CELL = 2 * T;                     // une case de terrain = une tuile de 16 px agrandie 2 fois
-  const FOREST = 3 * T;                   // les pins, eux, agrandis 3 fois (arbres de la taille d'un soldat et demi)
-  const rnd0 = (() => { let k = 5; return () => ((k = (k * 16807) % 2147483647) / 2147483647); })();
-  // Terre battue, posée case par case : chemins de la horde, place du QG, abords des gisements
-  const dirtCells = new Map();
-  const addDirt = (cells) => { for (const [cx, cy] of cells) dirtCells.set(`${cx},${cy}`, [cx, cy]); };
-  for (const p of h.paths || []) addDirt(pathCells(p.points, p.width, CELL));
-  addDirt(discCells(h.base[0], h.base[1], h.base[2], CELL));
-  for (const [x, y] of h.deposits || []) addDirt(discCells(x, y, 44, CELL));
-  const dirtLayer = new Container();
-  groundLayer.addChild(dirtLayer);
-  for (const [cx, cy] of dirtCells.values()) {
-    const d = new Sprite(D.dirt[Math.floor(rnd0() * D.dirt.length)]);
-    d.position.set(cx * CELL, cy * CELL);
-    d.scale.set(2);
-    dirtLayer.addChild(d);
-  }
-
-  // Plateaux : ombre portée, herbe plus claire en haut, falaises et escaliers du pack (tuiles de 16 px agrandies 4 fois)
+  // Plateaux : ombre portée, falaises et escaliers du pack (tuiles de 16 px agrandies 4 fois) ; l'herbe du haut, plus
+  // claire, est dans le sol peint (scenery.js)
   for (const p of h.plateaus || []) {
     const [x, y, w, ph] = p.rect;
     const shade = new Graphics();
-    shade.rect(x + 14, y + 26, w, ph).fill({ color: 0x0b1206, alpha: 0.35 });
-    const top = new TilingSprite({ texture: D.grass, width: w / 2 - CLIFF, height: ph / 2 - CLIFF });
-    top.scale.set(2);
-    top.position.set(x + CLIFF, y + CLIFF);   // (sans teinte : même vert que l'herbe des tuiles de falaise)
-    groundLayer.addChild(shade, top);
+    const [r, b] = [x + w, y + ph];        // équerre à droite et en bas, glissée sous les rochers (dessinés ~20 px en retrait)
+    shade.poly([r - 30, y + 40, r - 6, y + 40, r - 6, b + 6, x + 34, b + 6, x + 34, b - 24, r - 30, b - 24]).fill({ color: 0x0b1206, alpha: 0.35 });
+    groundLayer.addChild(shade);
     for (const t of tiles(p)) {
       if (t.part === 'top') continue;
       const s = new Sprite(t.part === 'ramp' ? D.stairs[t.side] : D.cliff[t.row][t.col]);
@@ -156,18 +123,6 @@ export function buildDecor(D, h, groundLayer, layer) {
     }
   }
 
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // Obstacles : forêt de pins sur toute l'emprise (le serveur bloque exactement ce rectangle)
-  for (const rect of h.obstacles) {
-    for (const c of forestCells(rect, FOREST)) {
-      const f = new Sprite(D.forest[c.row][c.col]);
-      f.position.set(c.x, c.y);
-      f.scale.set(FOREST / T);
-      f.zIndex = c.y + FOREST;
-      layer.addChild(f);
-    }
-  }
   // QG : donjon entouré de 4 tours
   const [bx, by] = h.base;
   for (const [dx, dy] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) put(layer, D.tower, bx + dx, by + dy + 20, 2.6, 0.75);
