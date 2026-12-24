@@ -129,7 +129,7 @@ en Transe), et tout retombe s'il se tait ou se trompe.
 | 4 | **Grand Taiko** (niv. 6, 90 s) | **ses 3 dernières phrases**, enchaînées et plus rapides (12 notes, 5 s) | Chaque phrase refait son effet x 1,5. Trois Roulements = dégâts purs ; un de chaque = tout à la fois. 11 parfaits sur 12 : onde de choc géante (450 px). Moins de 3 phrases en mémoire : complété par des Roulements. |
 
 **L'enchaînement type** : la horde arrive -> Appel au butin sur le point de contact -> Chant de cadence pour les régiments qui y tiennent ->
-Roulements dans la masse, Transe à 4 -> Grand Taiko, qui rejoue exactement cette suite. Les 3 prochaines phrases du final sont affichées à côté
+Roulements dans la masse, Transe à 4 -> Grand Taiko, qui rejoue exactement cette suite. Les 3 phrases gardées pour le final sont affichées à côté
 de la barre de sorts : on sait ce qu'on compose.
 
 ### Pour que ce soit jouable par tous
