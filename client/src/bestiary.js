@@ -37,12 +37,14 @@ const TIPS = {
   spider: 'Elle tombe vite mais mord fort : abattez-la avant le contact.',
   nest: 'Envoyez-y deux ou trois régiments, tireurs compris, pendant que le reste tient la ligne : clic droit dessus.',
   queen: 'Elle sort d’un nid laissé debout : le raser à temps évite de la rencontrer.',
+  colossus: 'Tenez-le de face avec un régiment solide, envoyez-en un autre dans son dos. Son poing planté dans le sol, c’est le moment.',
 };
 
 const SHAPES = { circle: 'cercle', ring: 'anneau : restez au centre ou au large', line: 'ligne', cone: 'cône devant lui' };
 /** Attaque annoncée d'un boss, en clair : « Ruée (ligne, il fonce ; 4 s pour s’écarter) ». */
 const attackText = (a) => `${a.name} (${SHAPES[a.shape] ?? a.shape}${a.dash ? ', il fonce dessus' : ''}${
-  a.chase ? ' qui suit un régiment' : ''} ; ${num(a.warn)} s pour s’écarter)`;
+  a.chase ? ' qui suit un régiment' : ''}${a.count > 1 ? ` sur ${a.count} régiments différents` : ''} ; ${num(a.warn)} s pour s’écarter${
+  a.stuck ? `, puis il reste coincé ${num(a.stuck)} s` : ''})`;
 
 const num = (v) => String(v).replace('.', ',');
 
@@ -50,6 +52,10 @@ const num = (v) => String(v).replace('.', ',');
 export function traits(s, names = []) {
   const out = [];
   if (s.boss) out.push({ icon: '♛', text: 'Boss : jamais soigné, insensible au recul' });
+  if (s.body) {
+    out.push({ icon: '◈', weak: true, text: `Dos fragile : dégâts × ${num(s.body.back)} par derrière, × ${num(s.body.front)} de face (il se tourne lentement)` });
+    if (s.body.siege > 1) out.push({ icon: '⌂', text: `Démolisseur : × ${num(s.body.siege)} dégâts contre les bâtiments` });
+  }
   if (s.fly) out.push({ icon: '➶', text: 'Vole au-dessus des lignes et des obstacles ; la mêlée ne le touche que s’il l’attaque' });
   if (s.reach >= 100) out.push({ icon: '➹', text: `Attaque à distance (${s.reach} px)` });
   if (s.splash) out.push({ icon: '✸', text: `Coups de zone : blesse aussi les soldats à moins de ${s.splash} px de sa cible` });

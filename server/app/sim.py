@@ -30,9 +30,12 @@ from .content import veterans as vet
 from .content import workers as wk
 from .content.bestiary import bestiary
 from .content.bossattacks import ATTACKS as BOSS_ATTACKS
+from .content.bossattacks import BODIES as BOSS_BODIES
 from .content.bossattacks import DASH_SPEED as BOSS_DASH_SPEED
 from .content.bossattacks import FIRST_DELAY as BOSS_FIRST_DELAY
+from .content.bossattacks import MARCH_R as BOSS_MARCH_R
 from .content.bossattacks import aim as bossattack_aim
+from .content.bossattacks import armour as boss_armour
 from .content.bossattacks import damage_for as bossattack_damage
 from .content.bossattacks import inside as bossattack_inside
 from .content.buildings import (
@@ -331,6 +334,12 @@ BEAST_SHARE = {WARG: 0.04, SPIDER: 0.06}   # loups et araignées : part de la ta
 FLIER_FIRST = 6                 # première vague avec des volants (17/12 : avant, dès la 1re et des vagues de volants)
 FLIER_SHARE = (0.02, 0.04)      # part des volants dans une vague : 2 % à la vague FLIER_FIRST, 4 % à la vague 20
 BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
+COLOSSUS = 75                  # Colosse de pierre (24/12/2026)
+HAS_BODY = np.array([k in BOSS_BODIES for k in range(NK)])
+SIEGE = np.array([BOSS_BODIES[k].siege if k in BOSS_BODIES else 1.0 for k in range(NK)])   # dégâts aux bâtiments
+FINAL_SIEGE = 0.25             # un boss de la DERNIÈRE vague reste au château et le frappe : base_dmg x cela / s
+# Boss tirés au sort au début de la partie, cachés jusqu'à la pause d'avant (0 : toujours BOSS_WAVES ; tests, mesures)
+BOSS_DRAW = os.environ.get("BOSS_DRAW", "1") == "1"
 WAVE_FOCUS = 0.65              # part des bouffées d'une vague qui sortent de son arrivée PRINCIPALE (17/12/2026) :
                                # chaque vague attaque surtout un côté, jamais le même deux fois de suite, annoncé
                                # pendant la pause qui la précède (game.focus) : les joueurs déplacent leurs troupes
@@ -757,11 +766,19 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     return name, int(round(count * difficulty)), w
 
 
-def wave_special(n: int, difficulty: float = 1.0) -> list[int]:
-    """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (BOSS_WAVES),
-    puis chamans (soignent), cracheurs (tirent de loin), trolls (coup de zone), loups et araignées (BEAST_SHARE de la
-    taille de base de la vague), dont le nombre croît avec la vague. Premières vagues : SPECIAL_FIRST."""
-    out = list(BOSS_WAVES.get(n, ()))
+def draw_bosses(rng: np.random.Generator) -> dict[int, tuple[int, ...]]:
+    """Boss de la partie, par vague (docs/FICHES_BOSS.md). Vague 15 : le premier boss qui n'est pas sorti à la vague 5,
+    avec une Mère-Gelée. (Ver des sables, Roi-liche et Dragon : à venir.)"""
+    first, other = (MOTHER, COLOSSUS) if rng.random() < 0.5 else (COLOSSUS, MOTHER)
+    return {**BOSS_WAVES, 5: (first,), 15: (other, MOTHER)}
+
+
+def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, ...]] | None = None) -> list[int]:
+    """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (`bosses` =
+    tirage de la partie, sinon BOSS_WAVES), puis chamans (soignent), cracheurs (tirent de loin), trolls (coup de zone),
+    loups et araignées (BEAST_SHARE de la taille de base de la vague), dont le nombre croît avec la vague. Premières
+    vagues : SPECIAL_FIRST."""
+    out = list((BOSS_WAVES if bosses is None else bosses).get(n, ()))
     base = WAVE_BASE + WAVE_GROWTH * (n - 1)
     counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2,
               WARG: BEAST_SHARE[WARG] * base, SPIDER: BEAST_SHARE[SPIDER] * base}
@@ -967,6 +984,7 @@ class World:
         self.focus = -1                   # arrivée principale de la vague en cours (-1 = aucune : horde sans fin)
         self.next_focus = -1              # … et celle de la prochaine vague, annoncée pendant la pause
         self.focus_rng = np.random.default_rng(self.s.seed + 7919)   # tirages à part : le reste ne change pas
+        self.boss_waves = draw_bosses(np.random.default_rng(self.s.seed + 5557)) if BOSS_DRAW else dict(BOSS_WAVES)
         self.base_hp = self.base_hp_max = BASE_HP
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
@@ -1190,6 +1208,7 @@ class World:
         self.aoe_hit = False
         self.aoe_id = 0                                      # n° de la dernière attaque annoncée
         self.boss_cd: dict[int, float] = {}                  # unité de boss -> s avant sa prochaine attaque
+        self.boss_hold: dict[int, float] = {}                # boss immobilisé par son attaque -> s restantes
         self.boss_dash: dict[int, list] = {}                 # boss -> [cos, sin, px restants] d'une ruée en cours
         self.boss_n: dict[int, int] = {}                     # unité de boss -> nombre d'attaques lancées (rotation)
         self.private_out: list[tuple[int, dict]] = []        # messages pour UN commandant (notices, demandes)
@@ -1387,7 +1406,7 @@ class World:
         return FACTIONS[self.faction[owner]]["roster"]
 
     def bosses_ahead(self) -> bool:
-        return any(self.wave < n <= self.s.waves for n in BOSS_WAVES)
+        return any(self.wave < n <= self.s.waves for n in self.boss_waves)
 
     def _used_regs(self, owner: int) -> int:
         """Régiments d'un commandant qui comptent dans son plafond (son héros n'y compte pas)."""
@@ -2867,7 +2886,11 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
+        bodies = mons[HAS_BODY[kind[mons]]]               # boss à face et dos (au plus quelques-uns)
+        self._boss_front(bodies, mons, m_target, prey)
         frozen = (self.ice_t[mons] > 0) | (kind[mons] == NEST)   # immobilisé : il ne frappe plus rien ni personne
+        if self.boss_hold:
+            frozen |= np.isin(mons, list(self.boss_hold))
         m_target[frozen] = -1
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
@@ -2878,6 +2901,10 @@ class World:
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
         s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
         self.nests.reach(melee, s_target)
+        for b in bodies.tolist():                         # un géant se frappe depuis son bord
+            idle = melee[s_target[melee] < 0]
+            near = np.hypot(x[idle] - x[b], y[idle] - y[b])
+            s_target[idle[near <= self.ks[kind[idle], REACH] + BOSS_BODIES[int(kind[b])].size]] = b
         far = melee[self.u_reach[melee] > 0]              # héros à longue allonge (Drake)
         if len(far):
             s_target[far] = _nearest_in_reach(x, y, far, self.u_reach[far], mons, 128, self.w, self.h)
@@ -2923,6 +2950,9 @@ class World:
         big = np.flatnonzero(cast >= 0)
         if len(big):
             self.spell_dmg[big] *= self.aug.giants(cast[big], kind[big]) * self.relics.blade(cast[big], big)
+        for b in bodies[(self.spell_src[bodies] >= 0) & (self.spell_src[bodies] % sc.N_SRC == HERO)].tolist():
+            if (u := self.hero_unit(int(self.spell_by[b]))) >= 0:      # sort d'un héros : il vient d'où est le héros
+                self.spell_dmg[b] *= self._boss_side(b, x[[u]], y[[u]])[0]
         self._tower_hits = None
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
         for rule in self.rules.values():                  # coups retardés, munitions
@@ -2971,6 +3001,9 @@ class World:
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
             blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt)
+        for b in bodies.tolist():
+            on = np.flatnonzero(s_target[atk] == b)
+            blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
         np.add.at(dmg, s_target[atk], blow)
         parts = [(s_target[atk], self.reg_owner[self.reg[atk]], kind[atk], blow)]      # pour le tableau des scores
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
@@ -2996,7 +3029,16 @@ class World:
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
-            parts += self._zone_parts(mag, cell, zw, mons, mc, len(zone))
+            by_zone = self._zone_parts(mag, cell, zw, mons, mc, len(zone))
+            for b in bodies.tolist():                     # zone : armure moyenne selon la place des tireurs
+                c = mc[mons == b][0]
+                on = cell == c
+                if on.any():
+                    side = np.average(self._boss_side(b, x[mag[on]], y[mag[on]]), weights=zw[on] + 1e-12)
+                    dmg[b] += zone[c] * (side - 1.0)
+                    for hurt, _, _, raw in by_zone:
+                        raw[hurt == b] *= side
+            parts += by_zone
             for rule in self.rules.values():
                 rule.zone(dmg, mag, cell, zw, mons, mc, rows)
         self._flank_pressure(mons, m_target, dt)
@@ -3110,6 +3152,8 @@ class World:
         at_bld = mb_full[mons]
         at_bld = np.where(self.b_type[np.maximum(at_bld, 0)] >= 0, at_bld, -1)          # bâtiment encore debout
         fighting |= at_bld >= 0
+        bodies = bodies[self.alive[bodies]]
+        turned = self.face[bodies].copy()
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
         self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
@@ -3118,6 +3162,7 @@ class World:
         ty = np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
                       np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
+        self._boss_turn(bodies, turned, sold, dt)
         self._move_vampires(vamp, v_target, mons)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
@@ -3236,6 +3281,8 @@ class World:
         vy = self.vy[act] + push_y
         # Gelé (ou nid) : la foule ne le déplace pas (une projection, si)
         iced = (self.ice_t[act] > 0) | (kind[act] == NEST)
+        if self.boss_hold:
+            iced |= np.isin(act, list(self.boss_hold))
         vx[iced] = vy[iced] = 0.0
         thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
         if thrown.any():
@@ -3292,6 +3339,10 @@ class World:
         at_base = act[d_base < BASE_R]
         if len(at_base):
             m_in = at_base[self.team[at_base] == 1]
+            if self.phase == PHASE_WAVE and self.wave == self.s.waves:      # le boss final ne s'enfuit pas : il assiège
+                siege = self._final_bosses(m_in)
+                m_in = np.setdiff1d(m_in, siege)
+                self._besiege(siege, dt)
             self.leaks += len(m_in)
             np.add.at(self.leak_kinds, self.kind[m_in], 1)
             self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[m_in]].sum()))
@@ -3734,7 +3785,7 @@ class World:
                     self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
         elif (self.wave_left == 0 and not self.wave_queue and not self.nests.pending()
-              and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT)):
+              and (n_mons == 0 or (self.wave_tail > WAVE_TIMEOUT and not self._final_boss_alive()))):
             self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave) * self.aug.xp_mult()[
                 self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
             self.reg_met[:] = False
@@ -3789,7 +3840,7 @@ class World:
         if self.next_focus >= 0:
             share[self.next_focus] += WAVE_FOCUS
         self.next_base = np.stack([self.focus_rng.multinomial(k, share) for k in kinds], axis=1)
-        special = wave_special(wave, self.s.difficulty * self.aug.wave_size())
+        special = wave_special(wave, self.s.difficulty * self.aug.wave_size(), self.boss_waves)
         where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
         self.next_queue = list(zip(special, where, strict=True))
         self.roster_wave = wave
@@ -3913,7 +3964,7 @@ class World:
         n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
         size = self.s.difficulty * self.aug.wave_size()
         name, count, _ = wave_plan(n, size)
-        count += self.nests.extra(n) + len(wave_special(n, size))   # annoncé = tous les monstres de la vague
+        count += self.nests.extra(n) + len(wave_special(n, size, self.boss_waves))   # tous les monstres de la vague
         here = np.bincount(self.kind[self.alive & (self.team == 1)], minlength=NK)   # vivants par type
         alive = int(self._horde().sum()) + self.nests.pending()
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
@@ -3928,7 +3979,9 @@ class World:
                            np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_xp > 0))},
                 "waver": {int(r): round(float(self.reg_waver[r]), 1) for r in np.flatnonzero(self.reg_waver > 0)},
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
-                "bosses": self.bosses_state(), "focus": self.focus_state(),
+                "bosses": self.bosses_state(),
+                "final": list(set(self.boss_waves.get(self.wave, ()))) if self.wave == self.s.waves else [],
+                "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
                 "nests": self.nests.state(), "relics": self.relics.state()}
@@ -4471,17 +4524,92 @@ class World:
                 self.b_version += 1                          # terminé : une palissade se met à bloquer
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
 
+    def _final_bosses(self, units: np.ndarray) -> np.ndarray:
+        """Parmi ces monstres, les boss de la dernière vague : la partie n'est gagnée qu'une fois tous tués."""
+        return units[np.isin(self.kind[units], self.boss_waves.get(self.s.waves, ()))]
+
+    def _final_boss_alive(self) -> bool:
+        return (self.wave == self.s.waves
+                and len(self._final_bosses(np.flatnonzero(self.alive & (self.team == 1)))) > 0)
+
+    def _besiege(self, bosses: np.ndarray, dt: float) -> None:
+        """Boss final arrivé au château : il reste au pied des murs et frappe le QG jusqu'à sa mort."""
+        for b in bosses.tolist():
+            dx, dy = float(self.x[b]) - self.bx, float(self.y[b]) - self.by
+            d = math.hypot(dx, dy) or 1.0
+            self.x[b], self.y[b] = self.bx + dx / d * BASE_R, self.by + dy / d * BASE_R
+            self.anim[b] = ANIM_ATTACK
+            if b not in self.boss_hold and self.ice_t[b] <= 0:
+                self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[b]]) * FINAL_SIEGE * dt)
+
+    def _boss_side(self, b: int, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+        """Armure du boss `b` contre des attaquants placés en (xs, ys) : face, flancs, dos."""
+        return boss_armour(BOSS_BODIES[int(self.kind[b])], float(self.face[b]), xs - self.x[b], ys - self.y[b])
+
+    def _boss_front(self, bodies: np.ndarray, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray) -> None:
+        """Un boss à face et dos s'en prend, parmi ses proies à portée, à celle qui l'oblige le moins à se tourner :
+        tenu de face par une ligne, il ne se retourne pas contre ceux qui le contournent."""
+        for b in bodies.tolist():
+            dx, dy = self.x[prey] - self.x[b], self.y[prey] - self.y[b]
+            near = np.flatnonzero(np.hypot(dx, dy) <= self.ks[self.kind[b], REACH])
+            if len(near):
+                off = np.abs((np.arctan2(dy[near], dx[near]) - self.face[b] + math.pi) % (2 * math.pi) - math.pi)
+                m_target[mons == b] = prey[near[np.argmin(off)]]
+
+    def _boss_turn(self, bodies: np.ndarray, before: np.ndarray, sold: np.ndarray, dt: float) -> None:
+        """Il se tourne lentement (`before` = son orientation au pas dernier), et pas du tout quand il est coincé.
+        Loin de tout soldat, il presse le pas."""
+        for b, old in zip(bodies.tolist(), before.tolist(), strict=True):
+            if b in self.boss_hold:
+                self.vx[b] = self.vy[b] = 0.0
+                self.face[b], self.anim[b] = old, ANIM_IDLE
+                continue
+            body = BOSS_BODIES[int(self.kind[b])]
+            most = body.turn * dt
+            if not (np.hypot(self.x[sold] - self.x[b], self.y[sold] - self.y[b]) < BOSS_MARCH_R).any():
+                self.vx[b] *= body.march
+                self.vy[b] *= body.march
+            gap = (float(self.face[b]) - old + math.pi) % (2 * math.pi) - math.pi
+            self.face[b] = old + min(most, max(-most, gap))
+
+    def _boss_targets(self, b: int, atk, sold: np.ndarray, d: np.ndarray) -> list[tuple[float, float, int]]:
+        """Points visés par l'attaque du boss `b` : (x, y, régiment). Plusieurs cercles : le centre d'autant de
+        régiments différents, les plus proches d'abord ; coup d'un boss à face et dos : seulement devant lui."""
+        ok = d <= atk.reach
+        if atk.count > 1:
+            out = []
+            for i in np.flatnonzero(ok)[np.argsort(d[ok])].tolist():
+                r = int(self.reg[sold[i]])
+                if all(r != q for _, _, q in out):
+                    mine = sold[self.reg[sold] == r]
+                    out.append((float(self.x[mine].mean()), float(self.y[mine].mean()), r))
+                    if len(out) == atk.count:
+                        break
+            return out
+        if atk.stuck and int(self.kind[b]) in BOSS_BODIES:
+            off = np.arctan2(self.y[sold] - self.y[b], self.x[sold] - self.x[b]) - self.face[b]
+            ok &= np.abs((off + math.pi) % (2 * math.pi) - math.pi) <= math.pi / 3
+        if not ok.any():
+            return []
+        i = int(np.argmin(np.where(ok, d, np.inf)))
+        return [(float(self.x[sold[i]]), float(self.y[sold[i]]), int(self.reg[sold[i]]))]
+
     def _update_bosses(self, dt: float) -> None:
         """Attaques de zone des boss (content/bossattacks.py) : un boss vivant dont un soldat est à portée annonce sa
         prochaine attaque (message `aoe` : le client trace la forme qui se remplit), figée à l'annonce ; `warn` secondes
         plus tard elle blesse chaque soldat dedans (part de ses PV max, plus forte à chaque vague)."""
         bosses = np.flatnonzero(self.alive & (self.team == 1) & IS_BOSS[self.kind])
-        if self.phase != PHASE_WAVE:
-            bosses = bosses[:0]                    # pas de nouvelle annonce hors vague (celles en cours tombent)
         live = set(bosses.tolist())
+        if self.phase not in (PHASE_WAVE, PHASE_PAUSE):
+            bosses = bosses[:0]                    # partie finie : plus de nouvelle annonce (celles en cours tombent)
         self._boss_dashes(dt)
+        for b in list(self.boss_hold):
+            self.boss_hold[b] -= dt
+            if self.boss_hold[b] <= 0 or b not in live:
+                del self.boss_hold[b]
         for b in [k for k in self.boss_cd if k not in live]:
             self.boss_cd.pop(b, None)                        # (mort avant sa 1re attaque : absent de boss_n)
+            self.boss_hold.pop(b, None)
             self.boss_n.pop(b, None)
         sold = None
         for b in bosses.tolist():
@@ -4500,20 +4628,25 @@ class World:
                 self.boss_cd[b] = 0.0
                 continue
             d = np.hypot(self.x[sold] - self.x[b], self.y[sold] - self.y[b])
-            i = int(np.argmin(d))
-            if d[i] > atk.reach:
+            aims = self._boss_targets(b, atk, sold, d)
+            if not aims:
                 self.boss_cd[b] = 0.0                       # rien à portée : on réessaie au pas suivant
                 continue
-            x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]),
-                                          float(self.x[sold[i]]), float(self.y[sold[i]]))
             self.boss_cd[b], self.boss_n[b] = atk.cooldown, n + 1
-            self.aoe_id += 1
-            reg = int(self.reg[sold[i]]) if atk.chase > 0 else -1       # marque : le régiment du soldat le plus proche
-            self.aoes.append({"id": self.aoe_id, "shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
-                              "boss": b, "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave),
-                              "reg": reg, "owner": int(self.reg_owner[reg]) if reg >= 0 else -1, "chase": atk.chase})
-            self.emit_fx({"t": "aoe", "id": self.aoe_id, "name": atk.name, "shape": atk.shape, "x": round(x),
-                          "y": round(y), "p": [round(v, 3) for v in params], "dur": atk.warn, "mark": reg >= 0})
+            if atk.stuck:
+                self.boss_hold[b] = atk.warn + atk.stuck
+                self.face[b] = math.atan2(aims[0][1] - self.y[b], aims[0][0] - self.x[b])
+            for tx, ty, r in aims:
+                x, y, params = bossattack_aim(atk, float(self.x[b]), float(self.y[b]), tx, ty)
+                self.aoe_id += 1
+                reg = r if atk.chase > 0 else -1            # marque : le régiment du soldat le plus proche
+                self.aoes.append({"id": self.aoe_id, "shape": atk.shape, "x": x, "y": y, "p": params, "left": atk.warn,
+                                  "boss": b, "dash": atk.dash, "dmg": bossattack_damage(atk.dmg, self.wave),
+                                  "reg": reg, "owner": int(self.reg_owner[reg]) if reg >= 0 else -1,
+                                  "chase": atk.chase})
+                self.emit_fx({"t": "aoe", "id": self.aoe_id, "name": atk.name, "shape": atk.shape, "x": round(x),
+                              "y": round(y), "p": [round(v, 3) for v in params], "dur": atk.warn, "mark": reg >= 0,
+                              "u": b, "stuck": atk.stuck, "n": len(aims)})
         if not self.aoes:
             return
         for a in self.aoes:
@@ -4601,6 +4734,8 @@ class World:
         towers, tgt, up = (np.concatenate(v) for v in zip(*shots, strict=True))
         self._anger(tgt[up], np.ones(int(up.sum()), dtype=bool))   # tour en hauteur : on vient la chercher
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
+        for i in np.flatnonzero(HAS_BODY[self.kind[tgt]]).tolist():
+            dmg[i] *= self._boss_side(int(tgt[i]), self.b_x[towers[[i]]], self.b_y[towers[[i]]])[0]
         np.add.at(self.spell_dmg, tgt, dmg)
         self._tower_hits = (tgt, self.b_owner[towers], dmg)
         self.spell_by[tgt] = self.b_owner[towers]
@@ -4818,7 +4953,8 @@ class World:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
         att = m_bld >= 0
         hit = (self.ks[self.kind[mons[att]], DPS] * self.slow[mons[att]] * dt
-               * self.res_bld[self.b_owner[m_bld[att]]])          # maçonnerie (C4)
+               * self.res_bld[self.b_owner[m_bld[att]]]           # maçonnerie (C4)
+               * SIEGE[self.kind[mons[att]]])                     # démolisseurs (Colosse)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, h = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_hall[b])

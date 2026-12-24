@@ -46,6 +46,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 #wave .bar { height: 5px; margin-top: 4px; background: #0b0a08; border-radius: 3px; overflow: hidden; }
 #wave .bar > i { display: block; height: 100%; background: #c2553a; }
 #wave .boss { margin-top: 5px; color: #fca5a5; font-size: 12px; }
+#wave .boss b { font-size: 12px; color: var(--gold); }
+#wave .bossnext { display: flex; gap: 10px; align-items: center; margin-top: 7px; padding-top: 7px; border-top: 1px solid #ffffff22; text-align: left; max-width: 330px; }
+#wave .bossnext img { width: 46px; height: 46px; object-fit: contain; image-rendering: pixelated; }
+#wave .bossnext img.unknown { filter: brightness(0) drop-shadow(0 0 1px #fca5a5); }
+#wave .bossnext b { display: block; color: #fca5a5; font-size: 13px; }
+#wave .bossnext span { white-space: normal; color: var(--dim); font-size: 12px; line-height: 1.3; }
 #wave .boss .bar { height: 7px; margin-top: 1px; }
 #players { margin-left: auto; font-size: 13px; color: var(--dim); text-align: right; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 24vw; }

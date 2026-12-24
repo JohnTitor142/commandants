@@ -52,6 +52,7 @@ def setup(boss_kind: int, attack: int, kind: int, wave: int, neighbor: bool = Fa
         for s in range(int(w.reg_cap[n])):
             w._spawn(0, kind, *w._slot_pos(n, s), reg=n, slot=s)
     boss = w._spawn(1, boss_kind, cx + gap * math.cos(face), cy + gap * math.sin(face))
+    w.face[boss] = face + math.pi                           # il fait face au régiment (Colosse)
     w.ks[boss_kind, DPS] = 0.0                              # on ne mesure QUE l'attaque de zone, pas la mêlée du boss
     w.phase, w.wave = PHASE_WAVE, wave
     w.boss_cd[boss], w.boss_n[boss] = 0.0, attack          # sa première attaque : celle qu'on veut mesurer

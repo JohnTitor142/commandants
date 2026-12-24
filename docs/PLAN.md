@@ -334,7 +334,7 @@ jamais joué ; rendu de la ligne et du cône vu seulement en injectant des attaq
 Catalogue proposé (8 boss + L'Éclipse, vague 100) : voir la conversation du 21/12 ; ordre prévu : Mère-Gelée 9, Seigneur de guerre
 18, Colosse de pierre 27, Reine des nuées 36, Roi-liche 45, Dragon de cendre 54, Ver des sables 63, Prêtre du chaos 72.
 
-Fiches de quatre nouveaux boss, à valider : [FICHES_BOSS.md](FICHES_BOSS.md) (24/12).
+Fiches de quatre nouveaux boss, validées : [FICHES_BOSS.md](FICHES_BOSS.md) (24/12). Fait : étape 1 (Colosse de pierre).
 
 #### (conception initiale)
 Chaque boss a sa spécialité et ses ATTAQUES AU SOL avec INDICATEUR de zone (cercle / cône / ligne qui se remplit : on esquive

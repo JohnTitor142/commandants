@@ -11,6 +11,7 @@ import gc
 import json
 import logging
 import os
+import secrets
 import time
 from contextlib import asynccontextmanager
 
@@ -84,6 +85,8 @@ def settings_from_env() -> Settings:
         factions = ("royaume", "nains", "elfes", "moderne")
     return Settings(monsters=int(os.environ.get("MONSTERS", 4000)), waves=int(os.environ.get("WAVES", 20)),
                     difficulty=float(os.environ.get("DIFFICULTY", 1.0)), factions=factions,
+                    # chaque salon a ses propres tirages (boss, cartes, reliques) ; SEED = toujours les mêmes (essais)
+                    seed=int(os.environ.get("SEED") or secrets.randbelow(2**31)),
                     lobby=os.environ.get("LOBBY", "1") != "0",   # LOBBY=0 : pas de salon avant les parties
                     map=os.environ.get("MAP", DEFAULT_MAP))       # carte de départ (app/maps/<MAP>.json)
 

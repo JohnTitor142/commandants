@@ -5,7 +5,7 @@
 /** Nouvelle attaque annoncée (message `aoe`), datée par l'horloge locale `now` (ms). */
 export function makeAoe(msg, now) {
   return { id: msg.id, name: msg.name, shape: msg.shape, x: msg.x, y: msg.y, tx: msg.x, ty: msg.y, p: msg.p, dur: msg.dur,
-    mark: !!msg.mark, t0: now };
+    mark: !!msg.mark, rocks: msg.n > 1, t0: now };
 }
 
 /** Part remplie de 0 à 1 (rien après la chute : l'appelant retire l'attaque via `expired`). */
@@ -77,4 +77,31 @@ export function glide(aoes, dt) {
     a.x += (a.tx - a.x) * k;
     a.y += (a.ty - a.y) * k;
   }
+}
+
+const FALL = 0.55;                        // s de chute d'un rocher
+/** Éboulement (plusieurs cercles à la fois) : rochers en l'air puis au sol, [{ x, y, r, z (hauteur), spin, a }]. */
+export function boulders(a, now) {
+  if (!a.rocks) return [];
+  const t = (now - a.t0) / 1000 - a.dur;                // 0 = la chute
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const late = -((i * 7) % 5) * 0.05;                 // le dernier touche le sol à l'instant des dégâts
+    const u = t - late;
+    if (u < -FALL) continue;
+    const ang = i * 2.4 + a.id, far = i ? a.p[0] * (0.35 + 0.1 * i) : 0;
+    const h = u < 0 ? 520 * (1 - (1 + u / FALL) ** 2) : 0;
+    out.push({ x: a.x + Math.cos(ang) * far, y: a.y + Math.sin(ang) * far * 0.8, r: i ? 13 + (i % 3) * 5 : 30, z: h, spin: i + (u < 0 ? u * 9 : 0),
+      a: t > 0 ? Math.max(0, 1 - t / 0.35) : 1 });
+  }
+  return out;
+}
+/** Contour d'un rocher : polygone irrégulier. */
+export function rockShape(b, k = 1) {
+  const pts = [];
+  for (let i = 0; i < 7; i++) {
+    const ang = b.spin + (i * 2 * Math.PI) / 7, r = b.r * k * (0.82 + 0.18 * Math.sin(i * 2.3 + b.r));
+    pts.push(b.x + Math.cos(ang) * r, b.y - b.z + Math.sin(ang) * r);
+  }
+  return pts;
 }

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .bossattacks import ATTACKS
+from .bossattacks import ATTACKS, BODIES
 from .units import BONUS, DPS, HP, KIND_INDEX, MONSTER_KINDS, REACH, SPEED, UNITS
 
 MONSTER_IDS = frozenset(UNITS[k].id for k in MONSTER_KINDS)
@@ -18,15 +18,17 @@ def bestiary(ks: np.ndarray) -> list[dict]:
     `attacks` = attaques de zone annoncées d'un boss (bossattacks.py)."""
     out = []
     for k in MONSTER_KINDS:
-        u = UNITS[k]
+        u, body = UNITS[k], BODIES.get(k)
         out.append({
             "kind": k, "id": u.id, "hp": round(float(ks[k, HP])), "dps": round(float(ks[k, DPS]), 1),
             "speed": round(float(ks[k, SPEED])), "reach": round(float(ks[k, REACH])), "gold": u.gold,
             "xp": u.gold if u.xp is None else u.xp, "hq": u.base_dmg, "fly": u.fly, "splash": u.splash,
             "morale": u.morale_hit, "heal": u.heal, "boss": u.boss,
             "splits": [KIND_INDEX[u.splits_into], u.split_count] if u.splits_into else None,
-            "attacks": [{"name": a.name, "shape": a.shape, "warn": a.warn, "dash": a.dash, "chase": a.chase > 0}
+            "attacks": [{"name": a.name, "shape": a.shape, "warn": a.warn, "dash": a.dash, "chase": a.chase > 0,
+                         "stuck": a.stuck, "count": a.count}
                         for a in ATTACKS.get(k, ())],
+            "body": {"front": body.front, "back": body.back, "siege": body.siege} if body else None,
             "weak": [[int(a), float(BONUS[a, k])] for a in np.flatnonzero(BONUS[:, k] > 1)],
         })
     return out

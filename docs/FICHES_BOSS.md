@@ -1,4 +1,4 @@
-# Fiches des nouveaux boss (PROPOSÉES le 24/12/2026, à valider avant de coder)
+# Fiches des nouveaux boss (VALIDÉES le 24/12/2026 ; étape 1 faite : tirage, annonce, victoire, Colosse)
 
 Suite de [PLAN.md](PLAN.md) § 7 V2. Tous les chiffres sont des premiers jets.
 
@@ -35,6 +35,8 @@ Un géant de roche très lent, avec un cristal bleu dans le dos. 49 000 PV, 25 p
   ne bouge plus et ne se tourne plus. C'est le moment de le contourner.
 - **Éboulement** : 3 cercles (rayon 90 px) sur trois régiments différents, annonce 5 s, 30 %.
 - **Démolisseur** : x 3 dégâts contre les bâtiments. Le laisser arriver aux tours et aux casernes coûte cher.
+- Ajouté en codant : tant qu'aucun soldat n'est à moins de 900 px, il marche x 2,2. À 25 px/s il lui fallait plus de 100 s pour
+  arriver sur le Grand carrefour, soit après la fin de la vague ; il en met ~55.
 
 ## 2. Ver des sables (vague 10)
 Un ver énorme qui passe **sous** votre ligne. 38 000 PV.

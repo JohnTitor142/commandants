@@ -32,7 +32,8 @@ import {
   ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadImage, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
-import { bossBars } from './bosses.js';
+import { bossBars, bossNotice } from './bosses.js';
+import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
 import { formCards, formWhy, levelTip, refillView } from './survivors.js';
 import { defsFor, mixedCore, slotView } from './troops.js';
 import { beat, FURY_FRAME, FURY_NOTE, FuryLook, furyOf, steam, targetAt } from './factions/orcs.js';
@@ -110,6 +111,14 @@ const decorTex = await loadDecor();
 const nestImg = await loadImage('Nest');
 const nestBase = Texture.from(nestImg);
 nestBase.source.scaleMode = 'nearest';
+const colossusImg = await loadImage('Colossus');            // boss : planche à part (colossus.js), [direction][colonne]
+const colossusBase = Texture.from(colossusImg);
+colossusBase.source.scaleMode = 'nearest';
+const colossusTex = Array.from({ length: 8 }, (_, d) => Array.from({ length: COL_COLS }, (_, c) => new Texture({
+  source: colossusBase.source, frame: new Rectangle(c * COL_CELL, d * COL_CELL, COL_CELL, COL_CELL) })));
+const colossi = new Colossus();
+const ruinSprites = [];
+const colossusAt = [];                                      // Colosses affichés à cette image : { x, y, d8, secs coincé }
 const nestTex = [0, 1, 2].map((i) => new Texture({ source: nestBase.source, frame: new Rectangle(i * NEST_CELL[0], 0, ...NEST_CELL) }));
 const relicLayer = new Container();       // reliques au sol (relics.js)
 const nestLayer = new Container();        // nids de monstres (nests.js) : au sol, sous les unités
@@ -325,6 +334,7 @@ const dice = new DiceTable();   // ses dés au sol
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (cdx/bloom) autour d'un soldat relevé
+let lastAoe = {};
 const bossAoes = [];      // attaques de zone de boss annoncées (message « aoe » : bossaoe.js), tracées au sol qui se remplit
 const spellFx = [];       // effets reçus (message « fx ») en cours d'affichage
 // Impacts (impacts.js) : unités qui clignotent quand un tir ou un sort les touche, explosions entendues à l'impact
@@ -1160,8 +1170,12 @@ const net = connect({
     }
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
-      localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
-      sound.alert(true);
+      colossi.hear(msg, performance.now() / 1000);
+      if (msg.u === undefined || lastAoe.u !== msg.u || performance.now() - lastAoe.t > 300) {   // éboulement : un seul avis pour ses cercles
+        localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
+        sound.alert(true);
+      }
+      lastAoe = { u: msg.u, t: performance.now() };
     }
     else if (msg.t === 'fx') {
       if (msg.spell === 'gambler_die') dice.add(msg, performance.now());
@@ -1841,6 +1855,9 @@ function mobSrc(kind, owner = 0) {
   if (kind === NEST) {
     [src.width, src.height] = NEST_CELL;
     g.drawImage(nestImg, NEST_CELL[0], 0, ...NEST_CELL, 0, 0, ...NEST_CELL);
+  } else if (kind === COLOSSUS) {
+    src.width = src.height = COL_CELL;
+    g.drawImage(colossusImg, 0, 2 * COL_CELL, COL_CELL, COL_CELL, 0, 0, COL_CELL, COL_CELL);
   } else if (kind === DRAKE) {                              // le Drake a sa planche à part : tout son corps, de face
     src.width = src.height = DRAKE_CELL;
     g.drawImage(drakeSheets[owner], 0, 2 * DRAKE_CELL, DRAKE_CELL, DRAKE_CELL, 0, 0, DRAKE_CELL, DRAKE_CELL);
@@ -2434,6 +2451,41 @@ function nestMessage(msg) {
   eventFx(msg.stage === 'born' ? 'nestBorn' : 'nestDown', msg.x, msg.y - 20, { loud: 1.3 });
   if (msg.stage === 'razed') floatTexts.push({ text: `NID RASÉ : +${msg.gold} or`, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
 }
+// --- Colosse de pierre (colossus.js) : au-dessus de la mêlée, son dos fragile marqué au sol
+function placeColossus(s, id, d8, anim, t) {
+  s.texture = colossusTex[d8][colossi.col(id, anim === ANIM.WALK, t)];
+  s.anchor.set(0.5, COL_FEET);
+  s.scale.set(COL_SCALE);
+  s.alpha = 1;
+  s.tint = hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || tideMarks.tint(id) || 0xffffff;
+  if (s.parent !== flyLayer) flyLayer.addChild(s);
+  colossusAt.push({ x: s.x, y: s.y, d8, secs: colossi.stuck(id, t) });
+}
+/** Dos fragile : arc bleu au sol, plus vif tant que son poing est coincé. */
+function drawBackArcs(t) {
+  for (const c of colossusAt) {
+    const beat = 0.5 + 0.5 * Math.sin(t * (c.secs ? 9 : 2.5));
+    groundFx.poly(backArc(c.x, c.y, c.d8, 62, c.secs ? 92 : 78)).fill({ color: 0x5cc8fc, alpha: c.secs ? 0.55 + 0.35 * beat : 0.3 + 0.15 * beat });
+  }
+}
+function drawRuins(t) {
+  const list = colossi.fallen(t);
+  while (ruinSprites.length < list.length) {
+    const s = new Sprite();
+    s.anchor.set(0.5, COL_FEET);
+    s.scale.set(COL_SCALE);
+    nestLayer.addChild(s);
+    ruinSprites.push(s);
+  }
+  ruinSprites.forEach((s, i) => {
+    const r = list[i];
+    s.visible = !!r;
+    if (!r) return;
+    s.texture = colossusTex[r.d8][r.col];
+    s.position.set(r.x, r.y);
+    s.alpha = r.a;
+  });
+}
 function drawNests(t, z) {
   const list = game?.nests ?? [];
   while (nestSprites.length < list.length) {
@@ -2639,7 +2691,8 @@ function updateGame() {
   const hpColor = hp > 0.5 ? '#4ade80' : hp > 0.25 ? '#facc15' : '#ef4444';
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   renderFeed();
-  waveEl.innerHTML = counterHtml(g) + bossBars(g.bosses, KIND_NAMES);
+  waveEl.innerHTML = counterHtml(g) + bossNotice(g, { icon: mobSrc, names: KIND_NAMES,
+    known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) }) + bossBars(g.bosses, KIND_NAMES, g.final);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming, g);
   renderDraft();
@@ -3206,6 +3259,8 @@ function drawMarks(t, alpha = 1) {
   drawLinks(alpha, z, t);
   drawFloatTexts(now, z);
   drawNests(now / 1000, z);
+  drawRuins(now / 1000);
+  for (const c of colossusAt) if (c.secs) mapText(`Coincé ${Math.ceil(c.secs)} s : frappez son dos !`, c.x, c.y + 40 + 18 / z, '#a5e4ff');
   drawRelics(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -3376,6 +3431,7 @@ function resetBattlefield() {
   flying.length = 0;
   spellFx.length = 0;
   bossAoes.length = 0;
+  colossi.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -3460,6 +3516,7 @@ function updateDeaths(t) {
     if (isRebel(g.kind)) g.kind &= KIND_MASK;                          // un révolté tombe comme le soldat qu'il était
     if (g.kind === NEST) continue;                                     // (son effondrement : nestMessage)
     if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
+    if (g.kind === COLOSSUS) { colossi.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
     if (big) eventFx(big, x, y);
@@ -3757,6 +3814,7 @@ function frame(ticker) {
   boutefeuFx.prune(t);
   frozen.prune(t, alive);
   lassos.prune(t, alive);
+  colossusAt.length = 0;
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -3779,6 +3837,7 @@ function frame(ticker) {
       if (Math.hypot(s.x - h.x, s.y - h.y) < h.r) { s.x += Math.sin(t * 9 + s.y * 0.16) * 3; break; }
     }
     if (k === NEST) { s.visible = false; continue; }                   // dessiné à part (drawNests)
+    if (k === COLOSSUS) { placeColossus(s, id, fl & 7, anim, t); continue; }
     if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
@@ -4530,6 +4589,10 @@ function drawBossAoes(now) {
     const a = bossAoes[i];
     if (bossaoe.expired(a, now)) { bossAoes.splice(i, 1); continue; }
     const landed = bossaoe.progress(a, now) >= 1;
+    if (landed && !a.landed) {
+      a.landed = true;
+      sound.explosion(true, panOf(a.x, view()), nearness());
+    }
     const pulse = 0.5 + 0.5 * Math.sin(now / (landed ? 40 : 110));
     for (const p of bossaoe.primitives(a, now)) {
       if (p.k === 'band') {                              // anneau qui se remplit : disque rempli, puis le centre est découpé
@@ -4541,6 +4604,11 @@ function drawBossAoes(now) {
       else groundFx.poly(p.pts);
       if (p.outline) groundFx.stroke({ width: 2.5 / z, color: 0xff3b30, alpha: 0.9 });
       else groundFx.fill({ color: landed ? 0xffffff : 0xff3b30, alpha: landed ? 0.55 : 0.22 + 0.16 * pulse });
+    }
+    for (const b of bossaoe.boulders(a, now)) {
+      groundFx.ellipse(b.x, b.y, b.r * (1 - b.z / 1100), b.r * 0.5).fill({ color: 0x000000, alpha: 0.35 * b.a });
+      orders.poly(bossaoe.rockShape(b)).fill({ color: 0x5c5866, alpha: b.a }).stroke({ width: 2.5, color: 0x18161e, alpha: b.a });
+      orders.poly(bossaoe.rockShape({ ...b, x: b.x - b.r * 0.2, y: b.y - b.r * 0.22 }, 0.55)).fill({ color: 0x9a958f, alpha: b.a });
     }
   }
 }
@@ -4578,6 +4646,7 @@ function drawSpells(now) {
   groundFx.clear();
   drawAbilityShapes(now);
   drawCorpseRings();
+  drawBackArcs(now / 1000);
   drawBossAoes(now);
   drawDrums(now / 1000, z);
   drawTeamPings(now);

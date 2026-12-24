@@ -921,6 +921,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   héros la chercher »), losange doré sur la mini-carte, vignette au bord, porteurs dans « Cartes ». Ajouter une relique = une ligne du catalogue + son effet + une icône
   `relic_<id>`. Vu dans Chromium (partie locale, boss tué à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers
   jets. Pas fait : étiquettes de combos (S2 en attente).
+- BOSS TIRÉS AU SORT ET COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md étape 1 ; tests `tests/test_colossus.py`, `client/test/colossus.test.mjs`) :
+  `draw_bosses` tire les boss de la partie (`World.boss_waves` ; vague 5 : Mère-Gelée ou Colosse ; `BOSS_DRAW=0` = l'ancienne liste, tests).
+  `settings_from_env` donne une graine au hasard à chaque salon (`SEED` pour la fixer). VICTOIRE : la dernière vague n'est gagnée qu'une fois ses
+  boss morts (`_final_boss_alive`, plus de délai) ; arrivé au château, un boss final reste et le frappe toutes les 4 s (`_besiege`). Un boss encore
+  vivant continue ses attaques pendant la pause. COLOSSE (type 75) : `BossBody` (bossattacks.py) = dégâts x 0,5 de face, x 1,75 dans le dos (120°),
+  rotation 0,5 rad/s, bâtiments x 3, marche x 2,2 sans soldat à < 900 px. `BossAttack.stuck` (coincé 5 s après le Poing), `count` (3 cercles sur 3 régiments).
+  D'où vient le coup : `_boss_side` (régiment, héros, tour) ; compétences de troupe et vampires = neutre. Message `aoe` : `u`, `stuck`, `n` ;
+  `game.final` = types à tuer pour gagner. Client : `src/colossus.js` (pur : gestes tirés de `aoe`, ruines, arc du dos), planche à part
+  `Colossus.png` (`tools/build_colossus.py`, 8 directions x 9 poses), rochers (`boulders`), annonce pendant la pause sous le compteur
+  (`bossNotice`, un conseil par boss dans `HINTS`, silhouette tant qu'il n'est pas rencontré). Nouveau boss = `UnitDef` + `ATTACKS` + `BODIES` + `HINTS` + `TIPS`.
+  Esquive (bossdodge, vague 5) : poing 48 % des PV si on reste, 7 % si on s'écarte après 1 s ; éboulement 27-38 % contre 0-2 %.
+  Vu dans Chromium (partie locale, Colosse posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
   soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).

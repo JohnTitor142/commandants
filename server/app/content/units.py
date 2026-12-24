@@ -248,6 +248,9 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("nest", "Nid", "monster", 0.0, 2000.0, 0.0, 20.0),
     UnitDef("queen", "Reine araignée", "monster", 48.0, 3500.0, 40.0, 38.0, gold=50.0, base_dmg=25.0, splash=55.0,
             morale_hit=2.5, boss=True, splits_into="spider", split_count=10),
+    # 75 : COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md) : face, dos et attaques dans content/bossattacks.py
+    UnitDef("colossus", "Colosse de pierre", "monster", 41.7, 14000.0, 45.0, 56.0, gold=90.0, base_dmg=45.0,
+            splash=60.0, boss=True),
 )
 
 NK = len(UNITS)
