@@ -320,7 +320,8 @@ def play(a: argparse.Namespace) -> None:
     g = w.scores.journal(w.phase if w.phase in ("won", "lost") else "stopped")
     left = np.bincount(w.kind[w.alive & (w.team == 0) & (w.reg >= 0) & (w.reg_owner[w.reg] == SEAT)],
                        minlength=len(UNITS))
-    g |= {"mode": ("4 " if a.team else "") + ("ia" if a.ai else "pilote"), "faction": a.faction, "seed": a.seed, "left": left.tolist(),
+    mode = ("4 " if a.team else "") + ("ia" if a.ai else "pilote")
+    g |= {"mode": mode, "faction": a.faction, "seed": a.seed, "left": left.tolist(),
           "orders": sum(p.orders for p in crew)}
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{a.faction}_{g['mode'].replace(' ', '')}_{a.seed}.json").write_text(json.dumps(g), encoding="utf-8")
@@ -351,7 +352,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--faction", default="royaume", choices=sorted(FACTIONS))
     p.add_argument("--ai", action="store_true", help="siège testé tenu par l'IA du jeu")
-    p.add_argument("--team", action="store_true", help="les QUATRE sièges tiennent cette faction : jusqu'où va-t-elle ?")
+    p.add_argument("--team", action="store_true", help="les quatre sièges tiennent cette faction")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--seconds", type=float, default=1500, help="durée de jeu au plus")
     p.add_argument("--monsters", type=int, default=4000)
