@@ -868,13 +868,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `hello.waver`. `waver_saves` = sauvetages par commandant (pour le futur tableau de fin). Client : `src/waver.js` (pur), cercle orange + « CHANCELLE n ».
   Mesure IA seule, tout Royaume, 5 graines, durée tenue : sans la règle ~705 s, avec ~600 s (500 à 900 selon la graine : écart non
   concluant) ; premier jet sans repli protégé ni sursaut ~525 s : il mourait sur place au lieu de se reformer. Vu dans Chromium (moral forcé). PAS vu : vraie partie.
-- SURVIVANTS ET MIXTES (24/12/2026, docs/PLAN.md § 10 S3.3-S3.4 ; tests `tests/test_survivors.py`) : chaque seconde, `_recall_survivors` envoie les
-  survivants du dépôt compléter GRATUITEMENT les régiments purs de leur type entamés, en ligne, à < `RECALL_R` 1 500 px du QG (le plus entamé
-  d'abord ; par 5 au moins tant que d'autres fuyards courent encore) ; le reste attend « Reformer ». `reg_free` = `reg_todo` gratuit : rayé, il retourne au dépôt au lieu
-  d'être remboursé en or (défaut d'avant : un régiment reformé puis perdu rendait de l'or). `reg_core` = mixte FORMÉ avec >= 60 % d'un type
-  (`MIXED_CORE`, fixé à la formation) : il garde la compétence de ce type, pour tous ses soldats ; `World.reg_loose` = les autres mixtes.
-  Messages : `me.cores` {régiment: type}, privé `recall`. Client : `troops.js mixedCore`, carte = portrait du type + ◆. Mesure IA seule, tout
-  Royaume, 5 graines : ~664 s tenues (601 avant S3.3, 705 sans régiment chancelant).
+- SURVIVANTS (24/12/2026, docs/PLAN.md § 10 S3.3-S3.4 ; tests `tests/test_survivors.py`, `client/test/survivors.test.mjs`) : ils ATTENDENT au château, rien ne
+  part sans ordre (un retour automatique au front, essayé le même jour, est retiré : l'utilisateur ne veut pas de soldats envoyés mourir un par un). COMPLÉTER :
+  `World.refill(owner, regs)` (message `refill {regs}`) : régiment choisi, à < `REFILL_R` 500 px du château, aucun ennemi à < `ENGAGED_R` 300 px, gratuit ; s'il
+  s'éloigne ou qu'un ennemi arrive, le reste rentre au dépôt. FORMER un neuf : `form(owner, kind)` (message `form {kind?}`) : un type = pur (ou escouade), 255 = mixte,
+  absent = au mieux (IA). `reg_free` = `reg_todo` gratuit : rayé, il retourne au dépôt, jamais en or. Un mixte FORMÉ avec >= 60 % d'un type (`MIXED_CORE`,
+  `reg_core`, `me.cores`) garde sa compétence ; `World.reg_loose` = les autres. États privés : `me.refill` {régiment: [combien, empêchement, niveau après]},
+  `me.form` {why, opts}. Client : `src/survivors.js` (pur) ; bouton « Compléter +n » à côté des compétences (grisé : la raison est écrite), cercle vert du château,
+  « ✚ n survivants » sur la carte ; « Former un régiment… » ouvre la fiche du château (une carte par régiment possible).
+- EXPÉRIENCE DES RÉGIMENTS (24/12/2026, remplace les « vétérans » du plan ; `content/veterans.py`, tests `tests/test_veterans.py`) : une valeur par régiment
+  (`reg_xp`, `reg_lvl` 1 à 5, paliers 80 / 220 / 480 / 900) : XP des monstres tués, partagée comme l'or, + 10 + 5 x vague pour une vague tenue avec l'ennemi à
+  < 300 px (`reg_met`, troupes de soutien comprises). Par niveau : dégâts +4 %, reçus -3 %, moral perdu -5 % (facteurs `f_*`). Chaque nouveau venu DILUE (`join_xp` :
+  survivants, renforts payés, squelettes relevés) ; débandade = perdue ; pertes seules = gardée : fuir ne rapporte jamais rien. Pas les héros. Messages :
+  `game.levels` {régiment: [niveau, %]}, privé `level`, `hello.levels`. Client : galons dorés sur l'étiquette, « N3 » et barre violette sur la carte.
+  Mesure IA seule, tout Royaume, 5 graines (paliers 100 à 1 500) : ~721 s tenues, niveau 3 au plus. PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

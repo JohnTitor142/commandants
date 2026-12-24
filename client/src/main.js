@@ -29,6 +29,7 @@ import {
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
+import { formCards, formWhy, levelTip, refillView } from './survivors.js';
 import { defsFor, mixedCore, slotView } from './troops.js';
 import { beat, FURY_FRAME, FURY_NOTE, FuryLook, furyOf, steam, targetAt } from './factions/orcs.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
@@ -771,7 +772,18 @@ function finishSelection(b, t) {
   renderSelection();
 }
 
-document.getElementById('form').addEventListener('click', () => net.send({ t: 'form' }));
+document.getElementById('form').addEventListener('click', () => {      // ouvre la fiche du château : on y choisit quoi former
+  unpick();
+  crew.clear();
+  selected = new Set();
+  pickedHq = true;
+  updateEco();
+  renderSelection();
+});
+document.getElementById('refill').addEventListener('click', () => {
+  const v = refillView(selectedRegs().map((r) => r.id), mine?.refill, game?.levels);
+  if (v?.ok) net.send({ t: 'refill', regs: v.ids });
+});
 document.getElementById('next-worker').addEventListener('click', selectNextWorker);
 
 // Son : le navigateur n'en autorise qu'après une action de l'utilisateur
@@ -1024,9 +1036,12 @@ const net = connect({
     else if (msg.t === 'elf') elfFx.heal(msg.heal, performance.now() / 1000);   // soins nés des marques
     else if (msg.t === 'revolt') revoltMessage(msg);
     else if (msg.t === 'waver') waverMessage(msg);
-    else if (msg.t === 'recall') {                         // survivants repartis compléter un régiment de leur type
-      localFeed.push({ html: `<span class="lvl">✚ ${msg.n} survivant${msg.n > 1 ? 's rejoignent' : ' rejoint'} vos ${escape(KIND_PLURAL[msg.kind].toLowerCase())}</span>`, until: performance.now() + 6000 });
+    else if (msg.t === 'level') {                          // un de mes régiments gagne un niveau
+      const r = state?.regById[msg.reg];
+      const name = msg.kind === MIXED ? 'Mixtes' : regName(msg.kind);
+      localFeed.push({ html: `<span class="lvl">▲ ${escape(name)} : niveau ${msg.level}</span>`, until: performance.now() + 5000 });
       renderFeed();
+      if (r) floatTexts.push({ text: `NIVEAU ${msg.level}`, x: r.cx, y: r.cy, color: '#fcd34d', t0: performance.now() });
     }
     else if (msg.t === 'rupture') {       // Royaume : un régiment lié s'est débandé ou est mort
       eventFx('rupture', msg.x, msg.y, { loud: msg.owner === me ? 1 : 0.4 });
@@ -1761,6 +1776,7 @@ function buildEco() {
     if (!el) return;
     const { act, i } = el.dataset;
     if (act === 'train') { net.send({ t: 'train' }); return; }
+    if (act === 'form') { net.send({ t: 'form', kind: Number(el.dataset.kind) }); return; }
     if (act === 'untrain') { net.send({ t: 'train', n: -1 }); return; }
     const b = buildings.find((x) => x.id === pickedBld);
     if (!b) return;
@@ -1829,10 +1845,10 @@ function updateEco() {
   const blocked = mine.barracks.some((s) => s[4]) ? ' · place d’armes occupée : déplacez le régiment qui y est' : '';
   document.getElementById('queue').textContent = (out.length ? `sortent : ${out.join(' · ')}` : '') + blocked;
   const total = mine.depot.reduce((a, b) => a + b, 0);
-  document.getElementById('form').disabled = !total || mine.forming >= 0;
+  document.getElementById('form').hidden = !total;
   document.getElementById('depot').textContent = total
     ? `Survivants : ${mine.depot.map((n, k) => (n ? `${n} ${(n > 1 ? KIND_PLURAL : KIND_NAMES)[k].toLowerCase()}` : null)).filter(Boolean).join(', ')}`
-    : 'Aucun survivant au QG';
+    : 'Aucun survivant au château';
   const gain = wk.income(workers, info.deposits, w.team, mine.yield ?? 1, w.base ?? 0);
   const miners = workers.filter(wk.isHarvesting).length;
   const incomeEl = document.getElementById('income');
@@ -1871,9 +1887,11 @@ function updateContext() {
   }
   document.getElementById('ctx-title').textContent = title;
   renderFormations();
+  renderRefill();
 }
 /** Caserne choisie : une carte par troupe (grisée tant que son niveau n'est pas atteint), puis l'amélioration. */
 function renderTroops(el, sm) {
+  if (sm.forms) { renderForms(el, sm.forms); return; }
   const up = sm.upgrade;
   const cards = (sm.troops ?? []).map((c) => `<button class="troop${c.locked ? ' locked' : ''}" data-act="recruit" data-kind="${c.kind}"
     ${c.disabled ? 'disabled' : ''} title="${escape(c.title)}"><img src="${iconSrc(c.kind, me)}" alt=""><span>${escape(regName(c.kind))}</span>
@@ -1891,16 +1909,51 @@ function renderTroops(el, sm) {
     b.querySelector('u').textContent = up.prog;
   }
 }
-/** Château choisi : former des ouvriers. */
+/** Château choisi : une carte par régiment que les survivants peuvent former ; un clic le forme. */
+function renderForms(el, forms) {
+  const why = formWhy(mine.form);
+  const html = forms.map((c) => `<button class="fcard" data-act="form" data-kind="${c.kind}" ${why ? 'disabled' : ''} title="${escape(why || c.tip)}">
+    <span class="faces">${c.faces.map((k) => `<img src="${iconSrc(k, me)}" alt="">`).join('')}</span>
+    <span class="t"><span>${c.mixed ? '◆ ' : ''}${escape(c.title)} <u>${c.count}</u></span><small>${escape(c.detail)}</small></span></button>`).join('');
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  el.hidden = !html;
+}
+/** Régiments choisis entamés, et des survivants de leur type au château : bouton « Compléter », ou ce qui l'empêche. */
+function renderRefill() {
+  const el = document.getElementById('refill');
+  const v = me === null || !actionsEl.hidden || crew.size ? null : refillView(selectedRegs().map((r) => r.id), mine?.refill, game?.levels);
+  el.hidden = !v;
+  if (!v) return;
+  const html = `<i>✚</i><b>${v.label}</b><small>${escape(v.note)}</small>`;
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  el.disabled = !v.ok;
+  el.classList.toggle('warn', v.warn);
+  el.title = v.ok ? 'Les survivants du même type sortent du château et rejoignent ce régiment (gratuit). Ils arrivent sans expérience : le niveau du régiment peut baisser.'
+    : `Des survivants peuvent compléter ce régiment, mais : ${v.note}`;
+}
+/** Sur la carte : combien de survivants attendent au château ; et, pour un régiment choisi à compléter trop loin, le cercle où le ramener. */
+function drawSurvivors(z) {
+  if (me === null || !mine || !info?.base) return;
+  const [bx, by, br] = info.base;
+  const n = mine.depot.reduce((a, b) => a + b, 0);
+  if (n) mapText(`✚ ${n} survivant${n > 1 ? 's' : ''}`, bx, by - br - 14 / z, '#86efac');
+  if (!refillView(selectedRegs().map((r) => r.id), mine.refill, game?.levels)?.far) return;
+  orders.circle(bx, by, info.refill_r).fill({ color: '#4ade80', alpha: 0.06 }).stroke({ width: 3 / z, color: '#4ade80', alpha: 0.8 });
+  mapText('Ramenez le régiment ici pour le compléter', bx, by - info.refill_r - 6 / z, '#86efac');
+}
+/** Château choisi : former un régiment avec les survivants, former des ouvriers. */
 function hqSummary() {
   const w = info.worker;
   const [n, p] = mine.train;
   const full = workers.length + n >= w.max;
-  return { title: 'Château', buttons: [
+  const forms = formCards(mine.form, (k, m) => (m > 1 ? KIND_PLURAL : KIND_NAMES)[k], (k) => info.abilities?.[k]?.[0]?.name ?? null);
+  const why = forms.length ? formWhy(mine.form) : '';
+  return { title: forms.length ? 'Château · former un régiment avec les survivants' : 'Château', forms, buttons: [
     { act: 'train', label: `Former un ouvrier · ${w.cost}`, disabled: full || n >= w.queue || mine.gold < w.cost,
       title: full ? `${w.max} ouvriers au plus` : `${w.time} s ; il part tout seul récolter le gisement le plus proche` },
     { act: 'untrain', label: 'Annuler', disabled: !n, title: 'Annule le dernier ouvrier en formation (remboursé)' }],
-  lines: [`Ouvriers : ${workers.length} / ${w.max}${n ? ` · en formation : ${n} (${p} %)` : ''}`, 'Les ouvriers de tous les commandants y rapportent leur or.'] };
+  lines: [...(why ? [why] : []), `Ouvriers : ${workers.length} / ${w.max}${n ? ` · en formation : ${n} (${p} %)` : ''}`,
+    ...(forms.length ? [] : ['Les ouvriers de tous les commandants y rapportent leur or.'])] };
 }
 /** Gisement choisi : ce qu'il rapporte. */
 function depSummary() {
@@ -2463,15 +2516,19 @@ function renderSelection() {
     const waverTip = shaky ? `\nCHANCELLE, débandade dans ${shaky.secs} s. ${WAVER_TIP}` : '';
     const arms = game?.bonds?.[r.id];
     const bonds = arms ? `<span class="bonds">${arms.map((k) => `<img src="${iconSrc(k, r.owner)}" alt="">`).join('')}</span>` : '';
-    const extra = bonds + (shaky ? `<span class="rk" style="color:#fff;background:#c2410c">⚠ ${shaky.secs} s</span>`
+    const lv = game?.levels?.[r.id];
+    const lvTag = lv?.[0] > 1 ? `<span class="lv">N${lv[0]}</span>` : '';
+    const lvBar = r.state === REG_STATE.LINE && info?.levels ? `<div class="bar xp"><i style="width:${lv?.[1] ?? 0}%"></i></div>` : '';
+    const lvTip = info?.levels ? `\n${levelTip(lv, info.levels)}` : '';
+    const extra = lvTag + bonds + (shaky ? `<span class="rk" style="color:#fff;background:#c2410c">⚠ ${shaky.secs} s</span>`
       : revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
       : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '');
     const bondsTip = arms ? `\n${bondTip(arms, info?.royaume, KIND_PLURAL)}` : '';
     const face = r.kind === MIXED && core === undefined ? '<span class="mx">◆</span>' : `<img src="${iconSrc(core ?? r.kind, r.owner)}" alt="">${core === undefined ? '' : '<span class="mxs">◆</span>'}`;
-    return `<div class="rc${off}${st}${revolt || shaky ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip + squadTip + boneTip + empireTip + waverTip + bondsTip)}">${tags}${face}${bodyTag}${extra}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
+    return `<div class="rc${off}${st}${revolt || shaky ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + lvTip + gaugeTip + squadTip + boneTip + empireTip + waverTip + bondsTip)}">${tags}${face}${bodyTag}${extra}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
-      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}${boneBar}</div>`;
+      <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}${boneBar}${lvBar}</div>`;
   }).join('') : (me === null ? '—' : '<span class="small">Cliquez un régiment ou un ouvrier, ou tracez un rectangle.</span>');
   if (crew.size) { renderCrew(); return; }
   if (html !== hudHtml) { hud.innerHTML = html; hudHtml = html; }   // inchangé : on garde les nœuds (infobulle, double clic)
@@ -2783,6 +2840,7 @@ function drawMarks(t, alpha = 1) {
     if (sel && r.moving) drawGhosts(orders, { cx: r.tx, cy: r.ty, face: r.tface, files: r.tfiles, alive: r.alive, form: r.form, kind: r.kind }, sp, z, 0.35);
   }
   drawHarass(t, z);
+  drawSurvivors(z);
   drawSpeech(z);
   // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
@@ -3588,6 +3646,13 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   }
   const frame = gauge && FURY_FRAME[game?.fury?.[r.id] ?? 0];             // tambour, hurlement, roulement : cadre de la jauge
   if (frame) marks.rect(x0 - 2 * s, y0 + 2 * bh + 2 * s, w + 4 * s, bh + 3 * s).stroke({ width: 1.5 * s, color: frame });
+  const lvl = game?.levels?.[r.id]?.[0] ?? 1;               // niveau : un galon doré par niveau gagné, au-dessus des jauges
+  for (let i = 0; i < lvl - 1; i++) {
+    const gx = fx + (i - (lvl - 2) / 2) * 11 * s;
+    const gy = y0 - 5 * s;
+    marks.poly([gx - 5 * s, gy, gx, gy - 5 * s, gx + 5 * s, gy, gx + 5 * s, gy - 4 * s, gx, gy - 9 * s, gx - 5 * s, gy - 4 * s])
+      .fill('#fcd34d').stroke({ width: 1.2 * s, color: '#111111' });
+  }
   const n = Math.min(TREND_STEPS.length, d.arrows.length);
   const up = d.dir === 'up';
   for (let i = 0; i < n; i++) {

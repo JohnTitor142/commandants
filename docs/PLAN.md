@@ -417,11 +417,11 @@ reformer vaut peu.
 1. **Chancelant avant la débandade** — FAIT le 23/12 (réglages et mesures : CLAUDE.md) : à moral 0, ~6 s où le régiment recule lentement et se bat mal. Il est SAUVÉ si
    un héros (le sien ou un allié) arrive à portée, si un sort de ralliement le touche, ou si un régiment (allié compris)
    passe devant lui. Sinon, déroute comme aujourd'hui. C'est le moment de coopération.
-2. **Vétérans** : un survivant rentré au QG garde un grade (+ moral, + dégâts) ; un régiment reformé de vétérans vaut
-   mieux qu'un régiment neuf.
-3. (FAIT le 24/12) **Les survivants comblent d'abord les trous** des régiments du même type (gratuit) ; le mixte reste le dernier recours.
+2. (FAIT le 24/12) **Expérience par régiment**, 5 niveaux, à la place des grades donnés aux fuyards (ils auraient poussé à faire fuir ses troupes) :
+   gagnée au combat, diluée par les nouveaux venus, perdue en déroute. Réglages : CLAUDE.md.
+3. (FAIT le 24/12) **Survivants** : ils attendent au château ; on choisit un régiment entamé, on le ramène et on le complète, ou on
+   choisit au château le régiment à former. Jamais de départ automatique vers le front.
 4. (FAIT le 24/12) Un mixte à au moins 60 % d'un type garde la compétence de ce type.
-Ordre : 1, 3 et 4 (faits), puis 2.
 
 ### S4. Nids de monstres (proposition)
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.

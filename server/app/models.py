@@ -90,8 +90,15 @@ class FormationMsg(_Msg):
 
 
 class FormMsg(_Msg):
-    """Reformer un régiment avec les survivants du dépôt."""
+    """Former un régiment neuf avec les survivants du dépôt : d'un type donné (255 = mixte), ou au mieux."""
     t: Literal["form"]
+    kind: Annotated[int, Field(ge=0, le=255)] | None = None
+
+
+class RefillMsg(_Msg):
+    """Compléter les régiments choisis avec les survivants de leur type (gratuit, près du château)."""
+    t: Literal["refill"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
 
 
 Workers = Annotated[list[Annotated[int, Field(ge=0, le=65535)]], Field(min_length=1, max_length=64)]
@@ -279,7 +286,7 @@ class Bestiary(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
-          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | SupplyMsg | AuthMsg | ResearchMsg
-          | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
-          | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
+          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | SupplyMsg
+          | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg
+          | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

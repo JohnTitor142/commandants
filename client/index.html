@@ -48,13 +48,13 @@
     <section id="recruit-panel">
       <h3>Recruter <button id="next-worker" title="Choisir un ouvrier : sans travail d'abord, sinon un récolteur">Ouvriers</button> <small id="queue"></small></h3>
       <div id="recruit"></div>
-      <div class="reform"><button id="form" title="Former un régiment avec les survivants (gratuit ; plusieurs types = régiment mixte, moins solide ; il garde la compétence d’un type qui fait au moins 60 % de ses soldats). Les survivants complètent d’abord tout seuls vos régiments entamés du même type">Reformer</button>
+      <div class="reform"><button id="form" title="Ouvre la fiche du château : vous y choisissez le régiment à former avec les survivants (gratuit)">Former un régiment…</button>
         <span class="small" id="depot"></span></div>
     </section>
     <!-- Panneau de contexte : ordres de l'armée, construction (ouvriers choisis) ou fiche du bâtiment choisi -->
     <section id="actions-panel">
       <h3><span id="ctx-title">Ordres</span> <span id="forms"></span><span id="halts"></span></h3>
-      <div id="abil"></div>
+      <div class="orders-row"><div id="abil"></div><button id="refill" hidden></button></div>
       <div id="hint" class="small">Choisissez un ouvrier pour bâtir ou récolter, un régiment pour lui donner des ordres, un bâtiment ou le château pour sa fiche.</div>
       <div id="build-list" class="build-grid" hidden></div>
       <div id="actions" hidden></div>

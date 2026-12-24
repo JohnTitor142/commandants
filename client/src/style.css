@@ -180,6 +180,17 @@ button:disabled { opacity: 0.4; cursor: default; }
   background-size: 46%; image-rendering: pixelated; position: relative; overflow: hidden; padding: 0; color: #f0e6d2;
   border: 2px solid #5a4d38; border-radius: 5px; box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.55); }
 #abil .slot { width: 78px; height: 96px; }
+.orders-row { display: flex; gap: 6px; align-items: flex-start; }
+/* Compléter avec les survivants : bouton large, la raison est écrite quand il est grisé */
+#refill { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 150px; height: 96px; padding: 4px 8px;
+  border-color: #4ade80; text-align: center; }
+#refill[hidden] { display: none; }
+#refill i { font-style: normal; font-size: 20px; line-height: 22px; color: #4ade80; }
+#refill b { font-size: 13px; }
+#refill small { font-size: 11px; line-height: 1.2; color: #a7f3d0; }
+#refill.warn small { color: #fcd34d; }
+#refill:disabled { opacity: 0.75; border-color: #57534e; border-style: dashed; }
+#refill:disabled small { color: #fdba74; }
 .slot kbd { position: absolute; top: 2px; left: 3px; min-width: 16px; padding: 0 3px; font: bold 12px/16px inherit; text-align: center;
   color: #111; background: var(--gold); border-radius: 3px; }
 .slot .nm, #spellbar .sp .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 2px 3px; font-size: 11px; line-height: 1.1;
@@ -234,6 +245,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rc.steady { border-color: #fcd34d; }                               /* Répression : ne peut pas se débander */
 .rc .bar.mana { height: 3px; }
 .rc .bar.mana > i { background: #3b82f6; }
+.rc .lv { position: absolute; right: 2px; top: 18px; font: bold 11px/12px sans-serif; color: #fcd34d; text-shadow: 0 0 2px #000, 0 0 2px #000; }   /* niveau du régiment */
 .rc .bar.xp { height: 2px; }                                       /* XP du héros (étape H3) */
 .rc .bar.xp > i { background: #a78bfa; }
 .rc.hero { border-color: #8a7444; }
@@ -555,6 +567,13 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 #actions .troops .upg i { font-style: normal; font-size: 18px; line-height: 20px; color: #93c5fd; }
 #actions .troops .upg u { text-decoration: none; }
 #actions .troops .upg.on { background: linear-gradient(90deg, rgba(96, 165, 250, 0.45) var(--p), transparent var(--p)); }
+#actions #bld-box .troops .fcard { flex-direction: row; justify-content: flex-start; gap: 6px; min-height: 46px; padding: 2px 6px; text-align: left; grid-column: span 2;
+  border-color: #4ade80; }
+#actions .fcard .faces { display: flex; flex: none; }
+#actions .fcard .faces img + img { margin-left: -12px; }
+#actions .fcard .t { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+#actions .fcard u { text-decoration: none; color: #93c5fd; }
+#actions .fcard small { font-size: 11px; color: var(--dim); }
 #actions .btns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 #actions .qi { padding: 1px !important; line-height: 0; }
 #actions .qi img { width: 28px; height: 28px; image-rendering: pixelated; }
@@ -568,7 +587,8 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .rc.man .n { color: #facc15; }
 .rc.man.idle { border-color: #f59e0b; }
 .reform { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
-.reform button { padding: 2px 10px; font-size: 12px; }
+.reform button { padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+#actions .troops:has(.fcard) { max-height: 98px; overflow-y: auto; }
 #research-list .small { grid-column: 1 / -1; }
 #actions-panel { display: flex; flex-direction: column; }
 #actions-panel > * { flex: none; }

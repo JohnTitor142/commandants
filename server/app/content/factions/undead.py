@@ -148,6 +148,7 @@ class Undead(FactionRules):
                     if i < 0:                                     # plus de place dans la partie : le corps reste
                         break
                     w.hp[i] = w.ks[sim.SKELETON, sim.HP] * RAISE_HP
+                    w.join_xp(r)
                     w.reg_alive[r] += 1
                     up.append(c)
                 pts += self.spend(np.array(up, dtype=np.int64)) if up else []

@@ -45,6 +45,7 @@ from .models import (
     PingMsg,
     PromptAnswerMsg,
     RecruitMsg,
+    RefillMsg,
     ReinforceMsg,
     ResearchMsg,
     RoomRequest,
@@ -397,7 +398,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 world.supply(owner, msg.regs, msg.auto)
                 await ws.send_text(dumps(world.game_state()))
             elif isinstance(msg, FormMsg) and owner is not None:
-                world.form(owner)
+                world.form(owner, msg.kind)
+                await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, RefillMsg) and owner is not None:
+                world.refill(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))
     except (WebSocketDisconnect, RuntimeError, KeyError):
         pass
