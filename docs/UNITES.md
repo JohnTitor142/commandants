@@ -44,7 +44,7 @@ interne). Un régiment = `Effectif` soldats ; sa force totale = effectif × stat
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Gardiens au pavois | 30 | 307 | 9,3 | 24 | 45 | 250 | - | x0,5 | - | Mur de boucliers : 10 s, dégâts reçus x0,35, vitesse x0,5 (40 s) | |
 | Brise-fer | 40 | 95 | 22 | 22 | 62 | 250 | - | x1 | orc x1,3 | Coup de tonnerre : dépense les crans, zone et recul (25 s) | |
-| Arquebusiers | 30 | 93 | 13,3 | 210 | 55 | 300 | 2,2 | x1 | orc x2 | Salve : un tir chacun, x1 à x4 selon les crans, puis repart à zéro | |
+| Arquebusiers | 30 | 93 | 9,3 | 450 | 55 | 300 | 5 (une balle, puis il recharge) | x1 | orc x2 | Salve : un tir chacun, x1 à x4 selon les crans, puis repart à zéro | |
 | Marteliers | 20 | 260 | 18 | 50 | 52 | 380 | - | x0,7 | zone | Onde de choc : ralentit autour d'eux | |
 | Ingénieurs | 20 | 120 | 12 | 170 | 58 | 320 | 1,8 | x0,8 | - | Barricade : mur de 160 px posé où l'on clique, 45 s | |
 | Canons | 4 | 600 | 110 | 480 (min. 130) | 30 | 500 | 3 | x0,3 | zone | Mitraille : cône de 230 px | |

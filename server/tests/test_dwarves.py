@@ -94,6 +94,7 @@ def test_step_two_hits_harder_and_shoots_further(w):
     w.step(DT)
     assert w.hp[m] == 1e6                                            # hors de portée au cran 1
     rooted(w, r, 2)
+    w.shot_t[w.reg == r] = 99.0                                      # armes chargées
     w.step(DT)
     assert w.hp[m] < 1e6
     w.x[m], w.y[m] = front(w, r, 200)
@@ -101,6 +102,7 @@ def test_step_two_hits_harder_and_shoots_further(w):
     for cran in (1, 2):
         w.hp[m] = 1e6
         rooted(w, r, cran)
+        w.shot_t[w.reg == r] = 99.0
         w.step(DT)
         dealt.append(1e6 - w.hp[m])
     assert dealt[1] == pytest.approx(1.25 * dealt[0])
@@ -166,6 +168,36 @@ def test_salvo_one_shot_each_on_the_toughest_without_overkill(w):
     assert all(w.spell_dmg[m] == pytest.approx(shot) for m in mid)
     assert w.spell_dmg[rat] > 0 and w.reg_cran[r] == 0
     assert sum(len(s) for s in w._shots) == n                        # un tir visible par soldat
+
+
+def test_arquebusiers_reload_between_two_shots(w):
+    """Une balle par homme, puis ~5 s à recharger ; l'arme se recharge aussi sans cible."""
+    from app.content.units import SHOT_PERIOD
+    r = reg(w, sim.GUN)
+    n = int(w.reg_alive[r])
+    men = np.flatnonzero(w.alive & (w.reg == r))
+    w.alive[(w.team == 0) & (w.reg != r)] = False                    # personne d'autre ne tire
+    for _ in range(int(7 / DT)):                                     # personne en vue : ils chargent
+        w.step(DT)
+    assert not len(np.concatenate(w._shots) if w._shots else [])
+    m = foe(w, r, 200, hp=1e7)
+    ball = w.ks[sim.GUN, sim.DPS] * SHOT_PERIOD[sim.GUN] * sim.BONUS[sim.GUN, sim.ORC]
+    fired, times = [], {}
+    for i in range(int(8 / DT)):
+        w._shots, w.ice_t[m], w.reg_gauge[r] = [], 9.0, 0.0
+        hp = float(w.hp[m])
+        w.step(DT)
+        who = [int(s[0]) for b in w._shots for s in b if int(s[0]) in men]
+        if who:
+            assert hp - w.hp[m] == pytest.approx(len(who) * ball, rel=0.01)
+        else:
+            assert w.hp[m] == pytest.approx(hp)                      # rien entre deux balles
+        fired += [i * DT] * len(who)
+        for u in who:
+            times.setdefault(u, []).append(i * DT)
+    assert sum(t < 1.0 for t in fired) == n                          # la première salve part tout de suite
+    gaps = [b - a for t in times.values() for a, b in zip(t, t[1:], strict=False)]
+    assert len(gaps) >= n * 0.9 and min(gaps) > 3.6 and np.mean(gaps) == pytest.approx(5.0, abs=0.4)
 
 
 def test_shockwave_slows_around_the_hammers(w):

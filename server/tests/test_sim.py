@@ -1005,7 +1005,8 @@ def test_counters_arquebusiers_hit_orcs_twice_as_hard():
     hits = {}
     for k in (RAT, ORC):
         m = w._spawn(1, k, w.x[gun] + 100, w.y[gun])
-        hp0 = w.hp[m]
+        w.hp[m] = hp0 = 1e6
+        w.shot_t[gun] = 99.0                                        # arme chargée : une balle
         w.step(DT)
         hits[k] = hp0 - w.hp[m]
         w.alive[m] = False

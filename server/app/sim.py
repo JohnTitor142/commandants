@@ -120,6 +120,7 @@ from .content.units import (
     MORALE_HIT,
     MORALE_TAKEN,
     NK,
+    OWN_AIM,
     REACH,
     REG_COST,
     ROOT_MIN,
@@ -2946,7 +2947,7 @@ class World:
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rule in self.rules.values():                  # cibles prioritaires d'une faction (monstres marqués)
             rule.aim(melee, ranged, rr, least, s_target)
-        free = (s_target[ranged] < 0) & ~BURST[kind[ranged]]      # (tireurs par coups : choisis par leur faction)
+        free = (s_target[ranged] < 0) & ~OWN_AIM[kind[ranged]]    # (cible choisie par leur faction)
         for rings in np.unique(need[free]):
             sel = free & (need == rings)
             s_target[ranged[sel]] = _nearest_in_reach(x, y, ranged[sel], rr[sel], mons, 128, self.w, self.h,
@@ -3029,7 +3030,7 @@ class World:
         blow = self.ks[kind[atk], DPS] * boost * dt
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
-            blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt)
+            blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt, fire)
         for b in bodies.tolist():
             on = np.flatnonzero(s_target[atk] == b)
             blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
@@ -3040,6 +3041,7 @@ class World:
             v = int(s_target[u])
             drunk = min(blow[i] * self.u_taken[v], self.hp[v])
             self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * drunk)
+        self._reload(ranged, s_target, dt)
         self._visible_shots(atk, s_target, dt if fire is None else dt * fire)
         mag = atk[ZONE[kind[atk]] & ~BURST[kind[atk]]]
         if len(mag) and len(mons):
@@ -6339,10 +6341,14 @@ class World:
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
 
-    def _burst_blows(self, u: np.ndarray, s_target: np.ndarray, boost: np.ndarray, dt: float) -> np.ndarray:
+    def _burst_blows(self, u: np.ndarray, s_target: np.ndarray, boost: np.ndarray, dt: float,
+                     fire: np.ndarray | None = None) -> np.ndarray:
         """Dégâts de ce pas des tireurs par coups `u` (UnitDef.burst) : tout le coup au moment du tir, rien entre deux.
-        Même horloge que les tirs visibles (_visible_shots, appelé juste après, la remet à zéro)."""
+        Même horloge que les tirs visibles (_visible_shots, appelé juste après, la remet à zéro). Ralenti
+        (`fire`, tir en marche) : il recharge moins vite, mais chaque balle garde sa force."""
         k, out = self.kind[u], np.zeros(len(u))
+        if fire is not None:
+            boost, dt = boost / np.maximum(fire[u], 1e-9), dt * fire[u]
         now = np.flatnonzero(self.shot_t[u] + dt >= SHOT_PERIOD[k] * (1 + 0.25 * self.wobble[u]))
         if len(now):
             power = self.ks[k[now], DPS] * SHOT_PERIOD[k[now]] * boost[now]
@@ -6350,6 +6356,17 @@ class World:
                 power = rule.burst(u[now], s_target[u[now]], power)
             out[now] = power
         return out
+
+    def _reload(self, ranged: np.ndarray, s_target: np.ndarray, dt: float) -> None:
+        """Un tireur par coups sans cible recharge quand même (moins vite en marche) et garde son arme prête : il tire
+        dès qu'un monstre arrive. Chacun met son temps à épauler (0 à 0,8 s) : un feu roulant, pas une balle de trop."""
+        u = ranged[BURST[self.kind[ranged]] & ~OWN_AIM[self.kind[ranged]]]
+        u = u[s_target[u] < 0]
+        if len(u):
+            k = self.kind[u]
+            ready = SHOT_PERIOD[k] * (1 + 0.25 * self.wobble[u]) - 0.8 * (np.abs(self.wobble[u]) * 7 % 1)
+            slow = np.where(self.reg_moving[self.reg[u]], MARCH_FIRE[k], 1.0)
+            self.shot_t[u] = np.maximum(self.shot_t[u], np.minimum(self.shot_t[u] + dt * slow, ready))
 
     def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float | np.ndarray) -> None:
         """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD). `dt` : tableau par

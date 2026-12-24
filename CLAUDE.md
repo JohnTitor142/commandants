@@ -993,6 +993,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   120 à 130 ; ULTIME = bombe : 5 s immobile à la poser à ses pieds (bouger annule et rend le mana, `World.hero_marches`), explosion 15 s après, comptes à rebours sur la
   carte. Vu dans Chromium (partie locale, nids et niveau posés à la main). PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers jets.
   Décidé : PAS de tutoriel (l'utilisateur explique lui-même) ; équilibrage des factions en pause, on attend les retours des joueurs.
+- ARQUEBUSIERS QUI RECHARGENT (24/12/2026 ; tests `tests/test_dwarves.py`) : ils passent aux tirs PAR COUPS (`UnitDef.burst`) : une balle, puis 5 s à recharger
+  (avant : dégâts continus et un tir affiché toutes les 2,2 s) ; 10 -> 7 dps, soit une balle de 35 au lieu de 22 (x 40 / effectif). `World._reload` : sans cible, l'arme se
+  recharge quand même et reste prête, départ étalé sur 0,8 s ; en marche, il recharge deux fois moins vite, balle entière. `UnitDef.own_aim` = la règle de la
+  faction choisit la cible (tireurs d'élite, mortiers), sinon le monstre le plus proche. Duels (120 or) : battaient tout sauf les cracheurs avec <= 2 % de pertes ;
+  maintenant 24 % contre les rats, 50 % contre les trolls. PAS vu dans le navigateur.
 - MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
   (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
   (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée
