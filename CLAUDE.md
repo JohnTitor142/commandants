@@ -977,6 +977,11 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
   lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
   Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
+- PILOTES « BON JOUEUR » (24/12/2026 ; `server/tools/pilots.py`, tests `tests/test_pilots.py`) : une partie entre IA mesure ce que l'IA sait jouer, pas ce qu'un humain
+  tirerait d'une faction : NE PAS équilibrer sur `tools.balance` seul. `python -m tools.pilots --faction X --seed N [--ai]` : siège 0 tenu par le pilote (ou l'IA),
+  trois alliés toujours les mêmes (IA Royaume), entraide active ; `--report` = durée, vague, part des dégâts. Le pilote garde l'IA pour l'économie, les achats, les
+  compétences et le héros ; il range la ligne face à l'attaque annoncée, prête des régiments, retire ceux qui vont casser, fait reculer les tireurs (2 ordres par 0,5 s au
+  plus) + gestes de faction (`special`). Écrits : nains, royaume, elfes, moderne. Règle visée : <= 20 % d'écart avec la moyenne entre factions bien jouées.
 - MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
   (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
   (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée
