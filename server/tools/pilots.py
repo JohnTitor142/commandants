@@ -2,6 +2,7 @@
 
     python -m tools.pilots --faction elfes --seed 1            # le siège testé est tenu par le pilote
     python -m tools.pilots --faction elfes --seed 1 --ai       # le même siège tenu par l'IA du jeu
+    python -m tools.pilots --faction elfes --seed 1 --team     # quatre pilotes de la même faction, jusqu'à la défaite
     python -m tools.pilots --report                            # minimum (IA) et maximum (pilote) par faction
 
 Un seul commandant change (siège 0) ; ses trois alliés sont toujours les mêmes IA (ALLIES). Le pilote garde l'IA du jeu
@@ -9,6 +10,9 @@ pour l'économie, les achats, les compétences et le héros, et ajoute ce qu'un 
 la vague, ranger sa ligne, prêter des troupes au côté attaqué, retirer un régiment avant qu'il casse, reculer ses
 tireurs, plus les gestes propres à sa faction (`Pilot.special`). Il a les limites d'un humain : une décision toutes les
 REACT s, ORDERS ordres au plus chacune, et uniquement des ordres de déplacement qu'un joueur peut donner.
+
+Tués du siège testé : ils PLAFONNENT quand la faction abat déjà tout ce qui se présente ; pour juger une faction forte,
+comparer les durées avec --team.
 
 Ce n'est PAS un humain : à lire comme un ordre de grandeur, à confronter au journal des vraies parties."""
 from __future__ import annotations
@@ -304,10 +308,11 @@ PILOTS = {"nains": Nains, "royaume": Royaume, "elfes": Elfes, "moderne": Moderne
 
 def play(a: argparse.Namespace) -> None:
     low_priority()
-    w = World(Settings(monsters=a.monsters, seed=a.seed, waves=20, map=a.map, factions=(a.faction, *ALLIES)))
-    pilot = None if a.ai else PILOTS[a.faction](w, SEAT)
+    team = (a.faction,) * OWNERS if a.team else (a.faction, *ALLIES)
+    w = World(Settings(monsters=a.monsters, seed=a.seed, waves=20, map=a.map, factions=team))
+    crew = [] if a.ai else [PILOTS[a.faction](w, o) for o in (range(OWNERS) if a.team else (SEAT,))]
     for _ in range(int(a.seconds * TICK_RATE)):
-        if pilot:
+        for pilot in crew:
             pilot.step()
         w.step(1 / TICK_RATE)
         if w.phase in ("won", "lost"):
@@ -315,10 +320,10 @@ def play(a: argparse.Namespace) -> None:
     g = w.scores.journal(w.phase if w.phase in ("won", "lost") else "stopped")
     left = np.bincount(w.kind[w.alive & (w.team == 0) & (w.reg >= 0) & (w.reg_owner[w.reg] == SEAT)],
                        minlength=len(UNITS))
-    g |= {"mode": "ia" if a.ai else "pilote", "faction": a.faction, "seed": a.seed, "left": left.tolist(),
-          "orders": pilot.orders if pilot else 0}
+    g |= {"mode": ("4 " if a.team else "") + ("ia" if a.ai else "pilote"), "faction": a.faction, "seed": a.seed, "left": left.tolist(),
+          "orders": sum(p.orders for p in crew)}
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{a.faction}_{g['mode']}_{a.seed}.json").write_text(json.dumps(g), encoding="utf-8")
+    (OUT / f"{a.faction}_{g['mode'].replace(' ', '')}_{a.seed}.json").write_text(json.dumps(g), encoding="utf-8")
     row = g["waves"][-1]["rows"][SEAT] if g["waves"] else {}
     print(f"{a.faction:<9} {g['mode']:<7} graine {a.seed} : {g['end']} vague {g['wave']} à {g['time']} s ; "
           f"{row.get('kills', 0):.0f} tués, {g['orders']} ordres", flush=True)
@@ -346,6 +351,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--faction", default="royaume", choices=sorted(FACTIONS))
     p.add_argument("--ai", action="store_true", help="siège testé tenu par l'IA du jeu")
+    p.add_argument("--team", action="store_true", help="les QUATRE sièges tiennent cette faction : jusqu'où va-t-elle ?")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--seconds", type=float, default=1500, help="durée de jeu au plus")
     p.add_argument("--monsters", type=int, default=4000)
