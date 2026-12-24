@@ -24,6 +24,7 @@ import tcod.path
 from .content import augments as ag
 from .content import buildings as bld
 from .content import nests as nst
+from .content import scores as sc
 from .content import veterans as vet
 from .content import workers as wk
 from .content.bestiary import bestiary
@@ -946,7 +947,7 @@ class World:
         self.leak_kinds = np.zeros(NK, dtype=np.int64)   # … par type (diagnostic : tools/diag.py)
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
         self.kills = 0
-        self.owner_kills = np.zeros(OWNERS)  # monstres tués par commandant (part de chaque tueur ; profil des joueurs)
+        self.journals: list[dict] = getattr(self, "journals", [])    # parties finies, à écrire sur disque (main.py)
         self.result: dict | None = None      # bilan de la partie qui vient de finir (lu une fois par main.py)
         # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
         self.phase = PHASE_LOBBY if self.s.lobby else PHASE_PAUSE
@@ -1069,6 +1070,11 @@ class World:
         # Sorts des héros (étape H4) : dégâts à appliquer au prochain pas et commandant qui les a lancés (or, XP)
         self.spell_dmg = np.zeros(CAP)
         self.spell_by = np.full(CAP, -1, dtype=np.int64)
+        # Pour le tableau des scores (content/scores.py) : qui est derrière ces dégâts (tours à part)
+        self.spell_src = np.full(CAP, -1, dtype=np.int64)    # commandant x N_SRC + source
+        self.hit_src = HERO                                  # source des dégâts en cours (compétence : le régiment)
+        self._tower_hits: tuple | None = None                # tirs des tours de ce pas (monstres, commandants, dégâts)
+        self._bites = (np.zeros(0, np.int64),) * 3           # morsures des vampires de ce pas (idem)
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
@@ -1107,6 +1113,7 @@ class World:
         self.reg_cd = np.zeros((n_reg, 4))               # recharge restante des 4 compétences de troupe (s)
         self.reg_buff = np.zeros(n_reg)                  # s restantes de l'effet temporaire en cours
         self.reg_mul = np.ones((n_reg, 3))               # (attaque, dégâts reçus, vitesse) de l'effet en cours
+        self.reg_healer = np.zeros((n_reg, 2), dtype=np.int64)   # … commandant et type du soigneur (scores)
         self.reg_regen = np.zeros(n_reg)                 # régénération (cri de ralliement) : part des PV max par s
         self.reg_regen_t = np.zeros(n_reg)               # … et s restantes
         self._mul_dirty = False
@@ -1188,6 +1195,7 @@ class World:
         # postes laissés vacants (IA)
         self.gold = np.full(OWNERS, START_GOLD)
         self.gold_earned = np.zeros(OWNERS)
+        self.scores = sc.Scores(self, OWNERS)                # tableau des scores et journal de la partie
         self.b_queue: dict[int, list[int]] = {}
         self.depot = np.zeros((OWNERS, NK), dtype=np.int64)
         # Postes vacants d'un commandant IA : (x, y, orientation, largeur, type, rang POST_*). Au départ, ses postes de
@@ -1474,6 +1482,7 @@ class World:
                 hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= sp.radius]
                 self.spell_dmg[hit] += e.at(level)
                 self.spell_by[hit] = owner
+                self._blame(hit, owner, HERO)
             elif isinstance(e, Play):
                 mech = self.heroes[owner].mechanic
                 if mech is not None:
@@ -1484,6 +1493,7 @@ class World:
                 self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + e.morale)
                 if e.heal > 0 and e.duration > 0:          # soin PROGRESSIF (_update_regen) ; relancé = reprend à zéro
                     self.reg_regen[regs] = e.heal / e.duration
+                    self.reg_healer[regs] = (owner, HERO)
                     self.reg_regen_t[regs] = e.duration
 
     # ---- services pour les mécaniques des héros (content/mechanics.py) : seul moyen qu'elles ont de toucher au monde
@@ -1521,6 +1531,11 @@ class World:
         hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         self.spell_dmg[hit] += amount
         self.spell_by[hit] = owner
+        self._blame(hit, owner, HERO)
+
+    def _blame(self, units: np.ndarray | int, owner: np.ndarray | int, src: int) -> None:
+        """Note qui blesse ces unités par un sort ou une compétence (tableau des scores)."""
+        self.spell_src[units] = owner * sc.N_SRC + src
 
     def monsters_near(self, x: float, y: float, radius: float) -> np.ndarray:
         """Unités des monstres du rayon."""
@@ -1540,11 +1555,13 @@ class World:
         dx, dy = self.x[mons] - x, self.y[mons] - y
         return mons[dx * ux + dy * uy >= np.hypot(dx, dy) * math.cos(half) - 1e-6]
 
-    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray) -> None:
+    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray, src: int | None = None) -> None:
         """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`. `amount` : le
-        même pour toutes, ou un par unité."""
+        même pour toutes, ou un par unité. `src` : type de troupe qui frappe, pour le tableau des scores (absent = le
+        régiment dont la compétence est en cours, sinon le héros)."""
         self.spell_dmg[units] += amount
         self.spell_by[units] = owner
+        self._blame(units, owner, self.hit_src if src is None else src)
 
     def slow_units(self, units: np.ndarray, mult: float, secs: float) -> None:
         """Ralentit ces unités (vitesse de marche ET d'attaque x `mult`) ; le plus fort et le plus long l'emportent."""
@@ -1678,6 +1695,8 @@ class World:
         lit = np.flatnonzero((self.burn_t > 0) & self.alive)
         if len(lit):
             self.spell_dmg[lit] += self.burn_dps[lit] * np.minimum(dt, self.burn_t[lit])
+            new = lit[(self.spell_src[lit] < 0) & (self.burn_by[lit] >= 0)]
+            self._blame(new, self.burn_by[new], HERO)            # (seuls des héros mettent le feu)
             self.spell_by[lit] = np.where(self.spell_by[lit] >= 0, self.spell_by[lit], self.burn_by[lit])
             self.burn_t[lit] = np.maximum(0.0, self.burn_t[lit] - dt)
         slowed = np.flatnonzero(self.slow_t > 0)
@@ -1766,10 +1785,11 @@ class World:
         mons = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         return int(mons[int(np.argmax(self.hp[mons]))]) if len(mons) else None
 
-    def hit_unit(self, owner: int, u: int, amount: float) -> None:
+    def hit_unit(self, owner: int, u: int, amount: float, src: int | None = None) -> None:
         """Dégâts à UNE unité (monstre ou héros), comptés au prochain pas ; l'or et l'XP du tué vont à `owner`."""
         self.spell_dmg[u] += amount
         self.spell_by[u] = owner
+        self._blame(u, owner, self.hit_src if src is None else src)
 
     def unit_max_hp(self, u: int) -> float:
         """PV max de l'unité (de son type ; pour un héros, ceux du type de base)."""
@@ -1786,6 +1806,7 @@ class World:
                 or self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not self.spend_gold(owner, amount)):
             return False
         self.gold[to] += amount
+        self.scores.given[owner] += amount
         self.notify(owner, f"Vous donnez {amount} or à {self.human_name(to)}.")
         self.notify(to, f"{self.human_name(owner)} vous donne {amount} or.")
         return True
@@ -1961,7 +1982,9 @@ class World:
                 continue
             extra = {}
             if a.instant:
+                self.hit_src = int(self.reg_kind[r])
                 extra = self._instant_ability(int(r), a, x, y)
+                self.hit_src = HERO
                 if isinstance(extra, str):                   # rien à toucher, pas la place : rien n'est dépensé
                     why = extra
                     continue
@@ -2183,7 +2206,8 @@ class World:
         sold, regs = sold[keep], regs[keep]
         top = self.ks[self.kind[sold], HP]
         step = np.minimum(dt, self.reg_regen_t)                   # le dernier pas ne soigne que le temps qui reste
-        self.hp[sold] = np.minimum(top, self.hp[sold] + self.reg_regen[regs] * step[regs] * top)
+        by = self.reg_healer[regs]
+        sc.healed(self, sold, self.reg_regen[regs] * step[regs] * top, by[:, 0], by[:, 1])
         self.reg_regen_t[active] = np.maximum(self.reg_regen_t[active] - dt, 0.0)
         done = self.reg_regen_t < 1e-6
         self.reg_regen_t[done] = 0.0
@@ -2771,6 +2795,7 @@ class World:
         big = np.flatnonzero(cast >= 0)
         if len(big):
             self.spell_dmg[big] *= self.aug.giants(cast[big], kind[big])
+        self._tower_hits = None
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
         for rule in self.rules.values():                  # coups retardés, munitions
             rule.fire_step(s_target, fire, dt)
@@ -2814,6 +2839,7 @@ class World:
         if len(one):
             blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt)
         np.add.at(dmg, s_target[atk], blow)
+        parts = [(s_target[atk], self.reg_owner[self.reg[atk]], kind[atk], blow)]      # pour le tableau des scores
         for i in np.flatnonzero(self.u_leech[atk] > 0):      # vol de vie (héros seulement : 4 au plus)
             u = int(atk[i])
             v = int(s_target[u])
@@ -2837,6 +2863,7 @@ class World:
                                minlength=(self.w // SPLASH_CELL + 1) * rows)
             mc = (x[mons] // SPLASH_CELL).astype(np.int64) * rows + (y[mons] // SPLASH_CELL).astype(np.int64)
             dmg[mons] += zone[mc]
+            parts += self._zone_parts(mag, cell, zw, mons, mc, len(zone))
             for rule in self.rules.values():
                 rule.zone(dmg, mag, cell, zw, mons, mc, rows)
         self._flank_pressure(mons, m_target, dt)
@@ -2860,6 +2887,10 @@ class World:
         for rule in self.rules.values():
             rule.hurt(loss)
         self.hp -= loss
+        if self.phase in (PHASE_PAUSE, PHASE_WAVE):
+            self.scores.time += dt
+            self.scores.hits(parts + self._other_parts(spelled), loss, self.hp)
+            self.scores.suffered(sold, loss, self.hp)
         if (m_bld >= 0).any():
             self._hit_buildings(m_bld, mons, dt)
         self.aug.last_breath()
@@ -2876,13 +2907,16 @@ class World:
             self._hero_kills(cast, s_target, dead)
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
+                if self.phase in (PHASE_PAUSE, PHASE_WAVE):
+                    self.scores.fallen(dead_s)
                 losses = np.bincount(self.reg[dead_s], minlength=len(self.reg_state))
                 lost = (losses * MORALE_PER_DEATH * MORALE_TAKEN[self.reg_kind]
                         * (REG_SIZE / self.reg_cap)         # un mort pèse la même part du régiment
                         * self._morale_factor())            # règles de faction
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
-            self.kills += int((dead & (self.team == 1)).sum())
+            if self.phase in (PHASE_PAUSE, PHASE_WAVE):       # (le bilan ne bouge plus une fois la partie finie)
+                self.kills += int((dead & (self.team == 1)).sum())
             self.aug.bosses_down(int((dead & (self.team == 1) & IS_BOSS[kind]).sum()))
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
@@ -2897,6 +2931,7 @@ class World:
 
         if len(spelled):
             self.spell_by[spelled] = -1
+            self.spell_src[spelled] = -1
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
         if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
             self._update_flow(self._lure(sold), work)
@@ -3258,21 +3293,50 @@ class World:
         on = target >= 0
         v, t = vamp[on], target[on]
         if not len(v):
+            self._bites = (t, t, t)
             return t, t
         k = self.kind[v]
         blow = self.ks[k, DPS] * self.u_atk[v] * self.slow[v] * dt
         np.add.at(dmg, t, blow)
-        hurt, by = [t], [self.v_owner[v]]
+        hurt, by, raw = [t], [self.v_owner[v]], [blow]
         for i in np.flatnonzero(SPLASH_R[k] > 0):              # gros monstres relevés : une poignée au plus
             near = mons[(np.hypot(self.x[mons] - self.x[t[i]], self.y[mons] - self.y[t[i]]) < SPLASH_R[k[i]])
                         & (mons != t[i])]
             dmg[near] += blow[i] * SPLASH_MULT[k[i]]
             hurt.append(near)
             by.append(np.full(len(near), self.v_owner[v[i]]))
+            raw.append(np.full(len(near), blow[i] * SPLASH_MULT[k[i]]))
         full = np.full(CAP, -1, dtype=np.int64)
         full[v] = t
         self._visible_shots(v, full, dt)
-        return np.concatenate(hurt), np.concatenate(by)
+        self._bites = (np.concatenate(hurt), np.concatenate(by), np.concatenate(raw))
+        return self._bites[:2]
+
+    def _zone_parts(self, mag: np.ndarray, cell: np.ndarray, zw: np.ndarray, mons: np.ndarray, mc: np.ndarray,
+                    n_cells: int) -> list[tuple]:
+        """Dégâts de zone des tireurs `mag`, répartis par commandant et par type (tableau des scores)."""
+        who = self.reg_owner[self.reg[mag]] * sc.N_SRC + self.kind[mag]
+        out = []
+        for g in np.unique(who):                                 # (une poignée de couples commandant + type)
+            hurt = np.bincount(cell[who == g], weights=zw[who == g], minlength=n_cells)[mc]
+            on = hurt > 0
+            n = int(on.sum())
+            out.append((mons[on], np.full(n, g // sc.N_SRC), np.full(n, g % sc.N_SRC), hurt[on]))
+        return out
+
+    def _other_parts(self, spelled: np.ndarray) -> list[tuple]:
+        """Dégâts de ce pas qui ne sont pas des coups de soldats : sorts et compétences, tours, vampires (comptés
+        avec le héros qui les relève)."""
+        t, by, raw = self._bites
+        out = [(t, by, np.full(len(t), HERO), raw)]
+        cast = spelled[self.spell_src[spelled] >= 0]
+        left = self.spell_dmg[cast]
+        if self._tower_hits is not None:
+            t, by, raw = self._tower_hits
+            out.append((t, by, np.full(len(t), sc.TOWER_SRC), raw))
+            left = left - np.bincount(t, weights=raw, minlength=CAP)[cast]
+        out.append((cast, self.spell_src[cast] // sc.N_SRC, self.spell_src[cast] % sc.N_SRC, left))
+        return out
 
     def _vampire_kills(self, bitten: tuple[np.ndarray, np.ndarray], atk: np.ndarray, s_target: np.ndarray,
                        dead: np.ndarray) -> None:
@@ -3437,6 +3501,7 @@ class World:
         """Des régiments viennent de se débander : la raison est notée (fil d'événements) et leurs voisins
         paniquent (une seule fois par déroute)."""
         for r in broke:
+            self.scores.routs[self.reg_owner[r]] += 1
             self.events.append({"tick": self.tick, "owner": int(self.reg_owner[r]),
                                 "kind": MIXED if self.reg_mixed[r] else int(self.reg_kind[r]),
                                 "reason": CAUSES[int(np.argmax(self.reg_loss[r]))]})
@@ -3513,6 +3578,7 @@ class World:
             self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave) * self.aug.xp_mult()[
                 self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
             self.reg_met[:] = False
+            self.scores.wave_done()
             if self.wave >= self.s.waves:
                 self.phase, self.timer = PHASE_WON, END_PAUSE
                 self._finish(won=True)
@@ -3634,7 +3700,8 @@ class World:
     def _finish(self, won: bool) -> None:
         """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
         self.result = {"won": won, "wave": self.wave,
-                       "kills": {o: int(round(self.owner_kills[o])) for o in self.humans}}
+                       "kills": {o: int(round(self.scores.kills[o].sum())) for o in self.humans}}
+        self.journals.append(self.scores.journal("won" if won else "lost"))
 
     def pop_result(self) -> dict | None:
         """Le bilan de la partie qui vient de finir, une seule fois (None sinon)."""
@@ -3644,6 +3711,8 @@ class World:
     def restart(self) -> None:
         """Nouvelle partie sur place : tout est remis à zéro sauf les joueurs (et le compteur de pas, pour le réseau :
         le snapshot suivant renvoie toutes les unités comme nouvelles)."""
+        if self.phase in (PHASE_PAUSE, PHASE_WAVE) and self.wave > 0:     # arrêtée en cours de route
+            self.journals.append(self.scores.journal("stopped"))
         humans, tick, games = self.humans, self.tick, self.games + 1
         self.s = replace(self.s, seed=self.s.seed + 1)
         self.__init__(self.s)
@@ -3661,6 +3730,10 @@ class World:
         self.s = replace(self.s, map=map_id, factions=tuple(self.faction))
         self.restart()
         return True
+
+    def params_values(self) -> dict[str, float]:
+        """Paramètres de partie en cours (réglés au salon)."""
+        return {k: getattr(self.s, k) for k in PARAM_LIMITS}
 
     def set_params(self, owner: int, values: dict) -> bool:
         """Un joueur assis règle les paramètres de partie pendant le salon (bornes dans PARAM_LIMITS) : nouvelle
@@ -3997,7 +4070,6 @@ class World:
         share = share * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
-        np.add.at(self.owner_kills, owners, 1.0 / n[t2])
         xp = np.zeros(OWNERS)
         np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] / n[t2])
         np.add.at(self.reg_xp, self.reg[a2], XP_BY_KIND[self.kind[t2]] / n[t2] * self.aug.xp_mult()[owners])
@@ -4020,7 +4092,6 @@ class World:
         gold = GOLD_BY_KIND[self.kind[k]] * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
-        np.add.at(self.owner_kills, owners, 1.0)
         xp = np.zeros(OWNERS)
         np.add.at(xp, owners, XP_BY_KIND[self.kind[k]])
         for owner in np.flatnonzero(xp > 0):
@@ -4371,6 +4442,7 @@ class World:
         self._anger(tgt[up], np.ones(int(up.sum()), dtype=bool))   # tour en hauteur : on vient la chercher
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         np.add.at(self.spell_dmg, tgt, dmg)
+        self._tower_hits = (tgt, self.b_owner[towers], dmg)
         self.spell_by[tgt] = self.b_owner[towers]
         self.b_shot_t[towers] = 0.0
         self._shots.append(np.stack([TOWER_SHOT - towers, np.round(self.x[tgt]), np.round(self.y[tgt])], axis=1))
@@ -5880,7 +5952,7 @@ class World:
                 "max_regs": {f: d.get("max_regs", MAX_REGS_PER_OWNER) for f, d in FACTIONS.items()},
                 "deposits": [[round(x), round(y), g] for x, y, g in self.map.deposits],
                 "loads": [round(float(v), 1) for v in self.dep_load], "dep_r": DEP_R, "bestiary": bestiary(self.ks),
-                "params": {k: [getattr(self.s, k), *PARAM_LIMITS[k]] for k in PARAM_LIMITS},
+                "params": {k: [v, *PARAM_LIMITS[k]] for k, v in self.params_values().items()},
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
 

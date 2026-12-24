@@ -355,7 +355,7 @@ class Moderne(FactionRules):
         """Obus (ou grenades) tirés par ces unités : dégâts dans `fly` s ; tout le monde les voit voler."""
         w = self.w
         owners = w.reg_owner[w.reg[u]]
-        self.shells += [[fly, int(o), float(a), float(b), radius, float(p)]
+        self.shells += [[fly, int(o), float(a), float(b), radius, float(p), int(w.kind[u[0]])]
                         for o, a, b, p in zip(owners, x, y, power, strict=True)]
         w.emit_fx({"t": "fx", "spell": "modern_shell", "what": what, "owner": int(owners[0]), "dur": fly,
                    "r": round(radius), "x": round(float(x[0])), "y": round(float(y[0])),
@@ -365,9 +365,9 @@ class Moderne(FactionRules):
     def _impacts(self, dt: float) -> None:
         """Coups directs, obus d'un pilonnage à tirer, obus qui touchent le sol."""
         w = self.w
-        for owner, units, dmg in self.direct:
+        for owner, units, dmg in self.direct:                      # (tireurs d'élite)
             for u in units:                                       # (6 au plus ; deux tirs sur le même s'ajoutent)
-                w.hit_unit(owner, int(u), dmg)
+                w.hit_unit(owner, int(u), dmg, SNIPER)
         self.direct = []
         if self.volley:
             for v in self.volley:
@@ -379,9 +379,9 @@ class Moderne(FactionRules):
         if self.shells:
             for s in self.shells:
                 s[0] -= dt
-            for _, owner, x, y, radius, dmg in [s for s in self.shells if s[0] <= 0]:
+            for _, owner, x, y, radius, dmg, kind in [s for s in self.shells if s[0] <= 0]:
                 hit = w.monsters_near(x, y, radius)
-                w.hit_units(owner, hit if radius > SHELL_R else hit[~FLIES[w.kind[hit]]], dmg)
+                w.hit_units(owner, hit if radius > SHELL_R else hit[~FLIES[w.kind[hit]]], dmg, kind)
             self.shells = [s for s in self.shells if s[0] > 0]
 
     # ------------------------------------------------------------------ compétences
@@ -520,7 +520,7 @@ class Moderne(FactionRules):
                 continue
             p["hit"] = np.r_[p["hit"], near]
             small = SMALL[w.kind[near]]
-            w.hit_units(owner, near, np.where(small, w.hp[near] + 1.0, PERCEE_DMG * w.res_atk[owner, TANK]))
+            w.hit_units(owner, near, np.where(small, w.hp[near] + 1.0, PERCEE_DMG * w.res_atk[owner, TANK]), TANK)
             # repoussés vers l'avant et de côté, jamais dans le dos des chars
             w.knock_units(float(w.x[u]) - 30.0 * c, float(w.y[u]) - 30.0 * s, near[~small], PERCEE_KNOCK)
 

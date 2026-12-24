@@ -2,6 +2,7 @@
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
+import { boardHtml, remember } from './scoreboard.js';
 import { applyMods, countOwned, draftHtml, draftOpen, ownedHtml, resultHtml, todo } from './augments.js';
 import { PARAMS, PRESETS, formatParam, snap, activePreset, presetValues } from './params.js';
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
@@ -908,6 +909,7 @@ const pressed = new Set();             // codes physiques enfoncés (caméra)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!bestiaryEl.hidden) { showBestiary(false); return; }
+    if (!scoresEl.hidden && menuEl.hidden) { showScores(null); return; }
     if ((aiming !== null || aimAbil || aimHarass) && menuEl.hidden) { aiming = null; aimAbil = null; aimHarass = false; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!draftEl.hidden && menuEl.hidden) { foldDraft(true); return; }
@@ -936,6 +938,7 @@ window.addEventListener('keydown', (e) => {
   else if (act === 'stats') statsEl.hidden = !statsEl.hidden;
   else if (act === 'nextWorker') { if (state && me !== null) selectNextWorker(); }
   else if (act === 'talents') showTalents(talentsEl.hidden);
+  else if (act === 'scores') { if (!e.repeat && menuEl.hidden) showScores(scoresOpen === 'pin' ? null : 'hold'); }
   else if (act === 'bestiary') showBestiary(bestiaryEl.hidden);
   else if (act === 'fullscreen') toggleFullscreen();
   else if (act === 'alertJump') { if (lastAlert) centerOn(cam, lastAlert.x, lastAlert.y, app.screen.width, app.screen.height, ...bars()); }
@@ -977,8 +980,12 @@ function selectMyHero(now) {
 }
 /** État public du héros d'un commandant (message « game ») ou null. */
 const heroInfo = (owner) => game?.heroes?.find((h) => h.owner === owner) ?? null;
-window.addEventListener('keyup', (e) => { pressed.delete(e.code); if (e.key === 'Alt') e.preventDefault(); });   // pas de menu du navigateur
-window.addEventListener('blur', () => pressed.clear());
+window.addEventListener('keyup', (e) => {
+  pressed.delete(e.code);
+  if (scoresOpen === 'hold' && !held(binds, 'scores', pressed)) showScores(null);
+  if (e.key === 'Alt') e.preventDefault();             // pas de menu du navigateur
+});
+window.addEventListener('blur', () => { pressed.clear(); if (scoresOpen === 'hold') showScores(null); });
 
 // --- Réseau et mesures
 const meter = { bytes: 0, snaps: 0, rate: 0, snapRate: 0, last: performance.now() };
@@ -1133,6 +1140,7 @@ const net = connect({
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
     }
+    else if (msg.t === 'scores') { scoreHistory = remember(scoreHistory, msg); scores = msg; renderScores(); }
     else if (msg.t === 'profile') {
       account.setProfile(msg.profile);
       const g = msg.profile?.gain;
@@ -2471,10 +2479,58 @@ function updateGame() {
       ${me === null ? '' : `<div class="banner-actions"><button data-session="stop" class="primary">Retour au salon</button></div>
       <small>Au salon : changer de faction, de héros ou de carte, puis relancer</small>`}`;
   }
-  banner.hidden = html === null;
+  const over = g.phase === 'won' || g.phase === 'lost';
+  if (over && !wasOver) { scoresOnly = null; showScores('pin'); }      // fin de partie : le bilan s'ouvre tout seul
+  if (g.phase === 'lobby') { scores = null; scoreHistory = []; if (scoresOpen) showScores(null); }
+  wasOver = over;
+  scoresBtn.hidden = !scores;
+  endHtml = over ? `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>${me === null ? '' : '<button data-session="stop" class="primary">Retour au salon</button>'}` : '';
+  if (over) html = `${html}<div class="banner-actions"><button data-scores>Voir les scores</button></div>`;
+  banner.hidden = html === null || (over && !scoresEl.hidden);
   if (html !== null && banner.dataset.html !== html) { banner.innerHTML = html; banner.dataset.html = html; }
 }
+// --- Tableau des scores (scoreboard.js) : Tab maintenu (« hold »), ou épinglé par le bouton et en fin de partie (« pin »)
+const scoresEl = document.getElementById('scores');
+const scoresBtn = document.getElementById('scores-btn');
+let scores = null;             // dernier message « scores »
+let scoreHistory = [];         // de quoi calculer les dégâts par seconde
+let scoresOpen = null;         // null | 'hold' | 'pin'
+let scoresSort = 'kills';
+let scoresOnly = null;         // commandant dont on regarde les troupes (null = tous)
+let wasOver = false;
+let endHtml = '';
+function showScores(mode) {
+  scoresOpen = mode;
+  renderScores();
+}
+function renderScores() {
+  scoresEl.hidden = !scoresOpen || !scores || !atlas;
+  scoresBtn.setAttribute('aria-pressed', String(scoresOpen === 'pin'));
+  if (scoresEl.hidden) return;
+  const key = binds.scores.length ? keyLabel(binds.scores[0], layout) : '';
+  setHtml(scoresEl, boardHtml(scores, {
+    who: cardWho, me, history: scoreHistory, sort: scoresSort, only: scoresOnly, end: endHtml,
+    faction: (o) => FACTION_NAMES[factions[o]] ?? '', hero: (o) => heroSrc(heroPicks[o] ?? 'socle', o),
+    name: (k, o) => (k === HERO ? (o === undefined ? 'Héros' : info.heroes.find((h) => h.id === heroPicks[o])?.name ?? 'Héros') : k >= KIND_PLURAL.length ? 'Tours' : KIND_PLURAL[k]),
+    icon: (k, o) => (k === HERO ? heroSrc(heroPicks[o] ?? 'socle', o) : k >= KIND_PLURAL.length ? iconUrl('tower') : mobSrc(k, o)),
+    hint: scoresOpen === 'hold' ? `Relâchez ${key} pour fermer` : key ? `${key} maintenu : coup d’œil rapide` : '',
+  }));
+}
+scoresBtn.addEventListener('click', () => showScores(scoresOpen === 'pin' ? null : 'pin'));
+scoresEl.addEventListener('click', (e) => {
+  const session = e.target.closest('[data-session]')?.dataset.session;
+  const sort = e.target.closest('[data-sort]')?.dataset.sort;
+  const owner = e.target.closest('[data-owner]')?.dataset.owner;
+  if (session) { sessionAction(session); return; }
+  if (e.target.closest('[data-close]')) { showScores(null); updateGame(); return; }
+  if (sort) scoresSort = sort;
+  else if (e.target.closest('[data-all]')) scoresOnly = null;
+  else if (owner !== undefined) scoresOnly = scoresOnly === Number(owner) ? null : Number(owner);
+  else return;
+  renderScores();
+});
 banner.addEventListener('click', (e) => {
+  if (e.target.closest('[data-scores]')) { showScores('pin'); updateGame(); return; }
   const a = e.target.closest('[data-session]')?.dataset.session;
   if (a) sessionAction(a);
 });

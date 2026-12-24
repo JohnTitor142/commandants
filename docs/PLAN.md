@@ -450,7 +450,8 @@ Monstres un peu plus RAPIDES la nuit (+15 %) et butin un peu plus riche (+20 %) 
 ### S8. Maître de la horde
 Un 5e joueur choisit d'où et quoi envoyer, avec un budget par vague. Après S4 (il se servira des nids).
 
-### S9. Mesurer et accueillir
+### S9. Mesurer et accueillir — tableau des scores et journal FAITS le 24/12 (CLAUDE.md, « SCORES ET JOURNAL »)
+Reste : rejeu, tutoriel, et exploiter les journaux pour régler le jeu.
 Tableau de fin de partie (dons, sauvetages, combos, monstres tués), journal des parties humaines (comme `tools.diag`),
 rejeu (graine + ordres, à condition que la simulation soit déterministe), tutoriel.
 

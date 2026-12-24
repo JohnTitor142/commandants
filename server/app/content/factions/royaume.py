@@ -246,6 +246,7 @@ class Royaume(FactionRules):
         for p in crowd:
             rate = (PRAYER_HEAL if p == r else PRAYER_HEAL / 2) / a.duration
             w.reg_regen[p] = max(rate, float(w.reg_regen[p]) if w.reg_regen_t[p] > 0 else 0.0)
+            w.reg_healer[p] = (w.reg_owner[r], w.reg_kind[r])
             w.reg_regen_t[p] = max(a.duration, float(w.reg_regen_t[p]))
         return {}
 

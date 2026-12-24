@@ -462,7 +462,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par-dessus). Client seul (le serveur ne reçoit que des ordres) ; gardés en `sessionStorage` avec le commandant ;
   régiments disparus retirés À CHAQUE IMAGE (les numéros de régiments sont réutilisés). Badges dans le panneau.
 - SÉLECTION MIXTE (étape C4, 12/12/2026) : `client/src/selection.js` (pur, testé : `test/selection.test.mjs`) :
-  sous-groupes par type (héros d'abord quand `hero`, mixtes à la fin), sous-groupe ACTIF (Tab / Maj+Tab, clic sur
+  sous-groupes par type (héros d'abord quand `hero`, mixtes à la fin), sous-groupe ACTIF (Maj+Tab, clic sur
   un portrait ; Maj+clic = retirer, Ctrl+clic = ne garder que lui) ; Ctrl+clic sur la carte = tous mes régiments
   du même type. Carte de commandes : cases Z X C V (actions `ability1..4`, places physiques) dans l'en-tête
   « Ordres », grisées tant qu'aucun type n'a de compétence (H6). Barre du bas : 150 px.
@@ -906,6 +906,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   960, 522, 1 500+, 737 s tenues contre 938, 1 041, 946, 983 sans nids : même ordre, très dispersé ; coût par pas inchangé.
   Vu dans Chromium (partie locale, fin de vague et régiments posés à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs =
   premiers jets. Pas fait : corruption au sol, reliques.
+- SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
+  `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
+  soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).
+  Test de conservation : somme attribuée = PV perdus par les monstres. NOUVEAU DÉGÂT = le déclarer : `hit_units / hit_unit(…, src=type)` (sans `src` : le
+  régiment dont la compétence est en cours, `hit_src`, sinon le héros) ; écrire dans `spell_dmg` à la main = appeler `_blame`. NOUVEAU SOIN =
+  `scores.healed`, ou `reg_healer` avec `reg_regen`. Rien n'est compté après la fin. Message commun `scores` 1 fois/s (~0,5 Ko compressé, ~0,1 ms/pas).
+  Client : `src/scoreboard.js` (pur) ; TAB MAINTENU = panneau, bouton « Scores » = épinglé, ouvert tout seul en fin de partie (distinctions, « Retour au
+  salon ») ; clic sur un commandant = ses troupes, titres = tri. Sous-groupe suivant : Maj+Tab (Tab avant), sens inverse sans touche. JOURNAL : un JSON
+  par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
+  lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
+  Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

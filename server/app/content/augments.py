@@ -312,6 +312,7 @@ class Draft:
         """Le héros de `by` vient de sauver le régiment chancelant `r`."""
         if by >= 0 and "savior" in self.own[by]:
             self.w.reg_regen[r], self.w.reg_regen_t[r] = SAVIOR_HEAL / SAVIOR_TIME, SAVIOR_TIME
+            self.w.reg_healer[r] = (by, KIND_INDEX["hero"])
 
     def giants(self, owner: np.ndarray, kind: np.ndarray) -> np.ndarray:
         """Multiplicateur des dégâts de héros de ces commandants contre des monstres de ces types."""

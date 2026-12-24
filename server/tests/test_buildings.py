@@ -10,6 +10,7 @@ from app import sim
 from app.content import buildings as bld
 from app.content import workers as wk
 from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS, PALISADE, TOWER
+from app.content.scores import TOWER_SRC
 from app.models import ConstructMsg, client_msg
 
 DT = 1.0 / sim.TICK_RATE
@@ -208,7 +209,7 @@ def test_tower_shoots_the_nearest_monster_in_reach_and_earns_its_loot(world):
     _run_pinned(w, TOUR.period * 3, [near, far])
     assert w.kills == 1                                            # le rat à portée est tué (sa place est reprise)
     assert w.alive[far] and w.team[far] == 1 and w.hp[far] == hp0  # jamais touché hors de portée
-    assert w.gold[0] > gold0 and w.owner_kills[0] == 1             # butin à son commandant
+    assert w.gold[0] > gold0 and round(w.scores.kills[0, TOWER_SRC]) == 1             # butin à son commandant
 
 
 def test_tower_shots_are_visible_and_rate_limited(world):

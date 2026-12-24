@@ -15,6 +15,7 @@ import math
 import numpy as np
 
 from ... import sim
+from ..scores import healed
 from ..units import KIND_INDEX
 from .base import FactionRules
 
@@ -219,7 +220,7 @@ class Undead(FactionRules):
             return "aucun cadavre à portée"
         eat = men[np.argsort(w.hp[men], kind="stable")][:len(s)]
         top = w.ks[w.kind[eat], sim.HP]
-        w.hp[eat] = np.minimum(top, w.hp[eat] + FEAST_HEAL * top)
+        healed(w, eat, FEAST_HEAL * top, w.reg_owner[r], w.kind[eat])
         self.fed[r] = len(eat) / len(men)
         return {"bodies": self.spend(s[:len(eat)])}
 

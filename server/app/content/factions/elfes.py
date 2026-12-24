@@ -19,6 +19,7 @@ import math
 import numpy as np
 
 from ... import sim
+from ..scores import healed
 from ..units import HP, KIND_INDEX, NK, REACH, SHOT_PERIOD
 from .base import FactionRules
 
@@ -100,7 +101,7 @@ class Elfes(FactionRules):
         for r in list(self.prey):
             self._ride(r)
         for r in np.flatnonzero((w.reg_kind == WARDEN) & (w.reg_state == sim.REG_LINE) & (w.reg_buff > 0)):
-            self._heal(self._allies(r, elves=False), BLOOM_HEAL * dt)
+            self._heal(self._allies(r, elves=False), BLOOM_HEAL * dt, r)
         if self.sap and w.tick % 5 == 0:
             w.emit_fx({"t": "elf", "heal": self.sap[-MAX_PTS:]})
             self.sap = []
@@ -194,7 +195,7 @@ class Elfes(FactionRules):
             cx, cy = float(w.reg_cx[r]), float(w.reg_cy[r])
             near = gone[np.hypot(w.x[gone] - cx, w.y[gone] - cy) <= SAP_R]
             if len(near):
-                healed = self._heal(self._allies(r, elves=True), min(SAP_MAX, SAP_HEAL * len(near)))
+                healed = self._heal(self._allies(r, elves=True), min(SAP_MAX, SAP_HEAL * len(near)), r)
                 if healed:
                     self.sap += [[int(x), int(y), int(cx), int(cy)] for x, y in zip(w.x[near], w.y[near], strict=True)]
 
@@ -206,11 +207,13 @@ class Elfes(FactionRules):
         ok = ~w.reg_hero[w.reg[s]] & (w.reg_state[w.reg[s]] == sim.REG_LINE)
         return s[ok & ELF[w.kind[s]]] if elves else s[ok]
 
-    def _heal(self, units: np.ndarray, part: float) -> bool:
-        """Rend cette part de leurs PV max à ces soldats ; False si aucun n'était blessé."""
+    def _heal(self, units: np.ndarray, part: float, by: int = -1) -> bool:
+        """Rend cette part de leurs PV max à ces soldats ; False si aucun n'était blessé. `by` : régiment qui soigne
+        (-1 = chacun se soigne lui-même)."""
         w = self.w
         units = units[(w.hp[units] > 0) & (w.hp[units] < w.ks[w.kind[units], HP])]
-        w.hp[units] = np.minimum(w.ks[w.kind[units], HP], w.hp[units] + part * w.ks[w.kind[units], HP])
+        who = w.reg[units] if by < 0 else by
+        healed(w, units, part * w.ks[w.kind[units], HP], w.reg_owner[who], w.kind[units] if by < 0 else w.reg_kind[by])
         return len(units) > 0
 
     # ------------------------------------------------------------------ compétences

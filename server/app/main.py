@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
+from . import journal
 from .accounts import AccountError, Accounts, Limiter
 from .content.bestiary import MONSTER_IDS
 from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find, load, parse, path_for, save_user_map
@@ -100,6 +101,7 @@ fails_by_name = Limiter(5, 600)         # 5 mauvais mots de passe par pseudo en 
 tries_by_ip = Limiter(30, 600)          # 30 inscriptions / connexions par adresse en 10 min
 rooms_by_ip = Limiter(10, 600)          # 10 salons créés par adresse en 10 min
 PLAYER_EVERY = 10                       # état privé de chaque joueur (or, file, dépôt) toutes les 0,5 s
+SCORES_EVERY = 20                       # tableau des scores, commun à tous, une fois par seconde
 
 
 def dumps(obj: dict) -> str:
@@ -160,6 +162,11 @@ async def game_loop(room: Room) -> None:
                 await asyncio.gather(*[_send_text(ws, text) for ws, who in list(owners.items()) if who == o])
         if (result := world.pop_result()) is not None:
             asyncio.create_task(record_result(room, result))  # en tâche de fond : la base ne retarde pas le pas
+        if world.journals:
+            done, world.journals = world.journals, []
+            task = asyncio.create_task(save_games(done))
+            background.add(task)
+            task.add_done_callback(background.discard)
         if world.tick % SNAPSHOT_EVERY == 0:
             # Les clients déjà synchronisés reçoivent les différences ; les nouveaux, un état complet (keyframe).
             fresh = [ws for ws in connections if ws in need_key]
@@ -179,6 +186,9 @@ async def game_loop(room: Room) -> None:
                 task.add_done_callback(background.discard)
             blds = dumps(world.buildings_state())
             await asyncio.gather(*[_send_text(ws, t) for ws in list(connections) for t in (blds, game)])
+        if world.tick % SCORES_EVERY == 0 and world.phase != "lobby":
+            scores = dumps(world.scores.state())
+            await asyncio.gather(*[_send_text(ws, scores) for ws in list(connections)])
         stats["tick_ms_max"] = max(stats["tick_ms_max"] * 0.999, (time.perf_counter() - t0) * 1000)
         delay = next_t - time.perf_counter()
         if delay > 0:
@@ -440,6 +450,15 @@ async def record_bestiary(room: Room, present: list[int]) -> None:
             log.exception("bestiaire non enregistré")
 
 
+async def save_games(games: list[dict]) -> None:
+    """Journal des parties finies ou arrêtées (journal.py)."""
+    for g in games:
+        try:
+            await asyncio.to_thread(journal.save, g)
+        except Exception:
+            log.exception("journal de partie non enregistré")
+
+
 async def record_result(room: Room, result: dict) -> None:
     """Fin de partie : chaque joueur connecté à un compte voit son profil mis à jour (et le reçoit aussitôt)."""
     for owner, kills in result["kills"].items():
@@ -468,6 +487,19 @@ def bind_account(room: Room, owner: int, auth: str | None) -> None:
 
 # ---------------------------------------------------------------------- comptes (HTTP)
 # Routes synchrones : FastAPI les exécute dans un fil à part, le hachage argon2 (~50 ms) ne fige pas la partie.
+@app.get("/api/games")
+def games_list() -> list[dict]:
+    """Dernières parties jouées (journal anonyme, pour régler le jeu)."""
+    return journal.recent()
+
+
+@app.get("/api/games/{gid}")
+def games_get(gid: str) -> dict:
+    if (g := journal.load(gid)) is None:
+        raise HTTPException(404, "Partie inconnue")
+    return g
+
+
 def _client_ip(request: Request) -> str:
     # En ligne, Traefik (Coolify) met l'adresse réelle du joueur dans X-Real-Ip ; Caddy la transmet telle quelle.
     return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")

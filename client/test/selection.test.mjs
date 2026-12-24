@@ -35,11 +35,11 @@ test('Ctrl + clic : tous MES régiments du même type', () => {
   assert.deepEqual(sameKind(regs, 2, 0), [1, 3]);
 });
 
-test('raccourcis : Tab, Maj+Tab et la grille Z X C V (places physiques) sans conflit', () => {
+test('raccourcis : Maj+Tab et la grille Z X C V (places physiques) sans conflit', () => {
   const b = resolve();
   const key = (code, mods = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
-  assert.equal(actionFor(b, key('Tab')), 'nextSub');
-  assert.equal(actionFor(b, key('Tab', { shiftKey: true })), 'prevSub');
+  assert.equal(actionFor(b, key('Tab')), 'scores');
+  assert.equal(actionFor(b, key('Tab', { shiftKey: true })), 'nextSub');
   assert.equal(actionFor(b, key('KeyZ')), 'ability1');
   assert.equal(actionFor(b, key('KeyV')), 'ability4');
   assert.deepEqual(conflicts(b), {});

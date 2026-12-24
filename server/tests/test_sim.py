@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from app.content.units import KIND_SIZE
+from app.content.units import GOLD_BY_KIND, KIND_SIZE
 from app.sim import (
     BASE_X,
     BASE_Y,
@@ -911,7 +911,7 @@ def test_archers_send_visible_shots_at_their_target():
     assert all(SHOT_PERIOD[w.kind[i]] > 0 for i, _, _ in c.shots)
 
 
-def test_kills_are_credited_to_commanders_like_the_gold():
+def test_gold_of_a_kill_is_shared_between_its_attackers():
     w = World(Settings(monsters=0))
     a = int(np.flatnonzero(w.alive & (w.reg == 0))[0])          # soldat du commandant 0
     b = int(np.flatnonzero(w.alive & (w.reg == 6))[0])          # soldat du commandant 1
@@ -924,13 +924,13 @@ def test_kills_are_credited_to_commanders_like_the_gold():
         dead[m] = True
         w._share_gold(np.array([a, b]), target, dead)
     w._share_gold(np.array([a]), target, dead)
-    assert list(w.owner_kills[:2]) == [2.5, 1.5]
+    assert list(w.gold_earned[:2]) == [2.5 * GOLD_BY_KIND[6], 1.5 * GOLD_BY_KIND[6]]
 
 
 def test_game_result_is_published_once_for_the_players():
     w = World(Settings(monsters=0, waves=2))
     w.claim_commander("Alice")
-    w.owner_kills[0], w.owner_kills[1] = 41.6, 99                # le commandant 1 est une IA : pas de bilan
+    w.scores.kills[0, 0], w.scores.kills[1, 0] = 41.6, 99                # le commandant 1 est une IA : pas de bilan
     w.phase, w.wave, w.wave_left = "wave", 2, 0
     w.step(DT)
     assert w.phase == "won"

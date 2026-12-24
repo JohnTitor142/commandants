@@ -18,6 +18,7 @@
     <div id="players"></div>
     <div id="allies" hidden><button id="gift-btn" title="Donner de l'or à un allié">Don d'or</button>
       <div id="gift" hidden></div></div>
+    <button id="scores-btn" title="Tableau des scores : qui tue, encaisse, soigne (Tab maintenu)">Scores</button>
     <button id="cards-btn" title="Augmentations acquises pendant cette partie" hidden>Cartes <b></b></button>
     <button id="bestiary-btn" title="Bestiaire : les monstres déjà rencontrés">Bestiaire<i hidden></i></button>
     <button id="fullscreen-btn" title="Plein écran : la souris reste dans la fenêtre, le défilement au bord est fiable">⛶</button>
@@ -37,6 +38,7 @@
   <button id="draft-pill" hidden></button>
   <aside id="cards" hidden></aside>
 
+  <section id="scores" aria-label="Tableau des scores" hidden></section>
   <div id="bestiary" class="bestiary" role="dialog" aria-label="Bestiaire" hidden></div>
 
   <!-- Barre de commandes du bas : sélection · recrutement · ordres -->
@@ -153,7 +155,7 @@
         Mini-carte : clic (ou glisser) = y aller · clic droit = y envoyer les régiments choisis<br>
         Groupes : Ctrl + chiffre = créer · chiffre = rappeler (deux fois : y aller) · Maj + chiffre = ajouter à la
         sélection · Ctrl + Maj + chiffre = ajouter au groupe<br>
-        Sélection mixte : Tab / Maj + Tab = sous-groupe actif · clic sur un portrait = l'activer (Maj : le retirer,
+        Tab maintenu = tableau des scores · sélection mixte : Maj + Tab = sous-groupe suivant · clic sur un portrait = l'activer (Maj : le retirer,
         Ctrl : ne garder que lui) · Ctrl + clic sur un régiment = tous ceux du même type<br>
         Héros : ² (touche sous Échap) = le choisir · deux fois = y aller · clic droit = l'envoyer ; mort, il revient
         au QG (compte à rebours dans le panneau) ; près du QG, il se soigne<br>

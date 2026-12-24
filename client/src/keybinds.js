@@ -24,6 +24,7 @@ export const ACTIONS = [
   // Sorts du héros (étape H4) : lancés SANS le choisir, sur la rangée physique Q W E R (A Z E R en AZERTY)
   ...[1, 2, 3, 4].map((n) => ({ id: `spell${n}`, label: `Sort ${n} du héros`, keys: [['KeyQ', 'KeyW', 'KeyE', 'KeyR'][n - 1]] })),
   { id: 'talents', label: 'Arbre de talents du héros', keys: ['KeyT'], mnemonic: true },
+  { id: 'scores', label: 'Tableau des scores (maintenir)', keys: ['Tab'] },
   { id: 'bestiary', label: 'Bestiaire', keys: ['KeyI'], mnemonic: true },
   // Tambour du héros Taiko (étape H6) : deux touches, sur la rangée du milieu (J, K : mêmes places en AZERTY et QWERTY)
   { id: 'taiko1', label: 'Taiko : disque rouge (don)', keys: ['KeyJ'] },
@@ -32,8 +33,9 @@ export const ACTIONS = [
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
   // Sélection mixte (étape C4) : sous-groupe actif ; compétences du sous-groupe actif sur une grille de PLACES
-  { id: 'nextSub', label: 'Sous-groupe suivant', keys: ['Tab'] },
-  { id: 'prevSub', label: 'Sous-groupe précédent', keys: ['Shift+Tab'] },
+  // (Tab montre les scores, comme dans un MOBA : Maj + Tab fait le tour des sous-groupes, le sens inverse est à lier au besoin)
+  { id: 'nextSub', label: 'Sous-groupe suivant', keys: ['Shift+Tab'] },
+  { id: 'prevSub', label: 'Sous-groupe précédent', keys: [] },
   ...[1, 2, 3, 4].map((n) => ({ id: `ability${n}`, label: `Compétence ${n} du sous-groupe`,
     keys: [['KeyZ', 'KeyX', 'KeyC', 'KeyV'][n - 1]] })),
   // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE

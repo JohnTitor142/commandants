@@ -144,6 +144,12 @@ test('3. bestiaire (I) puis vague annoncée : les vignettes totalisent les ennem
     .reduce((n, b) => n + Number(b.textContent.replace(/\D/g, '')), 0));
   const announced = Number((await text('#wave .wm span')).replace(/\D/g, ''));
   assert.ok(announced > 0 && sum === announced, `${sum} dans les vignettes, ${announced} annoncés`);
+  await page.waitForSelector('#scores-btn:not([hidden])');                   // tableau des scores : tant que Tab est tenu
+  await page.keyboard.down('Tab');
+  await page.waitForSelector('#scores:not([hidden]) .players');
+  assert.equal(await page.locator('#scores [data-owner]').count(), 4);
+  await page.keyboard.up('Tab');
+  await page.waitForFunction(() => document.getElementById('scores').hidden);
 });
 
 test('4. un ouvrier pose une caserne et la bâtit ; arrêté, le chantier est en pause ; un autre le reprend', async () => {

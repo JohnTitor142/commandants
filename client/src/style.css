@@ -684,3 +684,48 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 @media (max-width: 700px) { #draft .cards { grid-template-columns: 1fr; } }
 /* Écran étroit : la barre du haut n'a plus la place (bestiaire : touche I ou menu) */
 @media (max-width: 1400px) { #cards-btn:not([hidden]) ~ #bestiary-btn { display: none; } }
+
+/* ---- Tableau des scores (Tab maintenu) : on voit encore la bataille autour */
+#scores { position: fixed; left: 50%; top: calc(var(--top-h) + 84px); transform: translateX(-50%); z-index: 20; box-sizing: border-box; width: min(1040px, 96vw);
+  max-height: calc(100vh - var(--top-h) - 96px); overflow: auto; padding: 12px 18px 14px; background: rgba(16, 14, 11, 0.95);
+  border: 2px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.7); }
+#scores[hidden] { display: none; }
+#scores header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+#scores h2 { margin: 0; font-size: 18px; color: var(--gold); }
+#scores h2.won, #scores h2.lost { font-size: 24px; letter-spacing: 0.1em; }
+#scores h2.lost { color: #ef4444; }
+#scores header em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--dim); }
+#scores table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#scores thead th { padding: 3px 6px; font-size: 12px; font-weight: normal; color: var(--dim); text-align: right; white-space: nowrap; }
+#scores thead th[title] { cursor: help; }
+#scores td { padding: 4px 6px; text-align: right; white-space: nowrap; color: #c9c0ae; }
+#scores td small { display: block; font-size: 11px; color: var(--dim); }
+#scores td.best { color: #fcd97a; font-weight: 600; }
+#scores tbody tr { border-top: 1px solid #2e281e; }
+#scores tbody th { font-weight: normal; text-align: left; }
+#scores .players thead th:first-child, #scores .ranks thead th:nth-child(2) { text-align: left; }
+#scores .players tbody tr { box-shadow: inset 3px 0 0 var(--c); }
+#scores .players tr.me { background: rgba(217, 180, 90, 0.1); }
+#scores .players tr.on { background: #3a3428; }
+#scores .players th button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 3px 8px; background: none; border: none; text-align: left; }
+#scores .players th img { width: 32px; height: 32px; image-rendering: pixelated; }
+#scores .players th small { display: block; font-size: 11px; color: var(--dim); }
+#scores .bar { display: block; height: 4px; margin-top: 2px; background: #0b0a08; border-radius: 2px; overflow: hidden; }
+#scores .bar u { display: block; height: 100%; background: var(--c); }
+#scores h3 { margin: 14px 0 2px; font-size: 14px; color: var(--gold); }
+#scores h3 button { margin-left: 10px; padding: 1px 8px; font-size: 12px; }
+#scores .ranks th span { margin-right: 8px; }
+#scores .ranks th small { color: var(--c); }
+#scores .ranks tbody th { display: flex; align-items: center; padding: 2px 6px; white-space: nowrap; }
+#scores .ranks img { width: 26px; height: 26px; margin-right: 9px; image-rendering: pixelated; }
+#scores .ranks .n { width: 18px; color: var(--dim); }
+#scores .ranks .wide { width: 26%; }
+#scores .ranks .bar { height: 8px; }
+#scores thead button { padding: 2px 8px; font-size: 12px; }
+#scores thead button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+#scores p { margin: 6px 0; color: var(--dim); }
+#scores .honours { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+#scores .honours li { flex: 1 1 150px; padding: 6px 10px; background: #221d15; border-radius: 6px; }
+#scores .honours b { display: block; color: var(--c); }
+#scores .honours small, #scores .honours span { display: block; font-size: 12px; color: var(--dim); }
+#scores .honours span { color: var(--text); }
