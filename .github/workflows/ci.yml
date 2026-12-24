@@ -96,8 +96,20 @@ jobs:
       COOLIFY_URL: ${{ vars.COOLIFY_URL }}
       COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
       APP_URL: ${{ vars.APP_URL }}
+      GH_TOKEN: ${{ github.token }}
     steps:
+      # Coolify installe toujours la DERNIÈRE version de main. Si un envoi plus récent est arrivé pendant nos tests, on
+      # lui laisse la place : il déploiera lui-même quand SES tests seront verts (sinon : version pas testée en ligne).
+      - name: Vérifier que ce commit est toujours le dernier de main
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" -q .sha || true)
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::Un envoi plus récent ($head) prend le relais : pas de déploiement pour $GITHUB_SHA."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Demander le redéploiement à Coolify
+        if: env.SKIP != '1'
         run: |
           if [ -z "$COOLIFY_TOKEN" ] || [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_APP_UUID" ]; then
             echo "::notice::Coolify non configuré : déploiement ignoré (tests OK)."
@@ -120,6 +132,11 @@ jobs:
               exit 0
             fi
             echo "[$i] en ligne : ${commit:-?} — attendu : $GITHUB_SHA"
+            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" -q .sha || true)
+            if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::notice::Un envoi plus récent ($head) prend le relais : on n'attend plus $GITHUB_SHA."
+              exit 0
+            fi
             sleep 15
           done
           echo "::error::Le site ne sert toujours pas $GITHUB_SHA après 15 min (voir les logs Coolify)."
