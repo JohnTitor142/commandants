@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buffAnim, buffColor, defsFor, slotView } from '../src/troops.js';
+import { buffAnim, buffColor, defsFor, mixedCore, slotView } from '../src/troops.js';
 
 const rempart = { id: 'bulwark', name: 'Rempart', duration: 8, cooldown: 40 };
 const sursaut = { id: 'surge', name: 'Sursaut', duration: 0, cooldown: 45 };
 const abilities = [[rempart, sursaut], [], []];
 
-test('cases par type, un régiment mixte n\'en a pas', () => {
+test('cases par type, un mixte n\'en a pas de lui-même', () => {
   assert.deepEqual(defsFor(abilities, 0), [rempart, sursaut]);
   assert.deepEqual(defsFor(abilities, 1), []);
   assert.deepEqual(defsFor(abilities, 255), []);
@@ -45,4 +45,10 @@ test('animation d\'aura : Fureur, attaque, défense, vitesse', () => {
   assert.equal(buffAnim([1.6, 1, 1]), 'status/power-up-aura');
   assert.equal(buffAnim([1, 0.35, 0.5]), 'holy/shield-bubble');
   assert.equal(buffAnim([1, 1, 1.6]), 'status/haste');
+});
+
+test('mixte : la compétence du type qui y domine, pour ceux-là seulement', () => {
+  assert.equal(mixedCore([4, 5], {}), null);
+  assert.equal(mixedCore([4, 5], undefined), null);
+  assert.deepEqual(mixedCore([4, 5, 6, 7], { 5: 1, 6: 2, 7: 2 }), { kind: 2, ids: [6, 7] });
 });

@@ -868,6 +868,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `hello.waver`. `waver_saves` = sauvetages par commandant (pour le futur tableau de fin). Client : `src/waver.js` (pur), cercle orange + « CHANCELLE n ».
   Mesure IA seule, tout Royaume, 5 graines, durée tenue : sans la règle ~705 s, avec ~600 s (500 à 900 selon la graine : écart non
   concluant) ; premier jet sans repli protégé ni sursaut ~525 s : il mourait sur place au lieu de se reformer. Vu dans Chromium (moral forcé). PAS vu : vraie partie.
+- SURVIVANTS ET MIXTES (24/12/2026, docs/PLAN.md § 10 S3.3-S3.4 ; tests `tests/test_survivors.py`) : chaque seconde, `_recall_survivors` envoie les
+  survivants du dépôt compléter GRATUITEMENT les régiments purs de leur type entamés, en ligne, à < `RECALL_R` 1 500 px du QG (le plus entamé
+  d'abord ; par 5 au moins tant que d'autres fuyards courent encore) ; le reste attend « Reformer ». `reg_free` = `reg_todo` gratuit : rayé, il retourne au dépôt au lieu
+  d'être remboursé en or (défaut d'avant : un régiment reformé puis perdu rendait de l'or). `reg_core` = mixte FORMÉ avec >= 60 % d'un type
+  (`MIXED_CORE`, fixé à la formation) : il garde la compétence de ce type, pour tous ses soldats ; `World.reg_loose` = les autres mixtes.
+  Messages : `me.cores` {régiment: type}, privé `recall`. Client : `troops.js mixedCore`, carte = portrait du type + ◆. Mesure IA seule, tout
+  Royaume, 5 graines : ~664 s tenues (601 avant S3.3, 705 sans régiment chancelant).
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

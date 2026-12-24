@@ -273,6 +273,8 @@ SPLASH_CELL = 48               # px : taille de la zone touchée
 # fois par période (± 25 % selon l'unité, pour désynchroniser les rangs) ; le snapshot envoie (tireur, point visé).
 #                                période : SHOT_PERIOD (content/units.py)
 MAX_SHOTS = 600                # tirs envoyés au plus par snapshot (au-delà, les plus anciens sont omis)
+RECALL_R = 1500.0              # px du QG : les survivants rejoignent d'eux-mêmes un régiment de leur type jusque-là
+RECALL_MIN = 5                 # survivants pour partir, tant que d'autres fuyards sont encore en route
 POOL_SPAWN = 0.08              # un survivant reformé toutes les 0,08 s
 REG_TIME = 30.0                # s pour sortir un régiment COMPLET, quel que soit son effectif (22/12) : une recrue
 #                                toutes les REG_TIME / effectif s (30 soldats : 1 s chacun ; 15 cavaliers : 2 s)
@@ -303,6 +305,7 @@ REFORM_R = BASE_R + 400        # les survivants reformés se rangent au milieu d
 MUSTER_FILES = 8               # largeur d'un régiment qui se rassemble (8 x 5 rangs)
 MIXED = 255                    # « type » envoyé pour un régiment mixte (plusieurs types de soldats)
 MIXED_MORALE = 70.0            # moral maximal d'un régiment mixte (moins soudé qu'un régiment pur)
+MIXED_CORE = 0.6               # part d'un même type à partir de laquelle un mixte garde la compétence de ce type
 MIXED_TURN = 0.6               # un mixte pivote moins vite (x 0,6)
 # Partie : vagues, QG, fin. Une vague = un quota de monstres lâchés par bouffées ; elle est finie quand ils sont tous
 # morts (ou arrivés au QG). Pause entre deux vagues ; à la fin (QG tombé ou dernière vague tenue), écran de fin
@@ -1084,6 +1087,8 @@ class World:
         self.reg_timer = np.zeros(n_reg)
         self.reg_interval = np.full(n_reg, REG_TIME / REG_SIZE)   # intervalle entre deux soldats qui rejoignent
         self.reg_mixed = np.zeros(n_reg, dtype=bool)         # plusieurs types de soldats (reg_kind = le majoritaire)
+        self.reg_core = np.zeros(n_reg, dtype=bool)          # mixte formé avec >= MIXED_CORE du majoritaire
+        self.reg_free = np.zeros(n_reg, dtype=bool)          # reg_todo = des survivants du dépôt (gratuits)
         self.reg_speed = self.ks[np.zeros(n_reg, dtype=np.int64), SPEED].copy()   # pas du plus lent
         self.reg_turn = np.full(n_reg, TURN_RATE)
         self.reg_max_morale = np.full(n_reg, 100.0)
@@ -1313,7 +1318,7 @@ class World:
         self.reg_form[r] = KIND_FORM[kind]
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
-        self.reg_mixed[r] = False
+        self.reg_mixed[r] = self.reg_core[r] = self.reg_free[r] = False
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
         self.reg_gauge[r], self.reg_cran[r], self.ai_lead[r] = 0.0, 0, False
         self.reg_steady[r] = self.reg_waver[r] = self.reg_saved[r] = 0.0
@@ -1903,10 +1908,15 @@ class World:
             done.append(r)
         return done
 
+    @property
+    def reg_loose(self) -> np.ndarray:
+        """Mixtes où aucun type ne domine : pas de compétence."""
+        return self.reg_mixed & ~self.reg_core
+
     def use_ability(self, owner: int, regs: list[int], slot: int, x: float | None = None,
                     y: float | None = None) -> int:
         """Compétence de troupe `slot` (0-3) lancée par chacun des régiments donnés qui la possèdent, en ligne, prêts
-        (recharge finie, pas d'autre effet temporaire en cours). Un régiment MIXTE n'a pas de compétence.
+        (recharge finie, pas d'autre effet temporaire en cours). Un régiment MIXTE n'a que celle d'un type qui y domine.
         Une compétence VISÉE (barricade) est lancée au point (x, y) par UN régiment : le plus proche qui est prêt.
         Renvoie le nombre de régiments qui l'ont lancée."""
         if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS or not 0 <= slot < 4:
@@ -1919,7 +1929,7 @@ class World:
             if not (self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE and not self.reg_hero[r]):
                 continue
             abilities = KIND_ABILITIES[int(self.reg_kind[r])]
-            if slot >= len(abilities) or self.reg_mixed[r] or self.reg_cd[r, slot] > 0:
+            if slot >= len(abilities) or self.reg_loose[r] or self.reg_cd[r, slot] > 0:
                 continue
             a = abilities[slot]
             if a.duration > 0 and self.reg_buff[r] > 0:
@@ -4461,8 +4471,13 @@ class World:
             self.notify(o, what + (f" Recrues et amélioration en cours remboursées : {back} or." if back else ""))
 
     def _refund_todo(self, r: int) -> int:
-        """Recrues d'un régiment pas encore sorties de la caserne : rayées et remboursées (or rendu, arrondi)."""
+        """Recrues d'un régiment pas encore sorties de la caserne : rayées et remboursées (or rendu, arrondi). Des
+        survivants, gratuits, retournent au dépôt."""
         k, n = int(self.reg_kind[r]), len(self.reg_todo[r])
+        if self.reg_free[r]:
+            np.add.at(self.depot, (int(self.reg_owner[r]), np.array(self.reg_todo[r], dtype=np.int64)), 1)
+            self.reg_todo[r], self.reg_free[r] = [], False
+            return 0
         self.reg_todo[r] = []
         gold = n * REG_COST[k] / self.reg_cap[r]
         self.gold[self.reg_owner[r]] += gold
@@ -4976,10 +4991,37 @@ class World:
             self.gold[owner] -= n * unit
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
             self.reg_interval[r] = self.reg_timer[r] = REG_TIME / self.reg_cap[r]
-            self.reg_todo[r] = missing[:n]
+            self.reg_todo[r], self.reg_free[r] = missing[:n], False
             self.b_reg[b] = r                                 # la caserne est occupée jusqu'au dernier renfort
             total += n
         return total
+
+    def _recall_survivors(self) -> None:
+        """Les survivants du dépôt comblent d'eux-mêmes les régiments purs de leur type, le plus entamé d'abord : ils
+        sortent du château et les rejoignent, gratuitement. Le reste attend « Reformer »."""
+        for owner in np.flatnonzero(self.depot.any(axis=1)):
+            own = self.reg_owner == owner
+            regs = np.flatnonzero(own & (self.reg_state == REG_LINE) & ~self.reg_hero & ~self.reg_mixed
+                                  & (self.reg_waver <= 0) & (self.reg_alive > 0) & (self.reg_alive < self.reg_cap)
+                                  & (np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by) <= RECALL_R))
+            more = bool((own & (self.reg_state == REG_ROUT)).any())       # d'autres fuyards arrivent : on se regroupe
+            for r in regs[np.argsort(self.reg_alive[regs] / self.reg_cap[regs], kind="stable")]:
+                if self.reg_todo[r]:
+                    continue
+                left, men, missing = self.depot[owner].copy(), [], self._missing(int(r))
+                for k in missing:
+                    if left[k] > 0:
+                        left[k] -= 1
+                        men.append(k)
+                if not men or (more and len(men) < min(RECALL_MIN, len(missing))):
+                    continue
+                self.depot[owner] = left
+                d = math.hypot(self.reg_cx[r] - self.bx, self.reg_cy[r] - self.by) + 1e-9
+                self.reg_door[r] = (self.bx + (BASE_R + 10) * (self.reg_cx[r] - self.bx) / d,
+                                    self.by + (BASE_R + 10) * (self.reg_cy[r] - self.by) / d)
+                self.reg_interval[r], self.reg_timer[r] = POOL_SPAWN, 0.0
+                self.reg_todo[r], self.reg_free[r] = men, True
+                self.private_out.append((int(owner), {"t": "recall", "kind": int(self.reg_kind[r]), "n": len(men)}))
 
     def _missing(self, r: int) -> list[int]:
         """Types des soldats qui manquent à un régiment, dans l'ordre des places (escouade : ses spécialistes morts)."""
@@ -5139,12 +5181,14 @@ class World:
         self.depot[owner] -= take
         self.reg_todo[r] = men or [int(k) for k in sorted(kinds, key=lambda k: self.ks[k, REACH])
                                    for _ in range(take[k])]
+        self.reg_free[r] = True
         self.reg_interval[r] = POOL_SPAWN
         self.reg_door[r] = (self.bx + (BASE_R + 10) * ox, self.by + (BASE_R + 10) * oy)
         self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
         self.reg_cap[r] = REG_SIZE if len(kinds) > 1 and not men else KIND_SIZE[lead]
         if len(kinds) > 1 and not men:
             self.reg_mixed[r] = True
+            self.reg_core[r] = take.max() >= MIXED_CORE * take.sum() - 1e-9
             self.reg_gap[r] = SPACING
             self.reg_form[r] = LINE
             self.reg_max_morale[r] = self.reg_morale[r] = MIXED_MORALE
@@ -5206,6 +5250,8 @@ class World:
                 "yield": round(float(self.res_mine[owner] * self._gold_mult()[owner]), 3),   # x prospection
                 "train": [int(self.train_n[owner]), int(100 * self.train_t[owner] / wk.WORKER_TIME)],
                 "depot": self.depot[owner].tolist(),
+                "cores": {int(r): int(self.reg_kind[r]) for r in np.flatnonzero(
+                    self.reg_core & (self.reg_owner == owner) & (self.reg_state != REG_EMPTY))},
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
                 "research": self.research_state(owner)}
@@ -5222,7 +5268,7 @@ class World:
         sont à moins de AI_ABILITY_RANGE du centre du régiment (salve : à portée de tir ; barricade : à portée de pose,
         placée à mi-chemin). Celles qui dépensent l'enracinement attendent le 3e cran, ou le 1er si le moral baisse.
         Recharge et effet unique : voir use_ability."""
-        regs = np.flatnonzero(mask & (self.reg_cd[:, 0] <= 0) & ~self.reg_mixed)
+        regs = np.flatnonzero(mask & (self.reg_cd[:, 0] <= 0) & ~self.reg_loose)
         if not len(regs) or self.phase != PHASE_WAVE:
             return
         mons = np.flatnonzero(self.alive & (self.team == 1))
@@ -5536,6 +5582,8 @@ class World:
         for r in np.flatnonzero((self.reg_alive == 0) & ((self.reg_state == REG_ROUT) | line) & ~self.reg_hero):
             self._free_regiment(int(r))
         self._update_recruits()
+        if self.tick % TICK_RATE == 0 and self.depot.any():
+            self._recall_survivors()
         # Rassemblement : les recrues (ou les survivants reformés, ou les renforts d'un régiment en ligne) sortent une
         # par une et prennent leur place
         filling = np.array([bool(t) for t in self.reg_todo]) & (self.reg_state == REG_LINE)

@@ -29,7 +29,7 @@ import {
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
-import { defsFor, slotView } from './troops.js';
+import { defsFor, mixedCore, slotView } from './troops.js';
 import { beat, FURY_FRAME, FURY_NOTE, FuryLook, furyOf, steam, targetAt } from './factions/orcs.js';
 import { buffStyles, haloPrims, inFormation, SELECT_STYLE } from './halos.js';
 import * as gamefx from './gamefx.js';
@@ -1024,6 +1024,10 @@ const net = connect({
     else if (msg.t === 'elf') elfFx.heal(msg.heal, performance.now() / 1000);   // soins nés des marques
     else if (msg.t === 'revolt') revoltMessage(msg);
     else if (msg.t === 'waver') waverMessage(msg);
+    else if (msg.t === 'recall') {                         // survivants repartis compléter un régiment de leur type
+      localFeed.push({ html: `<span class="lvl">✚ ${msg.n} survivant${msg.n > 1 ? 's rejoignent' : ' rejoint'} vos ${escape(KIND_PLURAL[msg.kind].toLowerCase())}</span>`, until: performance.now() + 6000 });
+      renderFeed();
+    }
     else if (msg.t === 'rupture') {       // Royaume : un régiment lié s'est débandé ou est mort
       eventFx('rupture', msg.x, msg.y, { loud: msg.owner === me ? 1 : 0.4 });
       floatTexts.push({ text: `lien rompu : −${msg.lost} moral`, x: msg.x, y: msg.y, color: '#ff8f7a', t0: performance.now() });
@@ -2432,7 +2436,8 @@ function renderSelection() {
         <span class="n">${dead ? `${Math.ceil(h?.respawn ?? 0)} s` : `N${lvl}`}</span>${detail?.points ? '<span class="pts">+</span>' : ''}
         <div class="bar"><i style="width:${(100 * f).toFixed(0)}%;background:${hpColor(f)}"></i></div>${mana}${xp}</div>`;
     }
-    const name = r.kind === MIXED ? 'Mixtes' : regName(r.kind);
+    const core = mine?.cores?.[r.id];
+    const name = r.kind === MIXED ? (core === undefined ? 'Mixtes' : `Mixtes, surtout ${KIND_PLURAL[core].toLowerCase()}`) : regName(r.kind);
     const d = cardData(r, regCap(r), moraleTrend.level(r, now));
     const high = onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
@@ -2462,7 +2467,7 @@ function renderSelection() {
       : revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
       : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '');
     const bondsTip = arms ? `\n${bondTip(arms, info?.royaume, KIND_PLURAL)}` : '';
-    const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
+    const face = r.kind === MIXED && core === undefined ? '<span class="mx">◆</span>' : `<img src="${iconSrc(core ?? r.kind, r.owner)}" alt="">${core === undefined ? '' : '<span class="mxs">◆</span>'}`;
     return `<div class="rc${off}${st}${revolt || shaky ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip + squadTip + boneTip + empireTip + waverTip + bondsTip)}">${tags}${face}${bodyTag}${extra}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
@@ -2489,6 +2494,8 @@ function renderCrew() {
 let abilSubs = [];
 function activeDefs() {
   const s = abilSubs.find((x) => x.kind === activeSub);
+  const core = s?.kind === MIXED ? mixedCore(s.ids, mine?.cores) : null;    // mixte où un type domine : ses compétences
+  if (core) return { s: { ...s, ids: core.ids }, defs: defsFor(info?.abilities, core.kind) };
   return { s, defs: s && !s.hero ? defsFor(info?.abilities, s.kind) : [] };
 }
 function renderAbilities(subs) {

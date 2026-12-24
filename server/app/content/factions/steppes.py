@@ -413,7 +413,7 @@ class Steppes(FactionRules):
 
     def _barbing(self) -> np.ndarray:
         w = self.w
-        return (w.reg_kind == sim.HUNTER) & (w.reg_buff > 0) & (w.reg_state == sim.REG_LINE) & ~w.reg_mixed
+        return (w.reg_kind == sim.HUNTER) & (w.reg_buff > 0) & (w.reg_state == sim.REG_LINE) & ~w.reg_loose
 
     def flank_bonus(self, a: np.ndarray, t: np.ndarray) -> np.ndarray:
         """Multiplicateur de dégâts de chaque attaquant `a` contre sa cible `t` : FLANK_MULT de son type si la cible est

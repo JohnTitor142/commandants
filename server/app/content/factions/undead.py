@@ -300,7 +300,7 @@ class Undead(FactionRules):
         if not self._active():
             return {}
         regs = np.flatnonzero(np.isin(w.reg_kind, list(USERS)) & (w.reg_state == sim.REG_LINE) & (w.reg_alive > 0)
-                              & ~w.reg_mixed)
+                              & ~w.reg_loose)
         return {"bodies": {int(r): len(self.in_reach(r)) for r in regs},
                 "bone": {int(r): math.ceil(100 * self.armor[r] / ARMOR_HP) for r in np.flatnonzero(self.armor > 0)}}
 

@@ -419,9 +419,9 @@ reformer vaut peu.
    passe devant lui. Sinon, déroute comme aujourd'hui. C'est le moment de coopération.
 2. **Vétérans** : un survivant rentré au QG garde un grade (+ moral, + dégâts) ; un régiment reformé de vétérans vaut
    mieux qu'un régiment neuf.
-3. **Les survivants comblent d'abord les trous** des régiments du même type (gratuit) ; le mixte reste le dernier recours.
-4. Un mixte à au moins 60 % d'un type garde la compétence de ce type.
-Ordre : 1 (fait), puis 3 et 4, puis 2.
+3. (FAIT le 24/12) **Les survivants comblent d'abord les trous** des régiments du même type (gratuit) ; le mixte reste le dernier recours.
+4. (FAIT le 24/12) Un mixte à au moins 60 % d'un type garde la compétence de ce type.
+Ordre : 1, 3 et 4 (faits), puis 2.
 
 ### S4. Nids de monstres (proposition)
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.
