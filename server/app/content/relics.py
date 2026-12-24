@@ -17,11 +17,12 @@ import numpy as np
 from .stats import Stat
 from .units import HP, IS_BOSS, KIND_INDEX
 
-QUEEN = KIND_INDEX["queen"]
+QUEEN, LICH = KIND_INDEX["queen"], KIND_INDEX["lich"]
 SLOTS = 2
 PICK_R, LEAVE_R = 45.0, 90.0       # px : ramasser ; celui qui vient de la poser doit s'éloigner d'autant
 CASTLE_R = 500.0              # px : assez près du château pour donner (= REFILL_R de sim.py)
-BOSS_DROP = 2                      # reliques par boss
+BOSS_DROP = 2                      # reliques par boss...
+LICH_DROP = 4                      # ... sauf le Roi-liche, qui remplace les deux boss de la vague 15
 NEST_CHANCE = 0.5                  # chance qu'un nid rasé en lâche une
 PULSE = 0.5                        # s entre deux effets des auras
 
@@ -107,7 +108,8 @@ class Relics:
     def boss_down(self, units: np.ndarray) -> None:
         """La reine d'un nid n'en a pas : laisser éclore un nid ne doit jamais rapporter plus que le raser."""
         for u in units[self.w.kind[units] != QUEEN].tolist():
-            self.drop(float(self.w.x[u]), float(self.w.y[u]), BOSS_DROP)
+            self.drop(float(self.w.x[u]), float(self.w.y[u]),
+                      LICH_DROP if self.w.kind[u] == LICH else BOSS_DROP)
 
     def nest_razed(self, x: float, y: float) -> None:
         if self.rng.random() < NEST_CHANCE:

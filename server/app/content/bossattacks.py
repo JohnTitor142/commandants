@@ -94,7 +94,7 @@ def aim(attack: BossAttack, bx: float, by: float, tx: float, ty: float) -> tuple
     return bx, by, (ang, attack.params[0], attack.params[1])
 
 
-# Attaques par type (sim.MOTHER, sim.WARLORD, sim.COLOSSUS, sim.WORM) : on parcourt la liste dans l'ordre, en boucle.
+# Attaques par type (sim.MOTHER, sim.WARLORD, sim.COLOSSUS, sim.WORM, sim.LICH) : parcourues dans l'ordre, en boucle.
 ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     16: (BossAttack("Éclaboussure", "circle", (120.0,), 5.0, 0.35, 8.0, 520.0),),                  # Mère-Gelée
     18: (BossAttack("Ruée", "line", (560.0, 100.0), 4.0, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
@@ -106,7 +106,11 @@ ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     # Ver des sables
     76: (BossAttack("Émergence", "circle", (130.0,), 5.0, 0.50, 0.0, 0.0, burrow=True),
          BossAttack("Jet d'acide", "line", (420.0, 130.0), 4.0, 0.45, 6.0, 420.0)),
+    # Roi-liche
+    77: (BossAttack("Fauche", "ring", (130.0, 300.0), 4.5, 0.45, 9.0, 300.0),
+         BossAttack("Marque de mort", "circle", (160.0,), 5.0, 0.40, 9.0, 600.0, chase=200.0)),
 }
 ROTATION = {k: tuple(a for a in v if not a.burrow) for k, v in ATTACKS.items()}
 BODIES: dict[int, BossBody] = {75: BossBody(front=0.5, back=1.75, turn=0.5, siege=3.0, size=26.0, march=2.2),
-                               76: BossBody(front=1.0, back=1.0, turn=2.5, size=28.0, march=0.0)}
+                               76: BossBody(front=1.0, back=1.0, turn=2.5, size=28.0, march=0.0),
+                               77: BossBody(front=1.0, back=1.0, turn=2.0, size=18.0, march=2.0)}

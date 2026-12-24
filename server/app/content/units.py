@@ -254,6 +254,11 @@ UNITS: tuple[UnitDef, ...] = (
     # 76 : VER DES SABLES (§ 2) : sa vitesse est celle de SOUS TERRE, dehors il est immobile (content/sandworm.py)
     UnitDef("sandworm", "Ver des sables", "monster", 150.0, 10860.0, 45.0, 58.0, gold=110.0, base_dmg=50.0,
             splash=50.0, boss=True),
+    # 77-79 : ROI-LICHE (§ 3, content/lich.py), ses reliquaires (immobiles, sans attaque) et ceux qu'il relève
+    UnitDef("lich", "Roi-liche", "monster", 50.0, 12857.0, 40.0, 40.0, gold=140.0, base_dmg=60.0, splash=45.0,
+            morale_hit=2.0, boss=True),
+    UnitDef("phylactery", "Reliquaire", "monster", 0.0, 2286.0, 0.0, 20.0, gold=40.0),
+    UnitDef("risen", "Squelette relevé", "monster", 70.0, 45.0, 5.0, 22.0, gold=1.0, base_dmg=2.0),
 )
 
 NK = len(UNITS)
@@ -374,7 +379,8 @@ def validate() -> list[str]:
     for u in UNITS:
         if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero", "worker"):
             errors.append(f"{u.id} : rôle inconnu {u.role!r}")
-        if not u.name or (u.speed <= 0 and u.id != "nest") or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
+        still = u.id in ("nest", "phylactery")
+        if not u.name or (u.speed <= 0 and not still) or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
             errors.append(f"{u.id} : statistiques invalides")
         if (u.role in ("monster", "hero")) != (u.cost == 0):
             errors.append(f"{u.id} : une troupe a un prix, un monstre ou un héros n'en a pas")

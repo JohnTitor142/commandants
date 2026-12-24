@@ -62,6 +62,9 @@ Un roi mort protégé par trois **reliquaires**, des cristaux posés à l'écart
 - **Marque de mort** : cercle de 160 px qui suit un régiment, annonce 5 s, 40 %. Il faut l'éloigner de ses voisins.
 
 Les reliquaires se ciblent au clic droit comme un nid.
+- Réglé en codant : les reliquaires apparaissent en même temps que lui, à 1 200-2 100 px du château, si possible à moins de 1 500 px les uns des
+  autres (un même détachement peut les enchaîner), et tombent en poussière s'il meurt. Les squelettes qu'il relève ne laissent pas de
+  corps, sinon il les relèverait sans fin. Sans corps près de lui, il attend le premier. Loin de tout soldat, il marche x 2.
 
 ## 4. Dragon de cendre (vague 20, boss final)
 70 000 PV. Il alterne deux phases, affichées sous sa barre de vie avec un compte à rebours.
@@ -91,7 +94,7 @@ détruire liés à un boss (sur le modèle des nids), sol qui brûle pour les so
 
 ## Ordre proposé
 1. Tirage au sort, annonce, victoire qui exige de tuer le boss final, puis **Colosse** (il sert de pilote).
-2. **Ver des sables** (FAIT le 24/12). 3. **Roi-liche**. 4. **Dragon de cendre**.
+2. **Ver des sables** (FAIT le 24/12). 3. **Roi-liche** (FAIT le 24/12). 4. **Dragon de cendre**.
 
 Dessins faits pour le projet, comme le Drake et le Boutefeu ; aperçu montré avant intégration.
 

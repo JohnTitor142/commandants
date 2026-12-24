@@ -17,9 +17,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .units import HP, KIND_INDEX, REACH
+from .units import HP, KIND_INDEX, REACH, UNITS
 
 NEST, QUEEN = KIND_INDEX["nest"], KIND_INDEX["queen"]
+CAMPS = np.array([u.id in ("nest", "phylactery") for u in UNITS])     # objectifs immobiles et sans attaque, par type
 SPIDER, ORC, GOBLIN = KIND_INDEX["spider"], KIND_INDEX["orc"], KIND_INDEX["goblin"]
 CELL, REG_ROUT = 32, 1             # mêmes valeurs que sim.py (qui importe ce module ; vérifié par test_nests)
 
@@ -51,6 +52,7 @@ class Nest:
     pack: int = 1
     hp: float = 0.0
     mad: float = 0.0
+    body: float = NEST_BODY        # px : rayon
 
 
 class Nests:
@@ -83,7 +85,7 @@ class Nests:
                 ok &= ~w.perch[i, j] & ~w.high[i, j] & ~w.ramp[i, j]
         built = np.flatnonzero(w.b_type >= 0)
         for px, py, gap in ([(*s, 420.0) for s in spawns] + [(q[0], q[1], 300.0) for q in w.map.deposits]
-                            + [(n.x, n.y, 800.0) for n in self.list]
+                            + [(n.x, n.y, 800.0) for n in self.camps()]
                             + [(w.b_x[b], w.b_y[b], 500.0) for b in built]):
             ok &= np.hypot(x - px, y - py) >= gap
         x, y = x[ok], y[ok]
@@ -111,7 +113,7 @@ class Nests:
         """La vague est finie, une autre suivra : renforts de garde, et peut-être une naissance."""
         for n in self.list:
             n.out = []
-            self._guards(n, GUARDS_MORE)
+            self.guards_for(n, GUARDS_MORE)
         if self.w.s.nests and wave >= NEST_FIRST and (wave - NEST_FIRST) % NEST_EVERY == 0:
             self.born(wave)
 
@@ -122,23 +124,34 @@ class Nests:
             if not len(sites):
                 return None
             at = sites[int(self.rng.integers(len(sites)))]
-        u = w._spawn(1, NEST, float(at[0]), float(at[1]))
-        if u < 0:
+        n = self.camp(NEST, float(at[0]), float(at[1]), wave)
+        if n is None:
             return None
-        self.seq += 1
-        n = Nest(self.seq, u, float(at[0]), float(at[1]), wave, hp=float(w.hp[u]))
-        w.u_taken[u] = 1.0 / (1.0 + TOUGH * wave)
-        self.guard[u], self.hx[u], self.hy[u] = n.id, n.x, n.y
+        w.u_taken[n.unit] = 1.0 / (1.0 + TOUGH * wave)
         self.list.append(n)
-        self._guards(n, GUARDS + GUARDS_WAVE * wave)
+        self.guards_for(n, GUARDS + GUARDS_WAVE * wave)
         self._fx(n, "born")
         return n
 
-    def _guards(self, n: Nest, count: int) -> None:
+    def camps(self) -> list[Nest]:
+        """Tous les objectifs à raser : les nids, et les reliquaires d'un Roi-liche (content/lich.py)."""
+        return self.list + self.w.liches.camps()
+
+    def camp(self, kind: int, x: float, y: float, wave: int, body: float = NEST_BODY) -> Nest | None:
+        """Pose un objectif immobile (None : plus de place dans la partie). Son numéro est unique."""
+        u = self.w._spawn(1, kind, x, y)
+        if u < 0:
+            return None
+        self.seq += 1
+        n = Nest(self.seq, u, x, y, wave, hp=float(self.w.hp[u]), body=body)
+        self.guard[u], self.hx[u], self.hy[u] = n.id, x, y
+        return n
+
+    def guards_for(self, n: Nest, count: int, kinds: tuple[int, ...] = (ORC, ORC, SPIDER, SPIDER, SPIDER)) -> None:
         for i in range(count):
             a, r = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(*GUARD_RING)
             x, y = n.x + r * math.cos(a), n.y + r * math.sin(a)
-            u = self.w._spawn(1, ORC if i % 5 < 2 else SPIDER, x, y)
+            u = self.w._spawn(1, kinds[i % len(kinds)], x, y)
             if u < 0:
                 return
             self.guard[u], self.hx[u], self.hy[u] = n.id, x, y
@@ -175,7 +188,15 @@ class Nests:
 
     def _gone(self, n: Nest) -> None:
         self.list.remove(n)
+        self.release(n)
+
+    def release(self, n: Nest) -> None:
         self.guard[self.guard == n.id] = -1                  # ses gardes rejoignent la horde
+
+    def anger(self, n: Nest, dt: float) -> None:
+        """Touché : ses gardes chassent pendant GUARD_MAD s celui qui lui tire dessus."""
+        n.mad = GUARD_MAD if self.w.hp[n.unit] < n.hp - 1e-6 else max(0.0, n.mad - dt)
+        n.hp = float(self.w.hp[n.unit])
 
     # --- à chaque pas
     def pending(self) -> int:
@@ -199,8 +220,7 @@ class Nests:
                 self._fx(n, "razed", gold=round(gold))
                 w.relics.nest_razed(n.x, n.y)
                 continue
-            n.mad = GUARD_MAD if w.hp[n.unit] < n.hp - 1e-6 else max(0.0, n.mad - dt)
-            n.hp = float(w.hp[n.unit])
+            self.anger(n, dt)
             if drop and n.out:
                 self._send(n, n.out[:n.pack])
                 del n.out[:n.pack]
@@ -208,25 +228,26 @@ class Nests:
     def reach(self, melee: np.ndarray, s_target: np.ndarray) -> None:
         """La mêlée sans autre cible frappe un nid depuis son bord (il est bien plus gros qu'un monstre)."""
         w = self.w
-        for n in self.list:
+        for n in self.camps():
             free = melee[s_target[melee] < 0]
             d = np.hypot(w.x[free] - n.x, w.y[free] - n.y)
-            s_target[free[d <= w.ks[w.kind[free], REACH] + NEST_BODY]] = n.unit
+            s_target[free[d <= w.ks[w.kind[free], REACH] + n.body]] = n.unit
 
     def steer(self, mons: np.ndarray, dx: np.ndarray, dy: np.ndarray, sold: np.ndarray) -> None:
         """Gardes : sur l'intrus le plus proche du nid, sinon à leur place ; le nid ne bouge pas."""
-        if not self.list:
+        camps = self.camps()
+        if not camps:
             return
         w = self.w
         g = self.guard[mons]
         foes = sold[(w.reg_state[w.reg[sold]] != REG_ROUT) & ~w.u_air[sold]]
-        for n in self.list:
+        for n in camps:
             k = np.flatnonzero(g == n.id)
             gx, gy = self.hx[mons[k]], self.hy[mons[k]]
             d = np.hypot(w.x[foes] - n.x, w.y[foes] - n.y)
             if len(d) and d.min() <= (GUARD_FAR if n.mad > 0 else GUARD_R):
                 f = foes[int(np.argmin(d))]
-                out = w.kind[mons[k]] != NEST
+                out = ~CAMPS[w.kind[mons[k]]]
                 gx, gy = np.where(out, w.x[f], gx), np.where(out, w.y[f], gy)
             ex, ey = gx - w.x[mons[k]], gy - w.y[mons[k]]
             home = np.hypot(ex, ey) < 12
@@ -244,11 +265,11 @@ class Nests:
             rel = {r: (math.atan2(w.reg_cy[r] - n.y, w.reg_cx[r] - n.x) - side + math.pi) % (2 * math.pi) - math.pi
                    for r in group}
             for i, r in enumerate(sorted(group, key=lambda r: rel[r])):
-                d = NEST_BODY + 5 if not shoot else max(float(w.least_reach(r)) + 60, min(0.75 * reach[r], 420.0))
+                d = n.body + 5 if not shoot else max(float(w.least_reach(r)) + 60, min(0.75 * reach[r], 420.0))
                 step = min(2 * math.pi / len(group), 1.3 if not shoot else 170 / d)
                 a = side + (i - (len(group) - 1) / 2) * step
-                while d > NEST_BODY + 5 and w.over_perch(n.x + d * math.cos(a), n.y + d * math.sin(a)):
-                    d = max(NEST_BODY + 5, d - 30)               # rocher : on se rapproche
+                while d > n.body + 5 and w.over_perch(n.x + d * math.cos(a), n.y + d * math.sin(a)):
+                    d = max(n.body + 5, d - 30)               # rocher : on se rapproche
                 out[r] = (n.x + d * math.cos(a), n.y + d * math.sin(a), a + math.pi)
         return [out[r] for r in regs]
 

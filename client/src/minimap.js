@@ -63,6 +63,7 @@ export class Minimap {
     this.last = 0;
     this.relics = [];                     // reliques au sol { x, y }
     this.nests = [];                      // nids de monstres { x, y, urgent }
+    this.shrines = [];                    // reliquaires du Roi-liche { x, y }
     this.worms = [];                      // Ver des sables sous terre { x, y }
     this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
@@ -178,6 +179,20 @@ export class Minimap {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(w.x * k, w.y * k, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const s of this.shrines) {                                     // cristal vert
+      const [x, y] = [s.x * k, s.y * k];
+      ctx.fillStyle = '#34d399';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x + 4, y);
+      ctx.lineTo(x, y + 5);
+      ctx.lineTo(x - 4, y);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }

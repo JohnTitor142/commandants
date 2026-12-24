@@ -74,9 +74,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .vig .arrow { position: absolute; left: 50%; top: 50%; font-style: normal; font-size: 14px; line-height: 1; color: #e8b27a; text-shadow: 0 0 3px #000; }
 .vig.main .arrow { color: #ef4444; }
 .vig.nest { flex-wrap: nowrap; align-items: center; gap: 6px; max-width: none; border-color: #c026d3; color: #f0e6d2; font: inherit; }
+.vig.shrine { border-color: #34d399; }
 .vig.nest img { width: 30px; height: 30px; }
 .vig.nest .txt { display: flex; flex-direction: column; text-align: left; font-size: 11px; line-height: 1.25; }
 .vig.nest .txt b { font-size: 12px; color: #f0abfc; }
+.vig.shrine .txt b { color: #a7f3d0; }
 .vig.nest .txt i { font-style: normal; white-space: nowrap; }
 .vig.nest .arrow { color: #f0abfc; }
 .vig.nest.urgent { border: 2px solid #ef4444; }

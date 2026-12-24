@@ -33,6 +33,7 @@ import {
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars, bossNotice } from './bosses.js';
+import * as lich from './lich.js';
 import { CELL as WORM_CELL, COLS as WORM_COLS, FEET as WORM_FEET, Sandworms, SCALE as WORM_SCALE, WORM, wormText } from './sandworm.js';
 import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
 import { formCards, formWhy, levelTip, refillView } from './survivors.js';
@@ -124,6 +125,18 @@ wormBase.source.scaleMode = 'nearest';
 const wormTex = Array.from({ length: 8 }, (_, d) => Array.from({ length: WORM_COLS }, (_, c) => new Texture({
   source: wormBase.source, frame: new Rectangle(c * WORM_CELL, d * WORM_CELL, WORM_CELL, WORM_CELL) })));
 const worms = new Sandworms();
+const lichImg = await loadImage('Lich');                    // boss : planche à part (lich.js), [direction][colonne]
+const lichBase = Texture.from(lichImg);
+lichBase.source.scaleMode = 'nearest';
+const lichTex = Array.from({ length: 8 }, (_, d) => Array.from({ length: lich.COLS }, (_, c) => new Texture({
+  source: lichBase.source, frame: new Rectangle(c * lich.CELL, d * lich.CELL, lich.CELL, lich.CELL) })));
+const shrineImg = await loadImage('Phylactery');
+const shrineBase = Texture.from(shrineImg);
+shrineBase.source.scaleMode = 'nearest';
+const shrineTex = [0, 1, 2, 3].map((i) => new Texture({ source: shrineBase.source, frame: new Rectangle(i * lich.SHRINE_CELL[0], 0, ...lich.SHRINE_CELL) }));
+const liches = new lich.Liches();
+const lichAt = new Map();                                  // Rois-liches affichés à cette image : numéro -> { x, y }
+const shrineSprites = [];                                  // reliquaires, puis débris et dépouilles
 const wormsAt = [];                                         // Vers affichés à cette image : { x, y, ...Sandworms.see }
 const wormSprites = [];                                    // trous refermés et corps
 const ruinSprites = [];
@@ -684,7 +697,7 @@ minimapEl.addEventListener('pointerdown', (e) => {
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
   } else if (e.button === 2 && crew.size && me !== null) orderCrew(wx, wy, e.shiftKey);
   else if (e.button === 2 && selected.size && me !== null) {
-    const nest = nestAt(game?.nests, wx, wy, 8 * info.w / minimapEl.width - NEST_R);
+    const nest = nestAt(raidable(), wx, wy, 8 * info.w / minimapEl.width - NEST_R);
     if (nest) sendRaid(nest);
     else net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
   }
@@ -754,7 +767,7 @@ app.canvas.addEventListener('pointerdown', (e) => {
   else if (e.button === 2 && crew.size && me !== null) orderCrew(...toWorld(e.clientX, e.clientY), e.shiftKey);
   else if (e.button === 2 && selected.size) {
     const [x, y] = toWorld(e.clientX, e.clientY);
-    order = { ax: x, ay: y, bx: x, by: y, nest: me !== null ? nestAt(game?.nests, x, y, 10 / cam.z) : null };
+    order = { ax: x, ay: y, bx: x, by: y, nest: me !== null ? nestAt(raidable(), x, y, 10 / cam.z) : null };
   }
 });
 document.addEventListener('pointerlockchange', () => {   // Échap (ou perte du focus) relâche le curseur : fin du pan
@@ -1161,6 +1174,7 @@ const net = connect({
     else if (msg.t === 'waver') waverMessage(msg);
     else if (msg.t === 'augment') augmentMessage(msg);
     else if (msg.t === 'nest') nestMessage(msg);
+    else if (msg.t === 'lich') lichMessage(msg);
     else if (msg.t === 'relic') relicMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
@@ -1179,7 +1193,8 @@ const net = connect({
     }
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
-      if (state && (state.kind[msg.u] & KIND_MASK) === WORM) worms.hear(msg, performance.now() / 1000);
+      if (state && (state.kind[msg.u] & KIND_MASK) === lich.LICH) liches.hear(msg, performance.now() / 1000);
+      else if (state && (state.kind[msg.u] & KIND_MASK) === WORM) worms.hear(msg, performance.now() / 1000);
       else colossi.hear(msg, performance.now() / 1000);
       if (msg.u === undefined || lastAoe.u !== msg.u || performance.now() - lastAoe.t > 300) {   // éboulement : un seul avis pour ses cercles
         localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
@@ -1865,6 +1880,12 @@ function mobSrc(kind, owner = 0) {
   if (kind === NEST) {
     [src.width, src.height] = NEST_CELL;
     g.drawImage(nestImg, NEST_CELL[0], 0, ...NEST_CELL, 0, 0, ...NEST_CELL);
+  } else if (kind === lich.LICH) {
+    src.width = src.height = lich.CELL;
+    g.drawImage(lichImg, 0, 2 * lich.CELL, lich.CELL, lich.CELL, 0, 0, lich.CELL, lich.CELL);
+  } else if (kind === lich.PHYLACTERY) {
+    [src.width, src.height] = lich.SHRINE_CELL;
+    g.drawImage(shrineImg, 0, 0, ...lich.SHRINE_CELL, 0, 0, ...lich.SHRINE_CELL);
   } else if (kind === COLOSSUS) {
     src.width = src.height = COL_CELL;
     g.drawImage(colossusImg, 0, 2 * COL_CELL, COL_CELL, COL_CELL, 0, 0, COL_CELL, COL_CELL);
@@ -2193,9 +2214,11 @@ function updateIncoming(list = [], g = {}) {
   const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
   minimap.worms = wormsAt.filter((w) => w.under);
   minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
+  const shrines = g.phase === 'pause' || g.phase === 'wave' ? lich.shrinesOf(g) : [];
+  minimap.shrines = shrines;
   const rels = info?.relics ? g.relics?.ground ?? [] : [];
   minimap.relics = rels;
-  const sig = JSON.stringify([list, nests.map((n) => nestChip(n, g, '') + n.id), rels]);
+  const sig = JSON.stringify([list, nests.map((n) => nestChip(n, g, '') + n.id), shrines.map((s) => s.id), rels]);
   if (sig === incomingSig) return;
   incomingSig = sig;
   incomingEl.replaceChildren();
@@ -2221,6 +2244,16 @@ function updateIncoming(list = [], g = {}) {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     incomingEl.append(el);
     vignettes.push({ s: n, el, w: el.offsetWidth, h: el.offsetHeight, nest: true });
+  }
+  for (const s of shrines) {
+    const el = document.createElement('button');
+    el.className = 'vig nest shrine';
+    el.innerHTML = `${lich.shrineChip(mobSrc(lich.PHYLACTERY))}<i class="arrow">➤</i>`;
+    el.addEventListener('click', () => centerOn(cam, s.x, s.y, app.screen.width, app.screen.height, ...bars()));
+    el.addEventListener('pointerenter', () => { el.title = lich.shrineTitle(lich.shrinesOf(game).find((q) => q.id === s.id) ?? s); });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    incomingEl.append(el);
+    vignettes.push({ s, el, w: el.offsetWidth, h: el.offsetHeight, nest: true });
   }
   for (const r of rels) {                                    // relique au sol hors de la vue : pareil
     const el = document.createElement('button');
@@ -2465,6 +2498,79 @@ function nestMessage(msg) {
   eventFx(msg.stage === 'born' ? 'nestBorn' : 'nestDown', msg.x, msg.y - 20, { loud: 1.3 });
   if (msg.stage === 'razed') floatTexts.push({ text: `NID RASÉ : +${msg.gold} or`, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
 }
+// --- Roi-liche (lich.js) : au-dessus de la mêlée ; ses reliquaires au sol, reliés à lui par un fil d'âme
+const raidable = () => [...(game?.nests ?? []), ...lich.shrinesOf(game)];     // ce qu'un clic droit peut faire raser
+function lichMessage(msg) {
+  const now = performance.now();
+  if (msg.stage === 'raise') { liches.cast(msg.u, now / 1000); return; }
+  if (msg.stage === 'arrive') {
+    lastAlert = { x: msg.x, y: msg.y };
+    for (const [x, y] of msg.at) { eventFx('shrineUp', x, y - 20, { loud: 0.6 }); pings.push({ x, y, loud: true, t: now, color: 0x34d399 }); }
+  } else {
+    liches.broke(msg.x, msg.y, now / 1000);
+    eventFx('shrineDown', msg.x, msg.y - 30, { loud: msg.stage === 'broken' ? 1.3 : 0.5 });
+  }
+  if (msg.stage === 'broken') floatTexts.push({ text: 'RELIQUAIRE BRISÉ', x: msg.x, y: msg.y, color: '#6ee7b7', t0: now });
+  const news = lich.lichNews(msg);
+  if (!news) return;
+  localFeed.push({ html: `<span class="lvl">${escape(news.text)}</span>`, until: now + 9000 });
+  renderFeed();
+  if (news.loud) sound.alert(true);
+}
+function placeLich(s, id, d8, anim, t) {
+  s.texture = lichTex[d8][liches.col(id, anim === ANIM.WALK, t)];
+  s.anchor.set(0.5, lich.FEET);
+  s.scale.set(lich.SCALE);
+  s.alpha = 1;
+  s.tint = hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || tideMarks.tint(id) || 0xffffff;
+  s.y += 14;                                                // ses pieds au bord bas de son corps
+  if (s.parent !== flyLayer) flyLayer.addChild(s);
+  lichAt.set(id, { x: s.x, y: s.y });
+}
+function drawLiches(t, z) {
+  const list = [...lich.shrinesOf(game).map((n) => ({ n, x: n.x, y: n.y + 16, tex: shrineTex[lich.shrineCol(n, t)], a: 1 })),
+    ...liches.ruins(t).map((r) => ({ ...r, y: r.y + 16, tex: shrineTex[3] })),
+    ...liches.fallen(t).map((r) => ({ ...r, y: r.y + 14, tex: lichTex[r.d8][r.col], king: true }))];
+  while (shrineSprites.length < list.length) {
+    const s = new Sprite();
+    nestLayer.addChild(s);
+    shrineSprites.push(s);
+  }
+  const over = me !== null && selected.size && !aimAbil && aiming === null && !placing && mouse.x >= 0
+    ? order ? order.nest : nestAt(raidable(), ...toWorld(mouse.x, mouse.y), 10 / z) : null;
+  shrineSprites.forEach((s, i) => {
+    const r = list[i];
+    s.visible = !!r;
+    if (!r) return;
+    s.texture = r.tex;
+    s.anchor.set(0.5, r.king ? lich.FEET : 0.85);
+    s.scale.set(r.king ? lich.SCALE : lich.SHRINE_SCALE);
+    s.position.set(r.x, r.y);
+    s.alpha = r.a;
+    s.tint = r.n && hitUntil[r.n.u] > t ? HIT_TINT : 0xffffff;
+    if (!r.n) return;
+    const w = Math.max(80, 60 / z);
+    const top = r.n.y - 112;
+    orders.rect(r.x - w / 2 - 1.5 / z, top - 1.5 / z, w + 3 / z, 9 / z).fill({ color: 0x111111, alpha: 0.9 });
+    orders.rect(r.x - w / 2, top, w * r.n.hp / 100, 6 / z).fill(0x34d399);
+    mapText(lich.shrineLabel(r.n), r.x, top - 5 / z, '#a7f3d0');
+    if (over?.id !== r.n.id) return;
+    orders.ellipse(r.n.x, r.n.y, 62, 44).stroke({ width: 3 / z, color: 0xff5a4d, alpha: 0.7 + 0.3 * Math.sin(t * 6) });
+    mapText('Clic droit : briser le reliquaire', r.n.x, r.n.y + 44 + 22 / z, '#ffb4a8');
+  });
+  for (const k of game?.lich ?? []) {
+    const at = lichAt.get(k.u);
+    if (!at) continue;
+    for (const n of k.shrines) {                             // le fil d'âme : il montre où sont les reliquaires
+      orders.moveTo(n.x, n.y - 50).lineTo(at.x, at.y - 60).stroke({ width: Math.max(2, 1.5 / z), color: 0x34d399, alpha: 0.28 });
+      const b = lich.beads({ x: n.x, y: n.y - 50 }, at.x, at.y - 60, t);
+      for (let i = 0; i < b.length; i += 2) orders.circle(b[i], b[i + 1], Math.max(4, 2.5 / z)).fill({ color: 0x86efac, alpha: 0.7 });
+    }
+    if (k.bodies && k.raise < 4) orders.circle(at.x, at.y - 14, k.r).stroke({ width: 2 / z, color: 0x86efac, alpha: 0.35 + 0.3 * Math.sin(t * 8) });
+    mapText(lich.shieldText(k), at.x, at.y + 16 + 18 / z, k.shrines.length ? '#a7f3d0' : '#fcd34d');
+    mapText(lich.raiseText(k), at.x, at.y + 16 + 36 / z, '#d8b4fe');
+  }
+}
 // --- Colosse de pierre (colossus.js) : au-dessus de la mêlée, son dos fragile marqué au sol
 function placeColossus(s, id, d8, anim, t) {
   s.texture = colossusTex[d8][colossi.col(id, anim === ANIM.WALK, t)];
@@ -2556,7 +2662,7 @@ function drawNests(t, z) {
     nestSprites.push(s);
   }
   const over = me !== null && selected.size && !aimAbil && aiming === null && !placing && mouse.x >= 0
-    ? order ? order.nest : nestAt(list, ...toWorld(mouse.x, mouse.y), 10 / z) : null;
+    ? order ? order.nest : nestAt(raidable(), ...toWorld(mouse.x, mouse.y), 10 / z) : null;
   nestSprites.forEach((s, i) => {
     const n = list[i];
     s.visible = !!n;
@@ -2753,7 +2859,7 @@ function updateGame() {
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   renderFeed();
   waveEl.innerHTML = counterHtml(g) + bossNotice(g, { icon: mobSrc, names: KIND_NAMES,
-    known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) }) + bossBars(g.bosses, KIND_NAMES, g.final);
+    known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) }) + bossBars(g.bosses, KIND_NAMES, g.final, g.lich);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming, g);
   renderDraft();
@@ -3323,6 +3429,7 @@ function drawMarks(t, alpha = 1) {
   drawRuins(now / 1000);
   for (const c of colossusAt) if (c.secs) mapText(`Coincé ${Math.ceil(c.secs)} s : frappez son dos !`, c.x, c.y + 40 + 18 / z, '#a5e4ff');
   drawWorms(now / 1000, z);
+  drawLiches(now / 1000, z);
   drawRelics(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -3495,6 +3602,7 @@ function resetBattlefield() {
   bossAoes.length = 0;
   colossi.clear();
   worms.clear();
+  liches.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -3577,9 +3685,10 @@ function updateDeaths(t) {
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
     if (isRebel(g.kind)) g.kind &= KIND_MASK;                          // un révolté tombe comme le soldat qu'il était
-    if (g.kind === NEST) continue;                                     // (son effondrement : nestMessage)
+    if (g.kind === NEST || g.kind === lich.PHYLACTERY) continue;                                     // (son effondrement : nestMessage)
     if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
     if (g.kind === COLOSSUS) { colossi.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
+    if (g.kind === lich.LICH) { liches.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
     if (g.kind === WORM) { worms.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
@@ -3880,6 +3989,7 @@ function frame(ticker) {
   lassos.prune(t, alive);
   colossusAt.length = 0;
   wormsAt.length = 0;
+  lichAt.clear();
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -3901,8 +4011,9 @@ function frame(ticker) {
     if (k !== HERO) for (const h of heat) {                            // mirage : l'air chaud fait onduler les silhouettes
       if (Math.hypot(s.x - h.x, s.y - h.y) < h.r) { s.x += Math.sin(t * 9 + s.y * 0.16) * 3; break; }
     }
-    if (k === NEST) { s.visible = false; continue; }                   // dessiné à part (drawNests)
+    if (k === NEST || k === lich.PHYLACTERY) { s.visible = false; continue; }                   // dessiné à part (drawNests)
     if (k === COLOSSUS) { placeColossus(s, id, fl & 7, anim, t); continue; }
+    if (k === lich.LICH) { placeLich(s, id, fl & 7, anim, t); continue; }
     if (k === WORM) { placeWorm(s, id, fl & 7, anim, t); continue; }
     if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité

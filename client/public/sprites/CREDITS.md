@@ -34,6 +34,7 @@ obligatoire. On crédite quand même l'auteur.
 | Nest (nid de monstres, 24/12/2026) | Création originale du projet (`tools/build_nest.py`) | — | — | CC0 (donnée au domaine public) |
 | Colossus (Colosse de pierre, 24/12/2026) | Création originale du projet (`tools/build_colossus.py`) | — | — | CC0 (donnée au domaine public) |
 | Sandworm (Ver des sables, 24/12/2026) | Création originale du projet (`tools/build_sandworm.py`) | — | — | CC0 (donnée au domaine public) |
+| Lich, Phylactery (Roi-liche et ses reliquaires, 24/12/2026) | Création originale du projet (`tools/build_lich.py`) | — | — | CC0 (donnée au domaine public) |
 | RoyalCleric (+ Alt) (Royaume, 23/12/2026) | Création originale du projet (`tools/build_royaume.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la

@@ -67,7 +67,8 @@ def run(w: World, secs: float) -> None:
 def test_the_draw_varies_but_every_game_meets_both_early_bosses():
     drawn = [sim.draw_bosses(np.random.default_rng(i)) for i in range(40)]
     assert {d[5] for d in drawn} == {(MOTHER,), (COLOSSUS,)}
-    for d in drawn:
+    assert 8 < sum(d[15] == (sim.LICH,) for d in drawn) < 32
+    for d in (d for d in drawn if d[15] != (sim.LICH,)):
         assert d[15][0] == (MOTHER if d[5] == (COLOSSUS,) else COLOSSUS)
         assert d[20] == sim.BOSS_WAVES[20]
 

@@ -38,6 +38,9 @@ const TIPS = {
   nest: 'Envoyez-y deux ou trois régiments, tireurs compris, pendant que le reste tient la ligne : clic droit dessus.',
   queen: 'Elle sort d’un nid laissé debout : le raser à temps évite de la rencontrer.',
   colossus: 'Tenez-le de face avec un régiment solide, envoyez-en un autre dans son dos. Son poing planté dans le sol, c’est le moment.',
+  lich: 'Un détachement ou des héros vont briser ses reliquaires pendant que la ligne le tient au corps à corps : collé à lui, on ne craint pas sa faux. Marqué, éloignez-vous de vos voisins.',
+  phylactery: 'Clic droit dessus avec des régiments pour le briser. Il tombe en poussière si son roi meurt.',
+  risen: 'Relevé par le Roi-liche à partir de n’importe quel corps, soldats compris. Lui ne laisse pas de cadavre.',
   sandworm: 'Suivez la bosse de terre et écartez vos tireurs quand le cercle s’affiche, puis frappez : il reste dehors 14 s. Sur un plateau, ils sont à l’abri.',
 };
 
@@ -56,6 +59,10 @@ export function traits(s, names = []) {
   if (s.body) {
     out.push({ icon: '◈', weak: true, text: `Dos fragile : dégâts × ${num(s.body.back)} par derrière, × ${num(s.body.front)} de face (il se tourne lentement)` });
     if (s.body.siege > 1) out.push({ icon: '⌂', text: `Démolisseur : × ${num(s.body.siege)} dégâts contre les bâtiments` });
+  }
+  if (s.shield) {
+    out.push({ icon: '◈', weak: true, text: `Protégé par ses reliquaires : dégâts reçus ${s.shield.map((v, n) => `× ${num(v)} (${n})`).reverse().join(', ')} selon le nombre debout` });
+    out.push({ icon: '☠', text: 'Relève les morts autour de lui toutes les 12 s, vos soldats compris' });
   }
   if ((s.attacks || []).some((a) => a.burrow)) {
     out.push({ icon: '▼', text: 'Avance sous terre, intouchable ; dehors, il ne bouge plus' });

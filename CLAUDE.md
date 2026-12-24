@@ -944,6 +944,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   acide), textes sous lui (« Il sort ici dans n s », « Il replonge dans n s »), anneau sable sur la mini-carte. Planche `Sandworm.png` (`tools/build_sandworm.py`).
   Esquive (`tools.bossdodge --boss sandworm --wave 10`) : Émergence 57 % si on reste, 0 % si on s'écarte après 1 s (arquebusiers, lents : 19 %) ; jet 43 % contre 1 à 10 %.
   Vu dans Chromium (partie locale, ver posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- ROI-LICHE (24/12/2026, docs/FICHES_BOSS.md étape 3 ; type 77, `content/lich.py`, tests `tests/test_lich.py`, `client/test/lich.test.mjs`) : vague 15 = lui
+  seul une fois sur deux (4 reliques), sinon les deux boss pas encore sortis. `World.liches` : 3 RELIQUAIRES (type 78, 8 000 PV, 10 gardes) naissent avec lui et
+  meurent avec lui ; il reçoit x 0,4 / 0,6 / 0,8 / 1 dégâts selon le nombre debout (`SHIELD`, reposé à chaque pas dans `u_taken`, `vuln` d'un sort gardée à part).
+  Réutilisable : `Nests.camps()` = tous les objectifs à raser (nids + reliquaires : gardes, contact, `raid`), `Nests.camp / guards_for / anger / release`,
+  tableau `CAMPS` (types immobiles sans attaque : à tester au lieu de `NEST`). LEVER LES MORTS toutes les 12 s : 15 corps à < 380 px pris dans le stock des
+  morts-vivants (`rules["undead"]`, actif aussi tant qu'un Roi-liche vit) ; squelettes relevés (type 79) sans corps. Fauche (anneau 130-300) et Marque de mort
+  dans bossattacks.py. Messages : `game.lich` [{u, taken, raise, bodies, r, shrines}], `{"t":"lich","stage": arrive|broken|fade|raise}`. Client : `src/lich.js`
+  (pur), `drawLiches` / `raidable` dans main.js (fil d'âme, clic droit, vignettes, cristal vert sur la mini-carte), planches `Lich.png`, `Phylactery.png`
+  (`tools/build_lich.py`, moteur 3D de `build_colossus.py`). Esquive (vague 15) : Fauche 54 % si on reste, 5 % (épéistes) après 1 s, arquebusiers 22 %, gardiens
+  44 % (au contact : 0 %) ; Marque 48 %, voisin 0 % si on s'éloigne. Reliquaire brisé sans la horde : cavaliers ~30 s, archers ~58 s, épéistes + archers ~45 s,
+  épéistes seuls ~125 s. Vu dans Chromium (partie locale, roi posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
   soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).

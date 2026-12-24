@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 
 from .bossattacks import ATTACKS, BODIES
+from .lich import LICH, SHIELD
 from .units import BONUS, DPS, HP, KIND_INDEX, MONSTER_KINDS, REACH, SPEED, UNITS
 
 MONSTER_IDS = frozenset(UNITS[k].id for k in MONSTER_KINDS)
@@ -30,6 +31,7 @@ def bestiary(ks: np.ndarray) -> list[dict]:
                         for a in ATTACKS.get(k, ())],
             "body": ({"front": body.front, "back": body.back, "siege": body.siege}
                      if body and body.front != body.back else None),
+            "shield": list(SHIELD) if k == LICH else None,      # dégâts reçus x, par nombre de reliquaires debout
             "weak": [[int(a), float(BONUS[a, k])] for a in np.flatnonzero(BONUS[:, k] > 1)],
         })
     return out

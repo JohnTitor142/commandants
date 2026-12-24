@@ -23,6 +23,7 @@ import tcod.path
 
 from .content import augments as ag
 from .content import buildings as bld
+from .content import lich as li
 from .content import nests as nst
 from .content import relics as rl
 from .content import sandworm as sw
@@ -179,7 +180,7 @@ COMMISSAR, CRIER, CLERIC = range(67, 70)                           # empire, Roy
 TREEWARDEN = 70                                                    # gardiens de l'arbre, elfes (23/12/2026)
 LASSO = 71                                                          # steppes : lanceurs de lasso (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
-NEST = nst.NEST                  # nid de monstres (content/nests.py)
+NEST, CAMPS = nst.NEST, nst.CAMPS   # nid de monstres (content/nests.py) ; types immobiles à raser (reliquaires compris)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.42, 0.37, 0.18, 0.03])
@@ -336,8 +337,9 @@ FLIER_FIRST = 6                 # première vague avec des volants (17/12 : avan
 FLIER_SHARE = (0.02, 0.04)      # part des volants dans une vague : 2 % à la vague FLIER_FIRST, 4 % à la vague 20
 BOSS_WAVES = {5: (MOTHER,), 10: (WARLORD,), 15: (MOTHER, MOTHER), 20: (WARLORD, WARLORD, MOTHER)}   # boss par vague
 COLOSSUS = 75                  # Colosse de pierre (24/12/2026)
+LICH, PHYLACTERY, RISEN = li.LICH, li.PHYLACTERY, li.RISEN      # Roi-liche, ses reliquaires, ceux qu'il relève
 WORM, UNDER = sw.WORM, sw.UNDER                     # Ver des sables ; équipe d'un ver sous terre (intouchable)
-ROOTED = np.array([k == NEST or (k in BOSS_BODIES and BOSS_BODIES[k].march == 0) for k in range(NK)])   # ne bouge pas
+ROOTED = np.array([CAMPS[k] or (k in BOSS_BODIES and BOSS_BODIES[k].march == 0) for k in range(NK)])   # ne bouge pas
 HAS_BODY = np.array([k in BOSS_BODIES for k in range(NK)])
 SIEGE = np.array([BOSS_BODIES[k].siege if k in BOSS_BODIES else 1.0 for k in range(NK)])   # dégâts aux bâtiments
 FINAL_SIEGE = 0.25             # un boss de la DERNIÈRE vague reste au château et le frappe : base_dmg x cela / s
@@ -771,10 +773,10 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
 
 def draw_bosses(rng: np.random.Generator) -> dict[int, tuple[int, ...]]:
     """Boss de la partie, par vague (docs/FICHES_BOSS.md). Vague 15 : le premier boss qui n'est pas sorti à la vague 5,
-    avec celui qui n'est pas sorti à la vague 10. (Roi-liche et Dragon : à venir.)"""
+    avec celui qui n'est pas sorti à la vague 10 ; ou, une fois sur deux, le Roi-liche seul. (Dragon : à venir.)"""
     first, other = (MOTHER, COLOSSUS) if rng.random() < 0.5 else (COLOSSUS, MOTHER)
     tenth, spare = (WARLORD, WORM) if rng.random() < 0.5 else (WORM, WARLORD)
-    return {**BOSS_WAVES, 5: (first,), 10: (tenth,), 15: (other, spare)}
+    return {**BOSS_WAVES, 5: (first,), 10: (tenth,), 15: (LICH,) if rng.random() < 0.5 else (other, spare)}
 
 
 def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, ...]] | None = None) -> list[int]:
@@ -1207,6 +1209,7 @@ class World:
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
         self.worms = sw.Worms(self)                          # vers des sables : sous terre, dehors
+        self.liches = li.Liches(self)                        # Rois-liches : reliquaires, morts relevés
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
         self.aoes: list[dict] = []                           # attaques de zone de boss annoncées, pas encore tombées
         self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
@@ -1612,7 +1615,7 @@ class World:
 
     def taunt_units(self, owner: int, units: np.ndarray, secs: float) -> None:
         """PROVOCATION : ces monstres (sauf les boss) ne s'en prennent plus qu'au héros de `owner`."""
-        units = units[~IS_BOSS[self.kind[units]] & (self.kind[units] != NEST)]
+        units = units[~IS_BOSS[self.kind[units]] & ~CAMPS[self.kind[units]]]
         self.taunt_t[units], self.taunt_by[units] = secs, owner
 
     def _taunted(self, mons: np.ndarray, m_target: np.ndarray) -> None:
@@ -1721,7 +1724,7 @@ class World:
         """Projette ces unités de `dist` px loin de (x, y), en glissant (vitesse max du protocole) ; les boss, les
         héros et les fuyards ne bougent pas. Le terrain et les lignes arrêtent les corps comme d'habitude. (x, y) : le
         même point pour toutes, ou un par unité."""
-        keep = ~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO) & (self.kind[units] != NEST)
+        keep = ~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO) & ~CAMPS[self.kind[units]]
         units = units[keep]
         if np.ndim(x):
             x, y = x[keep], y[keep]
@@ -1921,7 +1924,7 @@ class World:
 
     def strongest_monster(self, x: float, y: float, radius: float) -> int | None:
         """Unité du monstre aux PV actuels les plus élevés dans le rayon, None s'il n'y en a pas."""
-        mons = np.flatnonzero(self.alive & (self.team == 1) & (self.kind != NEST))
+        mons = np.flatnonzero(self.alive & (self.team == 1) & ~CAMPS[self.kind])
         mons = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         return int(mons[int(np.argmax(self.hp[mons]))]) if len(mons) else None
 
@@ -2736,9 +2739,9 @@ class World:
         return done
 
     def order_raid(self, owner: int, regs: list[int], nest: int) -> list[int]:
-        """Attaquer un nid (clic droit dessus) : chaque régiment se poste à sa portée, face à lui (Nests.raid_spots).
+        """Attaquer un nid ou un reliquaire : chaque régiment se poste à sa portée, face à lui (Nests.raid_spots).
         Renvoie les régiments obéissants."""
-        n = next((n for n in self.nests.list if n.id == nest), None)
+        n = next((n for n in self.nests.camps() if n.id == nest), None)
         ok = [r for r in dict.fromkeys(regs) if 0 <= r < len(self.reg_state) and self.reg_owner[r] == owner
               and self.reg_state[r] == REG_LINE and self.reg_alive[r] > 0]
         if n is None or not ok:
@@ -2873,6 +2876,7 @@ class World:
         self._update_regen(dt)
         self._update_factions(dt)
         self._update_status(dt)
+        self.liches.step(dt)                              # (son bouclier vaut pour les dégâts de ce pas)
         self.worms.step(dt)                               # avant le choix des cibles : sous terre, il n'en est plus une
         a = self.alive
         sold = np.flatnonzero(a & (self.team == 0))
@@ -2894,7 +2898,7 @@ class World:
                                               math.ceil(float(m_reach[far].max()) / 128.0))
         bodies = mons[HAS_BODY[kind[mons]]]               # boss à face et dos (au plus quelques-uns)
         self._boss_front(bodies, mons, m_target, prey)
-        frozen = (self.ice_t[mons] > 0) | (kind[mons] == NEST)   # immobilisé : il ne frappe plus rien ni personne
+        frozen = (self.ice_t[mons] > 0) | CAMPS[kind[mons]]   # immobilisé : il ne frappe plus rien ni personne
         if self.boss_hold:
             frozen |= np.isin(mons, list(self.boss_hold))
         m_target[frozen] = -1
@@ -3433,7 +3437,7 @@ class World:
         for sh in shamans:                                    # quelques chamans par vague : boucle acceptable
             near = np.hypot(mx - self.x[sh], my - self.y[sh]) < HEAL_R
             heal[near] += HEAL_RATE[self.kind[sh]] * dt
-        heal[IS_BOSS[self.kind[mons]] | (self.kind[mons] == NEST)] = 0.0
+        heal[IS_BOSS[self.kind[mons]] | CAMPS[self.kind[mons]]] = 0.0
         top = self.ks[self.kind[mons], HP]
         self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
 
@@ -3465,7 +3469,7 @@ class World:
     def _birth_vampires(self) -> None:
         """En fin de pas : la place (numéro) d'un mort n'est jamais reprise pendant qu'on lit encore ses attaquants."""
         for owner, kind, x, y, secs, atk, tough in self.v_born:
-            if not IS_MONSTER[kind] or kind == NEST:          # un révolté de l'Empire reste mort
+            if not IS_MONSTER[kind] or CAMPS[kind]:          # un révolté de l'Empire reste mort
                 continue
             i = self._spawn(VAMPIRE, kind, x, y)
             if i < 0:
@@ -3995,7 +3999,7 @@ class World:
                 "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
-                "nests": self.nests.state(), "relics": self.relics.state()}
+                "nests": self.nests.state(), "lich": self.liches.state(), "relics": self.relics.state()}
 
 
     def marks_state(self) -> list:

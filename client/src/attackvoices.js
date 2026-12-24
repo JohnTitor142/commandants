@@ -29,6 +29,7 @@ export const ATTACK_VOICE = [
   ['smg', 1.05, 1], ['pistol', 1.1, 0.9], ['musket', 1.1, 1], ['grenade', 0.8, 1], ['blade', 1, 0.9],      // 63-66 escouades modernes, 67
   ['pistol', 1.2, 0.7], ['arcane', 1.35, 0.7], ['arcane', 0.9, 0.7], ['bow', 1.2, 0.7], ['club', 0.9, 0.8], // 68-72
   null, null, null, null,                                                   // 73-76 nid, reine araignée, Colosse, Ver
+  null, null, null,                                                         // 77-79 Roi-liche, reliquaire, squelettes relevés
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

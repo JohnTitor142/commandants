@@ -64,7 +64,8 @@ class Undead(FactionRules):
 
     # ------------------------------------------------------------------ le stock
     def _active(self) -> bool:
-        return self.id in self.w.faction
+        """Un commandant mort-vivant, ou un Roi-liche (content/lich.py) qui se sert dans le même stock."""
+        return self.id in self.w.faction or bool(self.w.liches.list)
 
     def add(self, x: np.ndarray, y: np.ndarray, kind: np.ndarray) -> None:
         """Nouveaux cadavres : aux places libres, puis à celles des plus anciens (moins de temps restant)."""
@@ -116,7 +117,7 @@ class Undead(FactionRules):
             return
         d = np.flatnonzero(dead & (w.team != sim.VAMPIRE))        # (un vampire tombe en poussière)
         k = w.kind[d]
-        d = d[~sim.IS_BOSS[k] & (k != sim.NEST) & (w.ks[k, sim.FLY] <= 0) & (k != sim.HERO)]
+        d = d[~sim.IS_BOSS[k] & ~sim.CAMPS[k] & (k != sim.RISEN) & (w.ks[k, sim.FLY] <= 0) & (k != sim.HERO)]
         if len(d):
             self.add(w.x[d], w.y[d], w.kind[d])
 

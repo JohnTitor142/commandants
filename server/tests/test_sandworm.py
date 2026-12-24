@@ -263,12 +263,14 @@ def test_a_reused_number_starts_afresh():
 
 # --- tirage et bestiaire
 def test_the_draw_gives_the_leftovers_at_wave_fifteen():
-    seen = set()
+    seen, leftovers = set(), 0
     for i in range(40):
         d = sim.draw_bosses(np.random.default_rng(i))
         seen.add(d[10])
-        assert sorted((*d[5], *d[10], *d[15])) == sorted((MOTHER, sim.COLOSSUS, WARLORD, WORM))
-    assert seen == {(WARLORD,), (WORM,)}
+        if d[15] != (sim.LICH,):                      # une fois sur deux, le Roi-liche seul (tests/test_lich.py)
+            assert sorted((*d[5], *d[10], *d[15])) == sorted((MOTHER, sim.COLOSSUS, WARLORD, WORM))
+            leftovers += 1
+    assert seen == {(WARLORD,), (WORM,)} and 0 < leftovers < 40
 
 
 def test_bestiary_sheet():
