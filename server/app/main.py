@@ -66,13 +66,12 @@ from .models import (
     client_msg,
 )
 from .rooms import HOME, Room, Rooms
-from .sim import FACTIONS, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview, map_view
+from .sim import FACTIONS, OWNER_NAMES, OWNERS, SNAPSHOT_EVERY, TICK_RATE, Settings, World, map_preview, map_view
 
 log = logging.getLogger("commandants")
 
 MAX_CLIENTS = 16
 GUEST_NAME = "Commandant"       # nom envoyé par un client sans pseudo
-OWNER_NAMES = ("Bleu", "Rouge", "Vert", "Jaune")
 MAX_MSGS_PER_SEC = 30
 SEND_TIMEOUT = 0.5
 
@@ -325,6 +324,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     room.pings.hit(owner, stamp)
                     text = dumps({"t": "ping", "owner": owner, "x": msg.x, "y": msg.y, "kind": msg.kind})
                     await asyncio.gather(*[_send_text(c, text) for c in list(connections)])
+                    if msg.kind in ("help", "defend"):          # les IA disponibles viennent
+                        world.support.call(owner, msg.x, msg.y)
             elif isinstance(msg, LineMsg) and owner is not None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by, msg.queue)
             elif isinstance(msg, StopMsg) and owner is not None:

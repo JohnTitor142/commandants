@@ -54,7 +54,6 @@ export const SYMBOLS = { 'Épée': '⚔', Coupe: '♥', Bouclier: '⛨', 'Étoil
 export const CARD_COLORS = { 'Épée': '#dc2626', Coupe: '#db2777', Bouclier: '#2563eb', 'Étoile': '#7c3aed', Soleil: '#ea580c', Joker: '#15803d' };
 const ORDER = ['Épée', 'Coupe', 'Bouclier', 'Étoile', 'Soleil'];
 const SETS = ['', '', 'Paire', 'Brelan', 'Carré'];
-const COMBO = ['', '', '2,5', '5', '8'];
 
 /** Main -> [[carte, nombre]], la plus grosse combinaison d'abord (jumeau de gambler.py : combos). */
 export function combos(cards) {
@@ -67,20 +66,32 @@ export function combos(cards) {
   return [...count].sort((a, b) => b[1] - a[1]);
 }
 
-/** Ce que ferait la main si on l'abattait : « Paire : Épée x2,5 · Coupe ». */
-export function handLabel(cards) {
-  if (!cards.length) return 'Main vide : piochez';
-  return combos(cards).map(([c, n]) => (n > 1 ? `${SETS[Math.min(n, 4)]} : ${c} x${COMBO[Math.min(n, 4)]}` : c)).join(' · ');
+/** Ce que ferait la main si on l'abattait : une ligne par sorte de carte, [{ card, n, set, text, next }]. `text` vient du
+ * serveur (mech.cards : effet seule, en paire, en brelan) ; `next` = l'effet avec une carte identique de plus. */
+export function handPlan(mech) {
+  return combos(mech.hand).map(([card, n]) => ({ card, n, set: SETS[Math.min(n, 4)],
+    text: mech.cards?.[card]?.[n - 1] ?? '', next: mech.cards?.[card]?.[n] ?? '' }));
 }
 
-/** HTML de la main et des jetons, au-dessus de la barre de sorts. */
+/** HTML de la main et des jetons, au-dessus de la barre de sorts : chaque carte porte son effet ; à droite, ce qui part. */
 export function handHtml(mech) {
+  const plan = handPlan(mech);
+  const twin = plan.find((l) => l.n > 1)?.card;            // la combinaison en main : ses cartes brillent
   const cards = Array.from({ length: mech.hand_max }, (_, i) => {
     const c = mech.hand[i];
-    return c ? `<i class="gb-card" style="--c:${CARD_COLORS[c]}" title="${c}"><b>${SYMBOLS[c]}</b><small>${c}</small></i>` : '<i class="gb-card empty"></i>';
+    if (!c) return '<i class="gb-card empty"></i>';
+    const lit = twin && (c === twin || c === 'Joker') ? ' set' : '';
+    const text = c === 'Joker' ? 'complète une combinaison' : mech.cards?.[c]?.[0] ?? '';
+    return `<i class="gb-card${lit}" style="--c:${CARD_COLORS[c]}"><small>${c}</small><b>${SYMBOLS[c]}</b><em>${text}</em></i>`;
   }).join('');
   const chips = Array.from({ length: mech.chips_max }, (_, i) => `<i class="chip${i < mech.chips ? ' on' : ''}"></i>`).join('');
-  return `<div class="gb-cards">${cards}</div><div class="gb-side"><span>${handLabel(mech.hand)}</span>
+  const lines = plan.map((l) => `<li${l.n > 1 ? ' class="set"' : ''}><b style="color:${CARD_COLORS[l.card]}">${SYMBOLS[l.card]}</b> ${
+    l.n > 1 ? `<strong>${l.set}</strong> ` : ''}${l.text}</li>`).join('');
+  const best = plan[0];
+  const hint = !best ? 'Piochez : des cartes identiques multiplient leur effet.'
+    : best.next && mech.hand.length < mech.hand_max ? `Avec ${best.n > 1 ? 'une' : 'une autre'} ${SYMBOLS[best.card]}${best.n > 1 ? ' de plus' : ''} : ${best.next}` : 'Main pleine : abattez !';
+  return `<div class="gb-cards">${cards}</div><div class="gb-side"><ul title="Ce qui part si vous abattez maintenant. 2 cartes identiques = paire, 3 = brelan : l'effet grimpe bien plus vite que le nombre de cartes.">${
+    lines || '<li>Main vide</li>'}</ul><span class="gb-hint">${hint}</span>
     <span class="gb-chips" title="Jetons : gagnés quand la chance tourne mal et en tuant des monstres. Ils changent une carte et aident au Quitte ou double.">${chips}<b>${mech.chips}</b></span></div>`;
 }
 

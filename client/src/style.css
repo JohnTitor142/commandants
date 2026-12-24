@@ -569,12 +569,17 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #spellbar .hand { display: flex; gap: 10px; align-items: center; padding: 5px 10px; pointer-events: auto;
   background: rgba(12, 12, 10, 0.86); border: 1px solid #6b5d45; border-radius: 8px; }
 .gb-cards { display: flex; gap: 4px; }
-.gb-cards .gb-card { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 38px; height: 50px; font-style: normal;
-  color: var(--c); background: #fffbeb; border: 2px solid var(--c); border-radius: 5px; box-sizing: border-box; }
-.gb-cards .gb-card b { color: var(--c); font-size: 20px; line-height: 1.1; }
-.gb-cards .gb-card small { font-size: 8px; line-height: 1; color: #44403c; }
+.gb-cards .gb-card { display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 74px; height: 84px; padding: 4px 3px; font-style: normal;
+  color: var(--c); background: #fffbeb; border: 2px solid var(--c); border-radius: 5px; box-sizing: border-box; text-align: center; }
+.gb-cards .gb-card b { color: var(--c); font-size: 22px; line-height: 1; }
+.gb-cards .gb-card small { font-size: 11px; line-height: 1; color: #44403c; }
+.gb-cards .gb-card em { font-size: 11px; line-height: 1.1; font-style: normal; font-weight: bold; color: #1c1917; }
+.gb-cards .gb-card.set { box-shadow: 0 0 0 2px #fde047, 0 0 12px #fde047; }
 .gb-cards .gb-card.empty { background: none; border: 2px dashed #6b5d45; }
-.gb-side { display: flex; flex-direction: column; gap: 5px; min-width: 190px; font-size: 13px; color: var(--text); }
+.gb-side { display: flex; flex-direction: column; gap: 4px; width: 235px; font-size: 13px; color: var(--text); }
+.gb-side ul { margin: 0; padding: 0; list-style: none; line-height: 1.3; }
+.gb-side li.set strong { color: #fde047; }
+.gb-hint { font-size: 12px; color: #c9b88f; }
 .gb-chips { display: flex; gap: 3px; align-items: center; }
 .gb-chips .chip { width: 11px; height: 11px; border-radius: 50%; border: 2px dashed #6b5d45; box-sizing: border-box; }
 .gb-chips .chip.on { border: 2px dotted #fff7ed; background: #dc2626; }
@@ -813,3 +818,13 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .ferv-keep.on { border-color: #ffc83d; color: #ffd95a; }
 #spellbar .sp.blessed { border-color: #ffd95a; box-shadow: 0 0 12px #ffc83d; }
 #spellbar .sp.blessed .held { top: 0; bottom: auto; left: auto; padding: 1px 5px; background: #92660a; color: #fff7d6; font-weight: bold; border-radius: 0 3px 0 5px; }
+
+/* Souris gardée dans l'écran en plein écran (mouselock.js) : curseur et infobulle dessinés par le jeu */
+#vcursor { position: fixed; left: 0; top: 0; z-index: 10000; width: 22px; height: 26px; pointer-events: none; image-rendering: pixelated;
+  background: no-repeat 0 0 / contain; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 13' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H6v1h1v2H5v-2H4v-1H3v1H2v1H0z' fill='%23140f0a'/%3E%3Cpath d='M1 2h1v1h1v1h1v1h1v1h1v1h1v1H5v1H3v1H2v1H1z' fill='%23fff3d6'/%3E%3C/svg%3E"); }
+#vcursor.hand { filter: sepia(1) saturate(4); }
+#vcursor.cross { margin: -13px 0 0 -13px; width: 26px; height: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath d='M5 0h3v5h5v3H8v5H5V8H0V5h5z' fill='%23140f0a'/%3E%3Cpath d='M6 1h1v4H6zM6 8h1v4H6zM1 6h4v1H1zM8 6h4v1H8z' fill='%23fff3d6'/%3E%3C/svg%3E"); }
+#vtip { position: fixed; left: 0; top: 0; z-index: 9999; max-width: 340px; padding: 6px 9px; pointer-events: none; white-space: pre-line;
+  font-size: 12px; line-height: 1.35; color: var(--text); background: #14110d; border: 1px solid var(--edge); border-radius: 4px; }
+#vcursor[hidden], #vtip[hidden] { display: none; }

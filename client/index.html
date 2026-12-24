@@ -21,7 +21,7 @@
     <button id="scores-btn" title="Tableau des scores : qui tue, encaisse, soigne (Tab maintenu)">Scores</button>
     <button id="cards-btn" title="Augmentations et reliques de cette partie" hidden>Cartes <b></b></button>
     <button id="bestiary-btn" title="Bestiaire : les monstres déjà rencontrés">Bestiaire<i hidden></i></button>
-    <button id="fullscreen-btn" title="Plein écran : la souris reste dans la fenêtre, le défilement au bord est fiable">⛶</button>
+    <button id="fullscreen-btn" title="Plein écran (F11) : la souris reste sur cet écran pendant la partie">⛶</button>
     <button id="menu-btn" title="Menu (Échap)">☰ Menu</button>
   </header>
   <div id="incoming"></div>
@@ -144,7 +144,8 @@
           <h2 class="sub">Caméra</h2>
           <label class="check"><input type="checkbox" id="edge-on"> Défilement au bord de l'écran</label>
           <label>Vitesse <input type="range" min="10" max="200" step="10" id="edge-speed"><span></span></label>
-          <p class="small">Fiable en plein écran (⛶ en haut) : la souris ne sort plus de la fenêtre.</p>
+          <label class="check"><input type="checkbox" id="mouse-lock"> En plein écran, garder la souris sur cet écran</label>
+          <p class="small">Plein écran : ⛶ en haut, ou F11. Pour en sortir : F11, ou Échap maintenu. Le menu (Échap) libère la souris.</p>
           <h2 class="sub">Tambour (héros Taiko)</h2>
           <label class="check"><input type="checkbox" id="taiko-easy"> Rythme facile : plus de marge, mais jamais de « parfait »</label>
           <div class="lag"><button id="taiko-lag">Régler le décalage du son</button> <span id="taiko-lag-say"></span></div>
@@ -156,7 +157,8 @@
         Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
         Molette : zoom · clic molette glissé, flèches, bord de l'écran : caméra · Échap : désélectionner, puis menu<br>
         Pings aux alliés : Alt + clic = « Ici », Alt + clic droit = « À l'aide » (carte ou mini-carte) ; touches réglables
-        sous la souris (ici, à l'aide, attaquez, défendez)<br>
+        sous la souris (ici, à l'aide, attaquez, défendez). « À l'aide » et « Défendez » font venir les alliés joués par l'IA,
+        s'ils ne sont pas attaqués eux-mêmes<br>
         Mini-carte : clic (ou glisser) = y aller · clic droit = y envoyer les régiments choisis<br>
         Groupes : Ctrl + chiffre = créer · chiffre = rappeler (deux fois : y aller) · Maj + chiffre = ajouter à la
         sélection · Ctrl + Maj + chiffre = ajouter au groupe<br>

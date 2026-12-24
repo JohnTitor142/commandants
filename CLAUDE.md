@@ -977,6 +977,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
   lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
   Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
+- RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
+  secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
+  les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN
+  (`client/src/mouselock.js`) : en plein écran, menu fermé, Pointer Lock + curseur dessiné ; chaque événement de souris est rejoué sous ce curseur (survol = classe `.vhover`,
+  infobulles, molette) : `setPointerCapture` échoue sous verrou, le mettre dans un `try`. Clic droit : menu du navigateur coupé partout sauf champs de texte. GAMBLER :
+  l'effet écrit sur les cartes vient du serveur (`card_text`, même calcul que le sort). `python -m tools.balance` = une partie IA -> JSON, `--report` = bilan par troupe.
+  Vu dans Chromium (un seul écran, déplacements de souris simulés). PAS vu : deux vrais écrans, vraie partie jouée ; effet de l'entraide sur la durée tenue : mesure en cours.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

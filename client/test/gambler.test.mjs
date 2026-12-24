@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrow, change, combos, fmt, handHtml, handLabel, holding, rumorText, sparkPath, stuck } from '../src/heroes/gambler.js';
+import { arrow, change, combos, fmt, handHtml, handPlan, holding, rumorText, sparkPath, stuck } from '../src/heroes/gambler.js';
 
 test('sparkPath : une courbe de bas en haut, ou rien si moins de 2 points', () => {
   assert.equal(sparkPath([1], 90, 26), '');
@@ -29,15 +29,21 @@ test('combinaisons : cartes identiques et jokers, comme le serveur', () => {
   assert.deepEqual(combos(['Épée', 'Coupe', 'Épée']), [['Épée', 2], ['Coupe', 1]]);
   assert.deepEqual(combos(['Soleil', 'Joker', 'Coupe', 'Soleil']), [['Soleil', 3], ['Coupe', 1]]);
   assert.deepEqual(combos(['Joker', 'Joker']), [['Épée', 2]]);
-  assert.equal(handLabel(['Coupe', 'Coupe', 'Étoile']), 'Paire : Coupe x2,5 · Étoile');
-  assert.match(handLabel([]), /piochez/);
+  const cards = { Coupe: ['soin 15 %', 'soin 38 %', 'soin 75 %'], 'Étoile': ['+30 mana', '+75 mana', '+150 mana'] };
+  assert.deepEqual(handPlan({ hand: ['Coupe', 'Coupe', 'Étoile'], cards }), [
+    { card: 'Coupe', n: 2, set: 'Paire', text: 'soin 38 %', next: 'soin 75 %' },
+    { card: 'Étoile', n: 1, set: '', text: '+30 mana', next: '+75 mana' }]);
+  assert.deepEqual(handPlan({ hand: [], cards }), []);
 });
 
 test('main et jetons affichés ; sorts bloqués expliqués', () => {
-  const mech = { kind: 'gambler', hand: ['Épée'], hand_max: 3, chips: 4, chips_max: 10 };
+  const mech = { kind: 'gambler', hand: ['Épée'], hand_max: 3, chips: 4, chips_max: 10, cards: { 'Épée': ['125 dégâts', '313 dégâts', '625 dégâts'] } };
   const html = handHtml(mech);
   assert.equal(html.match(/class="gb-card[ "]/g).length, 3);
   assert.equal(html.match(/gb-card empty/g).length, 2);
+  assert.match(html, /<em>125 dégâts<\/em>/);                       // l'effet est écrit sur la carte
+  assert.match(html, /Avec une autre ⚔ : 313 dégâts/);
+  assert.match(handHtml({ ...mech, hand: ['Épée', 'Épée'] }), /<strong>Paire<\/strong> 313 dégâts/);
   assert.equal(html.match(/chip on/g).length, 4);
   assert.equal(stuck('gambler_play', mech), null);
   assert.ok(stuck('gambler_play', { ...mech, hand: [] }));

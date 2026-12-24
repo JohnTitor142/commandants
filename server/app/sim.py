@@ -21,6 +21,7 @@ from functools import lru_cache
 import numpy as np
 import tcod.path
 
+from .content import aihelp as aih
 from .content import augments as ag
 from .content import buildings as bld
 from .content import dragon as dr
@@ -308,6 +309,8 @@ BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 # Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
 NESTS = os.environ.get("NESTS", "1") == "1"       # 0 : aucun nid de monstres (mesures comparées)
+OWNER_NAMES = ("Bleu", "Rouge", "Vert", "Jaune")   # couleur de chaque commandant
+AI_HELP = os.environ.get("AI_HELP", "1") == "1"   # 0 : les IA ne se prêtent pas de régiments (mesures comparées)
 AUGMENTS = os.environ.get("AUGMENTS", "1") == "1"   # 0 : aucune carte (mesures comparées)
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file d'UNE caserne
@@ -532,6 +535,7 @@ class Settings:
     ai_hp: float = AI_HP_MULT                  # PV des soldats IA (dégâts reçus / ai_hp)
     workers: int = wk.START_WORKERS            # ouvriers de chaque commandant au départ, déjà à la récolte
     augments: bool = AUGMENTS                  # choix de cartes entre les vagues (content/augments.py)
+    ai_help: bool = AI_HELP                    # les IA se prêtent des régiments (content/aihelp.py)
     nests: bool = NESTS                        # nids de monstres (content/nests.py)
     prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
@@ -910,7 +914,7 @@ def map_preview(m: MapDef) -> dict:
             pts.append(("ligne", owner, *m.at(ang, 880.0, 1.6), m.face(ang)))
         pts.append(("heros", owner, *hero_spawn(owner, m)))
     pts += [("caserne", o, x, y, 0.0) for x, y, o, _ in _barracks(m)]
-    names = ("Bleu", "Rouge", "Vert", "Jaune")
+    names = OWNER_NAMES
     warn = []
     for kind, owner, x, y, _ in pts:
         bad = not (40 <= x <= m.w - 40 and 40 <= y <= m.h - 40) or any(
@@ -1212,6 +1216,7 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
+        self.support = aih.Support(self)                     # entraide des IA : régiments prêtés à un autre secteur
         self.worms = sw.Worms(self)                          # vers des sables : sous terre, dehors
         self.dragons = dr.Dragons(self)                      # Dragons de cendre : vol, traînées, sol en feu
         self.liches = li.Liches(self)                        # Rois-liches : reliquaires, morts relevés
@@ -2557,6 +2562,7 @@ class World:
         self.reg_queue[r] = []
         self.reg_hold[r] = False
         self.reg_cover[r] = -1
+        self.support.to[r] = -1
         self.reg_cover[self.reg_cover == r] = -1
 
     def _slot_pos(self, r: int, s):
@@ -3185,6 +3191,8 @@ class World:
         self._move_vampires(vamp, v_target, mons)
 
         # --- 4. Mouvement des soldats : rejoindre son slot, ou fuir vers le QG en déroute
+        if self.s.ai_help and self.tick % aih.EVERY == 0 and self.phase in (PHASE_PAUSE, PHASE_WAVE):
+            self.support.update(aih.EVERY * dt)
         if self.tick % AI_EVERY == 0:
             self._update_ai()
         self._update_regiments(dt, sold)
@@ -5953,7 +5961,7 @@ class World:
                     self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         covered = set(self.reg_cover[self.reg_cover >= 0].tolist())
         idle = ai & line & ~self.reg_moving & (self.reg_cover < 0) & ~self.ai_lead & ~self.reg_away \
-            & ~SUPPORT[self.reg_kind]
+            & ~SUPPORT[self.reg_kind] & (self.support.to < 0)
 
         def nearest(mask, c, reach):
             cand = np.flatnonzero(mask)
@@ -6027,7 +6035,7 @@ class World:
             self._ai_research(owner)
         # Retour au poste des régiments IA désœuvrés
         for r in np.flatnonzero(ai & line & ~self.reg_moving & ~self.ai_lead & ~self.reg_away & (self.reg_cover < 0)
-                                & (self.reg_kite_t > KITE_HOLD)):
+                                & (self.support.to < 0) & (self.reg_kite_t > KITE_HOLD)):
             if math.hypot(self.reg_cx[r] - self.home_x[r], self.reg_cy[r] - self.home_y[r]) > 2.0:
                 self._send(int(r), self.home_x[r], self.home_y[r], self.home_face[r], int(self.home_files[r]))
         self._update_hero_ai()

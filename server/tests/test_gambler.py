@@ -553,3 +553,14 @@ def test_a_new_game_resets_the_gambler_but_not_the_choice():
     mech(w).chips = 4
     w.restart()
     assert w.hero_pick[0] == "gambler" and sum(mech(w).units) == 0 and mech(w).chips == 0
+
+
+def test_the_text_on_a_card_is_what_it_does():
+    """L'effet écrit sur chaque carte et sous la main vient du même calcul que le sort."""
+    from app.content.heroes.gambler import card_power, card_text
+    assert card_power("Épée", 1, 1)[0] == 125 and card_power("Épée", 2, 1)[0] == 312.5
+    assert card_text("Épée", 2, 1) == "312 dégâts"
+    assert card_text("Coupe", 1, 1) == "soin 15 %" and card_text("Coupe", 4, 1) == "soin 100 %"
+    assert card_text("Bouclier", 1, 1) == "-25 % reçus, 6 s"
+    assert card_text("Étoile", 3, 1) == "+150 mana, +3 jetons"
+    assert card_text("Soleil", 2, 1) == "+30 % attaque, 6 s"

@@ -9,6 +9,7 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { authToken, mountAccount, saveBestiary, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
+import { keepsMenu, MouseLock } from './mouselock.js';
 import { combos, DOUBLE, handHtml, MarketPanel, stuck } from './heroes/gambler.js';
 import { drawTaiko, lagFrom, TaikoGame, tranceHtml } from './heroes/taiko.js';
 import { TAIKO_FX, taikoAim, TaikoFx } from './heroes/taikofx.js';
@@ -624,7 +625,7 @@ app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // Défilement au bord (étape C2) : réglages du menu, gardés dans ce navigateur
 const CAM_KEY = 'commandants.camera';
-const camOpts = { edge: true, speed: 1, ...JSON.parse(localStorage.getItem(CAM_KEY) || '{}') };
+const camOpts = { edge: true, speed: 1, lock: true, ...JSON.parse(localStorage.getItem(CAM_KEY) || '{}') };
 const mouse = { x: -1, y: -1 };                    // -1 = hors de la fenêtre
 window.addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
 document.documentElement.addEventListener('pointerleave', () => { mouse.x = mouse.y = -1; });
@@ -634,6 +635,9 @@ window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
   const speed = document.getElementById('edge-speed');
   const show = () => { speed.nextElementSibling.textContent = `${Math.round(camOpts.speed * 100)} %`; speed.disabled = !camOpts.edge; };
   const save = () => { localStorage.setItem(CAM_KEY, JSON.stringify(camOpts)); show(); };
+  const keep = document.getElementById('mouse-lock');
+  keep.checked = camOpts.lock;
+  keep.addEventListener('change', () => { camOpts.lock = keep.checked; save(); });
   on.checked = camOpts.edge;
   speed.value = Math.round(camOpts.speed * 100);
   on.addEventListener('change', () => { camOpts.edge = on.checked; save(); });
@@ -679,7 +683,12 @@ window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
   });
 }
 
-// Plein écran : la souris ne peut plus sortir de la fenêtre, le défilement au bord devient fiable
+// Plein écran : la souris ne peut plus passer sur un autre écran (mouselock.js) tant qu'on joue ; les menus rendent le
+// curseur normal.
+const mouseLock = new MouseLock(app.canvas, {
+  wanted: () => camOpts.lock && !!document.fullscreenElement && menuEl.hidden, frozen: () => !!pan });
+// Clic droit : jamais le menu du navigateur, où que ce soit (sauf dans un champ de texte, pour coller un code)
+window.addEventListener('contextmenu', (e) => { if (!keepsMenu(e.target)) e.preventDefault(); });
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen?.();
   else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -702,7 +711,7 @@ minimapEl.addEventListener('pointerdown', (e) => {
   if (e.altKey && e.button !== 1) { sendPing(e.button === 2 ? 'help' : 'here', wx, wy); return; }
   if (e.button === 0) {
     miniDrag = true;
-    minimapEl.setPointerCapture(e.pointerId);
+    try { minimapEl.setPointerCapture(e.pointerId); } catch { /* souris verrouillée : mouselock.js garde le glisser */ }
     const [top, bottom] = bars();
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
   } else if (e.button === 2 && crew.size && me !== null) orderCrew(wx, wy, e.shiftKey);
@@ -765,10 +774,12 @@ app.canvas.addEventListener('pointerdown', (e) => {
     pan = { x: e.clientX, y: e.clientY };
     e.preventDefault();
     // Curseur verrouillé pendant le glisser : il ne sort plus sur l'autre écran (Échap relâche). Repli : capture du pointeur.
-    try {
-      const lock = app.canvas.requestPointerLock?.();
-      lock?.catch?.(() => {});
-    } catch { /* refusé : on garde le pan normal */ }
+    if (!mouseLock.on) {
+      try {
+        const lock = app.canvas.requestPointerLock?.();
+        lock?.catch?.(() => {});
+      } catch { /* refusé : on garde le pan normal */ }
+    }
     try { app.canvas.setPointerCapture(e.pointerId); } catch { /* pas grave */ }
   }
   else if (e.button === 0) {
@@ -817,7 +828,7 @@ window.addEventListener('pointerup', (e) => {
   }
   if (e.button === 1) {
     pan = null;
-    if (document.pointerLockElement === app.canvas) document.exitPointerLock();
+    if (document.pointerLockElement === app.canvas && !mouseLock.on) document.exitPointerLock();
   }
   if (e.button === 0 && box) {
     finishSelection(box, e.timeStamp);
@@ -1492,6 +1503,7 @@ function showMenu(on) {
   if (!on) { settingsOpen = false; closePicker(); }
   if (on) refreshRooms();
   updateMenu();
+  mouseLock.sync();
 }
 /** Échap dans le menu : ferme le volet, puis les réglages, puis (assis) le menu. */
 function menuBack() {
@@ -4005,6 +4017,7 @@ function frame(ticker) {
   if (held(binds, 'camRight', pressed)) cam.x -= step;
   if (held(binds, 'camUp', pressed)) cam.y += step;
   if (held(binds, 'camDown', pressed)) cam.y -= step;
+  mouseLock.tick(performance.now());
   const [top, bottom] = bars();
   if (camOpts.edge && menuEl.hidden && !pan && !miniDrag) {
     const [dx, dy] = edgeDir(mouse.x, mouse.y, app.screen.width, app.screen.height);

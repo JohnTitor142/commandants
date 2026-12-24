@@ -167,6 +167,36 @@ def combos(cards: list[str]) -> list[tuple[str, int]]:
     return sorted(count.items(), key=lambda kv: -kv[1])
 
 
+def card_power(card: str, n: int, level: int, p: float = 1.0) -> tuple[float, float]:
+    """Effet de `n` cartes identiques abattues ensemble (p = puissance du sort) : (valeur, durée en s ou 0).
+    Épée : dégâts ; Coupe : part des PV max ; Bouclier : dégâts reçus x ; Étoile : mana ; Soleil : attaque x."""
+    i = min(n, len(COMBO)) - 1
+    k = COMBO[i] * p
+    if card == "Épée":
+        return (SWORD_HIT[0] + SWORD_HIT[1] * (level - 1)) * k, 0.0
+    if card == "Coupe":
+        return CUP_HEAL * k, 0.0
+    if card == "Bouclier":
+        return SHIELD_TAKEN[i], BUFF_TIME * p
+    if card == "Étoile":
+        return STAR_MANA * k, 0.0
+    return SUN_ATK[i], BUFF_TIME * p
+
+
+def card_text(card: str, n: int, level: int, p: float = 1.0) -> str:
+    """Ce même effet en quelques mots, écrit sur la carte et sous la main."""
+    v, secs = card_power(card, n, level, p)
+    if card == "Épée":
+        return f"{v:.0f} dégâts"
+    if card == "Coupe":
+        return f"soin {min(100, v * 100):.0f} %"
+    if card == "Bouclier":
+        return f"-{(1 - v) * 100:.0f} % reçus, {secs:.0f} s"
+    if card == "Étoile":
+        return f"+{v:.0f} mana, +{n} jeton{'s' * (n > 1)}"
+    return f"+{(v - 1) * 100:.0f} % attaque, {secs:.0f} s"
+
+
 class GamblerMechanic(HeroMechanic):
     counts_kills = True
 
@@ -279,7 +309,7 @@ class GamblerMechanic(HeroMechanic):
     def state_for_client(self) -> dict:
         m = self.market
         out = {"kind": "gambler", "assets": [], "chips": self.chips, "chips_max": CHIPS_MAX, "hand": list(self.hand),
-               "hand_max": self.hand_max, "dying": self.die is not None}
+               "hand_max": self.hand_max, "dying": self.die is not None, "cards": self._card_texts()}
         if m is None:
             return out
         return out | {
@@ -287,6 +317,12 @@ class GamblerMechanic(HeroMechanic):
             "truth": round(m.truth, 2), "duel": round(self.duel_cd, 1), "stakes": list(STAKES),
             "assets": [{"name": ASSETS[i], "price": round(m.price[i], 2), "units": round(self.units[i], 4),
                         "invested": round(self.invested[i]), "history": m.history[i]} for i in range(len(ASSETS))]}
+
+    def _card_texts(self) -> dict[str, list[str]]:
+        """Pour chaque carte : son effet seule, en paire, en brelan (et en carré), au niveau et aux talents actuels."""
+        sp = self.hero.spells[self._slot("gambler_play")]
+        p = next(e.power for e in sp.effects if isinstance(e, Play))
+        return {c: [card_text(c, n, self.hero.level, p) for n in range(1, self.hand_max + 1)] for c in CARDS}
 
     # ---- marché
     def _trade(self, world, owner: int, op: int, k: int, q: int) -> bool:
@@ -426,22 +462,21 @@ class GamblerMechanic(HeroMechanic):
         self._fx(world, owner, "gambler_hand", x, y, r, cards=cards, sets=[list(s) for s in sets])
         regs = world.regs_in_zone(x, y, r)
         for card, n in sets:
-            i = min(n, len(COMBO)) - 1
-            k = COMBO[i] * p
+            v, secs = card_power(card, n, level, p)
             if card == "Épée":
-                world.zone_damage(owner, x, y, r, (SWORD_HIT[0] + SWORD_HIT[1] * (level - 1)) * k)
+                world.zone_damage(owner, x, y, r, v)
             elif card == "Coupe":
-                world.troops_zone(owner, x, y, r, CUP_HEAL * k)
+                world.troops_zone(owner, x, y, r, v)
             elif card == "Bouclier":
                 for g in regs:
-                    world.aid_reg(int(g), "gambler_shield", BUFF_TIME * p, taken=SHIELD_TAKEN[i])
+                    world.aid_reg(int(g), "gambler_shield", secs, taken=v)
             elif card == "Étoile":
-                self.hero.mana = min(self.hero.mana_max, self.hero.mana + STAR_MANA * k)
+                self.hero.mana = min(self.hero.mana_max, self.hero.mana + v)
                 self.earn(n)
             else:
-                world.rally_zone(owner, x, y, r, SUN_MORALE * k)
+                world.rally_zone(owner, x, y, r, SUN_MORALE * COMBO[min(n, len(COMBO)) - 1] * p)
                 for g in regs:
-                    world.aid_reg(int(g), "gambler_sun", BUFF_TIME * p, atk=SUN_ATK[i])
+                    world.aid_reg(int(g), "gambler_sun", secs, atk=v)
         if sets[0][1] >= 3 and self.has(T_ROYAL):
             self.hero.cooldowns[self._slot(sp.id)] *= 0.5
 
