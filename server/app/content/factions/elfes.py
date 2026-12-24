@@ -224,7 +224,8 @@ class Elfes(FactionRules):
         w = self.w
         units = units[(w.hp[units] > 0) & (w.hp[units] < w.ks[w.kind[units], HP])]
         who = w.reg[units] if by < 0 else by
-        sc.healed(w, units, part * w.ks[w.kind[units], HP], w.reg_owner[who], w.kind[units] if by < 0 else w.reg_kind[by])
+        sc.healed(w, units, part * w.ks[w.kind[units], HP], w.reg_owner[who],
+                  w.kind[units] if by < 0 else w.reg_kind[by])
         return len(units) > 0
 
     # ------------------------------------------------------------------ compétences
