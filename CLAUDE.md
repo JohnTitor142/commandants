@@ -990,6 +990,16 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   infobulles, molette) : `setPointerCapture` échoue sous verrou, le mettre dans un `try`. Clic droit : menu du navigateur coupé partout sauf champs de texte. GAMBLER :
   l'effet écrit sur les cartes vient du serveur (`card_text`, même calcul que le sort). `python -m tools.balance` = une partie IA -> JSON, `--report` = bilan par troupe.
   Vu dans Chromium (un seul écran, déplacements de souris simulés). PAS vu : deux vrais écrans, vraie partie jouée ; effet de l'entraide sur la durée tenue : mesure en cours.
+- LUMIÈRES (24/12/2026, client seul ; `client/src/lighting.js` pur, `lightlayer.js` Pixi, tests `client/test/lighting.test.mjs`) : deux textures hors écran par image
+  (`mask` = ombres, `lamps` = lampes, la nuit seulement) puis UN rectangle plein écran en mode `multiply` entre le terrain et les unités (shader GLSL : ciel x ombre x nuages
+  + lampes). OMBRES PORTÉES qui tournent avec l'heure (`skyAt`) : soldats, bâtiments, boss, et tout Sprite de décor d'au moins 24 px de haut posé par `drawMap`
+  (`lamps.setDecor` : un nouvel arbre a son ombre sans rien ajouter). NUIT plus sombre, éclairée par 8 torches autour du château, fenêtres des casernes (`EMISSIVE`),
+  brasiers des tours, lanternes des régiments, sorts, tirs, feu, nids, reliques (`lightsNow` dans main.js) ; les unités prennent la lumière par leur teinte (`LightGrid`) et
+  gardent un minimum (`UNIT_LIFT`) : lisibles dans le noir. Le jour garde les couleurs d'origine (`dayclock.js light`), testé. ONDE DE CHOC : filtre sur `world`, 3 au plus,
+  posé seulement pendant une grosse explosion. Nouvelle lumière = une entrée de `ANIM_LIGHTS` (effet animé) ou `FLASHES` (sort). Réglages > Image : deux cases
+  (`localStorage['commandants.graphics']`) ; décochée, l'ancien rendu revient. Mesures SANS GPU, 4 549 unités, médiane JavaScript par image : ~+0,5 ms le jour, +1 à 2 ms la nuit.
+  Vu dans Chromium sans GPU (partie locale) : matin, midi, soir, nuit, forêt, plateau, combat, onde. PAS vu : images/s avec un vrai GPU, vraie partie jouée, lumières de chaque
+  boss et héros une par une.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

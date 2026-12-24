@@ -23,6 +23,8 @@ import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, Ti
 import { biteTarget, preys } from './heroes/bite.js';
 import { blessedSpell, fervorHtml, fervorView, KEEP_OP, oathShapes, PALADIN_FX, PaladinFx, paladinAim, unlinkText } from './heroes/paladinfx.js';
 import { dayInfo, DayTime, drawClock, light } from './dayclock.js';
+import { FLASHES, flashLight, fxLight, fxWave, GFX_KEY, readGfx, skyAt } from './lighting.js';
+import { LightLayer } from './lightlayer.js';
 import { ICONS, iconUrl, PALETTE, SIZE, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
@@ -211,6 +213,7 @@ const elfAir = new Graphics();
 const nightVeil = new Graphics();
 nightVeil.blendMode = 'multiply';
 nightVeil.visible = false;
+const lamps = new LightLayer(app, base.source, decorTex.halls[0].source.resource);   // ombres, lampes, nuages (lightlayer.js)
 const dayTime = new DayTime();
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
@@ -222,7 +225,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, lamps.veil, lamps.lit, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, lamps.glow, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -431,6 +434,7 @@ function drawMap(h) {
   buildDecor(decorTex, h, grassLayer, decor);
   bldSprites.clear();                       // (buildDecor a vidé la couche du décor)
   placeGhost = null;
+  lamps.setDecor(decor.children, h.base);
   syncBuildings();
 }
 
@@ -453,6 +457,7 @@ function syncBuildings() {
     seen.add(b.id);
   }
   for (const [id, e] of bldSprites) if (!seen.has(id)) { e.c.destroy({ children: true }); bldSprites.delete(id); }
+  lamps.setBuildings(buildings.filter((b) => b.done).map((b) => ({ b, c: bldSprites.get(b.id).c })));
 }
 /** Mes ouvriers vivants et leur position affichée : [{ id, x, y }]. */
 function workersAt() {
@@ -1235,6 +1240,7 @@ const net = connect({
         }
       }
       if (msg.spell === 'ability') abilityFx(msg);
+      flashFx(msg, performance.now() / 1000);
       if (msg.spell === 'basile_burst') msg.delay = DRAKE_DELAY;           // éclat et son quand la graine AFFICHÉE touche le sol
       if (LATE.has(msg.spell)) msg.delay = DRAKE_DELAY;
       if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
@@ -2375,13 +2381,74 @@ function updateDay(g) {
   }
   wasNight = d.night;
 }
+// --- Lumières (lighting.js, lightlayer.js) : tout ce qui éclaire à cette image, en dehors des bâtiments et des torches
+let gfx = readGfx(localStorage.getItem(GFX_KEY), window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+lamps.show(gfx.light);
+for (const [id, key] of [['gfx-light', 'light'], ['gfx-waves', 'waves']]) {
+  const box = document.getElementById(id);
+  box.checked = gfx[key];
+  box.disabled = !lamps.ok;                              // (sans WebGL : l'ancien voile de nuit)
+  box.addEventListener('change', () => {
+    gfx = { ...gfx, [key]: box.checked };
+    localStorage.setItem(GFX_KEY, JSON.stringify(gfx));
+    lamps.show(gfx.light);
+  });
+}
+const flashes = [];                        // éclairs des sorts de héros (message `fx`)
+const LANTERN = { undead: 0x9be37a, elfes: 0x9fe8ff };                 // lueur des morts, lanternes elfiques ; sinon des torches
+function flashFx(msg, t) {
+  const f = FLASHES[msg.spell];
+  if (f) flashes.push({ x: msg.x, y: msg.y, t0: t + (msg.delay || DRAKE_DELAY), dur: f[0], a: f[1], r: Math.max(120, (msg.r || 80) * f[2]), color: SPELL_COLORS[msg.spell] ?? 0xffc070 });
+}
+function lightsNow(t, alpha) {
+  const out = [];
+  for (const f of vfxList) { const l = fxLight(f, t); if (l) out.push(l); }
+  for (let i = flashes.length - 1; i >= 0; i--) {
+    const l = flashLight(flashes[i], t);
+    if (l) out.push(l);
+    else if (t > flashes[i].t0) flashes.splice(i, 1);
+  }
+  for (const b of drakeFx.burning(t)) out.push({ x: b.x, y: b.y, r: 150, color: 0xff8a30, a: 0.7, glow: 0.3 });
+  for (const f of dragons.fires) {
+    if (t < f.t0 || t > f.t0 + f.dur) continue;
+    for (let d = 60; d < f.len; d += 170) out.push({ x: f.x + Math.cos(f.ang) * d, y: f.y + Math.sin(f.ang) * d, r: 230, color: 0xff7a28, a: 0.9, glow: 0.35 });
+  }
+  if (!lamps.sky.dark) return out;                                    // en plein jour, le reste ne se verrait pas
+  let shots = 0;
+  for (const f of flying) {
+    if (!f.mage && !f.gun) continue;
+    if (++shots > 40) break;
+    const u = f.gun ? 0 : Math.min(1, (t - f.t0) / f.dur);             // un fusil éclaire d'où il tire
+    out.push({ x: f.sx + (f.tx - f.sx) * u, y: f.sy + (f.ty - f.sy) * u, r: f.gun ? 60 : 80, color: f.mage && !f.holy ? 0x6cc8ff : 0xffd27a, a: 0.55, glow: 0.2 });
+  }
+  for (const r of state.regs) {
+    if (!r.alive || r.hero) continue;
+    const at = { ...r, ...regPose(r, alpha) };
+    const [x, y] = middle(at, info.spacing);
+    out.push({ x, y, r: 110 + 0.5 * extent(r.form, r.files, r.alive, gapOf(r.kind, info.spacing)).width, color: LANTERN[factions[r.owner]] ?? 0xffb468, a: 0.5 });
+  }
+  heroAt.forEach((p, o) => { if (p) out.push({ x: p[0], y: p[1], r: heroPicks[o] === 'helior' ? 260 : 160, color: 0xffd9a0, a: 0.6 }); });
+  for (const n of game?.nests ?? []) out.push({ x: n.x, y: n.y - 10, r: 200, color: 0xc060ff, a: 0.7 + 0.15 * Math.sin(t * 2), glow: 0.15 });
+  for (const n of lich.shrinesOf(game)) out.push({ x: n.x, y: n.y - 20, r: 200, color: 0x5ce8a8, a: 0.75, glow: 0.2 });
+  for (const p of lichAt.values()) out.push({ x: p.x, y: p.y - 20, r: 220, color: 0x5ce8a8, a: 0.7, glow: 0.15 });
+  for (const g of game?.relics?.ground ?? []) out.push({ x: g.x, y: g.y, r: 90, color: 0xffdf80, a: 0.8, glow: 0.3 });
+  return out;
+}
+/** Teinte d'un boss (placé à part) à la lumière de l'endroit où il est. */
+const lampLit = (s) => {
+  s.shown = -1;                                         // ce numéro servira peut-être à un soldat : teinte à reposer
+  if (lamps.on) s.tint = lamps.tint(s.tint, s.x, s.y);
+};
 const DAYLIT = [dyingLayer, unitsLayer, iceLayer, bitLayer, flyLayer];
 function drawDay(now, dt) {
   const t = dayTime.step(dt);
-  const c = light(t);
-  nightVeil.visible = c !== 0xffffff;
+  const c = gfx.light && lamps.ok ? skyAt(t).unit : light(t);
+  nightVeil.visible = !lamps.on && c !== 0xffffff;
   nightVeil.tint = c;
-  for (const l of DAYLIT) if (l.tint !== c) l.tint = c;
+  for (const l of DAYLIT) {                              // unités : chacune a sa propre lumière (lampLit), pas le calque
+    const k = lamps.on && (l === unitsLayer || l === flyLayer) ? 0xffffff : c;
+    if (l.tint !== k) l.tint = k;
+  }
   if (now - clockAt > 100 && !clockEl.hidden) { clockAt = now; drawClock(clockCtx, CLOCK, t); }
 }
 let lastEventTick = null;
@@ -4025,6 +4092,11 @@ function frameFailed(e) {
   if (t - lastFrameError > 1000) console.error('image ignorée :', e);
   lastFrameError = t;
 }
+/** Sans ombre portée : le Drake et le Dragon de cendre ont déjà la leur, le ver sous terre n'est qu'une bosse. */
+const noShadow = (id) => {
+  const k = state.kind[id] & KIND_MASK;
+  return k === ash.DRAGON || k === WORM || (k === HERO && heroPicks[(state.flags[id] >> 5) & 3] === 'drake');
+};
 const liveWorker = (id) => !!state.alive[id] && WORKER_KINDS.has(state.kind[id]) && ((state.flags[id] >> 5) & 3) === me;
 function frame(ticker) {
   const now = performance.now();
@@ -4092,6 +4164,7 @@ function frame(ticker) {
   vampires.prune(t, alive, kind);
   markTide(t);                                                      // avant l'effacement : positions des héros à l'image d'avant
   const heat = tideFx.heat(t, heroAt);
+  if (lamps.on) lamps.begin(dayTime.t ?? 0.25, t, viewRect(cam, app.screen.width, app.screen.height), lightsNow(t, alpha));
   heroAt.fill(null);
   for (const s of drakeShadows) s.visible = false;
   drakeFx.prune(t);
@@ -4131,11 +4204,11 @@ function frame(ticker) {
       if (Math.hypot(s.x - h.x, s.y - h.y) < h.r) { s.x += Math.sin(t * 9 + s.y * 0.16) * 3; break; }
     }
     if (k === NEST || k === lich.PHYLACTERY) { s.visible = false; continue; }                   // dessiné à part (drawNests)
-    if (k === COLOSSUS) { placeColossus(s, id, fl & 7, anim, t); continue; }
-    if (k === ash.DRAGON) { placeAshDragon(s, id, fl & 7, anim, t); continue; }
-    if (k === lich.LICH) { placeLich(s, id, fl & 7, anim, t); continue; }
-    if (k === WORM) { placeWorm(s, id, fl & 7, anim, t); continue; }
-    if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
+    if (k === COLOSSUS) { placeColossus(s, id, fl & 7, anim, t); lampLit(s); continue; }
+    if (k === ash.DRAGON) { placeAshDragon(s, id, fl & 7, anim, t); lampLit(s); continue; }
+    if (k === lich.LICH) { placeLich(s, id, fl & 7, anim, t); lampLit(s); continue; }
+    if (k === WORM) { placeWorm(s, id, fl & 7, anim, t); lampLit(s); continue; }
+    if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); lampLit(s); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
     const a = k === 7 && anim === ANIM.IDLE ? ANIM.WALK : anim;
@@ -4148,7 +4221,9 @@ function frame(ticker) {
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
     s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
-    s.tint = hitUntil[id] > t ? HIT_TINT : vamp ? VAMP_TINT : rebel ? REBEL_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || fury.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    const own = vamp ? VAMP_TINT : rebel ? REBEL_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || fury.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    const seenAs = hitUntil[id] > t ? HIT_TINT : lamps.on ? lamps.tint(own, s.x, s.y) : own;
+    if (s.shown !== seenAs) s.tint = s.shown = seenAs;                 // (changer la teinte d'un Sprite coûte cher : 4 500 fois par image)
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
@@ -4164,6 +4239,8 @@ function frame(ticker) {
     }
     if (k === HERO) heroAt[owner] = roll ? [roll.x, roll.y] : [s.x, s.y];
   }
+  if (lamps.on) lamps.end(cam, sprites, noShadow);
+  lamps.shock(world, gfx.waves ? vfxList.map((f) => fxWave(f, t)).filter(Boolean) : [], cam);
   drawDrake(t);
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
@@ -5025,6 +5102,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, lamps, world, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
