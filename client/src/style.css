@@ -23,6 +23,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 #topbar .res b { color: #facc15; }
 .coin { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fde68a, #ca8a04);
   border: 1px solid #854d0e; display: inline-block; }
+#topbar #crates { gap: 6px; min-width: 0; }
+#crates[hidden] { display: none; }
+#crates canvas { width: 28px; height: 20px; image-rendering: pixelated; }
+#crates button { font-size: 12px; padding: 3px 8px; white-space: nowrap; }
+#topbar #crates.low b { color: #f87171; }
 #hq { gap: 7px; min-width: 0; font-size: 13px; color: var(--dim); }
 #hq .bar { width: 110px; height: 8px; background: #0b0a08; border-radius: 4px; overflow: hidden; }
 #hq .bar > i { display: block; height: 100%; }

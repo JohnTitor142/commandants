@@ -4,6 +4,9 @@ munition, vont se ravitailler, reviennent.
 - Munitions = jauge « ammo » (100 = plein), dépensées SEULEMENT en tirant ; à 0, plus aucun tir.
 - Ravitaillement : à l'arrêt, à moins de DEPOT_R d'un dépôt (le QG ou une caserne moderne terminée, de n'importe quel
   commandant). Un ordre fait l'aller-retour tout seul ; il part aussi de lui-même à sec (`auto`, réglable par escouade).
+- CAISSES (24/12/2026) : chaque plein puise dans un stock commun aux escouades d'un commandant (`crates`) : plein
+  pendant les pauses, + 1 toutes les CRATE_EVERY s en vague, livraison payée en or (`order`). Aucun choix à faire : la
+  première escouade arrivée au dépôt est servie la première, même sous le feu. Rester à la base ne suffit plus.
 - Sergent vivant : moins de munitions dépensées, moins de moral perdu.
 - Tireurs d'élite et mortiers tirent par COUPS (UnitDef.burst) : cible choisie ici ; l'obus tombe SHELL_FLY s plus tard.
 - Six compétences, une par escouade.
@@ -43,10 +46,18 @@ SERGEANT_MORALE = 0.7          # ... et moral perdu x 0,7
 DEPOT_R = 300.0                # px : on se ravitaille à moins de cette distance d'un dépôt
 DEPOT_HALLS = tuple(i for i, h in enumerate(HALLS) if h.faction == "moderne")
 REFILL_TIME = 8.0              # s à l'arrêt pour passer de 0 à 100
+CRATES, CRATES_HALL = 20.0, 5.0      # caisses en réserve au plus : de base, et par caserne moderne à soi
+CRATE_EVERY = 10.0             # s pour regagner une caisse pendant une vague
+DELIVERY, DELIVERY_COST, DELIVERY_TIME = 10.0, 250.0, 15.0     # livraison : caisses (même au-delà du plafond), or, s
+CRATES_LOW = 4.0               # prévenir le joueur quand il en reste moins
+LEAVE_AT = 30.0                # réserve vide : une escouade repart du dépôt dès qu'elle a ces munitions-là
 STAND_R = (190.0, 250.0)       # px : où une escouade s'arrête autour du dépôt (deux anneaux de places)
 STAND_GAP = 95.0               # px entre deux escouades au même dépôt
 TIRE = np.array([squads.SQUAD_OF[k].fire if k in squads.SQUAD_OF else math.inf for k in range(len(UNITS))])
 HAS_SERGEANT = np.array([SERGEANT in squads.SQUAD_MEN.get(k, ()) for k in range(len(UNITS))])
+# Caisses pour un plein complet, par type porteur
+LOAD = np.ones(len(UNITS))
+LOAD[[SNIPER, TANK]], LOAD[MORTAR] = 2.0, 3.0
 # Étapes du ravitaillement (envoyées au client dans game.supply)
 IDLE, GOING, FILLING, BACK = range(4)
 
@@ -65,6 +76,7 @@ FLIES = KIND_STATS[:, FLY] > 0      # (ne dépend d'aucun réglage de partie)
 SMALL = np.array([u.hp <= PERCEE_HP and u.role == "monster" for u in UNITS]) & ~IS_BOSS
 # IA
 AI_LOW, AI_LOW_PAUSE = 35.0, 80.0      # part se ravitailler sous ce seuil (pendant une vague, pendant la pause)
+AI_BUY, AI_BUY_GOLD = 6.0, 600.0       # commande une livraison sous ce stock, si elle a au moins cet or
 AI_KEEP = 10.0                         # munitions gardées après une compétence
 
 
@@ -88,12 +100,17 @@ class Moderne(FactionRules):
         self.direct: list[tuple] = []                # (commandant, unités, dégâts) au prochain pas
         self.tgt = np.full(sim.CAP, -1, dtype=np.int64)      # cible gardée des tireurs par coups
         self.led = np.zeros(n, dtype=bool)           # escouades dont un sergent est vivant
+        self.crates = np.full(sim.OWNERS, CRATES)    # réserve de chaque commandant
+        self.coming = np.zeros(sim.OWNERS)           # s avant l'arrivée de sa livraison (0 = aucune)
+        self.warned = np.zeros(sim.OWNERS, dtype=bool)
+        self.turn = np.full(n, math.inf)             # heure d'arrivée au dépôt de l'escouade qui se recharge
         self._depots, self._depots_v = np.zeros((0, 2)), -1
 
     def new_regiment(self, r: int) -> None:
         self.auto[r] = True
         self.trip[r] = self.hush[r] = 0
         self.barrage[r] = 0.0
+        self.turn[r] = math.inf
         self.later[r] = []
         self.percee.pop(r, None)
         if KIND_GAUGE[self.w.reg_kind[r]] == AMMO:
@@ -122,6 +139,7 @@ class Moderne(FactionRules):
     def update(self, dt: float) -> None:
         w = self.w
         mine = self._mine()
+        self._stock(dt)
         if self.trip.any():                                      # déroute, disparition : le voyage est oublié
             gone = (self.trip > 0) & ~mine
             self.trip[gone] = IDLE
@@ -129,7 +147,7 @@ class Moderne(FactionRules):
         if not mine.any():
             return
         fill = mine & ~w.reg_moving & (w.reg_gauge < FULL) & self._near()
-        w.reg_gauge[fill] = np.minimum(FULL, w.reg_gauge[fill] + FULL / REFILL_TIME * dt)
+        self._fill(fill, dt)
         w.f_fire[mine & (w.reg_gauge <= 0)] = 0.0
         led = np.zeros(len(mine), dtype=bool)
         led[w.reg[np.flatnonzero((w.kind == SERGEANT) & w.alive & (w.team == 0))]] = True
@@ -140,6 +158,75 @@ class Moderne(FactionRules):
             self._hold_fire(int(r), dt, bool(mine[r]))
         for r in list(self.percee):
             self._drive(r, dt, bool(mine[r]))
+
+    # ------------------------------------------------------------------ caisses
+    def cap(self, owner: int) -> float:
+        w = self.w
+        halls = (w.b_type == BARRACKS) & (w.b_prog >= 1.0) & (w.b_owner == owner) & np.isin(w.b_hall, DEPOT_HALLS)
+        return CRATES + CRATES_HALL * int(halls.sum())
+
+    def _uses(self, owner: int) -> bool:
+        return self.w.faction[owner] == "moderne"
+
+    def _stock(self, dt: float) -> None:
+        """Réserves : pleines hors des vagues, sinon une caisse toutes les CRATE_EVERY s ; livraisons en route."""
+        w = self.w
+        for o in range(sim.OWNERS):
+            if not self._uses(o):
+                continue
+            if self.coming[o] > 0:
+                self.coming[o] = max(0.0, self.coming[o] - dt)
+                if self.coming[o] == 0:
+                    self.crates[o] += DELIVERY
+                    w.notify(o, f"Livraison arrivée : + {DELIVERY:.0f} caisses de munitions.")
+            cap = self.cap(o)
+            if self.crates[o] < cap:
+                self.crates[o] = min(cap, self.crates[o] + dt / CRATE_EVERY) if w.phase == sim.PHASE_WAVE else cap
+            if self.crates[o] >= 2 * CRATES_LOW:
+                self.warned[o] = False
+            elif self.crates[o] < CRATES_LOW and not self.warned[o]:
+                self.warned[o] = True
+                w.notify(o, "Bientôt plus de caisses de munitions : commandez une livraison (en haut, à côté de l'or).")
+
+    def _fill(self, fill: np.ndarray, dt: float) -> None:
+        """Recharge les escouades à l'arrêt près d'un dépôt, dans l'ordre d'arrivée (pleine, on rend sa place)."""
+        w = self.w
+        self.turn[~fill] = math.inf
+        regs = np.flatnonzero(fill)
+        self.turn[regs] = np.minimum(self.turn[regs], w.tick)
+        free = self.crates.copy()                    # ce que les premières arrivées ne se sont pas réservé
+        for r in regs[np.argsort(self.turn[regs], kind="stable")]:
+            o, load = int(w.reg_owner[r]), float(LOAD[w.reg_kind[r]])
+            need = FULL - float(w.reg_gauge[r])
+            add = min(need, FULL / REFILL_TIME * dt, max(0.0, free[o]) / load * FULL)
+            free[o] -= need * load / FULL
+            w.reg_gauge[r] += add
+            self.crates[o] = max(0.0, self.crates[o] - add * load / FULL)
+
+    def order(self, owner: int) -> str | None:
+        """Commande une livraison de caisses. Renvoie la raison d'un refus."""
+        w = self.w
+        why = None
+        if not self._uses(owner):
+            why = "réservé à l'armée moderne"
+        elif w.phase not in (sim.PHASE_PAUSE, sim.PHASE_WAVE):
+            why = "la partie n'est pas en cours"
+        elif self.coming[owner] > 0:
+            why = "une livraison est déjà en route"
+        elif not w.spend_gold(owner, DELIVERY_COST):
+            why = f"il faut {DELIVERY_COST:.0f} or"
+        if why:
+            w.notify(owner, f"Pas de livraison : {why}.")
+            return why
+        self.coming[owner] = DELIVERY_TIME
+        return None
+
+    def stock(self, owner: int) -> dict | None:
+        """État privé (`me.crates`) ; None pour les autres factions."""
+        if not self._uses(owner):
+            return None
+        return {"n": round(float(self.crates[owner]), 1), "cap": int(self.cap(owner)),
+                "eta": math.ceil(self.coming[owner])}
 
     def fire_step(self, s_target: np.ndarray, fire: np.ndarray | None, dt: float) -> None:
         w = self.w
@@ -255,7 +342,8 @@ class Moderne(FactionRules):
                 w.reg_queue[r] = []
             if self.trip[r] == GOING and not w.reg_moving[r]:
                 self.trip[r] = FILLING
-            if self.trip[r] == FILLING and w.reg_gauge[r] >= FULL:
+            empty = self.crates[w.reg_owner[r]] < 0.05 and w.reg_gauge[r] >= LEAVE_AT
+            if self.trip[r] == FILLING and (w.reg_gauge[r] >= FULL or empty):
                 self.trip[r] = BACK
                 w._send(r, *self.post[r])
                 w.reg_queue[r] = self.later[r]
@@ -472,8 +560,8 @@ class Moderne(FactionRules):
         who = self._men(r, MORTAR)
         x, y = self._clamp(r, x, y, a.range)
         d = math.hypot(x - w.reg_cx[r], y - w.reg_cy[r])
-        if not self._still(r, 0.0):
-            return "l'escouade doit être à l'arrêt"
+        if not self._still(r, UNITS[MORTAR].settle):
+            return f"les mortiers doivent être en place ({UNITS[MORTAR].settle:.0f} s à l'arrêt)"
         if not len(who):
             return "plus aucun mortier"
         if d < UNITS[MORTAR].min_reach:
@@ -532,6 +620,10 @@ class Moderne(FactionRules):
         if not mine.any():
             return
         low = AI_LOW_PAUSE if w.phase == sim.PHASE_PAUSE else AI_LOW
+        for owner in np.unique(w.reg_owner[mine]):
+            if w.phase == sim.PHASE_WAVE and self.crates[owner] < AI_BUY and self.coming[owner] == 0 \
+                    and w.gold[owner] >= AI_BUY_GOLD:
+                self.order(int(owner))
         want = mine & (self.trip == IDLE) & (w.reg_gauge < low)
         for owner in np.unique(w.reg_owner[want]):
             his = mine & (w.reg_owner == owner)
@@ -549,7 +641,7 @@ class Moderne(FactionRules):
         if a.id in ("frag", "shelling"):
             least = UNITS[MORTAR].min_reach if a.id == "shelling" else 0.0
             spot = self._crowds(r, a.range - 1.0, least, mons, 1)
-            if not len(spot) or a.id == "shelling" and not self._still(r, 0.0):
+            if not len(spot) or a.id == "shelling" and not self._still(r, UNITS[MORTAR].settle):
                 return False
             x, y = float(w.x[spot[0]]), float(w.y[spot[0]])
             return (x, y) if len(w.monsters_near(x, y, a.radius)) >= 8 else False
@@ -568,10 +660,20 @@ class Moderne(FactionRules):
     # ------------------------------------------------------------------ client
     def state(self) -> dict:
         mine = np.flatnonzero(self._mine())
-        return {"supply": {int(r): [int(self.trip[r]), int(self.auto[r])] for r in mine}} if len(mine) else {}
+        if not len(mine):
+            return {}
+        w, secs = self.w, UNITS[MORTAR].settle
+        # mortiers arrêtés, pas encore prêts à tirer : s restantes
+        setup = {int(r): math.ceil(secs - w.reg_idle[r]) for r in mine
+                 if w.reg_kind[r] == MORTAR and not w.reg_moving[r] and w.reg_idle[r] < secs}
+        return {"supply": {int(r): [int(self.trip[r]), int(self.auto[r])] for r in mine},
+                **({"setup": setup} if setup else {})}
 
     def info(self) -> dict:
         return {"squads": squads.info(), "supply": {"r": DEPOT_R, "halls": list(DEPOT_HALLS), "secs": REFILL_TIME,
+                                                     "loads": {k: int(LOAD[k]) for k in squads.SQUAD_OF},
+                                                     "every": CRATE_EVERY, "delivery": [int(DELIVERY),
+                                                     int(DELIVERY_COST), int(DELIVERY_TIME)],
                                                      "least": float(UNITS[MORTAR].min_reach)}}
 
 

@@ -112,9 +112,9 @@ TROOP_ABILITIES: dict[str, tuple[TroopAbility, ...]] = {
     "sniper": (TroopAbility("headshot", "Cible prioritaire", "À l'arrêt : un tir chacun, dégâts x 3, sur les monstres "
                             "qui ont le plus de PV à portée. Coûte 20 munitions.",
                             cooldown=30, ammo=20, rule="moderne"),),
-    "mortar": (TroopAbility("shelling", "Pilonnage", "À l'arrêt, cliquez où tirer (de 250 à 700 px) : 8 obus en 4 s "
-                            "(2 par mortier), 160 dégâts dans 60 px chacun. Coûte 30 munitions.",
-                            cooldown=40, range=700, radius=110, ammo=30, rule="moderne"),),
+    "mortar": (TroopAbility("shelling", "Pilonnage", "Mortiers en place, cliquez où tirer (de 250 à 560 px) : 8 obus "
+                            "en 4 s (2 par mortier), 130 dégâts dans 60 px chacun. Coûte 30 munitions.",
+                            cooldown=40, range=560, radius=110, ammo=30, rule="moderne"),),
     "tank": (TroopAbility("breakthrough", "Percée", "Les chars foncent tout droit sur 250 px : ils écrasent les petits "
                           "monstres, blessent et repoussent les autres. Ne coûte pas de munitions.",
                           cooldown=30, rule="moderne"),),

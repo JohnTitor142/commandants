@@ -39,6 +39,22 @@ export function supplyButtons(game, ids) {
     busy: all.every(([, s]) => s.step === TRIP.GOING || s.step === TRIP.FILLING) };
 }
 
+/** Caisses de munitions du commandant (me.crates), pour le compteur du haut et son bouton de livraison ; null si ce
+ * n'est pas l'armée moderne. */
+export function crateView(info, mine) {
+  const c = mine?.crates;
+  if (!c || !info?.supply) return null;
+  const [n, cost, secs] = info.supply.delivery;
+  const load = Object.entries(info.supply.loads).map(([k, v]) => `${info.squads[k].name} ${v}`).join(', ');
+  return {
+    count: Math.floor(c.n), low: c.n < 4, off: c.eta > 0 || mine.gold < cost,
+    label: c.eta > 0 ? `dans ${c.eta} s` : `+${n} · ${cost} or`,
+    tip: `Caisses de munitions : ${Math.floor(c.n)} (réserve de ${c.cap}). Vos escouades s'en servent toutes seules, à l'arrêt près du château ou d'une de vos casernes : la première arrivée est servie la première.\nUn plein complet coûte, en caisses : ${load}.\nRéserve pleine à chaque pause, puis + 1 toutes les ${info.supply.every} s pendant une vague.`,
+    buy: c.eta > 0 ? `Livraison en route : ${n} caisses dans ${c.eta} s`
+      : `Livraison d'urgence : ${n} caisses pour ${cost} or, dans ${secs} s${mine.gold < cost ? ' (pas assez d’or)' : ''}`,
+  };
+}
+
 /** Dépôts de munitions : [[x, y, rayon du bâtiment]…] (le QG puis les casernes modernes terminées) ; [] si personne n'a
  * d'escouade. */
 export function depots(info, game, buildings) {

@@ -39,9 +39,13 @@ canons nains ont déjà cette règle). Les héros ne changent pas.
 - **Munitions** : jauge de 100 à 0, consommée **seulement en tirant**. À 0, plus aucun tir. Sous 25 %, la jauge clignote.
 - **Se ravitailler** : à moins de 300 px du QG ou d'une caserne moderne terminée, à l'arrêt, de 0 à 100 % en 8 s. Bâtir
   une caserne près du front en fait donc un dépôt avancé, qu'il faut défendre.
+- **Caisses (24/12/2026)** : les pleins puisent dans une réserve commune par commandant : 20 caisses + 5 par caserne moderne ;
+  pleine pendant les pauses, + 1 toutes les 10 s en vague ; livraison de 10 caisses pour 250 or en 15 s. Un plein complet coûte
+  1 caisse (Fusiliers, Assaut, Appui), 2 (Tireurs d'élite, Chars) ou 3 (Mortiers). Première arrivée, première servie, même
+  sous le feu : rester à la base ne donne plus des munitions sans fin.
 - **Bouton « Se ravitailler »** : l'escouade va au dépôt le plus proche, puis **revient à son poste**. Une case « auto »
   par escouade déclenche ce trajet à 0 %.
-- **Armes lourdes** : le fusil-mitrailleur attend 1 s d'immobilité avant de tirer, le mortier 2 s.
+- **Armes lourdes** : le fusil-mitrailleur attend 1 s d'immobilité avant de tirer, le mortier 5 s (2 s jusqu'au 24/12).
 - **Sergent** : tant qu'il vit, l'escouade consomme 20 % de munitions en moins et perd 30 % de moral en moins.
 - **Pertes** : « Compléter » remplace les spécialistes morts. « Reformer » recrée une escouade à partir des survivants.
 
@@ -55,7 +59,7 @@ canons nains ont déjà cette règle). Les héros ne changent pas.
 | Fusil-mitrailleur (LMG) | 170 | 45 | 240 | 1 s d'immobilité ; remplace le mitrailleur lourd |
 | Grenadier | 150 | 25 | 170 | dégâts de zone |
 | Tireur d'élite (n) | 120 | 80 (un tir de 280 toutes les 3,5 s) | 480 | vise le monstre qui a le plus de PV |
-| Servant de mortier (n) | 120 | 40 (un obus de 160 toutes les 4 s) | 250 à 700 | zone de 60 px ; l'obus met 1,5 s à tomber |
+| Servant de mortier (n) | 120 | 32,5 (un obus de 130 toutes les 4 s ; 160 et 700 px jusqu'au 24/12) | 250 à 560 | zone de 60 px ; l'obus met 1,5 s à tomber |
 
 ### Les escouades
 

@@ -5849,6 +5849,10 @@ class World:
         régler leur départ automatique à sec. Renvoie le nombre d'escouades concernées."""
         return self.rules["moderne"].supply(owner, regs, auto)
 
+    def order_ammo(self, owner: int) -> str | None:
+        """Armée moderne : commander une livraison de caisses de munitions (raison du refus, None = commandée)."""
+        return self.rules["moderne"].order(owner)
+
     def _on_ready(self, r: int) -> None:
         """Un régiment vient d'être formé. Celui d'un commandant IA va occuper un poste vacant (du même type si
         possible) ; sinon il garde sa place, qui devient son poste."""
@@ -5893,7 +5897,7 @@ class World:
                     self.reg_core & (self.reg_owner == owner) & (self.reg_state != REG_EMPTY))},
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
-                "research": self.research_state(owner),
+                "research": self.research_state(owner), "crates": self.rules["moderne"].stock(owner),
                 "augs": {"offer": self.aug.offer[owner], "mods": self.aug.mods(owner)}}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:

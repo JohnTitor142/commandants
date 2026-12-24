@@ -211,6 +211,11 @@ class SupplyMsg(_Msg):
     auto: bool | None = None
 
 
+class AmmoMsg(_Msg):
+    """Armée moderne : commander une livraison de caisses de munitions (payée en or)."""
+    t: Literal["ammo"]
+
+
 class AuthMsg(_Msg):
     """Le joueur vient de se connecter à son compte (ou de s'en déconnecter : token None) sans quitter la partie."""
     t: Literal["auth"]
@@ -310,6 +315,7 @@ class Bestiary(_Msg):
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
           | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
-          | RelicMsg | SupplyMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg
+          | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg
+          | CastMsg
           | MapMsg | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

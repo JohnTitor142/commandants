@@ -25,6 +25,7 @@ from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find,
 from .content.units import UNITS
 from .models import (
     AbilityMsg,
+    AmmoMsg,
     AugmentMsg,
     AuthMsg,
     Bestiary,
@@ -417,6 +418,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, SupplyMsg) and owner is not None:
                 world.supply(owner, msg.regs, msg.auto)
                 await ws.send_text(dumps(world.game_state()))
+            elif isinstance(msg, AmmoMsg) and owner is not None:
+                world.order_ammo(owner)
+                await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, FormMsg) and owner is not None:
                 world.form(owner, msg.kind)
                 await ws.send_text(dumps(world.player_state(owner)))

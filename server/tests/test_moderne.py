@@ -77,7 +77,7 @@ def test_squad_table_is_valid_and_matches_the_sheet():
     per = {u.id: (u.hp * 40 / u.size, u.dps * 40 / u.size, u.reach) for u in UNITS}
     assert per["sergeant"] == (160, 18, 120) and per["rifleman"] == (150, 22, 220) and per["smg"] == (180, 30, 110)
     assert per["hmg"] == (170, 45, 240) and per["grenadier"] == (150, 25, 170) and per["sniper"] == (120, 80, 480)
-    assert per["mortar"] == (120, 40, 700) and per["tank"] == (1500, 70, 240)
+    assert per["mortar"] == (120, 32.5, 560) and per["tank"] == (1500, 70, 240)
 
 
 def test_starting_squads_have_their_specialists_and_no_mixed_penalty(w):
@@ -148,7 +148,7 @@ def test_a_full_load_lasts_as_long_as_the_sheet_says(w, kind):
         foe(w, r, 300 if kind == sim.MORTAR else 100, 20 * i)
     run(w, 10)
     spent = 100 - float(w.reg_gauge[r])
-    settle = 2.0 if kind == sim.MORTAR else 1.0
+    settle = 5.0 if kind == sim.MORTAR else 1.0
     assert 100 / squads.SQUAD_OF[kind].fire * (10 - settle) <= spent <= 100 / squads.SQUAD_OF[kind].fire * 10.3
 
 
@@ -269,6 +269,130 @@ def test_supply_message():
     assert client_msg.validate_json('{"t":"supply","regs":[3]}').auto is None
 
 
+# ------------------------------------------------------------------ caisses
+def wave(w):
+    """Vague en cours, sans monstre ni fin : la réserve ne se remplit plus toute seule que lentement."""
+    w._update_waves = lambda *a: None
+    w.phase = sim.PHASE_WAVE
+    return w.rules["moderne"]
+
+
+def park(w, r, side):
+    """Pose l'escouade à l'arrêt près du château."""
+    x, y = w.bx + side, w.by - 200
+    men = np.flatnonzero(w.alive & (w.reg == r))
+    w.x[men] += x - w.reg_cx[r]
+    w.y[men] += y - w.reg_cy[r]
+    w.reg_cx[r], w.reg_cy[r] = w.reg_tx[r], w.reg_ty[r] = x, y
+
+
+def test_a_refill_costs_crates_by_type(w):
+    rule = wave(w)
+    for kind, load in ((sim.RIFLEMAN, 1), (sim.SNIPER, 2), (sim.TANK, 2), (sim.MORTAR, 3)):
+        r = reg(w, kind)
+        park(w, r, 0)
+        w.reg_gauge[r], rule.crates[0] = 0, 10
+        run(w, 8.2)
+        assert w.reg_gauge[r] == 100 and rule.crates[0] == pytest.approx(10 - load + 0.82, abs=0.05)
+
+
+def test_firing_from_the_depot_empties_the_stock(w):
+    rule = wave(w)
+    r = reg(w, sim.MORTAR)
+    park(w, r, 0)
+    w.reg_idle[r] = 10
+    for i in range(-3, 4):
+        foe(w, r, 300, 20 * i)
+    rule.crates[0] = 3
+    w.gold[0] = 0
+    run(w, 40)
+    assert w.reg_gauge[r] > 95 and rule.crates[0] < 4.2       # servie sous le feu, sans attendre...
+    rule.crates[0], w.reg_gauge[r] = 0, 5
+    run(w, 40)
+    assert w.reg_gauge[r] < 60                                # ... mais réserve vide = à court
+
+
+def test_first_come_first_served(w):
+    rule = wave(w)
+    a = reg(w, sim.RIFLEMAN)
+    b = w._new_regiment(0, sim.RIFLEMAN, w.bx, w.by - 200, 0.0, state=sim.REG_LINE)
+    for s, man in enumerate(squads.men_of(sim.RIFLEMAN)):
+        w._spawn(0, man, *w._slot_pos(b, s), reg=b, slot=s)
+    w.reg_alive[b] = 10
+    rule.crates[0] = 0
+    w.reg_gauge[[a, b]] = 10
+    run(w, 0.2)
+    park(w, a, 150)
+    run(w, 0.2)
+    rule.crates[0] = 0.5
+    run(w, 4)
+    assert w.reg_gauge[b] > 55 and w.reg_gauge[a] < 15      # la première arrivée a tout pris
+
+
+def test_stock_is_full_in_pauses_and_grows_with_halls(w):
+    rule = wave(w)
+    halls = int(((w.b_owner == 0) & (w.b_type == sim.BARRACKS)).sum())
+    assert halls == 2 and rule.cap(0) == 30
+    rule.crates[0] = 2
+    run(w, 10)
+    assert rule.crates[0] == pytest.approx(3, abs=0.02)
+    w.phase = sim.PHASE_PAUSE
+    run(w, 0.1)
+    assert rule.crates[0] == 30 and w.player_state(0)["crates"] == {"n": 30.0, "cap": 30, "eta": 0}
+    assert w.player_state(1)["crates"] is None
+
+
+def test_delivery_is_paid_once_and_may_exceed_the_cap(w):
+    rule = wave(w)
+    rule.crates[0], w.gold[0] = 29.0, 200
+    assert w.order_ammo(0) and w.gold[0] == 200                        # trop pauvre
+    w.gold[0] = 600
+    assert w.order_ammo(0) is None and w.gold[0] == 350
+    assert w.order_ammo(0) and w.gold[0] == 350                        # déjà une en route
+    run(w, 14)
+    assert rule.crates[0] <= 30 and w.player_state(0)["crates"]["eta"] == 1
+    run(w, 1.2)
+    assert rule.crates[0] == pytest.approx(40, abs=0.2)
+    assert w.order_ammo(1)                                             # pas l'armée moderne
+    assert client_msg.validate_json('{"t":"ammo"}').t == "ammo"
+
+
+def test_a_squad_does_not_wait_forever_at_an_empty_depot(w):
+    rule = wave(w)
+    r = reg(w, sim.RIFLEMAN)
+    park(w, r, 0)
+    w.reg_gauge[r], rule.crates[0] = 5, 0.0
+    assert w.supply(0, [r]) == 1
+    run(w, 2)
+    assert rule.trip[r] == mod.FILLING
+    w.reg_gauge[r], rule.crates[0] = 40, 0.0
+    run(w, 0.2)
+    assert rule.trip[r] in (mod.IDLE, mod.BACK)
+
+
+def test_ai_buys_a_delivery_when_low_and_rich():
+    w = sim.World(sim.Settings(monsters=0, factions=("moderne",) * 4))
+    rule = wave(w)
+    rule.crates[:] = 2
+    w.gold[:] = [700, 500, 0, 700]
+    rule.ai(np.ones(len(w.reg_state), dtype=bool))
+    assert (rule.coming > 0).tolist() == [True, False, False, True]
+
+
+def test_mortars_need_five_seconds_to_set_up(w):
+    r = reg(w, sim.MORTAR)
+    for i in range(-2, 3):
+        foe(w, r, 400, 12 * i)
+    w.reg_idle[r] = 0
+    w.fx_out.clear()
+    run(w, 1)
+    assert w.game_state()["setup"] == {r: 4} and cast(w, r, *front(w, r, 400)) == 0
+    run(w, 3.8)
+    assert not [f for f in w.fx_out if f["spell"] == "modern_shell"]
+    run(w, 5)
+    assert [f for f in w.fx_out if f["spell"] == "modern_shell"] and "setup" not in w.game_state()
+
+
 # ------------------------------------------------------------------ armes
 def test_heavy_weapons_wait_until_they_are_set(w):
     r = reg(w, sim.HMG)
@@ -322,7 +446,7 @@ def test_mortar_shell_lands_later_and_not_on_flyers_or_close_ones(w):
     run(w, 6)
     assert sum(w.hp[u] < 1e6 for u in pack) >= 4 and w.hp[bat] == 1e6 and w.hp[near] == 1e6
     lost = 1e6 - w.hp[pack[2]]
-    assert lost / 160 == pytest.approx(round(lost / 160), abs=1e-3)
+    assert lost / 130 == pytest.approx(round(lost / 130), abs=1e-3)
 
 
 def test_a_shell_pays_its_commander(w):

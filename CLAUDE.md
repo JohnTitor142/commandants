@@ -977,6 +977,12 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
   lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
   Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
+- MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
+  (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
+  (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée
+  (`{"t":"ammo"}` -> `World.order_ammo` : 10 caisses, 250 or, 15 s) ; `_fill` sert dans l'ordre d'arrivée (`turn`), sans condition de tir ; réserve vide : on repart
+  dès 30 munitions. IA : commande sous 6 caisses si >= 600 or. État privé `me.crates` {n, cap, eta} (null : autre faction), `hello.supply.loads / delivery`. Client :
+  `crateView` (factions/moderne.js), compteur `#crates` à côté de l'or. Vu dans Chromium (compteur, livraison, mise en place). PAS vu : vraie partie jouée.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

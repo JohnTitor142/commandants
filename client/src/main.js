@@ -2004,10 +2004,33 @@ function buildEco() {
 /** Type de l'ouvrier de ma faction. */
 const workerKind = () => info.worker.kinds[factions[me] || myFaction] ?? 51;
 
+// Armée moderne : caisses de munitions (compteur du haut) et livraison d'urgence
+const cratesEl = document.getElementById('crates');
+cratesEl.querySelector('button').addEventListener('click', () => net.send({ t: 'ammo' }));
+{
+  const g = cratesEl.querySelector('canvas').getContext('2d');
+  for (const [x, y, w, h, c] of mod.crateRects(7, 10, 1)) { g.fillStyle = c; g.fillRect(x, y, w, h); }
+}
+function renderCrates() {
+  const v = me === null ? null : mod.crateView(info, mine);
+  const sig = JSON.stringify(v);
+  if (cratesEl.dataset.sig === sig) return;
+  cratesEl.dataset.sig = sig;
+  cratesEl.hidden = !v;
+  if (!v) return;
+  const btn = cratesEl.querySelector('button');
+  cratesEl.classList.toggle('low', v.low);
+  cratesEl.querySelector('b').textContent = v.count;
+  cratesEl.title = v.tip;
+  btn.textContent = v.label;
+  btn.title = v.buy;
+  btn.disabled = v.off;
+}
 function updateEco() {
   if (me === null || !mine || !info) return;
   updateContext();
   document.getElementById('gold').textContent = mine.gold;
+  renderCrates();
   const reg = (k) => {
     const men = mod.squadText(info, k, KIND_NAMES, KIND_PLURAL);
     return men ? `l’escouade « ${regName(k)} » : ${men} (${info.reg_time} s)`
@@ -3202,7 +3225,7 @@ function renderSelection() {
     const trip = mod.supplyView(game, r.id);
     const squad = mod.squadText(info, r.kind, KIND_NAMES, KIND_PLURAL);
     const note = FURY_NOTE[game?.fury?.[r.id] ?? 0];
-    const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}${trip?.step ? ` · ${trip.text}` : ''}` : '';
+    const gaugeTip = gauge ? `\n${gauge.tip}${note ? ` · ${note}` : ''}${trip?.step ? ` · ${trip.text}` : ''}${game?.setup?.[r.id] ? ` · mortiers en place dans ${game.setup[r.id]} s` : ''}` : '';
     const squadTip = squad ? `\nAu complet : ${squad}` : '';
     const nb = bodyCount(r, game?.bodies, info?.corpse);     // morts-vivants : cadavres à portée, armure d'os
     const bone = game?.bone?.[r.id];
@@ -3357,7 +3380,7 @@ function renderHalts() {
     <kbd>${k(0)}</kbd>Arrêter</button><span class="tipline">clic droit : gisement = récolter · chantier = aider</span>` : show ? `<button data-hold="0" title="Arrêter : le régiment s'immobilise sur place et oublie sa file d'ordres">
     <kbd>${k(0)}</kbd>Arrêter</button><button data-hold="1" title="Tenir position : arrêté, et ne recule plus de lui-même (tir parthe) jusqu'au prochain ordre">
     <kbd>${k(1)}</kbd>Tenir</button>${harass ? `<button data-harass class="${harass}" title="Harceler : cliquez une zone, le régiment tourne autour à portée de tir et s'écarte de la horde, jusqu'au prochain ordre">
-    <kbd>${k(2)}</kbd>Harceler</button>` : ''}${sup ? `<button data-supply="go" ${sup.busy ? 'disabled' : ''} title="Se ravitailler : l'escouade va au dépôt le plus proche (QG ou caserne moderne terminée), refait le plein à l'arrêt (${info.supply?.secs} s de 0 à 100 %) puis revient à son poste">
+    <kbd>${k(2)}</kbd>Harceler</button>` : ''}${sup ? `<button data-supply="go" ${sup.busy ? 'disabled' : ''} title="Se ravitailler : l'escouade va au dépôt le plus proche (QG ou caserne moderne terminée), refait le plein à l'arrêt (${info.supply?.secs} s de 0 à 100 %, sur votre réserve de caisses : première arrivée, première servie) puis revient à son poste">
     <kbd>${k(3)}</kbd>Ravitailler</button><button data-supply="auto" class="${sup.auto ? 'on' : ''}" title="Auto : à sec (0 %), l'escouade part se ravitailler d'elle-même puis revient. Clic : ${sup.auto ? 'couper' : 'activer'} pour les escouades choisies">Auto ${sup.auto ? '✓' : '✗'}</button>` : ''}` : '';
   el.querySelector('button[data-harass]')?.addEventListener('click', startHarass);
   el.querySelectorAll('button[data-supply]').forEach((b) => b.addEventListener('click', () => sendSupply(b.dataset.supply === 'auto')));
@@ -4387,6 +4410,7 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   const revolt = game?.revolt?.[r.id];                      // Empire : va passer à l'ennemi (cadre rouge qui clignote)
   const steady = game?.steady?.[r.id];                      // Répression : ne peut pas se débander (cadre doré)
   const shaky = waverView(game?.waver?.[r.id], info.waver?.secs, now);
+  if (r.owner === me && game?.setup?.[r.id]) mapText(`en place dans ${game.setup[r.id]} s`, fx, y0 + 34 * s, '#f0dc8c');   // mortiers
   if (shaky) {                                             // chancelant : décompte, et cercle où un héros le sauve
     marks.rect(x0 - 6 * s, y0 - 6 * s, w + 12 * s, 2 * bh + 13 * s).fill(shaky.on ? '#f97316' : '#7c2d12');
     marks.circle(r.cx, r.cy, mine?.hero?.mech?.rescue_r ?? info.waver.hero_r).stroke({ width: 2.5 / cam.z, color: '#fb923c', alpha: shaky.on ? 0.95 : 0.55 });

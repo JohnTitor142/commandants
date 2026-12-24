@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { abilityArea, aimLeast, crateRects, depots, memberOf, regName, shellAt, shellsOf, shellTrail, squadText, supplyButtons, supplyView }
+import { abilityArea, aimLeast, crateRects, crateView, depots, memberOf, regName, shellAt, shellsOf, shellTrail, squadText, supplyButtons, supplyView }
   from '../src/factions/moderne.js';
 import { abilityFx, abilityShape, CUES } from '../src/gamefx.js';
 import { gaugeView } from '../src/regbadge.js';
@@ -34,6 +34,16 @@ test('dépôts : le QG et les casernes modernes terminées, seulement si une esc
   assert.deepEqual(depots(info, { supply: {} }, list).map((d) => d.slice(0, 2)), [[100, 200], [1, 2]]);
   assert.deepEqual(depots(info, {}, list), []);
   assert.ok(crateRects(0, 0).every(([, y, w, h]) => y < 0 && w > 0 && h > 0));
+});
+
+test('caisses : compteur, livraison, autres factions', () => {
+  const inf = { ...info, supply: { ...info.supply, loads: { 64: 1, 28: 2 }, every: 10, delivery: [10, 250, 15] } };
+  const v = crateView(inf, { gold: 300, crates: { n: 12.7, cap: 25, eta: 0 } });
+  assert.deepEqual([v.count, v.low, v.off, v.label], [12, false, false, '+10 · 250 or']);
+  assert.ok(v.tip.includes('Fusiliers 1, Chars 2') || v.tip.includes('Chars 2, Fusiliers 1'));
+  assert.equal(crateView(inf, { gold: 100, crates: { n: 3, cap: 25, eta: 0 } }).off, true);
+  assert.equal(crateView(inf, { gold: 900, crates: { n: 3, cap: 25, eta: 7 } }).label, 'dans 7 s');
+  assert.equal(crateView(inf, { gold: 900, crates: null }), null);
 });
 
 test('munitions : la jauge clignote sous son seuil', () => {

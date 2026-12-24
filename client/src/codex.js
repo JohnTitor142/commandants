@@ -27,7 +27,7 @@ export const FACTION_SHEETS = {
   },
   moderne: {
     motto: 'La puissance de feu, tant qu’il reste des balles', rule: 'Munitions', ease: 3,
-    pitch: 'Des escouades de 3 à 10 soldats, chacune avec ses spécialistes. Chaque tir vide le chargeur ; à sec, l’escouade se tait et doit se ravitailler au QG ou à une de ses casernes.',
+    pitch: 'Des escouades de 3 à 10 soldats, chacune avec ses spécialistes. Chaque tir vide le chargeur ; à sec, l’escouade se tait et doit se ravitailler au QG ou à une de ses casernes, sur une réserve de caisses commune et limitée.',
     steps: ['Tenez la horde à distance', 'Surveillez la jauge de munitions', 'Relevez une escouade avant qu’elle soit vide'],
     pros: ['La plus forte puissance de feu à distance', 'Jusqu’à 14 escouades au lieu de 10 régiments', 'Mortiers, tireurs d’élite et chars'],
     cons: ['Très peu d’hommes : le corps à corps est fatal', 'Une escouade à sec ne se défend plus'],
