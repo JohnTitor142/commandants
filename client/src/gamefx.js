@@ -138,6 +138,8 @@ export const EVENTS = {
   wormRise: { anim: 'cdx/quake', size: 300, cue: 'collapse' },  // le Ver des sables perce le sol
   shrineUp: { anim: 'cdx/sigil', size: 170, cue: 'raise' },        // un reliquaire du Roi-liche apparaît
   shrineDown: { anim: 'cdx/shatter', size: 220, cue: 'collapse' },  // brisé, ou éteint à sa mort
+  dragonLand: { anim: 'cdx/quake', size: 240, cue: 'slam' },       // Dragon de cendre : il se pose
+  dragonUp: { anim: 'cdx/puff', size: 200, cue: 'wings' },         // il s'envole
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },
@@ -149,7 +151,7 @@ export const EVENTS = {
 
 /** Types dont la mort est un ÉVÉNEMENT : boss (Mère-Gelée 16, Seigneur de guerre 18), gros (troll 14, char 28). */
 export function deathEvent(kind) {
-  if (kind === 16 || kind === 18 || kind === 75 || kind === 76 || kind === 77) return 'bossDeath';
+  if (kind === 16 || kind === 18 || kind === 75 || kind === 76 || kind === 77 || kind === 80) return 'bossDeath';
   if (kind === 14 || kind === 28) return 'bigDeath';
   return null;
 }

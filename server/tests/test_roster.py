@@ -119,7 +119,7 @@ def test_http_bestiary_route(monkeypatch):
     data = client.post("/api/register", json={"name": "Olivier", "password": "hauteclaire"}).json()
     assert data["bestiary"] == []
     auth = {"Authorization": f"Bearer {data['token']}"}
-    r = client.put("/api/bestiary", json={"seen": ["rat", "dragon", "sword"]}, headers=auth)
+    r = client.put("/api/bestiary", json={"seen": ["rat", "licorne", "sword"]}, headers=auth)
     assert r.json() == {"bestiary": ["rat"]}                                 # inconnus et troupes ignorés
     assert client.get("/api/me", headers=auth).json()["bestiary"] == ["rat"]
 

@@ -41,12 +41,13 @@ const TIPS = {
   lich: 'Un détachement ou des héros vont briser ses reliquaires pendant que la ligne le tient au corps à corps : collé à lui, on ne craint pas sa faux. Marqué, éloignez-vous de vos voisins.',
   phylactery: 'Clic droit dessus avec des régiments pour le briser. Il tombe en poussière si son roi meurt.',
   risen: 'Relevé par le Roi-liche à partir de n’importe quel corps, soldats compris. Lui ne laisse pas de cadavre.',
+  dragon: 'La traînée de feu suit vos rangs : avancez ou reculez, puis laissez le sol brûler. Une armée sans tireurs ne peut rien contre lui pendant la moitié du combat.',
   sandworm: 'Suivez la bosse de terre et écartez vos tireurs quand le cercle s’affiche, puis frappez : il reste dehors 14 s. Sur un plateau, ils sont à l’abri.',
 };
 
 const SHAPES = { circle: 'cercle', ring: 'anneau : restez au centre ou au large', line: 'ligne', cone: 'cône devant lui' };
 /** Attaque annoncée d'un boss, en clair : « Ruée (ligne, il fonce ; 4 s pour s’écarter) ». */
-const attackText = (a) => `${a.name} (${SHAPES[a.shape] ?? a.shape}${a.dash ? ', il fonce dessus' : ''}${
+const attackText = (a) => `${a.name} (${a.when ? `${a.when} : ` : ''}${SHAPES[a.shape] ?? a.shape}${a.dash ? ', il fonce dessus' : ''}${
   a.chase ? ' qui suit un régiment' : ''}${a.burrow ? ' sous votre plus gros régiment de tireurs' : ''}${a.count > 1 ? ` sur ${a.count} régiments différents` : ''} ; ${num(a.warn)} s pour s’écarter${
   a.stuck ? `, puis il reste coincé ${num(a.stuck)} s` : ''})`;
 
@@ -59,6 +60,11 @@ export function traits(s, names = []) {
   if (s.body) {
     out.push({ icon: '◈', weak: true, text: `Dos fragile : dégâts × ${num(s.body.back)} par derrière, × ${num(s.body.front)} de face (il se tourne lentement)` });
     if (s.body.siege > 1) out.push({ icon: '⌂', text: `Démolisseur : × ${num(s.body.siege)} dégâts contre les bâtiments` });
+  }
+  if ((s.attacks || []).some((a) => a.when)) {
+    out.push({ icon: '▲', text: 'Vole 20 s : hors d’atteinte de la mêlée, il lâche des traînées de feu' });
+    out.push({ icon: '◈', weak: true, text: 'Puis se pose 25 s : il reçoit × 1,3 dégâts' });
+    out.push({ icon: '✸', text: 'Sous 50 % de PV, il entre en fureur : vols plus courts (14 s), deux traînées qui se croisent' });
   }
   if (s.shield) {
     out.push({ icon: '◈', weak: true, text: `Protégé par ses reliquaires : dégâts reçus ${s.shield.map((v, n) => `× ${num(v)} (${n})`).reverse().join(', ')} selon le nombre debout` });

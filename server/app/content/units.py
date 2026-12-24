@@ -259,6 +259,9 @@ UNITS: tuple[UnitDef, ...] = (
             morale_hit=2.0, boss=True),
     UnitDef("phylactery", "Reliquaire", "monster", 0.0, 2286.0, 0.0, 20.0, gold=40.0),
     UnitDef("risen", "Squelette relevé", "monster", 70.0, 45.0, 5.0, 22.0, gold=1.0, base_dmg=2.0),
+    # 80 : DRAGON DE CENDRE (§ 4, content/dragon.py), boss final : sa vitesse est celle de sa marche
+    UnitDef("dragon", "Dragon de cendre", "monster", 60.0, 20000.0, 45.0, 60.0, gold=200.0, base_dmg=60.0,
+            splash=60.0, morale_hit=2.0, boss=True),
 )
 
 NK = len(UNITS)

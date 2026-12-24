@@ -129,7 +129,10 @@ def render(parts, d8, eyes=None):
     lum = np.zeros((CELL, CELL))
     for n, (pos, m, e, (nrm, off), pal) in enumerate(parts):
         inv = np.diag(1 / np.array(e, float)) @ m.T @ spin.T
-        o = (org - spin @ pos) @ inv.T
+        at, r = spin @ pos, 1.8 * max(e) + 1                    # carré de l'image où ce volume peut tomber
+        px, py = at[0] + CELL / 2, TILT * at[1] - UP * at[2] + GROUND
+        box = np.s_[max(0, int(py - r)):max(0, int(py + r) + 2), max(0, int(px - r)):max(0, int(px + r) + 2)]
+        o = (org[box] - at) @ inv.T
         d = inv @ ray
         den, num = nrm @ d, off - o @ nrm.T
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -137,16 +140,16 @@ def render(parts, d8, eyes=None):
         tin = np.where(den < -1e-9, t, -np.inf)
         near, face = tin.max(-1), tin.argmax(-1)
         farr = np.where(den > 1e-9, t, np.inf).min(-1)
-        hit = (near <= farr) & (near < depth)
+        hit = (near <= farr) & (near < depth[box])
         world = (inv.T @ nrm.T).T
         world /= np.linalg.norm(world, axis=1)[:, None]
         shade = 0.5 + 0.5 * (world @ LIGHT)
-        depth[hit], idx[hit] = near[hit], n
-        z = org[..., 2] + ray[2] * near
+        depth[box][hit], idx[box][hit] = near[hit], n
+        z = org[box][..., 2] + ray[2] * near
         v = shade[face] * 5.2 + (0.5 if pal is GEM else np.clip((z - 34) / 60, -0.45, 0.4))     # le bas, plus sombre
-        lum[hit] = v[hit]
+        lum[box][hit] = v[hit]
         p = np.array(pal)
-        rgb[hit] = p[np.clip(np.round(v[hit]).astype(int), 0, 5)]
+        rgb[box][hit] = p[np.clip(np.round(v[hit]).astype(int), 0, 5)]
     full = idx >= 0
     pic = np.zeros((CELL, CELL, 4), np.uint8)
     pic[full, :3], pic[full, 3] = rgb[full], 255

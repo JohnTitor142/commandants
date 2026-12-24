@@ -955,6 +955,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`tools/build_lich.py`, moteur 3D de `build_colossus.py`). Esquive (vague 15) : Fauche 54 % si on reste, 5 % (épéistes) après 1 s, arquebusiers 22 %, gardiens
   44 % (au contact : 0 %) ; Marque 48 %, voisin 0 % si on s'éloigne. Reliquaire brisé sans la horde : cavaliers ~30 s, archers ~58 s, épéistes + archers ~45 s,
   épéistes seuls ~125 s. Vu dans Chromium (partie locale, roi posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- DRAGON DE CENDRE (24/12/2026, docs/FICHES_BOSS.md étape 4 ; type 80, `content/dragon.py`, tests `tests/test_dragon.py`, `client/test/ashdragon.test.mjs`) :
+  boss final, SEUL boss de la vague 20. `World.dragons` = cycle come / air (20 s) / land / ground (25 s, reçoit x 1,3) ; EN VOL : `u_air` + `u_fly`, la mêlée ne le vise
+  pas (`low` dans `step`), tireurs, tours et sorts oui ; animation 3. Traînée de feu le long du rang visé (30 % des PV, puis sol en feu 8 s, 2,5 %/s) ; au sol Souffle
+  (cône 28°, devant) et Coup de queue (derrière, recul). Sous 50 % de PV : FUREUR (vols de 14 s, deux traînées croisées). Sans régiment : à pied au château.
+  `BossAttack.script` = attaque hors de `ROTATION`, lancée par sa règle (« en vol » / « au sol » au bestiaire), `knock` = recul à la chute ; `World.hold_taken` = dégâts
+  reçus d'un boss (commun avec le Roi-liche). Messages : `game.dragon` [{u, phase, left, fury}], `{"t":"dragon","stage": arrive|fury|leg|fire|land|up}`. RÈGLE
+  testée : portée d'un boss <= sa taille (`BossBody.size`) + la plus courte portée de mêlée, sinon il mord sans qu'on puisse le toucher (`size` Ver et Liche -> 36).
+  Client : `src/ashdragon.js` (pur : hauteur, trajets `leg` rejoués avec 0,2 s de retard, flammes), `placeAshDragon` / `drawDragons` dans main.js (ombre au sol),
+  planche `AshDragon.png` (208 px, `tools/build_dragon.py`). Esquive (vague 20, on reste / 1 s de réaction) : Traînée 30-40 / 0 % ; Souffle épéistes 54 / 3 %, arquebusiers
+  14 %, gardiens 32 % ; Queue épéistes 43 / 8 %, arquebusiers 15 %, gardiens 28 %. Vu dans Chromium (partie locale, dragon posé à la main). PAS vu : vraie partie jouée ;
+  sons (existants) PAS écoutés ; valeurs = premiers jets.
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
   soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).

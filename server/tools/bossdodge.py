@@ -21,6 +21,7 @@ import math
 import numpy as np
 
 from app.content.bossattacks import ATTACKS
+from app.content.dragon import DRAGON
 from app.content.units import UNITS
 from app.sim import DPS, HP, OWNERS, PHASE_WAVE, REG_EMPTY, REG_LINE, TICK_RATE, WORM, Settings, World
 from tools.diag import low_priority
@@ -45,7 +46,8 @@ def setup(boss_kind: int, attack: int, kind: int, wave: int, neighbor: bool = Fa
     r = w._new_regiment(0, kind, cx, cy, face, state=REG_LINE)
     for s in range(int(w.reg_cap[r])):
         w._spawn(0, kind, *w._slot_pos(r, s), reg=r, slot=s)
-    gap = gap if gap is not None else min(380.0, 0.7 * ATTACKS[boss_kind][attack].reach)   # assez près pour attaquer
+    if gap is None:                                        # assez près pour attaquer
+        gap = min(380.0, 0.7 * (ATTACKS[boss_kind][attack].reach or 400.0))
     if neighbor:                                           # un régiment d'un AUTRE commandant, collé à gauche (170 px)
         nx, ny = cx - 170 * math.sin(face), cy + 170 * math.cos(face)
         n = w._new_regiment(1, kind, nx, ny, face, state=REG_LINE)
@@ -61,9 +63,19 @@ def setup(boss_kind: int, attack: int, kind: int, wave: int, neighbor: bool = Fa
         else:
             w.worms._out(boss, state)
             state["t"] = 1e9
+    if boss_kind == DRAGON:                                 # en vol ou posé, avec l'attaque voulue tout de suite
+        w.dragons.step(0.0)
+        k = w.dragons.list[0]
+        if attack == 0:
+            k.phase, k.t, k.cd = "air", 1e9, 0.0
+        else:
+            w.dragons._landed(k)
+            k.t, k.cd = 1e9, 0.0
+            face = face + math.pi * (attack == 2)           # coup de queue : le régiment est dans son dos
     w.face[boss] = face + math.pi                           # il fait face au régiment (Colosse)
     w.ks[boss_kind, DPS] = 0.0                              # on ne mesure QUE l'attaque de zone, pas la mêlée du boss
     w.phase, w.wave = PHASE_WAVE, wave
+    w.boss_waves = {}
     w.boss_cd[boss], w.boss_n[boss] = 0.0, attack          # sa première attaque : celle qu'on veut mesurer
     w.fx_out.clear()
     return w, boss, r

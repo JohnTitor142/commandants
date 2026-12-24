@@ -27,7 +27,7 @@ def bestiary(ks: np.ndarray) -> list[dict]:
             "morale": u.morale_hit, "heal": u.heal, "boss": u.boss,
             "splits": [KIND_INDEX[u.splits_into], u.split_count] if u.splits_into else None,
             "attacks": [{"name": a.name, "shape": a.shape, "warn": a.warn, "dash": a.dash, "chase": a.chase > 0,
-                         "stuck": a.stuck, "count": a.count, "burrow": a.burrow}
+                         "stuck": a.stuck, "count": a.count, "burrow": a.burrow, "when": a.script}
                         for a in ATTACKS.get(k, ())],
             "body": ({"front": body.front, "back": body.back, "siege": body.siege}
                      if body and body.front != body.back else None),

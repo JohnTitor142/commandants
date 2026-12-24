@@ -10,6 +10,7 @@ import pytest
 from app import sim
 from app.content import bossattacks as ba
 from app.content.bestiary import bestiary
+from app.content.units import UNITS
 from app.sim import (
     COLOSSUS,
     HP,
@@ -70,7 +71,7 @@ def test_the_draw_varies_but_every_game_meets_both_early_bosses():
     assert 8 < sum(d[15] == (sim.LICH,) for d in drawn) < 32
     for d in (d for d in drawn if d[15] != (sim.LICH,)):
         assert d[15][0] == (MOTHER if d[5] == (COLOSSUS,) else COLOSSUS)
-        assert d[20] == sim.BOSS_WAVES[20]
+        assert d[20] == (sim.DRAGON,)
 
 
 def test_the_wave_and_its_announcement_follow_the_draw(monkeypatch):
@@ -268,3 +269,11 @@ def test_far_from_any_soldier_it_walks_faster():
         run(w, 1)
         gone[gap] = math.hypot(w.x[b] - X, w.y[b] - Y)
     assert gone[1200] == pytest.approx(ba.BODIES[COLOSSUS].march * gone[600], rel=0.1)
+
+
+def test_whatever_a_boss_bites_can_strike_it_back():
+    """Un boss s'arrête dès qu'il a une proie à portée : la mêlée d'en face doit l'atteindre de là."""
+    melee = [k for k, u in enumerate(UNITS) if u.role in ("melee", "tank") and sim.KIND_STATS[k, sim.REACH] < 60]
+    short = min(float(sim.KIND_STATS[k, sim.REACH]) for k in melee)
+    for kind, body in ba.BODIES.items():
+        assert float(sim.KIND_STATS[kind, sim.REACH]) <= body.size + short, UNITS[kind].id

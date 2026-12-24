@@ -36,8 +36,8 @@ class Lich:
     unit: int
     raise_in: float = RAISE_FIRST
     shrines: list[Nest] = field(default_factory=list)
-    vuln: float = 1.0              # vulnérabilité donnée par un sort (Dracula…), gardée à part du bouclier
-    taken: float = 1.0             # dégâts reçus x, tels que posés au pas dernier
+    vuln: float = 1.0              # voir World.hold_taken
+    taken: float = 1.0
 
 
 class Liches:
@@ -61,7 +61,7 @@ class Liches:
                 self._arrive(u)
         for k in self.list:
             self._shrines(k, dt)
-            self._shield(k)
+            w.hold_taken(k, SHIELD[len(k.shrines)])
             self._raise(k, dt)
 
     def _arrive(self, u: int) -> None:
@@ -102,15 +102,6 @@ class Liches:
                 self._fx(k, "broken", s.x, s.y)
             else:
                 w.nests.anger(s, dt)
-
-    def _shield(self, k: Lich) -> None:
-        w, u = self.w, k.unit
-        if w.vuln_t[u] <= 0:
-            k.vuln = 1.0
-        elif w.u_taken[u] != k.taken:                        # un sort vient de le rendre vulnérable
-            k.vuln = float(w.u_taken[u])
-        k.taken = SHIELD[len(k.shrines)] * k.vuln
-        w.u_taken[u] = k.taken
 
     def _raise(self, k: Lich, dt: float) -> None:
         w, u = self.w, k.unit

@@ -38,6 +38,8 @@ class BossAttack:
     chase: float = 0.0    # cercle seulement : > 0 = MARQUE qui poursuit le régiment visé à ce nombre de px/s
     stuck: float = 0.0    # > 0 : le boss ne bouge plus dès l'annonce, et reste encore coincé tant de secondes après
     burrow: bool = False  # lancée de sous terre (content/sandworm.py), hors de la rotation habituelle
+    script: str = ""     # quand, en clair : lancée par le module du boss (content/dragon.py), hors de la rotation
+    knock: float = 0.0    # > 0 : projette les soldats touchés à tant de px
     count: int = 1        # cercle seulement : > 1 = autant de cercles, un par régiment différent (les plus proches)
 
 
@@ -48,7 +50,7 @@ class BossBody:
     back: float           # … quand il est dans son dos (à plus de 120° de sa face) ; entre les deux : x 1
     turn: float           # rad/s
     siege: float = 1.0    # dégâts x contre les bâtiments
-    size: float = 0.0     # px : la mêlée le touche d'autant plus loin
+    size: float = 0.0     # px : la mêlée le touche d'autant plus loin (au moins aussi loin que lui la mord)
     march: float = 1.0    # vitesse x tant qu'aucun soldat n'est à moins de MARCH_R (il ne met pas 5 min à venir) ;
                           # 0 : il ne marche JAMAIS et rien ne le pousse (Ver des sables)
 
@@ -94,7 +96,7 @@ def aim(attack: BossAttack, bx: float, by: float, tx: float, ty: float) -> tuple
     return bx, by, (ang, attack.params[0], attack.params[1])
 
 
-# Attaques par type (sim.MOTHER, sim.WARLORD, sim.COLOSSUS, sim.WORM, sim.LICH) : parcourues dans l'ordre, en boucle.
+# Attaques par type (sim.MOTHER, WARLORD, COLOSSUS, WORM, LICH, DRAGON) : parcourues dans l'ordre, en boucle.
 ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     16: (BossAttack("Éclaboussure", "circle", (120.0,), 5.0, 0.35, 8.0, 520.0),),                  # Mère-Gelée
     18: (BossAttack("Ruée", "line", (560.0, 100.0), 4.0, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
@@ -109,8 +111,14 @@ ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     # Roi-liche
     77: (BossAttack("Fauche", "ring", (130.0, 300.0), 4.5, 0.45, 9.0, 300.0),
          BossAttack("Marque de mort", "circle", (160.0,), 5.0, 0.40, 9.0, 600.0, chase=200.0)),
+    # Dragon de cendre
+    80: (BossAttack("Traînée de feu", "line", (700.0, 140.0), 5.0, 0.30, 0.0, 0.0, script="en vol"),
+         BossAttack("Souffle", "cone", (320.0, math.radians(28)), 5.0, 0.42, 9.0, 300.0, script="au sol"),
+         BossAttack("Coup de queue", "cone", (200.0, math.radians(45)), 4.0, 0.35, 8.0, 200.0, script="au sol",
+                    knock=120.0)),
 }
-ROTATION = {k: tuple(a for a in v if not a.burrow) for k, v in ATTACKS.items()}
-BODIES: dict[int, BossBody] = {75: BossBody(front=0.5, back=1.75, turn=0.5, siege=3.0, size=26.0, march=2.2),
-                               76: BossBody(front=1.0, back=1.0, turn=2.5, size=28.0, march=0.0),
-                               77: BossBody(front=1.0, back=1.0, turn=2.0, size=18.0, march=2.0)}
+ROTATION = {k: tuple(a for a in v if not a.burrow and not a.script) for k, v in ATTACKS.items()}
+BODIES: dict[int, BossBody] = {75: BossBody(front=0.5, back=1.75, turn=0.5, siege=3.0, size=36.0, march=2.2),
+                               76: BossBody(front=1.0, back=1.0, turn=2.5, size=36.0, march=0.0),
+                               77: BossBody(front=1.0, back=1.0, turn=2.0, size=18.0, march=2.0),
+                               80: BossBody(front=1.0, back=1.0, turn=1.0, size=38.0, march=2.5)}

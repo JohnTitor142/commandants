@@ -64,7 +64,7 @@ export class Minimap {
     this.relics = [];                     // reliques au sol { x, y }
     this.nests = [];                      // nids de monstres { x, y, urgent }
     this.shrines = [];                    // reliquaires du Roi-liche { x, y }
-    this.worms = [];                      // Ver des sables sous terre { x, y }
+    this.worms = [];                      // Ver des sables sous terre, Dragon { x, y, color? }
     this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
 
@@ -174,7 +174,7 @@ export class Minimap {
       ctx.stroke();
     }
     for (const w of this.worms) {                                       // bosse de terre : anneau couleur sable
-      ctx.fillStyle = '#7a4a2a';
+      ctx.fillStyle = w.color ?? '#7a4a2a';
       ctx.strokeStyle = '#ffd9a0';
       ctx.lineWidth = 2;
       ctx.beginPath();

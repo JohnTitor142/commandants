@@ -30,6 +30,7 @@ export const ATTACK_VOICE = [
   ['pistol', 1.2, 0.7], ['arcane', 1.35, 0.7], ['arcane', 0.9, 0.7], ['bow', 1.2, 0.7], ['club', 0.9, 0.8], // 68-72
   null, null, null, null,                                                   // 73-76 nid, reine araignée, Colosse, Ver
   null, null, null,                                                         // 77-79 Roi-liche, reliquaire, squelettes relevés
+  null,                                                                     // 80 Dragon de cendre
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

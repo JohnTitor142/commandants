@@ -94,7 +94,11 @@ détruire liés à un boss (sur le modèle des nids), sol qui brûle pour les so
 
 ## Ordre proposé
 1. Tirage au sort, annonce, victoire qui exige de tuer le boss final, puis **Colosse** (il sert de pilote).
-2. **Ver des sables** (FAIT le 24/12). 3. **Roi-liche** (FAIT le 24/12). 4. **Dragon de cendre**.
+2. **Ver des sables** (FAIT le 24/12). 3. **Roi-liche** (FAIT le 24/12). 4. **Dragon de cendre** (FAIT le 24/12).
+
+Choix faits en codant le Dragon : il arrive en volant, sans compte à rebours, puis le premier vol de 20 s commence ; la traînée suit le
+rang du régiment visé ; Souffle à 28° et 5 s (à 35° et 4,5 s, on ne pouvait presque pas l'esquiver) ; il se pose à 170 px devant un
+régiment, sur un terrain que la mêlée peut atteindre, et ne bouge pas pendant ses attaques ; sans aucun régiment en ligne, il va à pied au château.
 
 Dessins faits pour le projet, comme le Drake et le Boutefeu ; aperçu montré avant intégration.
 
