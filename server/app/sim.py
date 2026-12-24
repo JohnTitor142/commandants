@@ -23,6 +23,7 @@ import tcod.path
 
 from .content import augments as ag
 from .content import buildings as bld
+from .content import nests as nst
 from .content import veterans as vet
 from .content import workers as wk
 from .content.bestiary import bestiary
@@ -172,6 +173,7 @@ COMMISSAR, CRIER, CLERIC = range(67, 70)                           # empire, Roy
 TREEWARDEN = 70                                                    # gardiens de l'arbre, elfes (23/12/2026)
 LASSO = 71                                                          # steppes : lanceurs de lasso (23/12/2026)
 SHAMAN, TROLL, SPITTER, MOTHER, JELLY, WARLORD = range(13, 19)      # bestiaire (étape 4c), après le héros (12)
+NEST = nst.NEST                  # nid de monstres (content/nests.py)
 WARG, SPIDER = 49, 50                                               # bêtes sauvages (17/12), après les steppes
 HERO = HERO_KIND               # 12 : le héros d'un commandant (étape H2)
 MONSTER_WEIGHTS = np.array([0.42, 0.37, 0.18, 0.03])
@@ -297,6 +299,7 @@ START_GOLD = 300.0             # de quoi bâtir une première caserne et former 
 BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 # Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
+NESTS = os.environ.get("NESTS", "1") == "1"       # 0 : aucun nid de monstres (mesures comparées)
 AUGMENTS = os.environ.get("AUGMENTS", "1") == "1"   # 0 : aucune carte (mesures comparées)
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file d'UNE caserne
@@ -510,6 +513,7 @@ class Settings:
     ai_hp: float = AI_HP_MULT                  # PV des soldats IA (dégâts reçus / ai_hp)
     workers: int = wk.START_WORKERS            # ouvriers de chaque commandant au départ, déjà à la récolte
     augments: bool = AUGMENTS                  # choix de cartes entre les vagues (content/augments.py)
+    nests: bool = NESTS                        # nids de monstres (content/nests.py)
     prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
 
@@ -1164,6 +1168,7 @@ class World:
         # Héros choisi de chaque commandant (étape H6) : gardé d'une partie à l'autre, comme la faction
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
+        self.nests = nst.Nests(self)
         self.fx_out: list[dict] = []                         # effets visuels créés par les mécaniques (à diffuser)
         self.aoes: list[dict] = []                           # attaques de zone de boss annoncées, pas encore tombées
         self.aoe_dmg = np.zeros(CAP)                         # dégâts de ces attaques, appliqués au pas où elles tombent
@@ -1593,7 +1598,7 @@ class World:
         """Projette ces unités de `dist` px loin de (x, y), en glissant (vitesse max du protocole) ; les boss, les
         héros et les fuyards ne bougent pas. Le terrain et les lignes arrêtent les corps comme d'habitude. (x, y) : le
         même point pour toutes, ou un par unité."""
-        keep = ~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO)
+        keep = ~IS_BOSS[self.kind[units]] & (self.kind[units] != HERO) & (self.kind[units] != NEST)
         units = units[keep]
         if np.ndim(x):
             x, y = x[keep], y[keep]
@@ -1757,7 +1762,7 @@ class World:
 
     def strongest_monster(self, x: float, y: float, radius: float) -> int | None:
         """Unité du monstre aux PV actuels les plus élevés dans le rayon, None s'il n'y en a pas."""
-        mons = np.flatnonzero(self.alive & (self.team == 1))
+        mons = np.flatnonzero(self.alive & (self.team == 1) & (self.kind != NEST))
         mons = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         return int(mons[int(np.argmax(self.hp[mons]))]) if len(mons) else None
 
@@ -2404,6 +2409,7 @@ class World:
         self.slot[i] = slot
         self.anim[i] = ANIM_IDLE
         self.m_angry[i] = 0.0
+        self.nests.guard[i] = -1
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -2429,6 +2435,7 @@ class World:
         else:
             self.m_seg[free] = -1
         self.m_angry[free] = 0.0
+        self.nests.guard[free] = -1
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
@@ -2552,6 +2559,22 @@ class World:
                 self.reg_queue[r] = []
                 self._ordered(r)
         return done
+
+    def order_raid(self, owner: int, regs: list[int], nest: int) -> list[int]:
+        """Attaquer un nid (clic droit dessus) : chaque régiment se poste à sa portée, face à lui (Nests.raid_spots).
+        Renvoie les régiments obéissants."""
+        n = next((n for n in self.nests.list if n.id == nest), None)
+        ok = [r for r in dict.fromkeys(regs) if 0 <= r < len(self.reg_state) and self.reg_owner[r] == owner
+              and self.reg_state[r] == REG_LINE and self.reg_alive[r] > 0]
+        if n is None or not ok:
+            return []
+        for r, (x, y, face) in zip(ok, self.nests.raid_spots(n, ok), strict=True):
+            self.reg_hold[r] = False
+            self.reg_queue[r] = []
+            self._send(r, x, y, face, int(self.reg_files[r]))
+        self._set_home(ok)
+        self.reg_cover[ok] = -1
+        return ok
 
     def order_harass(self, owner: int, regs: list[int], x: float, y: float) -> list[int]:
         """« Harceler » (tireurs montés des steppes) : tourner autour de (x, y) jusqu'au prochain ordre, voir
@@ -2693,7 +2716,7 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
-        frozen = self.ice_t[mons] > 0                  # immobilisé : il ne frappe plus rien ni personne
+        frozen = (self.ice_t[mons] > 0) | (kind[mons] == NEST)   # immobilisé : il ne frappe plus rien ni personne
         m_target[frozen] = -1
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
@@ -2702,9 +2725,11 @@ class World:
         s_target = np.full(CAP, -1, dtype=np.int64)
         # La mêlée frappe tout monstre à sa portée, y compris un volant descendu mordre (sinon il serait intouchable)
         s_target[melee] = _nearest_in_reach(x, y, melee, self.ks[kind[melee], REACH], mons, CELL, self.w, self.h)
+        self.nests.reach(melee, s_target)
         far = melee[self.u_reach[melee] > 0]              # héros à longue allonge (Drake)
         if len(far):
             s_target[far] = _nearest_in_reach(x, y, far, self.u_reach[far], mons, 128, self.w, self.h)
+            self.nests.reach(far, s_target)
         rr = self.ks[kind[ranged], REACH]
         hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
         if hi is not None:
@@ -2868,6 +2893,7 @@ class World:
             mons = mons[~dead[mons]]
             v_target = v_target[~dead[vamp]]
             vamp = vamp[~dead[vamp]]
+        self.nests.step(dt)                               # nids rasés, couvées lâchées
 
         if len(spelled):
             self.spell_by[spelled] = -1
@@ -2890,6 +2916,7 @@ class World:
             gx_[fly], gy_[fly] = self._flier_goals(mx[fly], my[fly])
         dx = np.where(fly, gx_ - mx, fx)
         dy = np.where(fly, gy_ - my, fy)
+        self.nests.steer(mons, dx, dy, sold)              # les gardes d'un nid ne suivent pas la horde
         for rule in self.rules.values():
             rule.steer_monsters(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
@@ -3028,7 +3055,8 @@ class World:
 
         vx = self.vx[act] + push_x
         vy = self.vy[act] + push_y
-        iced = self.ice_t[act] > 0                         # gelé : la foule ne le déplace pas (une projection, si)
+        # Gelé (ou nid) : la foule ne le déplace pas (une projection, si)
+        iced = (self.ice_t[act] > 0) | (kind[act] == NEST)
         vx[iced] = vy[iced] = 0.0
         thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
         if thrown.any():
@@ -3101,7 +3129,7 @@ class World:
 
         self._birth_vampires()
         # --- 8. La horde : vagues (partie) ou réalimentation continue (horde sans fin)
-        n_mons = int((self.alive & (self.team == 1)).sum())
+        n_mons = int(self._horde().sum())
         if self.s.waves:
             self._update_waves(dt, n_mons)
             self._update_day()
@@ -3161,7 +3189,7 @@ class World:
         for sh in shamans:                                    # quelques chamans par vague : boucle acceptable
             near = np.hypot(mx - self.x[sh], my - self.y[sh]) < HEAL_R
             heal[near] += HEAL_RATE[self.kind[sh]] * dt
-        heal[IS_BOSS[self.kind[mons]]] = 0.0
+        heal[IS_BOSS[self.kind[mons]] | (self.kind[mons] == NEST)] = 0.0
         top = self.ks[self.kind[mons], HP]
         self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
 
@@ -3193,7 +3221,7 @@ class World:
     def _birth_vampires(self) -> None:
         """En fin de pas : la place (numéro) d'un mort n'est jamais reprise pendant qu'on lit encore ses attaquants."""
         for owner, kind, x, y, secs, atk, tough in self.v_born:
-            if not IS_MONSTER[kind]:                          # un révolté de l'Empire reste mort
+            if not IS_MONSTER[kind] or kind == NEST:          # un révolté de l'Empire reste mort
                 continue
             i = self._spawn(VAMPIRE, kind, x, y)
             if i < 0:
@@ -3465,6 +3493,7 @@ class World:
                 self.wave_left = int(self.wave_base.sum())
                 self.phase, self.wave_tail = PHASE_WAVE, 0.0
                 self.focus = self.next_focus
+                self.nests.wave_start(self.wave)
             return
         if self.wave_left == 0:
             self.wave_tail += dt
@@ -3479,7 +3508,8 @@ class World:
                 for si in dict.fromkeys(s for _, s in self.wave_queue[:take]):
                     self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
-        elif self.wave_left == 0 and not self.wave_queue and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
+        elif (self.wave_left == 0 and not self.wave_queue and not self.nests.pending()
+              and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT)):
             self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave) * self.aug.xp_mult()[
                 self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
             self.reg_met[:] = False
@@ -3490,6 +3520,7 @@ class World:
                 self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE + self.aug.pause_bonus()
                 self._pick_focus()
                 self.aug.wave_end()
+                self.nests.wave_end(self.wave)
                 if self.aug.open_after(self.wave):
                     self.aug.open()
                     if self.aug.waiting():
@@ -3497,13 +3528,23 @@ class World:
                 self.pause_total = self.timer
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
+    def _horde(self) -> np.ndarray:
+        """Monstres vivants de la vague : ni les nids, ni leurs gardes."""
+        return self.alive & (self.team == 1) & (self.nests.guard < 0)
+
+    def wave_size(self, wave: int) -> int:
+        return wave_plan(wave, self.s.difficulty * self.aug.wave_size())[1]
+
+    def least_reach(self, r: int) -> float:
+        return float(MIN_REACH[self.reg_kind[r]])
+
     def _update_day(self) -> None:
         """Fait avancer l'heure (content/daytime.py) : compte à rebours d'une pause, ou part éliminée de la vague (elle
         ne recule jamais, même quand un boss se divise). Figée une fois la partie finie."""
         if self.phase == PHASE_PAUSE:
             self.day_t = clock(self.wave + 1, 1.0 - self.timer / self.pause_total, pause=True)
         elif self.phase == PHASE_WAVE:
-            on_field = int(np.count_nonzero(self.alive & (self.team == 1)))       # la bouffée de ce pas comprise
+            on_field = int(np.count_nonzero(self._horde())) + self.nests.pending()   # la bouffée de ce pas comprise
             left = self.wave_left + len(self.wave_queue) + on_field
             if self.day_wave != self.wave:
                 self.day_wave, self.day_total, self.day_p = self.wave, max(1, left), 0.0
@@ -3639,9 +3680,9 @@ class World:
         n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
         size = self.s.difficulty * self.aug.wave_size()
         name, count, _ = wave_plan(n, size)
-        count += len(wave_special(n, size))           # le compte annoncé = tous les monstres de la vague
+        count += self.nests.extra(n) + len(wave_special(n, size))   # annoncé = tous les monstres de la vague
         here = np.bincount(self.kind[self.alive & (self.team == 1)], minlength=NK)   # vivants par type
-        alive = int(here.sum())
+        alive = int(self._horde().sum()) + self.nests.pending()
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
@@ -3656,7 +3697,8 @@ class World:
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
-                "marks": self.marks_state(), "augs": self.aug.state()}
+                "marks": self.marks_state(), "augs": self.aug.state(),
+                "nests": self.nests.state()}
 
 
     def marks_state(self) -> list:
@@ -3785,6 +3827,7 @@ class World:
     def _anger(self, m: np.ndarray, high: np.ndarray) -> None:
         """Les monstres `m` poursuivent leurs tireurs pendant CHASE_TIME ; `high` : le tireur est sur un plateau. Un tir
         d'en haut reste en mémoire : un régiment au sol plus proche ne fait pas oublier les tireurs du plateau."""
+        m, high = m[self.nests.guard[m] < 0], high[self.nests.guard[m] < 0]     # (les gardes d'un nid ont leur règle)
         self.m_high[m[self.m_angry[m] <= self.tick]] = False
         self.m_high[m[high]] = True
         self.m_angry[m] = self.tick + CHASE_TIME * TICK_RATE

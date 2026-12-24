@@ -423,7 +423,7 @@ reformer vaut peu.
    choisit au château le régiment à former. Jamais de départ automatique vers le front.
 4. (FAIT le 24/12) Un mixte à au moins 60 % d'un type garde la compétence de ce type.
 
-### S4. Nids de monstres (proposition)
+### S4. Nids de monstres — FAIT le 24/12 (réglages et mesures : CLAUDE.md, « NIDS »), sauf la corruption au sol et les reliques
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.
 - Les nids NAISSENT au fil des vagues (à partir d'une vague, puis toutes les 3 ou 4), hors de la base, annoncés.
 - Un nid MÛRIT en 2 ou 3 vagues : non détruit, il grossit la horde de ce côté, puis fait éclore un mini-boss.

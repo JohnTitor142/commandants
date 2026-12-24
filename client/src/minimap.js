@@ -61,6 +61,7 @@ export class Minimap {
     this.bg = null;
     this.info = null;
     this.last = 0;
+    this.nests = [];                      // nids de monstres { x, y, urgent }
     this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
 
@@ -154,6 +155,16 @@ export class Minimap {
         ctx.fill();
         ctx.stroke();
       }
+    }
+    // Nids de monstres : œuf violet cerclé de blanc (rouge vif s'il va éclore)
+    for (const n of this.nests) {
+      ctx.fillStyle = n.urgent ? '#ff4d3d' : '#c026d3';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(n.x * k, n.y * k, 4, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
     // Côté attaqué en priorité par la vague (ou la prochaine, pendant la pause)
     if (this.focus) {

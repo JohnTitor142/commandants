@@ -26,7 +26,7 @@ import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout,
   resolve } from './keybinds.js';
 import { ANIM, KIND_MASK, Playback, REG_STATE, regPose, VAMPIRE, WorldState } from './protocol.js';
 import {
-  ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
+  ANCHOR_Y, BLOOD, BOSS_KINDS, buildAtlas, DEATH, DRAKE, loadImage, loadTeamSheet, deathLength, FACTION_NAMES, falls, frameIndex, GUNS, HERO, heroSprite, KIND_NAMES, KIND_PLURAL,
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars } from './bosses.js';
@@ -46,6 +46,7 @@ import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import * as empire from './factions/empire.js';
 import { bondTip, CLERIC, linkEnds, previewLinks } from './factions/royaume.js';
+import { chipTitle, NEST, NEST_CELL, NEST_R, NEST_SCALE, nestAt, nestChip, nestLabel, nestNews, urgent } from './nests.js';
 import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
@@ -102,6 +103,11 @@ const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
 base.source.scaleMode = 'nearest';
 const decorTex = await loadDecor();
+const nestImg = await loadImage('Nest');
+const nestBase = Texture.from(nestImg);
+nestBase.source.scaleMode = 'nearest';
+const nestTex = [0, 1, 2].map((i) => new Texture({ source: nestBase.source, frame: new Rectangle(i * NEST_CELL[0], 0, ...NEST_CELL) }));
+const nestLayer = new Container();        // nids de monstres (nests.js) : au sol, sous les unités
 const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
@@ -163,7 +169,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -601,7 +607,9 @@ minimapEl.addEventListener('pointerdown', (e) => {
     centerOn(cam, wx, wy, app.screen.width, app.screen.height, top, bottom);
   } else if (e.button === 2 && crew.size && me !== null) orderCrew(wx, wy, e.shiftKey);
   else if (e.button === 2 && selected.size && me !== null) {
-    net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
+    const nest = nestAt(game?.nests, wx, wy, 8 * info.w / minimapEl.width - NEST_R);
+    if (nest) sendRaid(nest);
+    else net.send({ t: 'line', regs: [...selected], ax: wx, ay: wy, bx: wx, by: wy, queue: e.shiftKey });   // = clic droit : avancer (Maj : à la suite)
   }
 });
 minimapEl.addEventListener('pointermove', (e) => {
@@ -664,7 +672,7 @@ app.canvas.addEventListener('pointerdown', (e) => {
   else if (e.button === 2 && crew.size && me !== null) orderCrew(...toWorld(e.clientX, e.clientY), e.shiftKey);
   else if (e.button === 2 && selected.size) {
     const [x, y] = toWorld(e.clientX, e.clientY);
-    order = { ax: x, ay: y, bx: x, by: y };
+    order = { ax: x, ay: y, bx: x, by: y, nest: me !== null ? nestAt(game?.nests, x, y, 10 / cam.z) : null };
   }
 });
 document.addEventListener('pointerlockchange', () => {   // Échap (ou perte du focus) relâche le curseur : fin du pan
@@ -678,7 +686,10 @@ window.addEventListener('pointermove', (e) => {
     pan = { x: e.clientX, y: e.clientY };
   }
   if (box) { box.x1 = e.clientX; box.y1 = e.clientY; }
-  if (order) [order.bx, order.by] = toWorld(e.clientX, e.clientY);
+  if (order) {
+    [order.bx, order.by] = toWorld(e.clientX, e.clientY);
+    if (order.nest && Math.hypot(order.bx - order.ax, order.by - order.ay) * cam.z > 25) order.nest = null;   // il trace une ligne
+  }
 });
 window.addEventListener('pointerup', (e) => {
   if (e.button === 0 && placing?.from) {           // fin du tracé d'une palissade
@@ -700,7 +711,8 @@ window.addEventListener('pointerup', (e) => {
     box = null;
   }
   if (e.button === 2 && order) {
-    net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by, queue: e.shiftKey });
+    if (order.nest) sendRaid(order.nest);
+    else net.send({ t: 'line', regs: [...selected], ax: order.ax, ay: order.ay, bx: order.bx, by: order.by, queue: e.shiftKey });
     order = null;
   }
 });
@@ -1048,6 +1060,7 @@ const net = connect({
     else if (msg.t === 'revolt') revoltMessage(msg);
     else if (msg.t === 'waver') waverMessage(msg);
     else if (msg.t === 'augment') augmentMessage(msg);
+    else if (msg.t === 'nest') nestMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
       floatTexts.push({ text: 'SECOND SOUFFLE', x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
@@ -1729,7 +1742,10 @@ function mobSrc(kind, owner = 0) {
   if (iconSrcs.has(k)) return iconSrcs.get(k);
   const src = document.createElement('canvas');
   const g = src.getContext('2d', { willReadFrequently: true });
-  if (kind === DRAKE) {                              // le Drake a sa planche à part : tout son corps, de face
+  if (kind === NEST) {
+    [src.width, src.height] = NEST_CELL;
+    g.drawImage(nestImg, NEST_CELL[0], 0, ...NEST_CELL, 0, 0, ...NEST_CELL);
+  } else if (kind === DRAKE) {                              // le Drake a sa planche à part : tout son corps, de face
     src.width = src.height = DRAKE_CELL;
     g.drawImage(drakeSheets[owner], 0, 2 * DRAKE_CELL, DRAKE_CELL, DRAKE_CELL, 0, 0, DRAKE_CELL, DRAKE_CELL);
   } else {
@@ -2047,8 +2063,10 @@ const banner = document.getElementById('banner');
 const incomingEl = document.getElementById('incoming');
 let vignettes = [];           // [{ s, el, w, h }]
 let incomingSig = '';
-function updateIncoming(list = []) {
-  const sig = JSON.stringify(list);
+function updateIncoming(list = [], g = {}) {
+  const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
+  minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
+  const sig = JSON.stringify([list, nests.map((n) => nestChip(n, g, '') + n.id)]);
   if (sig === incomingSig) return;
   incomingSig = sig;
   incomingEl.replaceChildren();
@@ -2065,6 +2083,16 @@ function updateIncoming(list = []) {
     incomingEl.append(el);
     return { s, el, w: el.offsetWidth, h: el.offsetHeight };
   });
+  for (const n of nests) {                                   // nid hors de la vue : une vignette au bord, pour y aller
+    const el = document.createElement('button');
+    el.className = `vig nest${urgent(n, g) ? ' urgent' : ''}`;
+    el.innerHTML = `${nestChip(n, g, mobSrc(NEST))}<i class="arrow">➤</i>`;
+    el.addEventListener('click', () => centerOn(cam, n.x, n.y, app.screen.width, app.screen.height, ...bars()));
+    el.addEventListener('pointerenter', () => { el.title = chipTitle(game?.nests?.find((q) => q.id === n.id) ?? n, game ?? g); });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    incomingEl.append(el);
+    vignettes.push({ s: n, el, w: el.offsetWidth, h: el.offsetHeight, nest: true });
+  }
 }
 function placeIncoming() {
   if (!vignettes.length) return;
@@ -2074,8 +2102,14 @@ function placeIncoming() {
     const r = el.getBoundingClientRect();
     return { x: r.x - 10, y: r.y - 14, w: r.width + 20, h: r.height + 28 };
   });
-  const spots = placeBoxes(vignettes.map(({ s, w, h }) => ({ x: s.x * cam.z + cam.x, y: s.y * cam.z + cam.y, w, h })), area, blocked);
-  vignettes.forEach(({ el, w, h }, i) => {
+  const shown = vignettes.filter(({ s, el, nest }) => {
+    const [x, y] = [s.x * cam.z + cam.x, s.y * cam.z + cam.y];
+    const seen = nest && x > 40 && x < app.screen.width - 40 && y > top + 30 && y < app.screen.height - bottom - 20;   // déjà étiqueté sur la carte
+    if (el.hidden !== !!seen) el.hidden = !!seen;
+    return !seen;
+  });
+  const spots = placeBoxes(shown.map(({ s, w, h }) => ({ x: s.x * cam.z + cam.x, y: s.y * cam.z + cam.y, w, h })), area, blocked);
+  shown.forEach(({ el, w, h }, i) => {
     const p = spots[i];
     el.style.transform = `translate(${p.x}px, ${p.y}px)`;
     const arrow = el.lastElementChild;
@@ -2280,6 +2314,48 @@ function waverMessage(msg) {
     if (mine) { lastAlert = { x: msg.x, y: msg.y }; sound.alert(true); }
   } else eventFx('waverSaved', msg.x, msg.y, { loud: text ? 1.3 : 0.5 });
 }
+// --- Nids de monstres (nests.js) : sprite par âge, étiquette, anneau de visée, annonces
+const nestSprites = [];
+function nestMessage(msg) {
+  const news = nestNews(msg);
+  localFeed.push({ html: `<span class="lvl">${escape(news.text)}</span>`, until: performance.now() + 9000 });
+  renderFeed();
+  pings.push({ x: msg.x, y: msg.y, loud: true, t: performance.now(), color: 0xe879f9 });
+  lastAlert = { x: msg.x, y: msg.y };                     // Retour arrière : la caméra y va
+  if (news.loud) sound.alert(true);
+  eventFx(msg.stage === 'born' ? 'nestBorn' : 'nestDown', msg.x, msg.y - 20, { loud: 1.3 });
+  if (msg.stage === 'razed') floatTexts.push({ text: `NID RASÉ : +${msg.gold} or`, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
+}
+function drawNests(t, z) {
+  const list = game?.nests ?? [];
+  while (nestSprites.length < list.length) {
+    const s = new Sprite();
+    s.anchor.set(0.5, 0.86);
+    nestLayer.addChild(s);
+    nestSprites.push(s);
+  }
+  const over = me !== null && selected.size && !aimAbil && aiming === null && !placing && mouse.x >= 0
+    ? order ? order.nest : nestAt(list, ...toWorld(mouse.x, mouse.y), 10 / z) : null;
+  nestSprites.forEach((s, i) => {
+    const n = list[i];
+    s.visible = !!n;
+    if (!n) return;
+    const beat = Math.sin(t * (1.4 + n.stage * 0.9)) * 0.012 * (1 + n.stage);              // il palpite, de plus en plus vite
+    s.texture = nestTex[n.stage - 1];
+    s.position.set(n.x, n.y + 18);
+    s.scale.set(NEST_SCALE * (1 + beat), NEST_SCALE * (1 - beat));
+    s.tint = hitUntil[n.u] > t ? HIT_TINT : 0xffffff;
+    const soon = urgent(n, game);
+    const w = Math.max(90, 64 / z);
+    const top = n.y - 62 - 22 * n.stage;
+    orders.rect(n.x - w / 2 - 1.5 / z, top - 1.5 / z, w + 3 / z, 9 / z).fill({ color: 0x111111, alpha: 0.9 });
+    orders.rect(n.x - w / 2, top, w * n.hp / 100, 6 / z).fill(soon ? 0xef4444 : 0xc026d3);
+    mapText(nestLabel(n, game), n.x, top - 5 / z, soon ? '#ff9b8f' : '#f5c2ff');
+    if (over?.id !== n.id) return;
+    orders.ellipse(n.x, n.y, NEST_R + 12, (NEST_R + 12) * 0.7).stroke({ width: 3 / z, color: 0xff5a4d, alpha: 0.7 + 0.3 * Math.sin(t * 6) });
+    mapText('Clic droit : attaquer le nid', n.x, n.y + 60 + 22 / z, '#ffb4a8');
+  });
+}
 /** Crieurs choisis : cercle du Discours, et au-dessus de chaque régiment qui l'entendrait, son risque de révolte. */
 function drawSpeech(z) {
   const emp = info?.empire;
@@ -2379,7 +2455,7 @@ function updateGame() {
   renderFeed();
   waveEl.innerHTML = counterHtml(g) + bossBars(g.bosses, KIND_NAMES);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
-  updateIncoming(g.incoming);
+  updateIncoming(g.incoming, g);
   renderDraft();
   updateDay(g);
   // Effets en cours des autres Excanor / Dracula, si on arrive au milieu (leur message fx est passé)
@@ -2689,6 +2765,10 @@ function sendHalt(hold) {
   if (me === null || !regs.length) return;
   net.send({ t: 'stop', regs, hold });
 }
+// Attaquer un nid : le serveur poste chaque régiment à sa portée (World.order_raid)
+function sendRaid(nest) {
+  net.send({ t: 'raid', regs: [...selected], nest: nest.id });
+}
 // « Harceler » (steppes) : bouton ou touche, puis un clic sur la zone ; les tireurs montés tournent autour jusqu'à un autre ordre
 function startHarass() {
   if (me === null || !harassers(selectedRegs(), info).length) return;
@@ -2891,6 +2971,7 @@ function drawMarks(t, alpha = 1) {
   drawDepots(lw);
   drawLinks(alpha, z, t);
   drawFloatTexts(now, z);
+  drawNests(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
     const mine = reg.owner === me;
@@ -2925,7 +3006,7 @@ function drawMarks(t, alpha = 1) {
   drawSpeech(z);
   // Ordre en cours (clic droit, glissé ou non) : APERÇU de l'arrivée = chaque soldat à sa place, dans la formation
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
-  if (order) {
+  if (order && !order.nest) {
     const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
     const plan = planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus);
     for (const p of plan) drawGhosts(orders, p, sp, z, 0.6);
@@ -3139,6 +3220,7 @@ function updateDeaths(t) {
     const y = g.y * scale;
     if (Math.hypot(x - bx, y - by) < br + 12) continue;
     if (isRebel(g.kind)) g.kind &= KIND_MASK;                          // un révolté tombe comme le soldat qu'il était
+    if (g.kind === NEST) continue;                                     // (son effondrement : nestMessage)
     if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
@@ -3456,6 +3538,7 @@ function frame(ticker) {
     if (k !== HERO) for (const h of heat) {                            // mirage : l'air chaud fait onduler les silhouettes
       if (Math.hypot(s.x - h.x, s.y - h.y) < h.r) { s.x += Math.sin(t * 9 + s.y * 0.16) * 3; break; }
     }
+    if (k === NEST) { s.visible = false; continue; }                   // dessiné à part (drawNests)
     if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.

@@ -45,6 +45,7 @@ from .models import (
     ParamsMsg,
     PingMsg,
     PromptAnswerMsg,
+    RaidMsg,
     RecruitMsg,
     RefillMsg,
     ReinforceMsg,
@@ -314,6 +315,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 world.order_line(owner, msg.regs, msg.ax, msg.ay, msg.bx, msg.by, msg.queue)
             elif isinstance(msg, StopMsg) and owner is not None:
                 world.order_stop(owner, msg.regs, msg.hold)
+            elif isinstance(msg, RaidMsg) and owner is not None:
+                world.order_raid(owner, msg.regs, msg.nest)
             elif isinstance(msg, HarassMsg) and owner is not None:
                 world.order_harass(owner, msg.regs, msg.x, msg.y)
             elif isinstance(msg, AbilityMsg) and owner is not None:

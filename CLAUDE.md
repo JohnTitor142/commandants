@@ -892,6 +892,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (pur) ; panneau réductible (Échap, pastille), bouton « Cartes » ; `applyMods` corrige les prix et temps affichés. Ajouter une carte = une ligne du
   catalogue + son effet dans `Draft` + `CARD_ICON`. Mesure IA seule, tout Royaume, 4 graines : ~977 s tenues contre ~876 sans
   (642 -> 938, 1124 -> 1041, 773 -> 946, 965 -> 983). Vu dans Chromium (deux joueurs, fin de vague forcée). PAS vu : vraie partie jouée ; valeurs = premiers jets.
+- NIDS DE MONSTRES (24/12/2026, docs/PLAN.md § 10 S4 ; `content/nests.py`, tests `tests/test_nests.py`, `client/test/nests.test.mjs`) : un nid naît après
+  les vagues 2, 5, 8… à 1 200-2 100 px du QG, à l'écart de la route de la horde et des bâtiments (`Nests.sites`). Il ajoute 4, 7 puis 10 % de la vague (couvée
+  lâchée par lui, comptée dans la vague), puis ÉCLOT au début de la vague naissance + 4 : reine araignée (type 74, mini-boss, meurt en 10 araignées). RASÉ : or
+  (150 + 15 par vague) et XP pour CHAQUE commandant, le reste de la couvée est perdu. Le nid (type 73) est un monstre immobile sans attaque : armes, sorts et
+  tours le touchent sans règle spéciale ; `World._horde()` = monstres de la vague SANS nids ni gardes (à utiliser pour compter). GARDES (`Nests.guard`,
+  `steer`) : sortent à < 330 px, ou à < 900 px dans les 6 s après un coup reçu ; rejoignent la horde quand le nid disparaît. Les IA n'y vont PAS. Ordre :
+  `raid {regs, nest}` -> `World.order_raid` / `Nests.raid_spots` (mêlée au contact, tireurs à 0,75 de portée). Messages : `game.nests`, `{"t":"nest","stage":
+  born|razed|hatch}`. `NESTS=0` les coupe (tests, conftest). Client : `src/nests.js` (pur), `drawNests` / `nestMessage` dans main.js, sprite `Nest.png`
+  (`tools/build_nest.py`, 3 âges), vignette au bord de l'écran, œuf violet sur la mini-carte, clic droit (carte ou mini-carte) = attaquer.
+  Mesures sans la horde (3 graines, vrais PV) : épéistes + archers rasent un nid jeune en ~50-60 s (10-20 % de pertes) ; né vague 8 : trois régiments
+  ~60 s (22 %) ; un régiment d'épéistes seul échoue. IA seule, tout Royaume, 4 graines (nids jamais rasés) :
+  960, 522, 1 500+, 737 s tenues contre 938, 1 041, 946, 983 sans nids : même ordre, très dispersé ; coût par pas inchangé.
+  Vu dans Chromium (partie locale, fin de vague et régiments posés à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs =
+  premiers jets. Pas fait : corruption au sol, reliques.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

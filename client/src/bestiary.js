@@ -35,6 +35,8 @@ const TIPS = {
   warlord: 'Son approche brise le moral : relayez les régiments qui le tiennent et criez au ralliement.',
   warg: 'Il arrive bien avant le reste de la horde : la ligne doit être en place.',
   spider: 'Elle tombe vite mais mord fort : abattez-la avant le contact.',
+  nest: 'Envoyez-y deux ou trois régiments, tireurs compris, pendant que le reste tient la ligne : clic droit dessus.',
+  queen: 'Elle sort d’un nid laissé debout : le raser à temps évite de la rencontrer.',
 };
 
 const SHAPES = { circle: 'cercle', ring: 'anneau : restez au centre ou au large', line: 'ligne', cone: 'cône devant lui' };

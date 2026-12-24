@@ -17,6 +17,7 @@ os.environ.setdefault("TROOP_SPEED_MULT", "1.0")
 os.environ.setdefault("AI_GOLD_MULT", "1.0")
 os.environ.setdefault("AI_HP_MULT", "1.0")
 os.environ.setdefault("WAVER_TIME", "0")         # moral à 0 = débandade immédiate ; régiments chancelants : test_waver
+os.environ.setdefault("NESTS", "0")              # nids (24/12) : les vagues restent au compte près ; test_nests
 os.environ.setdefault("BASE_INCOME", "0")        # revenu de base (17/12) : les tests comptent l'or au plus près
 os.environ.setdefault("START_WORKERS", "0")      # ouvriers (22/12) : pas de récolte, et les casernes de l'armée
 os.environ.setdefault("PREBUILT", "1")           # de départ déjà bâties ; les vraies règles : test_workers.py

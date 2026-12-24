@@ -243,6 +243,11 @@ UNITS: tuple[UnitDef, ...] = (
             kite=True, march_fire=1.0, gauge="momentum"),       # steppes : immobilise les gros
     UnitDef("drummer", "Tambours de guerre", "ranged", 60.0, 30.0, 1.6, 80.0, cost=300.0, shot_period=1.5, size=8,
             gauge="fury"),                             # orcs : 8 joueurs de 150 PV, retiennent la fureur autour d'eux
+    # 73-74 : NIDS (24/12/2026, content/nests.py) : le nid est un monstre immobile et sans attaque (son butin va à tous
+    # les commandants, hors du partage habituel) ; la reine, mini-boss, en sort s'il n'est pas rasé à temps.
+    UnitDef("nest", "Nid", "monster", 0.0, 2000.0, 0.0, 20.0),
+    UnitDef("queen", "Reine araignée", "monster", 48.0, 3500.0, 40.0, 38.0, gold=50.0, base_dmg=25.0, splash=55.0,
+            morale_hit=2.5, boss=True, splits_into="spider", split_count=10),
 )
 
 NK = len(UNITS)
@@ -363,7 +368,7 @@ def validate() -> list[str]:
     for u in UNITS:
         if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero", "worker"):
             errors.append(f"{u.id} : rôle inconnu {u.role!r}")
-        if not u.name or u.speed <= 0 or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
+        if not u.name or (u.speed <= 0 and u.id != "nest") or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
             errors.append(f"{u.id} : statistiques invalides")
         if (u.role in ("monster", "hero")) != (u.cost == 0):
             errors.append(f"{u.id} : une troupe a un prix, un monstre ou un héros n'en a pas")

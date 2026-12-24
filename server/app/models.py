@@ -50,6 +50,13 @@ class StopMsg(_Msg):
     hold: bool = False
 
 
+class RaidMsg(_Msg):
+    """Attaquer un nid (content/nests.py) : chaque régiment se poste à sa portée, face à lui."""
+    t: Literal["raid"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    nest: Annotated[int, Field(ge=0, le=65535)]
+
+
 class HarassMsg(_Msg):
     """« Harceler » (tireurs montés des steppes) : tourner autour de ce point jusqu'au prochain ordre."""
     t: Literal["harass"]
@@ -292,8 +299,8 @@ class Bestiary(_Msg):
     seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
-          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
+AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
+          | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
           | SupplyMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg
           | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

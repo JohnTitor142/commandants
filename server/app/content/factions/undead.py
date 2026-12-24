@@ -115,7 +115,7 @@ class Undead(FactionRules):
             return
         d = np.flatnonzero(dead & (w.team != sim.VAMPIRE))        # (un vampire tombe en poussière)
         k = w.kind[d]
-        d = d[~sim.IS_BOSS[k] & (w.ks[k, sim.FLY] <= 0) & (k != sim.HERO)]
+        d = d[~sim.IS_BOSS[k] & (k != sim.NEST) & (w.ks[k, sim.FLY] <= 0) & (k != sim.HERO)]
         if len(d):
             self.add(w.x[d], w.y[d], w.kind[d])
 
