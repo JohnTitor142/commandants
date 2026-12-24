@@ -934,6 +934,16 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Esquive (bossdodge, vague 5) : poing 48 % des PV si on reste, 7 % si on s'écarte après 1 s ; éboulement 27-38 % contre 0-2 %.
   Mesure IA seule (tout Royaume, monstres 1,5 / 1,2, 2 graines) : Colosse et Mère-Gelée tiennent ~250 s sur le terrain, même vague atteinte à la même heure.
   Vu dans Chromium (partie locale, Colosse posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- VER DES SABLES (24/12/2026, docs/FICHES_BOSS.md étape 2 ; type 76, `content/sandworm.py`, tests `tests/test_sandworm.py`,
+  `client/test/sandworm.test.mjs`) : tirage : vague 10 = Seigneur de guerre ou Ver, vague 15 = les deux boss pas encore sortis. `World.worms` = cycle under / rise / out.
+  SOUS TERRE = équipe `UNDER` (4) dans `team` : rien ne le vise ni ne le blesse, sans règle spéciale ; `World._foes()` = tous les monstres vivants, lui compris
+  (à utiliser pour COMPTER) ; animation 3 = bosse de terre côté client. Il file vers le plus gros régiment de tireurs qui n'est ni sur un plateau, ni sous un
+  bâtiment (`Worms.solid`, palissades exclues), annonce l'Émergence (`BossAttack.burrow` : hors de `ROTATION`), reste 14 s dehors (`BossBody.march` 0 = `ROOTED`,
+  ne marche jamais), crache deux jets, replonge. Sous 30 % de PV il reste tant qu'un soldat est à < 600 px ; plus aucun régiment : il va au château.
+  `World.announce_aoe` = annonce commune des attaques de boss ; `game.bosses` : 3e valeur 1 = sous terre. Client : `src/sandworm.js` (pur : gestes, trou refermé, mottes,
+  acide), textes sous lui (« Il sort ici dans n s », « Il replonge dans n s »), anneau sable sur la mini-carte. Planche `Sandworm.png` (`tools/build_sandworm.py`).
+  Esquive (`tools.bossdodge --boss sandworm --wave 10`) : Émergence 57 % si on reste, 0 % si on s'écarte après 1 s (arquebusiers, lents : 19 %) ; jet 43 % contre 1 à 10 %.
+  Vu dans Chromium (partie locale, ver posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
   soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).

@@ -22,7 +22,7 @@ import numpy as np
 
 from app.content.bossattacks import ATTACKS
 from app.content.units import UNITS
-from app.sim import DPS, HP, OWNERS, PHASE_WAVE, REG_EMPTY, REG_LINE, TICK_RATE, Settings, World
+from app.sim import DPS, HP, OWNERS, PHASE_WAVE, REG_EMPTY, REG_LINE, TICK_RATE, WORM, Settings, World
 from tools.diag import low_priority
 from tools.duel import clear_spot
 
@@ -52,6 +52,15 @@ def setup(boss_kind: int, attack: int, kind: int, wave: int, neighbor: bool = Fa
         for s in range(int(w.reg_cap[n])):
             w._spawn(0, kind, *w._slot_pos(n, s), reg=n, slot=s)
     boss = w._spawn(1, boss_kind, cx + gap * math.cos(face), cy + gap * math.sin(face))
+    w.reg_alive[r] = w.reg_cap[r]
+    if boss_kind == WORM:                                  # sous le régiment, ou dehors pour de bon
+        state = w.worms._dive(boss)
+        if ATTACKS[boss_kind][attack].burrow:
+            men = np.flatnonzero(w.alive & (w.reg == r))
+            w.x[boss], w.y[boss] = w.x[men].mean(), w.y[men].mean()
+        else:
+            w.worms._out(boss, state)
+            state["t"] = 1e9
     w.face[boss] = face + math.pi                           # il fait face au régiment (Colosse)
     w.ks[boss_kind, DPS] = 0.0                              # on ne mesure QUE l'attaque de zone, pas la mêlée du boss
     w.phase, w.wave = PHASE_WAVE, wave
@@ -142,12 +151,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wave", type=int, default=18)
     ap.add_argument("--kinds", default="sword,knight,warden")
+    ap.add_argument("--boss", default="", help="un seul boss (identifiant : colossus, sandworm…)")
     a = ap.parse_args()
     ids = {u.id: i for i, u in enumerate(UNITS)}
     kinds = [ids[k] for k in a.kinds.split(",")]
     low_priority()
     print(f"vague {a.wave} : part des PV du régiment perdue (reste / esquive tout de suite / après 1 s de réaction)")
     for boss_kind, attacks in ATTACKS.items():
+        if a.boss and UNITS[boss_kind].id != a.boss:
+            continue
         for i, atk in enumerate(attacks):
             for kind in kinds:
                 if atk.chase > 0:

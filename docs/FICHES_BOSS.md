@@ -43,9 +43,13 @@ Un ver énorme qui passe **sous** votre ligne. 38 000 PV.
 
 - **Sous terre** : intouchable, il avance vite (90 px/s). Une bosse de terre, visible de tous, montre où il est.
 - **Émergence** : il vise le régiment de **tireurs** le plus peuplé. Cercle de 130 px, annonce 5 s, 50 %.
-- **Dehors 14 s** : immobile et vulnérable. Il crache un **jet d'acide** (ligne de 420 x 90 px, annonce 4 s, 35 %), puis replonge.
+- **Dehors 14 s** : immobile et vulnérable. Il mord ce qui le touche et crache deux **jets d'acide** (ligne de 420 x 130 px, annonce 4 s, 45 %),
+  puis replonge.
 - **La roche l'arrête** : il ne peut sortir ni sur un plateau ni sous un bâtiment. Des tireurs sur un plateau sont à l'abri.
 - Tant qu'il reste des soldats, il ne va pas au château. À moins de 30 % de PV, il ne replonge plus.
+- Réglé en codant : le jet d'acide de la fiche (90 px, 35 %) ne coûtait que 20 % à un régiment immobile, il en coûte 43 % maintenant.
+  Une palissade n'arrête pas le Ver (20 or suffiraient à protéger tout le monde). Blessé, il replonge quand même s'il n'y a plus un
+  soldat à moins de 600 px, sinon il resterait planté là pour toujours. Tous les régiments à l'abri : il sort au plus près d'eux.
 
 ## 3. Roi-liche (vague 15)
 Un roi mort protégé par trois **reliquaires**, des cristaux posés à l'écart de la route de la horde. 45 000 PV, 30 px/s.
@@ -87,7 +91,7 @@ détruire liés à un boss (sur le modèle des nids), sol qui brûle pour les so
 
 ## Ordre proposé
 1. Tirage au sort, annonce, victoire qui exige de tuer le boss final, puis **Colosse** (il sert de pilote).
-2. **Ver des sables**. 3. **Roi-liche**. 4. **Dragon de cendre**.
+2. **Ver des sables** (FAIT le 24/12). 3. **Roi-liche**. 4. **Dragon de cendre**.
 
 Dessins faits pour le projet, comme le Drake et le Boutefeu ; aperçu montré avant intégration.
 

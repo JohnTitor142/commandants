@@ -135,6 +135,7 @@ export const EVENTS = {
   nestBorn: { anim: 'cdx/burn', size: 150, cue: 'raise' },         // un nid de monstres sort de terre
   relicDrop: { anim: 'cdx/relic', size: 190, cue: 'levelup' },    // une relique tombe au sol
   nestDown: { anim: 'cdx/rupture', size: 230, cue: 'collapse' },   // rasé
+  wormRise: { anim: 'cdx/quake', size: 300, cue: 'collapse' },  // le Ver des sables perce le sol
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },
@@ -146,7 +147,7 @@ export const EVENTS = {
 
 /** Types dont la mort est un ÉVÉNEMENT : boss (Mère-Gelée 16, Seigneur de guerre 18), gros (troll 14, char 28). */
 export function deathEvent(kind) {
-  if (kind === 16 || kind === 18 || kind === 75) return 'bossDeath';
+  if (kind === 16 || kind === 18 || kind === 75 || kind === 76) return 'bossDeath';
   if (kind === 14 || kind === 28) return 'bigDeath';
   return null;
 }

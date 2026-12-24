@@ -33,6 +33,7 @@ import {
   KIND_SCALE, KIND_TINT, MAGES, OWNER_COLORS, RANGED, SIGIL, SPITTER, WORKER_KINDS,
 } from './atlas.js';
 import { bossBars, bossNotice } from './bosses.js';
+import { CELL as WORM_CELL, COLS as WORM_COLS, FEET as WORM_FEET, Sandworms, SCALE as WORM_SCALE, WORM, wormText } from './sandworm.js';
 import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
 import { formCards, formWhy, levelTip, refillView } from './survivors.js';
 import { defsFor, mixedCore, slotView } from './troops.js';
@@ -117,6 +118,14 @@ colossusBase.source.scaleMode = 'nearest';
 const colossusTex = Array.from({ length: 8 }, (_, d) => Array.from({ length: COL_COLS }, (_, c) => new Texture({
   source: colossusBase.source, frame: new Rectangle(c * COL_CELL, d * COL_CELL, COL_CELL, COL_CELL) })));
 const colossi = new Colossus();
+const wormImg = await loadImage('Sandworm');               // boss : planche à part (sandworm.js), [direction][colonne]
+const wormBase = Texture.from(wormImg);
+wormBase.source.scaleMode = 'nearest';
+const wormTex = Array.from({ length: 8 }, (_, d) => Array.from({ length: WORM_COLS }, (_, c) => new Texture({
+  source: wormBase.source, frame: new Rectangle(c * WORM_CELL, d * WORM_CELL, WORM_CELL, WORM_CELL) })));
+const worms = new Sandworms();
+const wormsAt = [];                                         // Vers affichés à cette image : { x, y, ...Sandworms.see }
+const wormSprites = [];                                    // trous refermés et corps
 const ruinSprites = [];
 const colossusAt = [];                                      // Colosses affichés à cette image : { x, y, d8, secs coincé }
 const nestTex = [0, 1, 2].map((i) => new Texture({ source: nestBase.source, frame: new Rectangle(i * NEST_CELL[0], 0, ...NEST_CELL) }));
@@ -1170,7 +1179,8 @@ const net = connect({
     }
     else if (msg.t === 'aoe') {           // attaque de zone d'un boss (sim.py : _update_bosses) : forme annoncée, elle tombe dans `dur` s
       bossAoes.push(bossaoe.makeAoe(msg, performance.now()));
-      colossi.hear(msg, performance.now() / 1000);
+      if (state && (state.kind[msg.u] & KIND_MASK) === WORM) worms.hear(msg, performance.now() / 1000);
+      else colossi.hear(msg, performance.now() / 1000);
       if (msg.u === undefined || lastAoe.u !== msg.u || performance.now() - lastAoe.t > 300) {   // éboulement : un seul avis pour ses cercles
         localFeed.push({ html: `<span class="lvl">⚠ ${escape(msg.name)} !</span>`, until: performance.now() + 3500 });
         sound.alert(true);
@@ -1858,6 +1868,9 @@ function mobSrc(kind, owner = 0) {
   } else if (kind === COLOSSUS) {
     src.width = src.height = COL_CELL;
     g.drawImage(colossusImg, 0, 2 * COL_CELL, COL_CELL, COL_CELL, 0, 0, COL_CELL, COL_CELL);
+  } else if (kind === WORM) {
+    src.width = src.height = WORM_CELL;
+    g.drawImage(wormImg, 0, 2 * WORM_CELL, WORM_CELL, WORM_CELL, 0, 0, WORM_CELL, WORM_CELL);
   } else if (kind === DRAKE) {                              // le Drake a sa planche à part : tout son corps, de face
     src.width = src.height = DRAKE_CELL;
     g.drawImage(drakeSheets[owner], 0, 2 * DRAKE_CELL, DRAKE_CELL, DRAKE_CELL, 0, 0, DRAKE_CELL, DRAKE_CELL);
@@ -2178,6 +2191,7 @@ let vignettes = [];           // [{ s, el, w, h }]
 let incomingSig = '';
 function updateIncoming(list = [], g = {}) {
   const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
+  minimap.worms = wormsAt.filter((w) => w.under);
   minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
   const rels = info?.relics ? g.relics?.ground ?? [] : [];
   minimap.relics = rels;
@@ -2485,6 +2499,53 @@ function drawRuins(t) {
     s.position.set(r.x, r.y);
     s.alpha = r.a;
   });
+}
+// --- Ver des sables (sandworm.js) : bosse de terre sous les unités, puis le ver au-dessus de la mêlée
+function placeWorm(s, id, d8, anim, t) {
+  const under = anim === ANIM.ROUT;
+  const was = worms.acts.get(id)?.under;
+  const v = worms.see(id, under, s.x, s.y, d8, t);
+  if (was === true && !under) eventFx('wormRise', s.x, s.y, { loud: 1.3 });
+  s.texture = wormTex[d8][v.col];
+  s.anchor.set(0.5, WORM_FEET);
+  s.scale.set(WORM_SCALE);
+  s.alpha = 1;
+  s.visible = !v.hidden;
+  s.tint = under ? 0xffffff : hitUntil[id] > t ? HIT_TINT : drakeMarks.tint(id) || tideMarks.tint(id) || 0xffffff;
+  if (v.wait) s.x += Math.sin(t * 47) * 2.5;                // il monte : la terre tremble
+  const layer = under ? nestLayer : flyLayer;
+  if (s.parent !== layer) layer.addChild(s);
+  wormsAt.push({ x: s.x, y: s.y, ...v });
+}
+function drawWorms(t, z) {
+  const list = worms.remains(t);
+  while (wormSprites.length < list.length) {
+    const s = new Sprite();
+    s.anchor.set(0.5, WORM_FEET);
+    s.scale.set(WORM_SCALE);
+    nestLayer.addChild(s);
+    wormSprites.push(s);
+  }
+  wormSprites.forEach((s, i) => {
+    const r = list[i];
+    s.visible = !!r;
+    if (!r) return;
+    s.texture = wormTex[r.d8][r.col];
+    s.position.set(r.x, r.y);
+    s.alpha = r.a;
+  });
+  for (const c of worms.clods(t)) {
+    orders.poly(bossaoe.rockShape(c)).fill({ color: 0x70503a }).stroke({ width: 2, color: 0x2c1c18 });
+  }
+  const pct = game?.bosses?.find(([k]) => k === WORM)?.[1] ?? 100;
+  for (const w of wormsAt) mapText(wormText(w, pct), w.x, w.y + 34 + 18 / z, w.wait ? '#ff8f7a' : w.under ? '#e7c9a0' : '#fcd34d');
+}
+/** Jet d'acide : gouttes puis flaques (appelé après l'effacement de groundFx). */
+function drawAcid(t) {
+  for (const d of worms.drops(t)) {
+    if (d.flat) groundFx.ellipse(d.x, d.y, d.r, d.r * 0.6).fill({ color: 0x9be22e, alpha: 0.6 * d.a });
+    else orders.circle(d.x, d.y - d.z, d.r).fill({ color: 0xc4f25a }).stroke({ width: 2, color: 0x3f7a18 });
+  }
 }
 function drawNests(t, z) {
   const list = game?.nests ?? [];
@@ -3261,6 +3322,7 @@ function drawMarks(t, alpha = 1) {
   drawNests(now / 1000, z);
   drawRuins(now / 1000);
   for (const c of colossusAt) if (c.secs) mapText(`Coincé ${Math.ceil(c.secs)} s : frappez son dos !`, c.x, c.y + 40 + 18 / z, '#a5e4ff');
+  drawWorms(now / 1000, z);
   drawRelics(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -3432,6 +3494,7 @@ function resetBattlefield() {
   spellFx.length = 0;
   bossAoes.length = 0;
   colossi.clear();
+  worms.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -3517,6 +3580,7 @@ function updateDeaths(t) {
     if (g.kind === NEST) continue;                                     // (son effondrement : nestMessage)
     if (g.kind & VAMPIRE) { vampires.gone(g.id, x, y, t); continue; }
     if (g.kind === COLOSSUS) { colossi.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
+    if (g.kind === WORM) { worms.die(g.id, x, y, g.flags & 7, t); eventFx('bossDeath', x, y); continue; }
     if (inView(x, y, v)) { seen++; seenX += x; seenKind[g.kind]++; }
     const big = gamefx.deathEvent(g.kind);
     if (big) eventFx(big, x, y);
@@ -3815,6 +3879,7 @@ function frame(ticker) {
   frozen.prune(t, alive);
   lassos.prune(t, alive);
   colossusAt.length = 0;
+  wormsAt.length = 0;
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -3838,6 +3903,7 @@ function frame(ticker) {
     }
     if (k === NEST) { s.visible = false; continue; }                   // dessiné à part (drawNests)
     if (k === COLOSSUS) { placeColossus(s, id, fl & 7, anim, t); continue; }
+    if (k === WORM) { placeWorm(s, id, fl & 7, anim, t); continue; }
     if (k === HERO && heroPicks[owner] === 'drake') { placeDrake(s, owner, fl & 7, anim, t, hitUntil[id] > t); continue; }
     // Pas de rotation : l'image de la direction la plus proche (8 directions). Animation décalée par unité
     // pour éviter que toute la horde marche au pas ; les volants battent des ailes en permanence.
@@ -4647,6 +4713,7 @@ function drawSpells(now) {
   drawAbilityShapes(now);
   drawCorpseRings();
   drawBackArcs(now / 1000);
+  drawAcid(now / 1000);
   drawBossAoes(now);
   drawDrums(now / 1000, z);
   drawTeamPings(now);

@@ -18,7 +18,7 @@ def test_kind_numbers_are_frozen():
     assert picked == ["sword", "rat", "bat", "knight", "gun"]
     assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT, sim.SHAMAN, sim.TROLL, sim.SPITTER,
                                    sim.MOTHER, sim.JELLY, sim.WARLORD, sim.WARG, sim.SPIDER, sim.NEST, sim.nst.QUEEN,
-                                   sim.COLOSSUS)
+                                   sim.COLOSSUS, sim.WORM)
     assert ids[12:19] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
     assert ids[19:] == ["sentinel", "blade", "watcher", "arcanist", "stag", "pistol", "smg", "hmg", "grenadier", "tank",
                         "grunt", "wolf", "javelin", "ogre", "warshaman",
@@ -32,7 +32,7 @@ def test_kind_numbers_are_frozen():
                         "sergeant", "rifleman", "sniper", "mortar", "commissar", "crier", "cleric", "treewarden",
                         "lasso", "drummer",                    # réservés aux sept fiches (23/12)
                         "nest", "queen",                      # nids (24/12)
-                        "colossus"]                           # nouveaux boss (24/12)
+                        "colossus", "sandworm"]                           # nouveaux boss (24/12)
     assert tuple(range(51, 59)) == units.WORKER_KINDS
 
 
@@ -74,7 +74,7 @@ def test_tables_match_the_values_before_the_refactor():
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
     assert units.HERO_KIND == sim.HERO == 12
-    assert sim.NK == 76                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
+    assert sim.NK == 77                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0

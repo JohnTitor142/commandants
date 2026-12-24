@@ -5,7 +5,7 @@ import {
 } from '../src/atlas.js';
 
 // Un type serveur de plus (server/app/content/units.py) = un nom, un pluriel, une échelle, un sigle et une tache ici.
-const SERVER_TYPES = 76;
+const SERVER_TYPES = 77;
 
 test('chaque type du serveur a un nom, un pluriel, une échelle, un sigle et une tache', () => {
   assert.equal(KIND_NAMES.length, SERVER_TYPES);

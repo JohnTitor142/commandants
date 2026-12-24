@@ -16,6 +16,7 @@ from app.sim import (
     TICK_RATE,
     TROLL,
     WARLORD,
+    WORM,
     Settings,
     World,
     wave_special,
@@ -42,7 +43,7 @@ def line_soldiers(w: World):
 
 def test_registry_is_valid_and_bosses_are_flagged():
     assert units.validate() == []
-    assert (MOTHER, WARLORD, units.KIND_INDEX["queen"], COLOSSUS) == units.BOSS_KINDS
+    assert (MOTHER, WARLORD, units.KIND_INDEX["queen"], COLOSSUS, WORM) == units.BOSS_KINDS
     assert units.SPLIT_KIND[MOTHER] == JELLY and units.SPLIT_COUNT[MOTHER] == 8
 
 

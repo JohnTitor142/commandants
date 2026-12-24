@@ -20,7 +20,6 @@ from app.sim import (
     SPEED,
     SWORD,
     TICK_RATE,
-    WARLORD,
     WAVE_TIMEOUT,
     Settings,
     World,
@@ -69,8 +68,8 @@ def test_the_draw_varies_but_every_game_meets_both_early_bosses():
     drawn = [sim.draw_bosses(np.random.default_rng(i)) for i in range(40)]
     assert {d[5] for d in drawn} == {(MOTHER,), (COLOSSUS,)}
     for d in drawn:
-        assert d[15] == ((MOTHER, MOTHER) if d[5] == (COLOSSUS,) else (COLOSSUS, MOTHER))
-        assert d[10] == (WARLORD,) and d[20] == sim.BOSS_WAVES[20]
+        assert d[15][0] == (MOTHER if d[5] == (COLOSSUS,) else COLOSSUS)
+        assert d[20] == sim.BOSS_WAVES[20]
 
 
 def test_the_wave_and_its_announcement_follow_the_draw(monkeypatch):

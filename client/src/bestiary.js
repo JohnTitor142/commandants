@@ -38,12 +38,13 @@ const TIPS = {
   nest: 'Envoyez-y deux ou trois régiments, tireurs compris, pendant que le reste tient la ligne : clic droit dessus.',
   queen: 'Elle sort d’un nid laissé debout : le raser à temps évite de la rencontrer.',
   colossus: 'Tenez-le de face avec un régiment solide, envoyez-en un autre dans son dos. Son poing planté dans le sol, c’est le moment.',
+  sandworm: 'Suivez la bosse de terre et écartez vos tireurs quand le cercle s’affiche, puis frappez : il reste dehors 14 s. Sur un plateau, ils sont à l’abri.',
 };
 
 const SHAPES = { circle: 'cercle', ring: 'anneau : restez au centre ou au large', line: 'ligne', cone: 'cône devant lui' };
 /** Attaque annoncée d'un boss, en clair : « Ruée (ligne, il fonce ; 4 s pour s’écarter) ». */
 const attackText = (a) => `${a.name} (${SHAPES[a.shape] ?? a.shape}${a.dash ? ', il fonce dessus' : ''}${
-  a.chase ? ' qui suit un régiment' : ''}${a.count > 1 ? ` sur ${a.count} régiments différents` : ''} ; ${num(a.warn)} s pour s’écarter${
+  a.chase ? ' qui suit un régiment' : ''}${a.burrow ? ' sous votre plus gros régiment de tireurs' : ''}${a.count > 1 ? ` sur ${a.count} régiments différents` : ''} ; ${num(a.warn)} s pour s’écarter${
   a.stuck ? `, puis il reste coincé ${num(a.stuck)} s` : ''})`;
 
 const num = (v) => String(v).replace('.', ',');
@@ -55,6 +56,10 @@ export function traits(s, names = []) {
   if (s.body) {
     out.push({ icon: '◈', weak: true, text: `Dos fragile : dégâts × ${num(s.body.back)} par derrière, × ${num(s.body.front)} de face (il se tourne lentement)` });
     if (s.body.siege > 1) out.push({ icon: '⌂', text: `Démolisseur : × ${num(s.body.siege)} dégâts contre les bâtiments` });
+  }
+  if ((s.attacks || []).some((a) => a.burrow)) {
+    out.push({ icon: '▼', text: 'Avance sous terre, intouchable ; dehors, il ne bouge plus' });
+    out.push({ icon: '◈', weak: true, text: 'La roche l’arrête : il ne sort ni sur un plateau, ni sous un bâtiment' });
   }
   if (s.fly) out.push({ icon: '➶', text: 'Vole au-dessus des lignes et des obstacles ; la mêlée ne le touche que s’il l’attaque' });
   if (s.reach >= 100) out.push({ icon: '➹', text: `Attaque à distance (${s.reach} px)` });

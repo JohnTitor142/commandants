@@ -37,6 +37,7 @@ class BossAttack:
     dash: bool = False    # ligne seulement : à la chute, le boss FONCE sur toute la longueur
     chase: float = 0.0    # cercle seulement : > 0 = MARQUE qui poursuit le régiment visé à ce nombre de px/s
     stuck: float = 0.0    # > 0 : le boss ne bouge plus dès l'annonce, et reste encore coincé tant de secondes après
+    burrow: bool = False  # lancée de sous terre (content/sandworm.py), hors de la rotation habituelle
     count: int = 1        # cercle seulement : > 1 = autant de cercles, un par régiment différent (les plus proches)
 
 
@@ -48,7 +49,8 @@ class BossBody:
     turn: float           # rad/s
     siege: float = 1.0    # dégâts x contre les bâtiments
     size: float = 0.0     # px : la mêlée le touche d'autant plus loin
-    march: float = 1.0    # vitesse x tant qu'aucun soldat n'est à moins de MARCH_R (il ne met pas 5 min à venir)
+    march: float = 1.0    # vitesse x tant qu'aucun soldat n'est à moins de MARCH_R (il ne met pas 5 min à venir) ;
+                          # 0 : il ne marche JAMAIS et rien ne le pousse (Ver des sables)
 
 
 def armour(body: BossBody, face: float, dx: np.ndarray, dy: np.ndarray) -> np.ndarray:
@@ -92,7 +94,7 @@ def aim(attack: BossAttack, bx: float, by: float, tx: float, ty: float) -> tuple
     return bx, by, (ang, attack.params[0], attack.params[1])
 
 
-# Attaques par type (sim.MOTHER, sim.WARLORD, sim.COLOSSUS) : on parcourt la liste dans l'ordre, en boucle.
+# Attaques par type (sim.MOTHER, sim.WARLORD, sim.COLOSSUS, sim.WORM) : on parcourt la liste dans l'ordre, en boucle.
 ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     16: (BossAttack("Éclaboussure", "circle", (120.0,), 5.0, 0.35, 8.0, 520.0),),                  # Mère-Gelée
     18: (BossAttack("Ruée", "line", (560.0, 100.0), 4.0, 0.55, 7.0, 600.0, dash=True),     # Seigneur de guerre
@@ -101,5 +103,10 @@ ATTACKS: dict[int, tuple[BossAttack, ...]] = {
     # Colosse de pierre
     75: (BossAttack("Poing de pierre", "cone", (260.0, math.radians(35)), 4.5, 0.45, 13.0, 240.0, stuck=5.0),
          BossAttack("Éboulement", "circle", (90.0,), 5.0, 0.30, 9.0, 620.0, count=3)),
+    # Ver des sables
+    76: (BossAttack("Émergence", "circle", (130.0,), 5.0, 0.50, 0.0, 0.0, burrow=True),
+         BossAttack("Jet d'acide", "line", (420.0, 130.0), 4.0, 0.45, 6.0, 420.0)),
 }
-BODIES: dict[int, BossBody] = {75: BossBody(front=0.5, back=1.75, turn=0.5, siege=3.0, size=26.0, march=2.2)}
+ROTATION = {k: tuple(a for a in v if not a.burrow) for k, v in ATTACKS.items()}
+BODIES: dict[int, BossBody] = {75: BossBody(front=0.5, back=1.75, turn=0.5, siege=3.0, size=26.0, march=2.2),
+                               76: BossBody(front=1.0, back=1.0, turn=2.5, size=28.0, march=0.0)}

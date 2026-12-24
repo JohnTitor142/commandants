@@ -251,6 +251,9 @@ UNITS: tuple[UnitDef, ...] = (
     # 75 : COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md) : face, dos et attaques dans content/bossattacks.py
     UnitDef("colossus", "Colosse de pierre", "monster", 41.7, 14000.0, 45.0, 56.0, gold=90.0, base_dmg=45.0,
             splash=60.0, boss=True),
+    # 76 : VER DES SABLES (§ 2) : sa vitesse est celle de SOUS TERRE, dehors il est immobile (content/sandworm.py)
+    UnitDef("sandworm", "Ver des sables", "monster", 150.0, 10860.0, 45.0, 58.0, gold=110.0, base_dmg=50.0,
+            splash=50.0, boss=True),
 )
 
 NK = len(UNITS)
