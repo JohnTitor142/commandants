@@ -31,6 +31,8 @@ from .diag import low_priority
 OUT = Path("data/pilots")
 SEAT = 0
 ALLIES = ("royaume",) * 3
+SAME = 4                    # vague à laquelle on compare les tués du siège testé : la durée de la partie, elle, dépend
+#                             surtout des alliés (le château tombe souvent par un autre côté)
 REACT = 0.5                 # s entre deux décisions
 ORDERS = 2                  # ordres au plus par décision
 HURT, SHAKEN = 0.45, 35.0   # part de l'effectif, moral : en dessous, le régiment est retiré au château...
@@ -42,6 +44,7 @@ KITE_NEAR, KITE_N, KITE_STEP, KITE_MAX = 75.0, 6, 110.0, 330.0
 
 class Pilot:
     kite = True             # ses tireurs reculent quand la mêlée ennemie les atteint
+    heavy: tuple = ()       # types trop longs à remettre en place pour reculer
     lend = 3                # régiments qu'il garde chez lui quand la vague attaque un autre côté
 
     def __init__(self, w: World, owner: int) -> None:
@@ -226,7 +229,7 @@ class Pilot:
                 del self.back[r]
         for r in self.army():
             r = int(r)
-            if self.melee(r) or w.reg_moving[r] or r in self.away or (w.reg_away[r] and r not in self.back):
+            if self.melee(r) or w.reg_moving[r] or r in self.away or w.reg_kind[r] in self.heavy or (w.reg_away[r] and r not in self.back):
                 continue
             near = self.close(r, KITE_NEAR + 40.0)
             d = math.hypot(w.reg_cx[r] - w.bx, w.reg_cy[r] - w.by)
@@ -274,7 +277,9 @@ class Elfes(Pilot):
 
 
 class Moderne(Pilot):
-    """Fait tourner ses escouades : plein dès qu'aucun ennemi n'est proche ou presque à sec ; achète des caisses."""
+    """Fait tourner ses escouades : plein dès qu'aucun ennemi n'est proche ou presque à sec ; achète des caisses.
+    Mortiers et tireurs d'élite ne bougent que presque à sec : chaque déplacement leur coûte leur mise en place."""
+    heavy = (sim.MORTAR, sim.SNIPER, sim.HMG)
 
     def special(self) -> None:
         w, rule = self.w, self.w.rules["moderne"]
@@ -286,7 +291,7 @@ class Moderne(Pilot):
             if self.left <= 0 or gone >= 3 or rule.trip[r] or r in self.away or r in self.back:
                 continue
             g = w.reg_gauge[r]
-            if g < 20 or (g < 60 and not len(self.close(r, 600.0))):
+            if g < 20 or (g < 60 and w.reg_kind[r] not in self.heavy and not len(self.close(r, 600.0))):
                 gone += w.supply(self.o, [r])
                 self.left -= 1
                 self.orders += 1
@@ -321,15 +326,18 @@ def report(folder: Path) -> None:
     rows: dict[tuple[str, str], list] = {}
     for p in sorted(folder.glob("*.json")):
         g = json.loads(p.read_text(encoding="utf-8"))
+        if len(g["waves"]) < SAME:
+            continue                                         # (partie trop courte pour comparer à vague égale)
         dmg = [sum(u[2] for u in o) for o in g["units"]]
         share = 100 * dmg[SEAT] / max(1, sum(dmg))
-        rows.setdefault((g["faction"], g["mode"]), []).append((g["time"], g["wave"], share))
+        rows.setdefault((g["faction"], g["mode"]), []).append((
+            g["time"], g["wave"], share, g["waves"][SAME - 1]["rows"][SEAT]["kills"]))
     print(f"{'faction':<9} {'mode':<7} {'parties':>7} {'durée':>7} {'min-max':>12} {'vague':>6} "
-          f"{'part des dégâts':>16}")
+          f"{'part des dégâts':>16} {f'tués vague {SAME}':>14}")
     for (f, m), v in sorted(rows.items()):
-        t, wave, share = (np.array(c, dtype=float) for c in zip(*v, strict=True))
+        t, wave, share, kills = (np.array(c, dtype=float) for c in zip(*v, strict=True))
         print(f"{f:<9} {m:<7} {len(v):>7} {t.mean():>6.0f}s {t.min():>6.0f}-{t.max():<5.0f} {wave.mean():>5.1f} "
-              f"{share.mean():>15.0f}%")
+              f"{share.mean():>15.0f}% {kills.mean():>14.0f}")
 
 
 def main() -> None:
