@@ -65,9 +65,10 @@ class FactionRules:
         monstres (avec répétitions ; ouvriers et vampires compris, `w.reg` = -1)."""
 
     def zone(self, dmg: np.ndarray, mag: np.ndarray, cell: np.ndarray, power: np.ndarray, mons: np.ndarray,
-             m_cell: np.ndarray, rows: int) -> None:
+             m_cell: np.ndarray, rows: int) -> list[tuple] | None:
         """Après les dégâts de zone des tireurs `mag` (chacun `power` dans la case `cell` de sa cible ; `m_cell` = case
-        de chaque monstre ; case = colonne * rows + ligne) : corriger `dmg`."""
+        de chaque monstre ; case = colonne * rows + ligne) : corriger `dmg`. Des monstres touchés EN PLUS se déclarent en renvoyant leurs parts pour le tableau des
+        scores : [(monstres, commandants, types, dégâts)]."""
 
     def shots(self, men: np.ndarray, target: np.ndarray) -> None:
         """Ces soldats viennent de lâcher un tir VISIBLE, chacun sur sa cible."""

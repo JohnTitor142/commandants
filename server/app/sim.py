@@ -3071,7 +3071,7 @@ class World:
                         raw[hurt == b] *= side
             parts += by_zone
             for rule in self.rules.values():
-                rule.zone(dmg, mag, cell, zw, mons, mc, rows)
+                parts += rule.zone(dmg, mag, cell, zw, mons, mc, rows) or []
         self._flank_pressure(mons, m_target, dt)
         self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
         if self.aoe_hit:
