@@ -6,6 +6,7 @@ import pytest
 
 from app import sim
 from app.content import nests as nst
+from app.content.daytime import NIGHT_GOLD, NIGHT_SPEED
 from app.content.maps import catalog
 from app.sim import ARCHER, NEST, SWORD, Settings, World
 from tests.test_sim import DT
@@ -67,8 +68,11 @@ def test_calendar():
         _end_wave(w, wave)
         seen[wave] = [(n["stage"], n["hatch"]) for n in w.nests.state()]
         _start_wave(w)
-    assert seen == {1: [], 2: [(1, 6)], 3: [(2, 6)], 4: [(3, 6)], 5: [(3, 6), (1, 9)], 6: [(2, 9)], 7: [(3, 9)],
-                    8: [(3, 9), (1, 12)]}
+    assert seen[1] == [] and seen[2] == [(1, 6)] * 2 and seen[3] == [(2, 6)] * 2             # par deux...
+    assert seen[4] == [(3, 6)] * 2 + [(1, 8)] * 2 and seen[5] == [(3, 6)] * 2 + [(2, 8)] * 2
+    assert seen[6] == [(3, 8)] * 2 + [(1, 10)] * 2
+    assert seen[8] == [(3, 10)] * 2 + [(1, 12)] * 3                                          # ... puis par trois
+    assert max(map(len, seen.values())) <= nst.NEST_MAX
     w = World(Settings(waves=20, map="grand-carrefour", nests=False))
     _end_wave(w, 2)
     assert not w.nests.list
@@ -87,13 +91,16 @@ def test_a_nest_neither_moves_nor_holds_the_wave_back():
     assert np.hypot(w.x[g] - n.x, w.y[g] - n.y).max() < nst.GUARD_RING[1] + 40          # les gardes restent là
     assert w.game_state()["nests"][0]["hp"] == 100
     _end_wave(w, 3)                                                                    # la vague finit, nid debout
-    assert w.nests.list == [n]
+    assert n in w.nests.list
 
 
 def test_brood_is_announced_then_released_and_lost_with_the_nest():
     w = _world()
     _end_wave(w, 2)
-    n = w.nests.list[0]
+    n, other = w.nests.list
+    w.alive[(w.nests.guard == other.id)] = False         # un seul nid, sans butin pour l'autre
+    w.nests._gone(other)
+    w._draw_roster(3)
     k = w.nests.brood(n, 3)
     assert k == round(w.wave_size(3) * nst.BROOD[0]) and w.nests.state()[0]["brood"] == k
     total = w.game_state()["next"][1]
@@ -110,7 +117,7 @@ def test_brood_is_announced_then_released_and_lost_with_the_nest():
     np.testing.assert_allclose(w.gold - gold, nst.LOOT + 2 * nst.LOOT_WAVE)             # tous, ceux de la ligne aussi
     assert w.heroes[2].xp > xp
     assert (w.nests.guard < 0).all() and w._horde().sum() > 0                          # les gardes rejoignent la horde
-    assert [m["stage"] for m in w.fx_out if m["t"] == "nest"] == ["born", "razed"]
+    assert [m["stage"] for m in w.fx_out if m["t"] == "nest"] == ["born", "born", "razed"]
 
 
 def test_an_old_nest_hatches_into_a_queen():
@@ -118,9 +125,9 @@ def test_an_old_nest_hatches_into_a_queen():
     for wave in (2, 3, 4, 5):
         _end_wave(w, wave)
         _start_wave(w)
-    assert [n.born for n in w.nests.list] == [5]
+    assert [n.born for n in w.nests.list] == [4, 4]
     q = np.flatnonzero(w.alive & (w.kind == nst.QUEEN))
-    assert len(q) == 1 and w._horde()[q[0]] and sim.IS_BOSS[nst.QUEEN]
+    assert len(q) == 2 and w._horde()[q[0]] and sim.IS_BOSS[nst.QUEEN]
     d0 = w.qg_dist[int(w.x[q[0]] // 32), int(w.y[q[0]] // 32)]
     for _ in range(100):
         w.step(DT)
@@ -181,3 +188,68 @@ def test_a_nest_is_not_an_ordinary_monster(how):
         assert not (w.team[w.alive] == sim.VAMPIRE).any()
     else:
         assert w.strongest_monster(n.x, n.y, 30) != n.unit
+
+
+def _lone_orc(w, x, y):
+    u = w._spawn(1, sim.ORC, x, y)
+    w.hp[u] = 1e6
+    return u
+
+
+def test_corruption_spreads_slowly_then_withdraws():
+    w = _world()
+    w.s.waves = w.s.monsters = 0
+    n = w.nests.born(2)
+    c = w.nests.creep[0]
+    assert w.nests.creep_state() == [[n.id, round(n.x), round(n.y), nst.CREEP_START]]
+    for _ in range(int(60 / DT)):
+        w.nests.step(DT)
+    assert c.r == pytest.approx(nst.CREEP_START + 60 * nst.CREEP_GROW, rel=0.01)
+    for _ in range(int(900 / DT)):
+        w.nests.step(DT)
+    assert c.r == nst.CREEP_MAX
+    w.alive[n.unit] = False
+    w.nests.step(DT)
+    w.nests.step(DT)
+    assert not w.nests.list and 0 < c.r < nst.CREEP_MAX
+    for _ in range(int(nst.CREEP_MAX / nst.CREEP_FADE / DT) + 2):
+        w.nests.step(DT)
+    assert w.game_state()["creep"] == []
+
+
+def test_monsters_run_on_corruption_and_at_night():
+    w = _world()
+    w.alive[w.team == 0] = False
+    x, y = w.bx + 700.0, w.by
+    u = _lone_orc(w, x, y)
+
+    def pace(creep, day):
+        w.nests.creep = [nst.Creep(1, x, y, 400.0)] if creep else []
+        w.day_t = day
+        w.x[u], w.y[u] = x, y
+        w._update_day = w._update_waves = lambda *a: None
+        w.step(DT)
+        return float(np.hypot(w.vx[u], w.vy[u]))
+
+    base = pace(False, 0.1)
+    assert base > 0
+    assert pace(True, 0.1) == pytest.approx(base * nst.CREEP_SPEED, rel=0.02)
+    assert pace(False, 0.6) == pytest.approx(base * NIGHT_SPEED, rel=0.02)
+    assert w.night and w.night_gold == NIGHT_GOLD
+    fly = w.nests.pace(np.array([x]), np.array([y]), np.array([True]))
+    assert np.all(fly == 1.0)
+
+
+def test_night_kills_pay_more():
+    w = _world()
+    earned = []
+    for day in (0.1, 0.6):
+        w._update_day = lambda *a: None
+        w.day_t = day
+        before = w.gold.copy()
+        u = _lone_orc(w, w.bx + 900, w.by)
+        w.hit_units(0, np.array([u]), 1e9)
+        w.step(DT)
+        assert not w.alive[u]
+        earned.append((w.gold - before)[0])
+    assert earned[1] - earned[0] == pytest.approx(5 * (NIGHT_GOLD - 1), rel=0.05)

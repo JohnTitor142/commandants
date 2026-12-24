@@ -22,7 +22,8 @@ import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
 import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, TideFx, TideMarks, VAMP_TINT, Vampires } from './heroes/tidefx.js';
 import { biteTarget, preys } from './heroes/bite.js';
 import { blessedSpell, fervorHtml, fervorView, KEEP_OP, oathShapes, PALADIN_FX, PaladinFx, paladinAim, unlinkText } from './heroes/paladinfx.js';
-import { dayInfo, DayTime, drawClock, light } from './dayclock.js';
+import { dayInfo, DayTime, drawClock, light, nightText } from './dayclock.js';
+import { Creep, PX as CREEP_PX, SIZE as CREEP_SIZE } from './creep.js';
 import { ICONS, iconUrl, PALETTE, SIZE, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
@@ -153,6 +154,7 @@ const ruinSprites = [];
 const colossusAt = [];                                      // Colosses affichés à cette image : { x, y, d8, secs coincé }
 const nestTex = [0, 1, 2].map((i) => new Texture({ source: nestBase.source, frame: new Rectangle(i * NEST_CELL[0], 0, ...NEST_CELL) }));
 const relicLayer = new Container();       // reliques au sol (relics.js)
+const creepLayer = new Container();       // corruption autour des nids (creep.js) : sur le sol, sous tout le reste
 const nestLayer = new Container();        // nids de monstres (nests.js) : au sol, sous les unités
 const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
@@ -222,7 +224,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, creepLayer, corpses, decor, nestLayer, nightVeil, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -2263,6 +2265,8 @@ let incomingSig = '';
 function updateIncoming(list = [], g = {}) {
   const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
   minimap.worms = [...wormsAt.filter((w) => w.under), ...dragonsAt.map((d) => ({ ...d, color: '#ea580c' }))];
+  syncCreep(g.creep);
+  minimap.creep = g.creep ?? [];
   minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
   const shrines = g.phase === 'pause' || g.phase === 'wave' ? lich.shrinesOf(g) : [];
   minimap.shrines = shrines;
@@ -2358,7 +2362,7 @@ let wasNight = null;
 let dayWave = 0;
 let clockAt = 0;
 function updateDay(g) {
-  const d = dayInfo(g);
+  const d = dayInfo(g, info?.night);
   clockEl.hidden = !d;
   if (g.wave < dayWave) dayTime.t = null;            // nouvelle partie : l'aiguille ne défile pas
   dayWave = g.wave;
@@ -2370,13 +2374,27 @@ function updateDay(g) {
     clockEl.classList.toggle('night', d.night);
   }
   if (wasNight !== null && wasNight !== d.night && g.phase === 'pause' && g.wave > 0) {
-    localFeed.push({ html: `<span class="lvl">${d.night ? '🌙 La nuit tombe' : '☀ Le jour se lève'}</span>`, until: performance.now() + 7000 });
+    localFeed.push({ html: `<span class="lvl">${d.night ? `🌙 La nuit tombe${info?.night ? ` : ${nightText(info.night)}` : ''}` : '☀ Le jour se lève'}</span>`, until: performance.now() + 7000 });
     sound.cue(d.night ? 'soul' : 'chime', 0, 1, 0.8);
   }
   wasNight = d.night;
 }
+/** Le château soigne mon héros (hello.hero_rest) : dit quand il en a besoin et qu'il est assez près ; blessé, le rayon s'affiche. */
+function drawHeroRest(z) {
+  const p = me !== null ? heroAt[me] : null;
+  const h = me !== null ? heroInfo(me) : null;
+  if (!p || !h || h.dead || !info?.hero_rest || !info.base) return;
+  const spent = (mine?.hero?.mana_max ?? 0) - (mine?.hero?.mana ?? 0);
+  const hurt = h.hp < h.hp_max * 0.99;
+  if (!hurt && spent <= 1) return;
+  const { r } = info.hero_rest;
+  const d = Math.hypot(p[0] - info.base[0], p[1] - info.base[1]);
+  if (d < r + 250) marks.circle(info.base[0], info.base[1], r).stroke({ width: 2 / z, color: '#4ade80', alpha: d < r ? 0.6 : 0.3 });
+  if (d < r) mapText(`✚ ${[hurt && 'PV', spent > 1 && 'mana'].filter(Boolean).join(' et ')}`, p[0], p[1] + 24 / z + 14, hurt ? '#86efac' : '#7dd3fc');
+}
 const DAYLIT = [dyingLayer, unitsLayer, iceLayer, bitLayer, flyLayer];
 function drawDay(now, dt) {
+  drawCreep(dt);
   const t = dayTime.step(dt);
   const c = light(t);
   nightVeil.visible = c !== 0xffffff;
@@ -2535,6 +2553,36 @@ function waverMessage(msg) {
     pings.push({ x: msg.x, y: msg.y, loud: mine, t: performance.now() });
     if (mine) { lastAlert = { x: msg.x, y: msg.y }; sound.alert(true); }
   } else eventFx('waverSaved', msg.x, msg.y, { loud: text ? 1.3 : 0.5 });
+}
+// --- Corruption (creep.js) : une image par tache, redessinée quand son bord a avancé d'un pixel
+const creep = new Creep();
+const creepArt = new Map();                                 // tache -> { s, canvas, ctx, img }
+function syncCreep(list) {
+  const { fresh, gone } = creep.sync(list);
+  for (const p of gone) {
+    creepArt.get(p).s.destroy({ texture: true, textureSource: true });
+    creepArt.delete(p);
+  }
+  for (const p of fresh) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = CREEP_SIZE;
+    const ctx = canvas.getContext('2d');
+    const s = new Sprite(Texture.from(canvas));
+    s.texture.source.scaleMode = 'nearest';
+    s.anchor.set(0.5);
+    s.position.set(p.x, p.y);
+    s.scale.set(CREEP_PX);
+    creepLayer.addChild(s);
+    creepArt.set(p, { s, ctx, img: ctx.createImageData(CREEP_SIZE, CREEP_SIZE) });
+  }
+}
+function drawCreep(dt) {
+  for (const [p, a] of creepArt) {
+    if (!p.step(dt)) continue;
+    p.paint(a.img.data);
+    a.ctx.putImageData(a.img, 0, 0);
+    a.s.texture.source.update();
+  }
 }
 // --- Nids de monstres (nests.js) : sprite par âge, étiquette, anneau de visée, annonces
 const nestSprites = [];
@@ -3540,6 +3588,8 @@ function drawMarks(t, alpha = 1) {
   drawLinks(alpha, z, t);
   drawFloatTexts(now, z);
   drawNests(now / 1000, z);
+  drawHeroRest(z);
+  for (const b of boutefeuFx.timers(now / 1000)) mapText(b.text, b.x, b.y - 8 / z, b.color);
   drawRuins(now / 1000);
   for (const c of colossusAt) if (c.secs) mapText(`Coincé ${Math.ceil(c.secs)} s : frappez son dos !`, c.x, c.y + 40 + 18 / z, '#a5e4ff');
   drawWorms(now / 1000, z);

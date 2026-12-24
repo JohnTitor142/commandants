@@ -57,7 +57,7 @@ from .content.buildings import (
     WALLS,
     WORKSHOP,
 )
-from .content.daytime import clock
+from .content.daytime import NIGHT_GOLD, NIGHT_SPEED, clock, is_night
 from .content.factions import RULES as FACTION_RULES
 from .content.formations import (
     COLUMN,
@@ -476,8 +476,8 @@ EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « d
 HERO_REGS = OWNERS * REGS_PER_OWNER   # place du héros du commandant o : HERO_REGS + o
 HERO_RESPAWN_MIN = 15.0        # s : délai de réapparition à la vague 1 (et pendant la pause qui la précède)...
 HERO_RESPAWN_MAX = 60.0        # ... et à la vague 20
-HERO_REGEN = 0.02              # part des PV max regagnée par seconde près du QG
-HERO_REGEN_R = 300.0           # px : rayon de la zone de soin autour du QG
+HERO_REGEN = 0.05              # part des PV max ET du mana max regagnée par seconde près du QG
+HERO_REGEN_R = 400.0           # px : zone de soin autour du QG (le château : 180 ; les lignes sont plus loin)
 HERO_SPAWN_R = BASE_R + 50     # px : il (ré)apparaît à cette distance du QG, au milieu du secteur de son commandant
 HERO_TURN = 12.0               # rad/s : un homme seul pivote presque sur place
 HERO_BEHIND = 40.0             # px : envoyé avec des régiments tracés en ligne, il se place derrière le milieu
@@ -1784,6 +1784,10 @@ class World:
         self.reg_path[r] = []
         self._set_home([r])
 
+    def hero_marches(self, owner: int) -> bool:
+        """Un ordre de marche l'emmène (ou l'attend)."""
+        return bool(self.reg_moving[self.hero_reg[owner]])
+
     def carry_hero(self, owner: int, x: float, y: float, face: float) -> None:
         """Pose le héros en (x, y) sans toucher à ses ordres (vol piloté par sa mécanique)."""
         r, u = int(self.hero_reg[owner]), self.hero_unit(owner)
@@ -1894,7 +1898,7 @@ class World:
     def _mark_loot(self, dead: np.ndarray) -> None:
         """Or de ces monstres tués, augmenté dans les zones de butin : `bonus` pour ceux qui les tuent, et la moitié en
         plus au Taiko, dans la limite de `room`. Avec `prize`, un boss rapporte le double, hors limite."""
-        self.loot[:] = 1.0
+        self.loot[:] = self.night_gold
         for z in self.loot_zones:
             k = dead[np.hypot(self.x[dead] - z["x"], self.y[dead] - z["y"]) <= z["r"]]
             gold = GOLD_BY_KIND[self.kind[k]]
@@ -3101,7 +3105,7 @@ class World:
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
         if dead.any():
-            if self.loot_zones:
+            if self.loot_zones or self.night:
                 self._mark_loot(np.flatnonzero(dead & (self.team == 1)))
             self._share_gold(atk, s_target, dead)
             for rule in self.rules.values():
@@ -3110,7 +3114,7 @@ class World:
                 self._spell_kills(spelled, atk, s_target, dead)
             self._vampire_kills(bitten, atk, s_target, dead)
             self._hero_kills(cast, s_target, dead)
-            if self.loot_zones:
+            if self.loot_zones or self.night:
                 self.loot[:] = 1.0
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
@@ -3166,7 +3170,9 @@ class World:
             rule.steer_monsters(mons, dx, dy)
         self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
-        spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed()
+        spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed() * self.nests.pace(mx, my, fly)
+        if self.night:
+            spd = spd * NIGHT_SPEED
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
         mt_full = np.full(CAP, -1, dtype=np.int64)
         mt_full[mons0] = m_target
@@ -3847,6 +3853,15 @@ class World:
     def least_reach(self, r: int) -> float:
         return float(MIN_REACH[self.reg_kind[r]])
 
+    @property
+    def night(self) -> bool:
+        """Il fait nuit (une horde sans fin n'a pas d'heure) : monstres NIGHT_SPEED plus rapides, or x NIGHT_GOLD."""
+        return self.s.waves > 0 and is_night(self.day_t)
+
+    @property
+    def night_gold(self) -> float:
+        return NIGHT_GOLD if self.night else 1.0
+
     def _update_day(self) -> None:
         """Fait avancer l'heure (content/daytime.py) : compte à rebours d'une pause, ou part éliminée de la vague (elle
         ne recule jamais, même quand un boss se divise). Figée une fois la partie finie."""
@@ -4016,6 +4031,7 @@ class World:
                 "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
+                "creep": self.nests.creep_state(),
                 "nests": self.nests.state(), "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
@@ -6286,6 +6302,8 @@ class World:
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
                 "refill_r": REFILL_R, "augments": ag.info(), "relics": rl.info(),
+                "night": {"speed": NIGHT_SPEED, "gold": NIGHT_GOLD},
+                "hero_rest": {"r": HERO_REGEN_R, "part": HERO_REGEN},
                 "relic_slots": rl.SLOTS, "levels": vet.info(),
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
                 "heroes": hero_sheets(), "troops": troop_sheets(self.ks),

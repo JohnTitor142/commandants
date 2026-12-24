@@ -245,7 +245,7 @@ UNITS: tuple[UnitDef, ...] = (
             gauge="fury"),                             # orcs : 8 joueurs de 150 PV, retiennent la fureur autour d'eux
     # 73-74 : NIDS (24/12/2026, content/nests.py) : le nid est un monstre immobile et sans attaque (son butin va à tous
     # les commandants, hors du partage habituel) ; la reine, mini-boss, en sort s'il n'est pas rasé à temps.
-    UnitDef("nest", "Nid", "monster", 0.0, 2000.0, 0.0, 20.0),
+    UnitDef("nest", "Nid", "monster", 0.0, 1400.0, 0.0, 20.0),
     UnitDef("queen", "Reine araignée", "monster", 48.0, 3500.0, 40.0, 38.0, gold=50.0, base_dmg=25.0, splash=55.0,
             morale_hit=2.5, boss=True, splits_into="spider", split_count=10),
     # 75 : COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md) : face, dos et attaques dans content/bossattacks.py

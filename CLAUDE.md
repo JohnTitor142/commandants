@@ -982,6 +982,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   trois alliés toujours les mêmes (IA Royaume), entraide active ; `--report` = durée, vague, part des dégâts. Le pilote garde l'IA pour l'économie, les achats, les
   compétences et le héros ; il range la ligne face à l'attaque annoncée, prête des régiments, retire ceux qui vont casser, fait reculer les tireurs (2 ordres par 0,5 s au
   plus) + gestes de faction (`special`). Écrits : nains, royaume, elfes, moderne. Règle visée : <= 20 % d'écart avec la moyenne entre factions bien jouées.
+- NUIT, NIDS PAR DEUX ET CORRUPTION, CHÂTEAU QUI SOIGNE, BOUTEFEU (24/12/2026, retours de l'utilisateur ; tests `test_nests.py`, `test_boutefeu.py`,
+  `client/test/creep.test.mjs`) : NUIT (`World.night`) : monstres x 1,15 de vitesse (`NIGHT_SPEED`), or des tués x 1,25 (`NIGHT_GOLD`, par `loot`), ni PV ni dégâts.
+  NIDS : naissances toutes les 2 vagues dès la 2, par 2 puis par 3 dès la 8 (`BIRTHS`, 7 debout au plus) ; chacun est plus petit : 1 400 PV, couvée 3 / 4 / 6 %,
+  butin 100 + 10 par vague, relique 1 fois sur 4. CORRUPTION (`Nests.creep`, `Creep`) : cercle de 90 px qui gagne 1,3 px/s jusqu'à 650 (il atteint alors la route de
+  la horde), x 1,3 de vitesse pour les monstres au sol (`Nests.pace`), se retire à 25 px/s quand le nid disparaît ; `game.creep` [[id, x, y, r]] ; client
+  `src/creep.js` (pur : champ de rayons par pixel, bord irrégulier), une image par tache sous les cadavres. CHÂTEAU : 5 % des PV et du mana max par seconde
+  à < 400 px (avant 2 % à 300, dont 180 de château : passait inaperçu) ; `hello.hero_rest`, cercle vert et « ✚ PV et mana ». BOUTEFEU : départ faible, la branche
+  Poudre fait grandir le baril : bras 80 -> 170 px, mèche 4 -> 1,9 s (talent `meche`), recharge 7 -> 2 s, 1 -> 5 barils ; 30 mana, réserve 180 (+ 3/s) ; fiole 60 px ->
+  120 à 130 ; ULTIME = bombe : 5 s immobile à la poser à ses pieds (bouger annule et rend le mana, `World.hero_marches`), explosion 15 s après, comptes à rebours sur la
+  carte. Vu dans Chromium (partie locale, nids et niveau posés à la main). PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers jets.
+  Décidé : PAS de tutoriel (l'utilisateur explique lui-même) ; équilibrage des factions en pause, on attend les retours des joueurs.
 - MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
   (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
   (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée

@@ -243,7 +243,7 @@ def test_an_ai_hero_follows_behind_its_lines_and_goes_home_to_heal():
     run(w, 1)
     x, y, _ = hero_spawn(2)
     assert w.hero_flee[2] and math.hypot(w.reg_tx[r] - x, w.reg_ty[r] - y) < 1
-    run(w, 15)
+    run(w, 5)
     assert math.hypot(w.x[u] - BASE_X, w.y[u] - BASE_Y) < HERO_REGEN_R and w.hero_flee[2]
     run(w, 30)                                                   # soigné (>= 90 %) : il repart derrière ses lignes
     assert not w.hero_flee[2] and math.hypot(w.reg_tx[r] - BASE_X, w.reg_ty[r] - BASE_Y) > d_mid - 200

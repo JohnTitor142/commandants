@@ -35,6 +35,18 @@ test('le baril reste jusqu\'à son explosion, même en avance (chaîne)', () => 
   assert.equal(b.list.length, 0);
 });
 
+test('bombe : pose, compte à rebours, pose annulée', () => {
+  const b = new BoutefeuFx();
+  const plant = { spell: 'boutefeu_plant', owner: 0, id: 4, x: 50, y: 60, from: [50, 60], r: 360, dur: 5 };
+  b.add(plant, 0);
+  assert.match(b.timers(DELAY + 1.5)[0].text, /Pose de la bombe : 4 s/);
+  b.add({ ...plant, spell: 'boutefeu_abort', dur: undefined }, 2);
+  assert.equal(b.timers(3).length + b.ground(3).length, 0);
+  b.add({ ...plant, spell: 'boutefeu_charge', dur: 15 }, 5);
+  assert.match(b.timers(5 + DELAY + 0.5)[0].text, /Explosion dans 15 s/);
+  assert.equal(b.props(6).length, 1);
+});
+
 test('roulade : trajet continu, arrêtée par la mort', () => {
   const b = new BoutefeuFx();
   b.add({ spell: 'boutefeu_rush', owner: 1, x: 380, y: 0, from: [0, 0], r: 42, dur: 1 }, 0);

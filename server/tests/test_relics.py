@@ -64,14 +64,14 @@ def test_a_boss_drops_two_relics_where_it_dies_and_never_twice_the_same():
     assert sorted(ids) == sorted(rl.BY_ID)                       # toutes sorties, une seule fois
 
 
-def test_a_razed_nest_drops_one_half_of_the_time():
+def test_a_razed_nest_drops_one_quarter_of_the_time():
     w = make()
     n = 0
     for _ in range(200):
         w.relics.nest_razed(2300, 1300)
         n += len(w.relics.ground)
         w.relics.ground.clear()
-    assert 70 < n < 130
+    assert 30 < n < 72
 
 
 def test_a_hero_picks_up_by_walking_on_it_up_to_two():

@@ -21,7 +21,7 @@ export const SPELL_CUES = {
   helior_orb_go: 'fireball', helior_burst: 'keg', helior_swing: 'whoosh', helior_cleave: 'slam', helior_glow: 'holy', helior_noon_on: 'boom', helior_peak_end: 'chime',
   dracula_swarm: 'wings', dracula_bat: 'blink', dracula_rise: 'slam', dracula_drain: 'soul', dracula_fang: 'crit', dracula_blood: 'raise',
   boutefeu_drop: 'fuse', boutefeu_blast: 'keg', boutefeu_rush: 'tumble', boutefeu_flask: 'whoosh', boutefeu_ice: 'freeze',
-  boutefeu_charge: 'fuse', boutefeu_boom: 'boom',
+  boutefeu_plant: 'build', boutefeu_abort: 'collapse', boutefeu_charge: 'fuse', boutefeu_boom: 'boom',
 };
 
 const DIE_CUES = { roll: 'tumble', ready: 'chime', again: 'tumble', save: 'crit', miss: 'crit', bust: 'defeat' };   // dé du Gambler ; boom : l'explosion

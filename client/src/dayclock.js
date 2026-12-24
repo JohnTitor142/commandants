@@ -48,8 +48,12 @@ export class DayTime {
   }
 }
 
+const pct = (x) => `+${Math.round((x - 1) * 100)} %`;
+/** Règle de la nuit en clair (`hello.night`). */
+export const nightText = (rule) => `monstres ${pct(rule.speed)} de vitesse, ${pct(rule.gold)} d'or`;
+
 /** Ce que l'horloge écrit : { night, label, tip } pour l'état `game` ; null = pas d'horloge (horde sans fin). */
-export function dayInfo(g) {
+export function dayInfo(g, rule) {
   if (!g || !g.waves || g.day === undefined) return null;
   const i = Math.min(3, Math.floor(g.day * 4));        // un quart de tour par vague : le serveur fait foi
   const wave = Math.max(1, g.wave + (g.phase === 'pause' || g.phase === 'lobby' ? 1 : 0));
@@ -58,7 +62,7 @@ export function dayInfo(g) {
   const turn = night ? 'le jour se lève' : 'la nuit tombe';
   const over = g.phase === 'won' || g.phase === 'lost' || wave + (last ? 0 : 1) >= g.waves;
   return { night, label: `${night ? 'Nuit' : 'Jour'} ${(i % 2) + 1}/2`,
-    tip: `${night ? 'Nuit' : 'Jour'}, vague ${(i % 2) + 1} sur 2${over ? '' : ` : ${turn} ${last ? 'après cette vague' : 'dans 2 vagues'}`}` };
+    tip: `${night ? 'Nuit' : 'Jour'}, vague ${(i % 2) + 1} sur 2${over ? '' : ` : ${turn} ${last ? 'après cette vague' : 'dans 2 vagues'}`}${rule ? `. La nuit : ${nightText(rule)}` : ''}` };
 }
 
 /** Place d'un astre dans la miniature (x, y de -1 à 1, y vers le bas) : le soleil se lève à gauche, midi en haut. */

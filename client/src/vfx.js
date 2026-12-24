@@ -73,7 +73,7 @@ export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_draw', 'gambler_pl
   'basile_seed', 'basile_frost_cone', 'basile_grow', 'basile_halo', 'basile_halo_end',
   'helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night', 'dracula_rise',   // heroes/tidefx.js
   'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',   // Boutefeu : heroes/boutefeufx.js
-  'boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice', 'boutefeu_charge', 'boutefeu_boom']);
+  'boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice', 'boutefeu_plant', 'boutefeu_abort', 'boutefeu_charge', 'boutefeu_boom']);
 // Cartes du Gambler : l'Étoile n'agit que sur lui, elle ne fait qu'un petit éclat au point visé
 const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Bouclier: 'cdx/aegis', 'Étoile': 'pfx/coins', Soleil: 'cdx/burn' };
 /** Animation d'une carte abattue dans un rayon `r`. */

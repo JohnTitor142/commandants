@@ -4,13 +4,16 @@ Particularité : il PRÉPARE le terrain. Ses explosifs ont une mèche : il faut 
 Le SERVEUR décide de tout ; le client ne fait que dessiner les messages `fx` ci-dessous.
 1. Baril de poudre (`boutefeu_drop` puis `boutefeu_blast`) : posé à ses pieds, il explose en CROIX après FUSE s. Les
    bras de la croix s'arrêtent aux rochers. Un baril touché par une explosion saute à son tour (réaction en chaîne).
-   Un seul baril à la fois au départ, jusqu'à 5 avec les talents KEG_TALENTS.
+   Au départ : un seul petit baril, à longue mèche, cher en mana (24/12, demande de l'utilisateur). Longueur des bras,
+   mèche, recharge et nombre de barils sont les PROGRÈS du héros (branche Poudre).
 2. Boulet humain (`boutefeu_rush`) : roulé en boule, il fonce tout droit et projette les monstres (sauf les boss) ; le
    terrain l'arrête.
 3. Fiole de givre (`boutefeu_flask` puis `boutefeu_ice`) : gèle sur place les monstres de la zone pendant ICE_TIME (ni
    marche, ni attaque) ; un boss est seulement ralenti.
-4. Ultime, Grand Tonnerre (`boutefeu_charge` puis `boutefeu_boom`) : une charge énorme à longue mèche, dégâts maximaux
-   au centre, qui projette ce qui survit et fait sauter les barils de la zone.
+4. Ultime, Grand Tonnerre (`boutefeu_plant`, puis `boutefeu_charge`, puis `boutefeu_boom`) : une bombe à poser À
+   L'AVANCE. Il s'arrête PLANT_TIME s à ses pieds (ni marche, ni coup, ni sort) ; bouger annule la pose et rend le mana
+   (`boutefeu_abort`), mourir la fait perdre. Posée, elle saute BOOM_FUSE s plus tard : dégâts maximaux au centre, elle
+   projette ce qui survit et fait sauter les barils de la zone.
 Les explosifs déjà posés sautent même si le Boutefeu meurt. Aucun ne blesse les soldats.
 """
 from __future__ import annotations
@@ -27,8 +30,9 @@ from ..talents import SpellBonus, StatBonus, TalentNode
 from .base import HeroDef
 
 # Valeurs (base, par niveau), multipliées par la puissance du sort (talents). Premiers jets : à régler en jouant.
-FUSE = 2.2                    # s : mèche d'un baril
-KEG_HIT = (150.0, 14.0)
+FUSE = 4.0                    # s : mèche d'un baril...
+FUSE_TALENT, FUSE_CUT = "meche", 0.7   # ... raccourcie d'autant par rang
+KEG_HIT = (85.0, 10.0)
 ARM_W = 28.0                  # px : demi-largeur d'un bras de la croix
 ARM_STEP = 8.0                # px : pas de recherche d'un rocher le long d'un bras ou d'une roulade
 ROLL_SPEED = 380.0            # px/s
@@ -38,7 +42,9 @@ ICE_FUSE = 0.8                # s
 ICE_TIME = 3.0                # s
 ICE_HIT = (25.0, 3.0)
 BOSS_SLOW = 0.5               # un boss ne gèle pas : il est ralenti
-BOOM_FUSE = 3.5               # s
+PLANT_TIME = 5.0              # s immobile pour poser la bombe...
+PLANT_RETRY = 3.0             # s de recharge si la pose est interrompue par un déplacement
+BOOM_FUSE = 15.0              # ... puis s avant l'explosion
 BOOM_HIT = (1100.0, 90.0)     # au centre...
 BOOM_EDGE = 0.4               # ... et cette part au bord de la zone
 BOOM_KNOCK = 120.0            # px
@@ -66,6 +72,7 @@ class BoutefeuMechanic(HeroMechanic):
         super().__init__(hero)
         self.bombs: list[Bomb] = []
         self.roll: dict | None = None
+        self.plant: dict | None = None               # bombe en cours de pose
         self.serial = 0
 
     @property
@@ -76,8 +83,12 @@ class BoutefeuMechanic(HeroMechanic):
     def kegs_max(self) -> int:
         return 1 + sum(self.hero.ranks.get(t, 0) for t in KEG_TALENTS)
 
+    @property
+    def fuse(self) -> float:
+        return FUSE - FUSE_CUT * self.hero.ranks.get(FUSE_TALENT, 0)
+
     def blocks_cast(self) -> bool:
-        return self.roll is not None
+        return self.roll is not None or self.plant is not None
 
     def refuses(self, sp: SpellDef) -> bool:
         return sp.id == "boutefeu_keg" and self.kegs >= self.kegs_max
@@ -90,13 +101,17 @@ class BoutefeuMechanic(HeroMechanic):
             return
         if play.mode == "keg":
             self._place(world, owner, "boutefeu_drop", Bomb(0, "keg", *pos, sp.radius, at(KEG_HIT, level) * play.power,
-                                                            FUSE), pos)
+                                                            self.fuse), pos)
         elif play.mode == "ice":
             self._place(world, owner, "boutefeu_flask", Bomb(0, "ice", x, y, sp.radius, at(ICE_HIT, level) * play.power,
                                                              ICE_FUSE), pos)
         elif play.mode == "boom":
-            self._place(world, owner, "boutefeu_charge", Bomb(0, "boom", x, y, sp.radius,
-                                                              at(BOOM_HIT, level) * play.power, BOOM_FUSE), pos)
+            world.stop_hero(owner, *pos)
+            world.hold_hero(owner, lock=False, mute=True)
+            self.serial += 1
+            self.plant = {"id": self.serial, "at": pos, "left": PLANT_TIME, "r": sp.radius, "mana": sp.mana,
+                          "dmg": at(BOOM_HIT, level) * play.power}
+            self._fx(world, owner, "boutefeu_plant", *pos, sp.radius, pos, id=self.serial, dur=PLANT_TIME)
         elif play.mode == "roll":
             face = math.atan2(y - pos[1], x - pos[0])         # une DIRECTION : toujours toute la portée
             d = world.clear_run(*pos, face, sp.range, ARM_STEP)
@@ -125,6 +140,8 @@ class BoutefeuMechanic(HeroMechanic):
     def on_tick(self, world, owner: int, dt: float, alive: bool) -> None:
         if self.roll is not None and alive:
             self._roll(world, owner, dt)
+        if self.plant is not None and alive:
+            self._planting(world, owner, dt)
         for b in self.bombs:
             b.left -= dt
         while due := next((b for b in self.bombs if b.left <= 1e-9), None):   # l'une peut en déclencher d'autres
@@ -133,7 +150,29 @@ class BoutefeuMechanic(HeroMechanic):
 
     def on_death(self, world, owner: int) -> None:
         self.roll = None
+        if self.plant is not None:
+            self._abort(world, owner)
         world.hold_hero(owner, lock=False)
+
+    def _abort(self, world, owner: int) -> None:
+        p, self.plant = self.plant, None
+        world.hold_hero(owner, lock=False)
+        self._fx(world, owner, "boutefeu_abort", *p["at"], p["r"], p["at"], id=p["id"])
+
+    def _planting(self, world, owner: int, dt: float) -> None:
+        p = self.plant
+        if world.hero_marches(owner):                         # il a reçu un ordre : pose annulée, mana rendu
+            self._abort(world, owner)
+            h = self.hero
+            h.mana = min(h.mana_max, h.mana + p["mana"])
+            h.cooldowns[3] = min(h.cooldowns[3], PLANT_RETRY)
+            return
+        p["left"] -= dt
+        if p["left"] <= 1e-9:
+            self.plant = None
+            world.hold_hero(owner, lock=False)
+            self._place(world, owner, "boutefeu_charge", Bomb(0, "boom", *p["at"], p["r"], p["dmg"], BOOM_FUSE),
+                        p["at"])
 
     def _roll(self, world, owner: int, dt: float) -> None:
         f = self.roll
@@ -199,32 +238,37 @@ def _spell(id: str, name: str, desc: str, mode: str, mana: float, cooldown: floa
 
 BOUTEFEU_SPELLS = (
     _spell("boutefeu_keg", "Baril de poudre",
-           "Pose un baril à ses pieds : il explose en croix après 2 s et fait sauter les barils voisins. Un seul à la "
-           "fois, jusqu'à 5 avec les talents.", "keg", mana=14, cooldown=0.8, radius=170, target="none"),
+           "Pose un baril à ses pieds : après 4 s, il explose en petite croix et fait sauter les barils voisins. "
+           "Taille, mèche, recharge et nombre de barils (1 à 5) s'améliorent avec les talents.", "keg", mana=30,
+           cooldown=7, radius=80, target="none"),
     _spell("boutefeu_roll", "Boulet humain",
            "Se roule en boule et fonce tout droit : les monstres sur son passage sont blessés et projetés.", "roll",
            mana=35, cooldown=9, radius=42, range=380),
     _spell("boutefeu_frost", "Fiole de givre",
-           "Lance une fiole qui gèle les monstres sur place pendant 3 s (les boss sont ralentis).", "ice",
-           mana=50, cooldown=16, radius=120, range=380),
+           "Lance une fiole qui gèle un petit groupe sur place pendant 3 s (les boss sont ralentis). "
+           "La zone s'agrandit avec les talents.", "ice",
+           mana=50, cooldown=16, radius=60, range=380),
     _spell("boutefeu_ultimate", "Grand Tonnerre",
-           "Dépose une charge gigantesque : après 3,5 s, elle rase une zone immense. Dégâts maximaux au centre.",
-           "boom", mana=140, cooldown=110, radius=360, range=320, level=6),
+           "S'arrête 5 s pour poser une bombe à ses pieds (bouger annule la pose) ; 15 s plus tard, elle rase une zone "
+           "immense. Dégâts maximaux au centre.", "boom", mana=140,
+           cooldown=110, radius=360, target="none", level=6),
 )
 
 P, M, G = "Poudre", "Boulet", "Alchimie"
 BOUTEFEU_TALENTS = (
     # Poudre : les barils
-    TalentNode("ceinture", "Ceinture d'artificier", "+1 baril posé en même temps, 1 mana de moins par baril.", P, 2,
-               (SpellBonus("boutefeu_keg", mana=-1),), ranks=2),
-    TalentNode("poudre", "Poudre fine", "Baril : +12 % de dégâts.", P, 2,
-               (SpellBonus("boutefeu_keg", damage=0.12),), ranks=3),
-    TalentNode("grenaille", "Grenaille", "Baril : bras de la croix +30 px.", P, 5,
-               (SpellBonus("boutefeu_keg", radius=30),), ranks=2, requires=("poudre",)),
-    TalentNode("charrette", "Charrette de poudre", "+1 baril posé en même temps, 1 mana de moins par baril.", P, 9,
-               (SpellBonus("boutefeu_keg", mana=-1),), ranks=2, requires=("ceinture",)),
+    TalentNode("grenaille", "Grenaille", "Baril : bras de la croix +30 px.", P, 2,
+               (SpellBonus("boutefeu_keg", radius=30),), ranks=3),
+    TalentNode("ceinture", "Ceinture d'artificier", "+1 baril posé en même temps, 1 s de recharge en moins.", P, 3,
+               (SpellBonus("boutefeu_keg", cooldown=-1),), ranks=2),
+    TalentNode(FUSE_TALENT, "Mèche courte", "Baril : explose 0,7 s plus tôt, 1 mana de moins.", P, 4,
+               (SpellBonus("boutefeu_keg", mana=-1),), ranks=3),
+    TalentNode("poudre", "Poudre fine", "Baril : +15 % de dégâts.", P, 5,
+               (SpellBonus("boutefeu_keg", damage=0.15),), ranks=3, requires=("grenaille",)),
+    TalentNode("charrette", "Charrette de poudre", "+1 baril posé en même temps, 1,5 s de recharge en moins.", P, 9,
+               (SpellBonus("boutefeu_keg", cooldown=-1.5),), ranks=2, requires=("ceinture",)),
     TalentNode("noire", "Poudre noire", "Baril : +35 % de dégâts.", P, 13,
-               (SpellBonus("boutefeu_keg", damage=0.35),), requires=("grenaille",)),
+               (SpellBonus("boutefeu_keg", damage=0.35),), requires=("poudre",)),
     TalentNode("tonnerre", "Maître du tonnerre", "Grand Tonnerre : +35 % de dégâts, 25 s de recharge en moins.", P, 17,
                (SpellBonus("boutefeu_ultimate", damage=0.35, cooldown=-25),), requires=("noire", "charrette")),
     # Boulet : le corps à corps et la résistance
@@ -241,8 +285,8 @@ BOUTEFEU_TALENTS = (
                (SpellBonus("boutefeu_roll", radius=25, damage=0.5),), requires=("rebond", "trapu")),
     # Alchimie : le givre et le mana
     TalentNode("sacoche", "Sacoche pleine", "+40 de mana max.", G, 2, (StatBonus(Stat.MANA, flat=40),), ranks=3),
-    TalentNode("verre", "Verre soufflé", "Fiole de givre : +15 px de zone.", G, 2,
-               (SpellBonus("boutefeu_frost", radius=15),), ranks=2),
+    TalentNode("verre", "Verre soufflé", "Fiole de givre : +20 px de zone.", G, 2,
+               (SpellBonus("boutefeu_frost", radius=20),), ranks=3),
     TalentNode("melange", "Mélange secret", "+1,5 mana régénéré par seconde.", G, 5,
                (StatBonus(Stat.MANA_REGEN, flat=1.5),), ranks=2, requires=("sacoche",)),
     TalentNode("lancer", "Bon lanceur", "Fiole de givre : +70 px de portée, 2 s de recharge en moins.", G, 9,
@@ -262,8 +306,8 @@ BOUTEFEU = HeroDef("boutefeu", "Boutefeu", Stats({
     Stat.RANGE: 26.0,
     Stat.ATTACK_SPEED: 1.0,
     Stat.CRIT_DAMAGE: 1.5,
-    Stat.MANA: (220.0, 12.0),
-    Stat.MANA_REGEN: (4.0, 0.3),
+    Stat.MANA: (180.0, 12.0),
+    Stat.MANA_REGEN: (3.0, 0.2),
 }), BOUTEFEU_SPELLS, BOUTEFEU_TALENTS, desc="Un vieil artificier : barils qui explosent en croix et s'enchaînent, "
-                                            "roulade qui renverse la horde, givre, et une charge qui rase tout.",
+                                            "roulade qui renverse la horde, givre, et une bombe à poser à l'avance.",
    role="Explosifs, contrôle", mechanic=BoutefeuMechanic)

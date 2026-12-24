@@ -79,10 +79,10 @@ sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (do
 - **Rôle** : dégâts de zone, contrôle
 - **Mécanique unique** : poser à l'avance, prévoir où la horde sera, enchaîner les explosions
 - **Sorts**
-sort 1 : baril de poudre : explose en croix après 2 s ; 1 à la fois, jusqu'à 5 avec les talents ; réaction en chaîne
+sort 1 : baril de poudre : petite croix après 4 s au départ ; taille, mèche, recharge et nombre (1 à 5) grandissent avec les talents (24/12)
 sort 2 : boulet humain : se roule en boule et fonce dans une direction en poussant les ennemis
-sort 3 : fiole de givre : gèle les ennemis sur place pendant 3 s
-sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
+sort 3 : fiole de givre : gèle un petit groupe pendant 3 s ; la zone grandit avec les talents
+sort ultime : Grand Tonnerre : 5 s immobile pour poser la bombe, elle explose 15 s plus tard (façon CSGO)
 - **Talents / évolution** : Poudre (nombre et force des barils), Boulet (roulade, résistance), Alchimie (givre, mana)
 - **Ambiance** : lunettes de cuivre, tonnelet sur le dos, bâton à mèche allumée
 

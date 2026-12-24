@@ -23,7 +23,7 @@ PICK_R, LEAVE_R = 45.0, 90.0       # px : ramasser ; celui qui vient de la poser
 CASTLE_R = 500.0              # px : assez près du château pour donner (= REFILL_R de sim.py)
 BOSS_DROP = 2                      # reliques par boss...
 LICH_DROP = 4                      # ... sauf le Roi-liche, qui remplace les deux boss de la vague 15
-NEST_CHANCE = 0.5                  # chance qu'un nid rasé en lâche une
+NEST_CHANCE = 0.25                 # chance qu'un nid rasé en lâche une
 PULSE = 0.5                        # s entre deux effets des auras
 
 EMBER_R, EMBER_DPS = 130.0, (5.0, 0.6)     # dégâts par seconde : niveau 1, puis par niveau

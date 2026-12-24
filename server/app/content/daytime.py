@@ -12,6 +12,8 @@ import math
 
 WAVES_EACH = 2                 # vagues de jour d'affilée, puis autant de nuit
 CYCLE = 2 * WAVES_EACH
+# La nuit : monstres plus rapides, or des monstres tués (ni PV ni dégâts : Excanor, faible la nuit, paierait deux fois)
+NIGHT_SPEED, NIGHT_GOLD = 1.15, 1.25
 PAUSE_PART = 0.12              # part de l'horloge d'une vague qui passe pendant la pause avant elle
 
 
