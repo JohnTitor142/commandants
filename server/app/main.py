@@ -50,6 +50,7 @@ from .models import (
     RecruitMsg,
     RefillMsg,
     ReinforceMsg,
+    RelicMsg,
     ResearchMsg,
     RoomRequest,
     ScrapMsg,
@@ -418,6 +419,12 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, RefillMsg) and owner is not None:
                 world.refill(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, RelicMsg) and owner is not None:
+                if msg.to is None:
+                    world.relics.put(owner, msg.id)
+                else:
+                    world.relics.give(owner, msg.to, msg.id)
+                await ws.send_text(dumps(world.game_state()))
             elif isinstance(msg, AugmentMsg) and owner is not None:
                 (world.aug.vote if msg.team else world.aug.pick)(owner, msg.id)
                 await ws.send_text(dumps(world.player_state(owner)))

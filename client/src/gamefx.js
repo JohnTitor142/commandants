@@ -133,6 +133,7 @@ export const EVENTS = {
   revoltCrushed: { anim: 'cdx/barrier', size: 130, cue: 'keg' },   // ou la Répression l'en empêche
   rupture: { anim: 'impacts/crit-hit', size: 70, cue: 'collapse' }, // Royaume : un régiment lié est tombé, le lien se rompt
   nestBorn: { anim: 'cdx/burn', size: 150, cue: 'raise' },         // un nid de monstres sort de terre
+  relicDrop: { anim: 'cdx/relic', size: 190, cue: 'levelup' },    // une relique tombe au sol
   nestDown: { anim: 'cdx/rupture', size: 230, cue: 'collapse' },   // rasé
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char

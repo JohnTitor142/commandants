@@ -329,6 +329,54 @@ export const ICONS = {
     '.........oo.', '..o.....oy..', '.oy....roo..', 'roo...rrr...', 'rr..........', '......oo....',
     '.....oyo....', '....roo..o..', '....rr..oy..', '.......roo..', 'rrooyyoorrrr', '.rrrroorrrr.',
   ],
+  relic_ember: [
+    '............', '.....r......', '....rr..r...', '...rror.r...', '...rooorr...', '..rooyoor...',
+    '..royyyor...', '..royywyor..', '..royywyor..', '...royyor...', '....rrrr....', '............',
+  ],
+  relic_frost: [
+    '.....ww.....', '....wccw....', '....wccw....', '...wcccbw...', '...wccbbw...', '..wcccbbbw..',
+    '..wcccbbbw..', '...wccbbw...', '...wccbbw...', '....wcbw....', '.....ww.....', '............',
+  ],
+  relic_crown: [
+    '............', '............', '.y...yy...y.', '.yy..yy..yy.', '.yyy.yy.yyy.', '.yyyyyyyyyy.',
+    '.yyyyyyyyyy.', '.yryybbyyry.', '.yyyyyyyyyy.', '.oooooooooo.', '............', '............',
+  ],
+  relic_seed: [
+    '............', '.....gg..g..', '...g.gggg...', '...ggggg....', '.....gg.....', '.....nn.....',
+    '....nnnn....', '...nnynnn...', '...nynnnn...', '...nnnnnn...', '....nnnn....', '............',
+  ],
+  relic_horn: [
+    '............', '..........ww', '.........wyn', 'ww......wnn.', 'wyw....wnnn.', '.wnwwwwnnn..',
+    '.wnnnnnnn...', '..wnnnnn....', '...yyyy.....', '............', '............', '............',
+  ],
+  relic_chalice: [
+    '............', '..yyyyyyyy..', '..yrrrrrry..', '..yrrrrrry..', '..yyrrrryy..', '...yyrryy...',
+    '....yyyy....', '.....yy.....', '.....yy.....', '....yyyy....', '...yyyyyy...', '............',
+  ],
+  relic_purse: [
+    '............', '....n..n....', '....nyyn....', '.....oo.....', '....nnnn....', '...nnnnnn...',
+    '..nnnyynnn..', '..nnyyyynn..', '..nnyyyynn..', '..nnnyynnn..', '...nnnnnn...', '............',
+  ],
+  relic_blade: [
+    '.........www', '........wssw', '.......wssw.', '......wssw..', '.....wssw...', '....wssw....',
+    '.rrwssw.....', '..rrsw......', '...rr.......', '..n.rr......', '.n...r......', '............',
+  ],
+  relic_echo: [
+    '....pppp....', '...pcwwcp...', '...pwppwp...', '...pcwwcp...', '....pppp....', '.....yy.....',
+    '.....yy.....', '.....nn.....', '.....nn.....', '.....nn.....', '.....nn.....', '.....yy.....',
+  ],
+  relic_hourglass: [
+    '.nnnnnnnnnn.', '..swwwwwws..', '..syyyyyws..', '...syyyys...', '....syys....', '.....sys....',
+    '....swys....', '...swwyws...', '..swyyyyws..', '..syyyyyys..', '.nnnnnnnnnn.', '............',
+  ],
+  relic_boots: [
+    '............', '...nnnn.....', '...nooon.w..', '...nooonww..', '...nooonwww.', '...noooonw..',
+    '...nooooon..', '..wnoooooon.', '.wwnooooooon', '...nnnnnnnnn', '...kk...kkk.', '............',
+  ],
+  relic_giant: [
+    '............', '....gggg....', '...gccccg...', '..gccwwccg..', '..gcwwcccg..', '.gccwccccgg.',
+    '.gcccccccgg.', '..gcccccgg..', '..ggcccggg..', '...gggggg...', '....gggg....', '............',
+  ],
   boutefeu_keg: [
     '.....yo.....', '......w.....', '..o.kkkk.o..', '...knnnnk...', '...kssssk...', 'oo.knnnnk.oo',
     'yy.knnnnk.yy', 'oo.knnnnk.oo', '...kssssk...', '...knnnnk...', '..o.kkkk.o..', '.....oo.....',
@@ -368,6 +416,8 @@ export const TINTS = {
   drake_fire: '#7c2d12', drake_roar: '#334155', drake_soar: '#155e75', drake_ultimate: '#7f1d1d',
   helior_orb: '#7c2d12', helior_slam: '#5b3a1e', helior_shine: '#854d0e', helior_noon: '#9a3412',
   dracula_bats: '#2e1065', dracula_mist: '#334155', dracula_bite: '#4c0519', dracula_night: '#1c0a1f',
+  relic_ember: '#451a03', relic_frost: '#1e3a5f', relic_crown: '#4c1d95', relic_seed: '#14532d', relic_horn: '#334155', relic_chalice: '#2e1065',
+  relic_purse: '#14532d', relic_blade: '#334155', relic_echo: '#312e81', relic_hourglass: '#1e3a5f', relic_boots: '#14532d', relic_giant: '#1f2937',
   boutefeu_keg: '#7c2d12', boutefeu_roll: '#854d0e', boutefeu_frost: '#1e3a8a', boutefeu_ultimate: '#581c87',
 };
 export const DEFAULT_TINT = '#3a3428';

@@ -22,7 +22,7 @@ import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, Ti
 import { biteTarget, preys } from './heroes/bite.js';
 import { blessedSpell, fervorHtml, fervorView, KEEP_OP, oathShapes, PALADIN_FX, PaladinFx, paladinAim, unlinkText } from './heroes/paladinfx.js';
 import { dayInfo, DayTime, drawClock, light } from './dayclock.js';
-import { iconUrl, tintOf } from './icons.js';
+import { ICONS, iconUrl, PALETTE, SIZE, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
 import { ACTIONS, actionFor, comboOf, conflicts, groupFor, held, keyboardLayout, label as keyLabel, overridesOf, rebind,
@@ -49,6 +49,7 @@ import * as bossaoe from './bossaoe.js';
 import { applyHits, DAMAGE_SPELLS, gamblerHurts, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import * as empire from './factions/empire.js';
 import { bondTip, CLERIC, linkEnds, previewLinks } from './factions/royaume.js';
+import { bearersHtml, iconOf, relicAt, relicChip, relicNews, sheetHtml, slotsHtml } from './relics.js';
 import { chipTitle, NEST, NEST_CELL, NEST_R, NEST_SCALE, nestAt, nestChip, nestLabel, nestNews, urgent } from './nests.js';
 import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
@@ -110,6 +111,7 @@ const nestImg = await loadImage('Nest');
 const nestBase = Texture.from(nestImg);
 nestBase.source.scaleMode = 'nearest';
 const nestTex = [0, 1, 2].map((i) => new Texture({ source: nestBase.source, frame: new Rectangle(i * NEST_CELL[0], 0, ...NEST_CELL) }));
+const relicLayer = new Container();       // reliques au sol (relics.js)
 const nestLayer = new Container();        // nids de monstres (nests.js) : au sol, sous les unités
 const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
@@ -178,7 +180,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, relicLayer, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -839,6 +841,8 @@ function finishSelection(b, t) {
     renderSelection();
     return;
   }
+  const found = small && !ids.length ? relicAt(game?.relics?.ground, x1, y1, 8 / cam.z) : null;
+  if (found) { relicOpen = { id: found.id, mine: false }; renderRelic(); return; }    // relique au sol : sa fiche (la sélection reste)
   unpick();
   if (b.add && !ids.length) return;                 // Maj + clic à côté : la sélection reste
   crew.clear();
@@ -982,6 +986,7 @@ window.addEventListener('keydown', (e) => {
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!draftEl.hidden && menuEl.hidden) { foldDraft(true); return; }
     if (!cardsEl.hidden && menuEl.hidden) { cardsEl.hidden = true; return; }
+    if (!relicEl.hidden && menuEl.hidden) { relicOpen = null; renderRelic(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { menuBack(); }
     else if (selected.size || crew.size || order) { selected.clear(); crew.clear(); order = null; updateEco(); renderSelection(); }
@@ -1137,6 +1142,7 @@ const net = connect({
     else if (msg.t === 'waver') waverMessage(msg);
     else if (msg.t === 'augment') augmentMessage(msg);
     else if (msg.t === 'nest') nestMessage(msg);
+    else if (msg.t === 'relic') relicMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
       floatTexts.push({ text: 'SECOND SOUFFLE', x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
@@ -2156,7 +2162,9 @@ let incomingSig = '';
 function updateIncoming(list = [], g = {}) {
   const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
   minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
-  const sig = JSON.stringify([list, nests.map((n) => nestChip(n, g, '') + n.id)]);
+  const rels = info?.relics ? g.relics?.ground ?? [] : [];
+  minimap.relics = rels;
+  const sig = JSON.stringify([list, nests.map((n) => nestChip(n, g, '') + n.id), rels]);
   if (sig === incomingSig) return;
   incomingSig = sig;
   incomingEl.replaceChildren();
@@ -2182,6 +2190,16 @@ function updateIncoming(list = [], g = {}) {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     incomingEl.append(el);
     vignettes.push({ s: n, el, w: el.offsetWidth, h: el.offsetHeight, nest: true });
+  }
+  for (const r of rels) {                                    // relique au sol hors de la vue : pareil
+    const el = document.createElement('button');
+    el.className = 'vig relic';
+    el.title = `${info.relics[r.id].desc} Clic : y aller`;
+    el.innerHTML = `${relicChip(r, info.relics)}<i class="arrow">➤</i>`;
+    el.addEventListener('click', () => centerOn(cam, r.x, r.y, app.screen.width, app.screen.height, ...bars()));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    incomingEl.append(el);
+    vignettes.push({ s: r, el, w: el.offsetWidth, h: el.offsetHeight, nest: true });
   }
 }
 function placeIncoming() {
@@ -2446,6 +2464,84 @@ function drawNests(t, z) {
     mapText('Clic droit : attaquer le nid', n.x, n.y + 60 + 22 / z, '#ffb4a8');
   });
 }
+// --- Reliques (relics.js) : au sol, fiche (poser, donner, envoyer le héros), annonces
+const relicEl = document.getElementById('relic');
+const relicSprites = [];
+const relicTex = new Map();
+let relicOpen = null;                                // { id, mine } : fiche ouverte
+function relicTexture(id) {
+  if (!relicTex.has(id)) {
+    const c = document.createElement('canvas');
+    c.width = c.height = SIZE;
+    const g = c.getContext('2d');
+    ICONS[iconOf(id)].forEach((row, y) => [...row].forEach((p, x) => {
+      if (PALETTE[p]) { g.fillStyle = PALETTE[p]; g.fillRect(x, y, 1, 1); }
+    }));
+    const t = Texture.from(c);
+    t.source.scaleMode = 'nearest';
+    relicTex.set(id, t);
+  }
+  return relicTex.get(id);
+}
+function relicMessage(msg) {
+  if (!info?.relics?.[msg.id]) return;
+  const mine = me !== null && (msg.owner === me || msg.to === me);
+  localFeed.push({ html: relicNews(msg, me, info.relics, cardWho), until: performance.now() + (msg.stage === 'drop' || mine ? 11000 : 7000) });
+  renderFeed();
+  if (msg.stage === 'drop') {
+    eventFx('relicDrop', msg.x, msg.y, { loud: 1 });
+    pings.push({ x: msg.x, y: msg.y, loud: true, t: performance.now(), color: 0xfcd34d });
+    lastAlert = { x: msg.x, y: msg.y };                    // Retour arrière : la caméra y va
+  } else if (msg.stage === 'pick') {
+    floatTexts.push({ text: info.relics[msg.id].name, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
+  }
+  if (msg.stage !== 'drop' && mine) sound.cue('levelup', 0, 1, 0.7);
+}
+function renderRelic() {
+  const rel = game?.relics;
+  const ok = relicOpen && me !== null && rel && info?.relics && menuEl.hidden && game.phase !== 'lobby'
+    && (relicOpen.mine ? rel.own[me].includes(relicOpen.id) : rel.ground.some((g) => g.id === relicOpen.id));
+  if (!ok) relicOpen = null;
+  relicEl.hidden = !ok;
+  if (!ok) return;
+  const h = myHero(state?.regs ?? [], me);
+  setHtml(relicEl, sheetHtml({ ...relicOpen, rel, me, cat: info.relics, slots: info.relic_slots, alive: myHeroAlive(), who: cardWho,
+    near: !!h && Math.hypot(h.cx - info.base[0], h.cy - info.base[1]) <= info.refill_r }));
+}
+relicEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !relicOpen) return;
+  const { id } = relicOpen;
+  if (b.dataset.fetch !== undefined) {
+    const g = game.relics.ground.find((q) => q.id === id);
+    if (g) net.send({ t: 'line', regs: [myHero(state.regs, me).id], ax: Math.round(g.x), ay: Math.round(g.y), bx: Math.round(g.x), by: Math.round(g.y), queue: false });
+  } else if (b.dataset.put !== undefined) net.send({ t: 'relic', id });
+  else if (b.dataset.give !== undefined) net.send({ t: 'relic', id, to: Number(b.dataset.give) });
+  relicOpen = null;
+  renderRelic();
+});
+function drawRelics(t, z) {
+  const list = info?.relics ? game?.relics?.ground ?? [] : [];
+  while (relicSprites.length < list.length) {
+    const s = new Sprite();
+    s.anchor.set(0.5, 0.5);
+    relicLayer.addChild(s);
+    relicSprites.push(s);
+  }
+  relicSprites.forEach((s, i) => {
+    const g = list[i];
+    s.visible = !!g;
+    if (!g) return;
+    const size = Math.max(44, 26 / z);                       // reste visible de loin
+    s.texture = relicTexture(g.id);
+    s.width = s.height = size;
+    s.position.set(g.x, g.y - size * 0.25 + Math.sin(t * 2.2 + i) * size * 0.06);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+    marks.ellipse(g.x, g.y + size * 0.35, size * 0.75, size * 0.34).fill({ color: 0xfcd34d, alpha: 0.18 + 0.12 * pulse })
+      .stroke({ width: 2 / z, color: 0xfcd34d, alpha: 0.9 });
+    if (z > 0.55 || relicAt([g], ...toWorld(mouse.x, mouse.y), 8 / z)) mapText(info.relics[g.id].name, g.x, g.y - size * 0.85, '#fde68a');   // de loin : au survol (les noms se chevauchent)
+  });
+}
 /** Crieurs choisis : cercle du Discours, et au-dessus de chaque régiment qui l'entendrait, son risque de révolte. */
 function drawSpeech(z) {
   const emp = info?.empire;
@@ -2651,11 +2747,11 @@ function renderDraft() {
     draftEl.querySelector('header span').textContent = open ? `${left} · sans réponse, le sort décide` : '';
     setHtml(draftEl.querySelector('.body'), open ? draftHtml(augs, offer, me, info.augments, cardWho) : draftResult.html);
   }
-  const n = playing ? countOwned(augs, me) : 0;
-  cardsBtn.hidden = !n;
-  cardsBtn.querySelector('b').textContent = n;
-  if (!n) cardsEl.hidden = true;
-  if (!cardsEl.hidden) setHtml(cardsEl, ownedHtml(augs, me, info.augments, cardWho));
+  const n = playing ? countOwned(augs, me) + game.relics.own[me].length : 0;
+  cardsBtn.hidden = !n && !(playing && game.relics.own.some((o) => o.length));
+  cardsBtn.querySelector('b').textContent = n || '';
+  if (cardsBtn.hidden) cardsEl.hidden = true;
+  if (!cardsEl.hidden) setHtml(cardsEl, bearersHtml(game.relics, me, info.relics, cardWho) + ownedHtml(augs, me, info.augments, cardWho));
 }
 function augmentMessage(msg) {
   const c = info?.augments?.[msg.id];
@@ -3110,6 +3206,7 @@ function drawMarks(t, alpha = 1) {
   drawLinks(alpha, z, t);
   drawFloatTexts(now, z);
   drawNests(now / 1000, z);
+  drawRelics(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
     const mine = reg.owner === me;
@@ -4376,15 +4473,23 @@ function updateSpellbar(now) {
     bar.innerHTML = `<div class="hand"></div><div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" style="--tint:${tintOf(s.id)};background-image:${iconUrl(s.id)}" title="${escape(
       `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
       <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b><span class="nm">${escape(s.name)}</span><span class="cd"></span><span class="n"></span><i class="held"></i></button>`).join('')}
-      <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b><span class="nm">Talents</span><span class="pts"></span></button></div>
+      <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b><span class="nm">Talents</span><span class="pts"></span></button><div class="rels"></div></div>
       <div class="mana"><i></i></div>`;
     bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
     bar.querySelector('.tal').addEventListener('click', () => showTalents(talentsEl.hidden));
+    bar.querySelector('.rels').addEventListener('click', (e) => {
+      const id = e.target.closest('[data-relic]')?.dataset.relic;
+      if (!id) return;
+      relicOpen = relicOpen?.id === id ? null : { id, mine: true };
+      renderRelic();
+    });
     bar.querySelector('.hand').addEventListener('pointerdown', (e) => { if (e.target.closest('.ferv-keep')) toggleFervor(); });   // (réécrit souvent : pas de « click »)
   }
   setHtml(bar.querySelector('.hand'), hero.mech?.kind === 'gambler' ? handHtml(hero.mech)
     : hero.mech?.kind === 'taiko' ? tranceHtml(hero.mech, taiko.stage(now), [binds.taiko1?.[0], binds.taiko2?.[0]].map((c) => (c ? escape(keyLabel(c, layout)) : '—')))
     : fervorHtml(hero.mech, binds.keepFervor?.[0] ? escape(keyLabel(binds.keepFervor[0], layout)) : '—'));
+  if (info.relics) setHtml(bar.querySelector('.rels'), slotsHtml(game?.relics, me, info.relics, info.relic_slots, relicOpen?.mine ? relicOpen.id : null));
+  if (relicOpen) renderRelic();
   const dead = !myHeroAlive();
   const tal = bar.querySelector('.tal');
   tal.classList.toggle('glow', hero.points > 0);

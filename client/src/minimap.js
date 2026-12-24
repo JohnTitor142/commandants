@@ -61,6 +61,7 @@ export class Minimap {
     this.bg = null;
     this.info = null;
     this.last = 0;
+    this.relics = [];                     // reliques au sol { x, y }
     this.nests = [];                      // nids de monstres { x, y, urgent }
     this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
@@ -157,6 +158,19 @@ export class Minimap {
       }
     }
     // Nids de monstres : œuf violet cerclé de blanc (rouge vif s'il va éclore)
+    for (const g of this.relics) {                                      // reliques au sol : losange doré
+      ctx.fillStyle = '#fcd34d';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(g.x * k, g.y * k - 6);
+      ctx.lineTo(g.x * k + 5, g.y * k);
+      ctx.lineTo(g.x * k, g.y * k + 6);
+      ctx.lineTo(g.x * k - 5, g.y * k);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     for (const n of this.nests) {
       ctx.fillStyle = n.urgent ? '#ff4d3d' : '#c026d3';
       ctx.strokeStyle = '#fff';

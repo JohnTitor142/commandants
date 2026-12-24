@@ -13,7 +13,8 @@ const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'ove
   'thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot',
   'war_cry', 'howl', 'javelin_volley', 'smash', 'drumroll', 'bloodletting',
   'frag', 'sweep', 'suppress', 'headshot', 'shelling', 'breakthrough',
-  'pila', 'piercing', 'discourse', 'repression', 'prayer', 'pickaxe', 'chest', 'nuggets'];
+  'pila', 'piercing', 'discourse', 'repression', 'prayer', 'pickaxe', 'chest', 'nuggets',
+  ...['ember', 'frost', 'crown', 'seed', 'horn', 'chalice', 'purse', 'blade', 'echo', 'hourglass', 'boots', 'giant'].map((r) => `relic_${r}`)];
 
 test('chaque compétence et chaque sort a une icône 12 x 12 aux couleurs connues', () => {
   for (const id of IDS) {

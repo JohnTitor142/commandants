@@ -24,6 +24,7 @@ import tcod.path
 from .content import augments as ag
 from .content import buildings as bld
 from .content import nests as nst
+from .content import relics as rl
 from .content import scores as sc
 from .content import veterans as vet
 from .content import workers as wk
@@ -1250,6 +1251,7 @@ class World:
         self.res_stall = np.zeros(OWNERS, dtype=np.int64)
         self.reg_cost = REG_COST.astype(np.float64)          # prix d'un régiment par type (augmentation « ligne »)
         self.aug = ag.Draft(self)
+        self.relics = rl.Relics(self)
         self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         for o in range(OWNERS if self.s.prebuilt else 0):    # ses casernes, terminées et au niveau maximal
@@ -1468,6 +1470,7 @@ class World:
             self.pending.append((sp.delay, owner, sp, x, y, h.level))
         else:
             self._apply_spell(owner, sp, x, y, h.level)
+        self.relics.cast(owner, slot, sp.mana)
         return {"t": "fx", "spell": sp.id, "owner": owner, "x": round(x), "y": round(y), "from": [round(hx), round(hy)],
                 "r": sp.radius, "delay": sp.delay}
 
@@ -2246,6 +2249,7 @@ class World:
             for f, table in GAUGE_MULT.items():
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
         self.aug.factors()
+        self.relics.factors()
         self._update_levels()
         for owner, h in enumerate(self.heroes):
             if h.mechanic is not None:
@@ -2918,7 +2922,7 @@ class World:
         cast = self.spell_by.copy()                       # sorts seuls, sans les tours (_hero_kills)
         big = np.flatnonzero(cast >= 0)
         if len(big):
-            self.spell_dmg[big] *= self.aug.giants(cast[big], kind[big])
+            self.spell_dmg[big] *= self.aug.giants(cast[big], kind[big]) * self.relics.blade(cast[big], big)
         self._tower_hits = None
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
         for rule in self.rules.values():                  # coups retardés, munitions
@@ -2961,7 +2965,8 @@ class World:
             rule.strike(atk, s_target[atk], boost)
         big = np.flatnonzero(kind[atk] == HERO)
         if len(big):
-            boost[big] *= self.aug.giants(self.reg_owner[self.reg[atk[big]]], kind[s_target[atk[big]]])
+            who, prey = self.reg_owner[self.reg[atk[big]]], s_target[atk[big]]
+            boost[big] *= self.aug.giants(who, kind[prey]) * self.relics.blade(who, prey)
         blow = self.ks[kind[atk], DPS] * boost * dt
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
@@ -3052,7 +3057,9 @@ class World:
                 self.reg_loss[:, 0] += lost
             if self.phase in (PHASE_PAUSE, PHASE_WAVE):       # (le bilan ne bouge plus une fois la partie finie)
                 self.kills += int((dead & (self.team == 1)).sum())
-            self.aug.bosses_down(int((dead & (self.team == 1) & IS_BOSS[kind]).sum()))
+            fallen = np.flatnonzero(dead & (self.team == 1) & IS_BOSS[kind])
+            self.aug.bosses_down(len(fallen))
+            self.relics.boss_down(fallen)
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
             for u in work[dead[work]]:
@@ -3063,6 +3070,7 @@ class World:
             v_target = v_target[~dead[vamp]]
             vamp = vamp[~dead[vamp]]
         self.nests.step(dt)                               # nids rasés, couvées lâchées
+        self.relics.step(dt)                              # reliques ramassées, leurs auras
 
         if len(spelled):
             self.spell_by[spelled] = -1
@@ -3495,13 +3503,16 @@ class World:
         """Prévient chaque héros des monstres qui meurent à ce pas sous SES coups ou SES sorts (`cast` : lanceur du
         sort par unité, tours exclues), même si des soldats frappaient aussi."""
         for owner, h in enumerate(self.heroes):
-            if h.mechanic is None or not h.mechanic.counts_kills:
+            counts = h.mechanic is not None and h.mechanic.counts_kills
+            if not counts and not self.relics.has(owner, "chalice"):
                 continue
             mine = cast == owner
-            if (u := self.hero_unit(owner)) >= 0 and s_target[u] >= 0 and not h.mechanic.own_blows:
+            own_blows = h.mechanic is not None and h.mechanic.own_blows
+            if (u := self.hero_unit(owner)) >= 0 and s_target[u] >= 0 and not own_blows:
                 mine[s_target[u]] = True
             units = np.flatnonzero(mine & dead & (self.team == 1))
-            if len(units):
+            self.relics.kills(owner, len(units))
+            if counts and len(units):
                 h.mechanic.on_kills(self, owner, units)
 
     def _move_vampires(self, vamp: np.ndarray, target: np.ndarray, mons: np.ndarray) -> None:
@@ -3920,7 +3931,7 @@ class World:
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
-                "nests": self.nests.state()}
+                "nests": self.nests.state(), "relics": self.relics.state()}
 
 
     def marks_state(self) -> list:
@@ -6070,7 +6081,8 @@ class World:
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
-                "refill_r": REFILL_R, "augments": ag.info(), "levels": vet.info(),
+                "refill_r": REFILL_R, "augments": ag.info(), "relics": rl.info(),
+                "relic_slots": rl.SLOTS, "levels": vet.info(),
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
                 "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,

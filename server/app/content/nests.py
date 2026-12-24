@@ -197,6 +197,7 @@ class Nests:
                     w.grant_gold(o, gold * m)
                     w.grant_xp(o, xp)
                 self._fx(n, "razed", gold=round(gold))
+                w.relics.nest_razed(n.x, n.y)
                 continue
             n.mad = GUARD_MAD if w.hp[n.unit] < n.hp - 1e-6 else max(0.0, n.mad - dt)
             n.hp = float(w.hp[n.unit])

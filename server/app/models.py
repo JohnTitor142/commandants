@@ -50,6 +50,13 @@ class StopMsg(_Msg):
     hold: bool = False
 
 
+class RelicMsg(_Msg):
+    """Relique portée par mon héros (content/relics.py) : la poser à ses pieds, ou, au château, la donner (`to`)."""
+    t: Literal["relic"]
+    id: Annotated[str, Field(min_length=1, max_length=24)]
+    to: Annotated[int, Field(ge=0, le=3)] | None = None
+
+
 class RaidMsg(_Msg):
     """Attaquer un nid (content/nests.py) : chaque régiment se poste à sa portée, face à lui."""
     t: Literal["raid"]
@@ -303,6 +310,6 @@ class Bestiary(_Msg):
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
           | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
-          | SupplyMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg
-          | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
+          | RelicMsg | SupplyMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg
+          | MapMsg | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

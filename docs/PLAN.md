@@ -423,7 +423,7 @@ reformer vaut peu.
    choisit au château le régiment à former. Jamais de départ automatique vers le front.
 4. (FAIT le 24/12) Un mixte à au moins 60 % d'un type garde la compétence de ce type.
 
-### S4. Nids de monstres — FAIT le 24/12 (réglages et mesures : CLAUDE.md, « NIDS »), sauf la corruption au sol et les reliques
+### S4. Nids de monstres — FAIT le 24/12 (réglages et mesures : CLAUDE.md, « NIDS »), sauf la corruption au sol
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.
 - Les nids NAISSENT au fil des vagues (à partir d'une vague, puis toutes les 3 ou 4), hors de la base, annoncés.
 - Un nid MÛRIT en 2 ou 3 vagues : non détruit, il grossit la horde de ce côté, puis fait éclore un mini-boss.
@@ -438,7 +438,7 @@ entre 3, parfois avec un prix : « +1 gisement, mais les nids mûrissent plus vi
 (`content/augments.py`), effets par les multiplicateurs existants. Le jeu ne s'arrête pas : choix pendant la pause,
 tiré au sort si personne ne répond.
 
-### S6. Reliques de boss
+### S6. Reliques de boss — FAIT le 24/12 (12 reliques ; règles et réglages : CLAUDE.md, « RELIQUES »), sauf les étiquettes de combos (S2 en attente)
 Un boss lâche 1 à 3 reliques à répartir entre les héros (stats ou effet spécial), échangeables près du QG. Chaque relique
 porte des étiquettes (feu, gel, moral, or…) pour que les combos se calculent par étiquette et non paire par paire.
 Commencer par 8 reliques simples. Dépend de V2 (boss) et profite de S2.

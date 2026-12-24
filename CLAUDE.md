@@ -910,7 +910,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   ~60 s (22 %) ; un régiment d'épéistes seul échoue. IA seule, tout Royaume, 4 graines (nids jamais rasés) :
   960, 522, 1 500+, 737 s tenues contre 938, 1 041, 946, 983 sans nids : même ordre, très dispersé ; coût par pas inchangé.
   Vu dans Chromium (partie locale, fin de vague et régiments posés à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs =
-  premiers jets. Pas fait : corruption au sol, reliques.
+  premiers jets. Pas fait : corruption au sol.
+- RELIQUES (24/12/2026, docs/PLAN.md § 10 S6 ; `content/relics.py`, tests `tests/test_relics.py`, `client/test/relics.test.mjs`) : objets pour les HÉROS,
+  distincts des cartes d'augmentation parce qu'ils se ramassent et se PASSENT. Un boss (types `IS_BOSS`, pas la reine araignée) en lâche 2 où il meurt, un nid rasé 1 fois
+  sur 2 une ; 12 reliques, chacune une seule fois par partie. Le héros d'un JOUEUR la prend en passant dessus (`PICK_R` 45 px, `SLOTS` 2) ; il la POSE où il
+  veut (`relic {id}` ; il doit s'éloigner pour la reprendre) ou la DONNE au château (`relic {id, to}`, < 500 px, à un joueur ou une IA). Une IA n'en ramasse
+  jamais, un héros mort garde les siennes. `Relics` = `World.relics` : `step` (ramassage, auras toutes les 0,5 s), `factors`, `cast`, `kills`, `blade` ; statistiques =
+  `Relic.stats` par `Modifiers`. Messages : `game.relics` {own, ground}, `{"t":"relic","stage": drop|pick|put|give}`, `hello.relics / relic_slots`. Client :
+  `src/relics.js` (pur), `drawRelics` / `renderRelic` dans main.js : deux cases à droite des talents, fiche au clic (raison écrite si grisé, « Envoyer mon
+  héros la chercher »), losange doré sur la mini-carte, vignette au bord, porteurs dans « Cartes ». Ajouter une relique = une ligne du catalogue + son effet + une icône
+  `relic_<id>`. Vu dans Chromium (partie locale, boss tué à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers
+  jets. Pas fait : étiquettes de combos (S2 en attente).
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
   soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).
