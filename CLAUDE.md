@@ -1067,6 +1067,7 @@ start-windows.bat                     :: serveur 8100 + client 5174 + navigateur
 cd server
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8100
 .venv\Scripts\python.exe -m pytest -q          :: OBLIGATOIRE avant de conclure une modification serveur
+.venv\Scripts\python.exe -m pytest -q -n 4 --dist worksteal     :: la même suite en parallèle (comme la CI ; pytest-xdist)
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\python.exe -m tools.bench --seconds 120 [--monsters 3000]
 
