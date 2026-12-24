@@ -11,13 +11,14 @@ obligatoire. On crédite quand même l'auteur.
 | Okomo (héros Taiko), Zhinja (héros Gambler) (Characters/Champions, copiés le 12/12/2026 ; tunique orange / écharpe rouge repeintes à la couleur du commandant) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | OrcShaman, Yeti, ArcherGoblin, SlimeBlue, ArmouredRedDemon (Characters/Monsters, copiés le 12/12/2026 : chaman gobelin, troll briseur, cracheur, Mère-Gelée, Seigneur de guerre) | MiniWorld Sprites (2,1 Mo) | Shade | https://opengameart.org/content/miniworld-sprites | CC0 |
 | BeastRat, BeastWolf, BeastSpider (= Navy-Blue-Rat, Gray-Wolf, Brown-Spider ; copiés le 17/12/2026 : rat, loup, araignée de la horde) | PunyMonsters (124 Ko, sur la page des Puny Characters) | Shade | https://merchant-shade.itch.io/16x16-puny-characters | CC0 |
-| PunyWorld (herbe, terre battue, forêt de pins ; copié le 13/12/2026, utilisé par `decor.js`) | 16x16 Puny World Tileset (100 Ko, un seul PNG) | Shade | https://opengameart.org/content/16x16-puny-world-tileset | CC0 |
+| PunyWorld (herbe, terre battue, forêt de pins ; copié le 13/12/2026 ; plus utilisé depuis le 24/12/2026, remplacé par Nature) | 16x16 Puny World Tileset (100 Ko, un seul PNG) | Shade | https://opengameart.org/content/16x16-puny-world-tileset | CC0 |
 
 | Tank, TankAlt (char de l'armée moderne, 15/12/2026) | Création originale du projet (`tools/build_tank.py`) | — | — | CC0 (donnée au domaine public) |
 | ModernPistol, ModernSmg, ModernHmg, ModernGren (+ Alt) (infanterie moderne, 15/12/2026) | Création originale du projet (`tools/build_moderns.py`) | — | — | CC0 (donnée au domaine public) |
 | HordeGrunt, HordeJavelin, HordeShaman, HordeOgre, HordeWolfRider (+ Alt) (horde orque, 15/12/2026) | Création originale du projet (`tools/build_orcs.py`) | — | — | CC0 (donnée au domaine public) |
 | Skeleton, BoneSpear, Ghoul, Revenant, Necromancer, Legionary, Auxiliary, Ballista, Praetorian, Cataphract, Hunter, HorseArcher, LightLancer, Kheshig, WindShaman (+ Alt) (15/12/2026) | Création originale du projet (`tools/build_factions.py`) | — | — | CC0 (donnée au domaine public) |
 | ElfSentinel, ElfBlade, ElfWatcher, ElfArcanist, ElfStagRider (+ Alt) (elfes, 15/12/2026) | Création originale du projet (`tools/build_elves.py`) | — | — | CC0 (donnée au domaine public) |
+| Nature (arbres, fleurs, champignons, cristaux, ruines, animaux, 24/12/2026) | Création originale du projet (`tools/build_nature.py`) | — | — | CC0 (donnée au domaine public) |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et

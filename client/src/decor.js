@@ -1,12 +1,10 @@
-// Décor de la carte à partir de MiniWorld Sprites et du 16x16 Puny World Tileset (Shade, CC0 ; voir
-// public/sprites/CREDITS.md) : sol en herbe, terre battue (chemins, QG, gisements), forêt de pins sur les obstacles, donjon et tours au QG, casernes et mines au toit du commandant, filons d'or.
+// Décor BÂTI de la carte à partir de MiniWorld Sprites (Shade, CC0 ; voir public/sprites/CREDITS.md) : donjon et tours
+// au QG, casernes et mines au toit du commandant, filons d'or. Le sol, les forêts et la nature : nature.js.
 // Tout est statique (créé une fois par carte), sauf les mines, qui apparaissent quand on les construit.
-import { Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
-import { discCells, forestCells, pathCells } from './terrain.js';
+import { Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { KIND_NAMES, loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
-const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Resources', 'RedResources', 'Tower', 'Rocks', 'Trees', 'PineTrees',
-  'TexturedGrass', 'PunyWorld'];
+const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Resources', 'RedResources', 'Tower'];
 const T = 16;                             // la plupart des cases MiniWorld font 16 x 16
 
 function canvasOf(src) {
@@ -34,28 +32,7 @@ export async function loadDecor() {
   // Toits aux couleurs des commandants (même méthode que les soldats : pixels qui diffèrent entre bois et rouge)
   const owned = (a, b, x, y) => OWNER_COLORS.map((c) => sub(texOf(recolor(pixels(img[a]), pixels(img[b]), c)), x, y));
 
-  // Sol : une tuile de 256 px répétée sur toute la carte, tirée au hasard parmi les cases d'herbe du pack Puny World
-  // (une unie pour 55 %, le reste avec des touffes) ; en (col, ligne) de 16 px : unie (0,0), touffes (1,0) (2,0) (0..2, 1..2)
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = 256;
-  const ctx = tile.getContext('2d');
-  let seed = 11;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const TUFTS = [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2], [2, 2]];
-  for (let y = 0; y < 256; y += T) {
-    for (let x = 0; x < 256; x += T) {
-      const [c, r] = rnd() < 0.55 ? [0, 0] : TUFTS[Math.floor(rnd() * TUFTS.length)];
-      ctx.drawImage(img.PunyWorld, c * T, r * T, T, T, x, y, T, T);
-    }
-  }
-  const grass = Texture.from(tile);
-  grass.source.scaleMode = 'nearest';
-
   return {
-    grass,
-    dirt: [[7, 1], [8, 1], [9, 1]].map(([c, r]) => sub(tex.PunyWorld, c * T, r * T)),
-    // forêt : bloc 3 x 3 de pins (coins, bords, centre) ; forest[ligne][colonne]
-    forest: [0, 1, 2].map((r) => [0, 1, 2].map((c) => sub(tex.PunyWorld, c * T, (7 + r) * T))),
     keep: sub(tex.Keep, 0, 0, 32, 32),
     tower: sub(tex.Tower, 0, 64, T, 32),
     tallTower: sub(tex.Tower, T, T, T, 32),     // tour de garde haute (étape C2), avec échelle
@@ -63,8 +40,6 @@ export async function loadDecor() {
     workshop: owned('Barracks', 'RedBarracks', 3 * T, T),   // atelier (étape C4) : bâtisse à grande ouverture
     shed: owned('Resources', 'RedResources', 0, 32),
     ore: sub(tex.Resources, 0, 64),
-    rocks: [0, 1].flatMap((r) => [0, 1, 2].map((c) => sub(tex.Rocks, c * T, r * T))),
-    trees: [sub(tex.Trees, T, 0), sub(tex.Trees, 3 * T, 0), sub(tex.PineTrees, T, 0), sub(tex.Trees, 2 * T, 0)],
   };
 }
 
@@ -81,47 +56,13 @@ function put(layer, texture, x, y, scale, ay = 0.5) {
 const labelStyle = (fill, size) => ({ fill, fontSize: size, fontWeight: '700', stroke: { color: '#14100a', width: 4 } });
 
 /**
- * Construit le décor de la carte `h` (message « hello ») : `groundLayer` reçoit le sol, `layer` les bâtiments et la
- * nature (triés de haut en bas pour que ce qui est devant passe devant). Renvoie les sprites des mines (un par
+ * Construit le décor bâti de la carte `h` (message « hello ») dans `layer`, trié de haut en bas pour que ce qui est
+ * devant passe devant (le sol et la nature : nature.js). Renvoie les sprites des mines (un par
  * gisement, cachés tant que la mine n'est pas construite).
  */
-export function buildDecor(D, h, groundLayer, layer) {
-  for (const c of [...groundLayer.removeChildren(), ...layer.removeChildren()]) c.destroy();
+export function buildDecor(D, h, layer) {
+  for (const c of layer.removeChildren()) c.destroy();
   layer.sortableChildren = true;
-  const grass = new TilingSprite({ texture: D.grass, width: h.w / 2, height: h.h / 2 });
-  grass.scale.set(2);
-  grass.tint = 0xb4bca4;                  // herbe un peu éteinte : les unités ressortent
-  groundLayer.addChild(grass);
-  const CELL = 2 * T;                     // une case de terrain = une tuile de 16 px agrandie 2 fois
-  const FOREST = 3 * T;                   // les pins, eux, agrandis 3 fois (arbres de la taille d'un soldat et demi)
-  const rnd0 = (() => { let k = 5; return () => ((k = (k * 16807) % 2147483647) / 2147483647); })();
-  // Terre battue, posée case par case : chemins de la horde, place du QG, abords des gisements
-  const dirtCells = new Map();
-  const addDirt = (cells) => { for (const [cx, cy] of cells) dirtCells.set(`${cx},${cy}`, [cx, cy]); };
-  for (const p of h.paths || []) addDirt(pathCells(p.points, p.width, CELL));
-  addDirt(discCells(h.base[0], h.base[1], h.base[2], CELL));
-  for (const [x, y] of h.deposits || []) addDirt(discCells(x, y, 44, CELL));
-  const dirtLayer = new Container();
-  groundLayer.addChild(dirtLayer);
-  for (const [cx, cy] of dirtCells.values()) {
-    const d = new Sprite(D.dirt[Math.floor(rnd0() * D.dirt.length)]);
-    d.position.set(cx * CELL, cy * CELL);
-    d.scale.set(2);
-    dirtLayer.addChild(d);
-  }
-
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // Obstacles : forêt de pins sur toute l'emprise (le serveur bloque exactement ce rectangle)
-  for (const rect of h.obstacles) {
-    for (const c of forestCells(rect, FOREST)) {
-      const f = new Sprite(D.forest[c.row][c.col]);
-      f.position.set(c.x, c.y);
-      f.scale.set(FOREST / T);
-      f.zIndex = c.y + FOREST;
-      layer.addChild(f);
-    }
-  }
   // QG : donjon entouré de 4 tours
   const [bx, by] = h.base;
   for (const [dx, dy] of [[-70, -70], [70, -70], [-70, 70], [70, 70]]) put(layer, D.tower, bx + dx, by + dy + 20, 2.6, 0.75);

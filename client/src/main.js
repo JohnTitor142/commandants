@@ -31,6 +31,7 @@ import * as vfx from './vfx.js';
 import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import { boxSelect, pickRegiment, pickSigil, planLine, sigilAt } from './controls.js';
 import { sound } from './audio.js';
+import { loadNature } from './nature.js';
 import { buildDecor, buildingSprite, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, countOf, missingBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
@@ -56,14 +57,14 @@ const atlas = await buildAtlas();
 const base = Texture.from(atlas.canvas);
 base.source.scaleMode = 'nearest';
 const decorTex = await loadDecor();
+const nature = await loadNature();         // sol, flore, arbres, animaux, nuages (décoratif : nature.js)
 const vfxSprites = await loadVfxLayer();
 const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // --- Scène : monde (caméra) > décor, repères des régiments, troupes au sol, volants, ordres en cours ; puis l'écran
 const world = new Container();
-const grassLayer = new Container();       // sol (herbe répétée)
 const ground = new Graphics();            // emprises : terre des obstacles, dalles du QG, gisements
-const decor = new Container();            // bâtiments, rochers, arbres (triés de haut en bas)
+const decor = new Container();            // bâtiments, filons (triés de haut en bas)
 let mineSprites = [];
 const marks = new Graphics();
 const unitsLayer = new Container();
@@ -77,7 +78,8 @@ const fx = new Graphics();                // flèches et sorts en vol (redessin�
 const groundFx = new Graphics();          // effets AU SOL sous les unités : zone touchée, brûlures (vfx.js, `ground`)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, marks, groundFx, dyingLayer, unitsLayer, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(nature.ground, ground, corpses, nature.props, decor, nature.shade, marks, groundFx, dyingLayer, unitsLayer, flyLayer,
+  nature.sky, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Héros (étape H3) : numéro de niveau = 4 textes Pixi créés une fois (un par commandant) ; on ne change leur contenu
 // qu'à la montée de niveau (drawHeroBars).
 const levelTexts = [0, 1, 2, 3].map(() => {
@@ -198,9 +200,8 @@ let game = null;          // état de la partie (message « game ») : phase, va
 
 function drawMap(h) {
   ground.clear();
-  // (plus de grandes taches rondes : elles n'étaient pas pixelisées ; le relief du sol est dans la tuile d'herbe, decor.js)
-  // chemins, obstacles, place du QG et gisements : posés en cases pixel art par buildDecor (decor.js, terrain.js)
-  mineSprites = buildDecor(decorTex, h, grassLayer, decor);
+  nature.build(h);                          // sol, chemins, forêts des obstacles, flore, animaux
+  mineSprites = buildDecor(decorTex, h, decor);
   bldSprites.clear();                       // (buildDecor a vidé la couche du décor)
   placeGhost = null;
   syncBuildings();
@@ -318,6 +319,14 @@ window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
   on.addEventListener('change', () => { camOpts.edge = on.checked; save(); });
   speed.addEventListener('input', () => { camOpts.speed = speed.value / 100; save(); });
   show();
+}
+
+// Décor animé (nature.js) : réglage du menu, gardé dans ce navigateur ; coupé d'office si le système demande moins d'animations
+{
+  const on = document.getElementById('scenery-on');
+  const saved = localStorage.getItem('commandants.scenery');
+  on.checked = nature.animated = saved === null ? !matchMedia('(prefers-reduced-motion: reduce)').matches : saved === '1';
+  on.addEventListener('change', () => { nature.animated = on.checked; localStorage.setItem('commandants.scenery', on.checked ? '1' : '0'); });
 }
 
 // Plein écran : la souris ne peut plus sortir de la fenêtre, le défilement au bord devient fiable
@@ -1879,6 +1888,7 @@ function frame(ticker) {
   minimap.draw(now, state, mines, me, viewRect(cam, app.screen.width, app.screen.height, top, bottom));
   world.position.set(cam.x, cam.y);
   world.scale.set(cam.z);
+  nature.update(now / 1000, Math.min(0.1, ticker.deltaMS / 1000), view(), cam.z, state, buildings, info?.pos_scale || 8);
   updateHud(now);
   updateSpellbar(now);
   updateTaiko(now);
@@ -2318,7 +2328,7 @@ function drawGambler(now) {
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
-  window.__commandants = { app, net, cam, sound, get state() { return state; }, get me() { return me; },
+  window.__commandants = { app, net, nature, cam, sound, get state() { return state; }, get me() { return me; },
     selected: () => selected, get mine() { return mine; }, taiko, vfxList, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
