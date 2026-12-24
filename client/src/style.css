@@ -295,6 +295,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 /* Tambour : translucide, la cible au CENTRE de l'écran de jeu (entre les barres) et les notes qui arrivent de la droite */
 #taiko { position: fixed; left: calc(50% - 92px); top: calc(var(--top-h) + (100vh - var(--top-h) - var(--bottom-h)) / 2 - 40px);
   z-index: 6; width: min(calc(50vw + 92px), 780px); height: 112px; pointer-events: none; }
+#taiko.solo { top: calc(var(--top-h) + 110px); }
 #taiko[hidden] { display: none; }
 #gfx { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 5; pointer-events: none; }
 button.primary { background: #4a3a1c; border-color: var(--gold); color: #fff; }
@@ -763,6 +764,16 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 .ferv.on .bar i, .ferv.keep .bar i { background: #ffc83d; }
 .ferv.on .bar { box-shadow: 0 0 9px #ffc83d; }
 .ferv .bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff7d6; }
+.trance { display: flex; flex-direction: column; gap: 4px; width: 420px; font-size: 13px; color: var(--text); text-shadow: 0 1px 2px #000; }
+.trance .t b { color: #f0abfc; }
+.trance .pips { display: inline-flex; gap: 3px; vertical-align: middle; }
+.trance .pips i { width: 14px; height: 9px; background: #2a1830; border: 1px solid #6b4a72; border-radius: 2px; }
+.trance .pips i.on { background: #e879f9; border-color: #fbe8ff; box-shadow: 0 0 6px #e879f9; }
+.trance.low .t { color: #fdba74; }
+.trance .bar { display: block; height: 9px; background: #2a1830; border: 1px solid #6b4a72; border-radius: 3px; }
+.trance .bar i { display: block; height: 100%; background: #e879f9; }
+.trance.roll .t { font-size: 15px; color: #fde047; }
+.lag { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .ferv-keep { padding: 4px 8px; font-size: 12px; white-space: nowrap; }
 .ferv-keep.on { border-color: #ffc83d; color: #ffd95a; }
 #spellbar .sp.blessed { border-color: #ffd95a; box-shadow: 0 0 12px #ffc83d; }

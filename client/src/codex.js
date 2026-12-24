@@ -118,8 +118,8 @@ export const TROOP_NOTES = {
 export const HERO_SHEETS = {
   socle: { ease: 1, style: 'Mettez-vous juste derrière un régiment et liez-vous à lui : plus vous encaissez, plus vos sorts sont forts.',
     pros: ['Fait tenir une ligne bien plus longtemps', 'Très solide, sauve de loin un régiment qui chancelle'], cons: ['Tue peu de monstres', 'Peu utile loin de ses régiments'] },
-  taiko: { ease: 2, style: 'Chaque sort est un court jeu de rythme (J et K) : plus vous jouez juste, plus l’effet est fort.',
-    pros: ['Rapporte de l’or et du moral à la demande', 'Très fort si vous avez le rythme'], cons: ['Demande vos deux mains et votre attention pendant 5 s'] },
+  taiko: { ease: 2, style: 'Chaque sort est un petit air de 4 notes (J et K) : une note juste agit aussitôt. Enchaînez-les pour monter en Transe, puis improvisez votre solo.',
+    pros: ['Ondes de choc, or ou moral : il a un air pour chaque besoin', 'De plus en plus fort tant qu’il joue juste'], cons: ['Faible au début d’un combat, fragile', 'Tout retombe s’il se tait ou se trompe'] },
   gambler: { ease: 3, style: 'Doublez vos dés, montez une paire ou un brelan avant d’abattre, et sachez vous arrêter à temps.',
     pros: ['Explosions énormes quand on ose doubler', 'Un marché qui paie ceux qui écoutent les rumeurs'], cons: ['Irrégulier : tout peut se perdre sur un lancer', 'Fragile, et rien pour s’échapper'] },
   drake: { ease: 2, style: 'Survolez la horde, coupez-la en deux avec le feu, puis lâchez les météorites là où elle s’entasse.',

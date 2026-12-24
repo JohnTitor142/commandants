@@ -15,7 +15,7 @@ export const CUES = ['shield', 'power', 'gallop', 'horn', 'arcane', 'whoosh', 'b
 export const SPELL_CUES = {
   gambler_draw: 'card', gambler_hand: 'card',
   paladin_shove: 'slam', paladin_link: 'regen', paladin_unlink: 'chime', paladin_light: 'holy', paladin_banner: 'horn', paladin_dawn: 'boom',
-  taiko_shot: 'crit', taiko_gold: 'coins', taiko_morale: 'chime', taiko_ultimate: 'slam', taiko_shock: 'slam',
+  taiko_wave: 'slam', taiko_loot: 'coins', taiko_song: 'chime', taiko_beat: 'slam', taiko_blast: 'boom',
   drake_trail: 'fireball', drake_cry: 'roar', drake_flight: 'wings', drake_land: 'slam', drake_breath: 'roar', drake_meteor: 'meteor',
   basile_seed: 'whoosh', basile_burst: 'fireball', basile_frost_cone: 'arcane', basile_grow: 'power', basile_halo: 'holy', basile_halo_end: 'chime',
   helior_orb_go: 'fireball', helior_burst: 'keg', helior_swing: 'whoosh', helior_cleave: 'slam', helior_glow: 'holy', helior_noon_on: 'boom', helior_peak_end: 'chime',

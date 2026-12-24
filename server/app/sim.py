@@ -1080,6 +1080,8 @@ class World:
         self.taunt_by = np.full(CAP, -1, dtype=np.int64)
         self._occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)     # grille du pas d'avant
         self.light_walls: list[dict] = []              # murs de lumière (heroes/paladin.py)
+        self.loot_zones: list[dict] = []               # zones de butin (heroes/taiko.py)
+        self.loot = np.ones(CAP)                       # or des monstres tués à ce pas x (zones de butin)
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
@@ -1838,8 +1840,34 @@ class World:
 
     def rally_zone(self, owner: int, x: float, y: float, radius: float, morale: float) -> None:
         """+ moral (jusqu'au max) aux régiments alliés en ligne dans le rayon (tous les commandants, héros exclus)."""
-        regs = self.regs_in_zone(x, y, radius)
+        self.lift_regs(self.regs_in_zone(x, y, radius), morale)
+
+    def lift_regs(self, regs: np.ndarray, morale: float) -> None:
+        """+ moral à ces régiments, jusqu'à leur maximum."""
         self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + morale)
+
+    def charge_regs(self, regs: np.ndarray) -> None:
+        """Ces régiments, ceux de mêlée qui savent charger, retrouvent leur bonus de charge."""
+        go = regs[(self.ks[self.reg_kind[regs], REACH] < 60) & (FORM_CHARGE[self.reg_form[regs]] > 0)]
+        self.reg_charge[go] = CHARGE_TIME
+
+    def _mark_loot(self, dead: np.ndarray) -> None:
+        """Or de ces monstres tués, augmenté dans les zones de butin : `bonus` pour ceux qui les tuent, et la moitié en
+        plus au Taiko, dans la limite de `room`. Avec `prize`, un boss rapporte le double, hors limite."""
+        self.loot[:] = 1.0
+        for z in self.loot_zones:
+            k = dead[np.hypot(self.x[dead] - z["x"], self.y[dead] - z["y"]) <= z["r"]]
+            gold = GOLD_BY_KIND[self.kind[k]]
+            boss = IS_BOSS[self.kind[k]] & z["prize"]
+            plain = float(gold[~boss].sum()) * z["bonus"]
+            if gold.sum() <= 0:
+                continue
+            part = min(1.0, z["room"] / plain) if plain > 0 else 0.0
+            self.loot[k] += np.where(boss, max(1.0, z["bonus"]), z["bonus"] * part)
+            extra = plain * part + float(gold[boss].sum())
+            z["room"] -= plain * part
+            z["paid"] += extra
+            self.grant_gold(z["owner"], extra / 2)
 
     def gold_of(self, owner: int) -> float:
         return float(self.gold[owner])
@@ -3001,6 +3029,8 @@ class World:
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
         if dead.any():
+            if self.loot_zones:
+                self._mark_loot(np.flatnonzero(dead & (self.team == 1)))
             self._share_gold(atk, s_target, dead)
             for rule in self.rules.values():
                 rule.kills(atk, s_target, dead)
@@ -3008,6 +3038,8 @@ class World:
                 self._spell_kills(spelled, atk, s_target, dead)
             self._vampire_kills(bitten, atk, s_target, dead)
             self._hero_kills(cast, s_target, dead)
+            if self.loot_zones:
+                self.loot[:] = 1.0
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
                 if self.phase in (PHASE_PAUSE, PHASE_WAVE):
@@ -4182,7 +4214,7 @@ class World:
         if not len(a2):
             return
         n = np.bincount(t2, minlength=CAP)
-        share = GOLD_BY_KIND[self.kind[t2]] / n[t2]
+        share = GOLD_BY_KIND[self.kind[t2]] * self.loot[t2] / n[t2]
         owners = self.reg_owner[self.reg[a2]]
         share = share * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, share)
@@ -4206,7 +4238,7 @@ class World:
         """Or et XP de ces monstres tués, chacun en entier à son commandant de `owners`."""
         if not len(k):
             return
-        gold = GOLD_BY_KIND[self.kind[k]] * (self._gold_mult() * self.aug.bounty())[owners]
+        gold = GOLD_BY_KIND[self.kind[k]] * self.loot[k] * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
         xp = np.zeros(OWNERS)

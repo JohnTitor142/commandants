@@ -229,7 +229,7 @@ class HeroMsg(_Msg):
 
 class HeroInputMsg(_Msg):
     """Entrée propre à la mécanique du héros (étape H6) : un petit dictionnaire d'entiers, relayé tel quel à la
-    mécanique, qui le valide et le plafonne (content/mechanics.py). Ex. Taiko : {"sid": 1, "n": 4, "p": 3, "c": 9}."""
+    mécanique, qui le valide et le plafonne (content/mechanics.py). Ex. Taiko : {"sid": 1, "i": 2, "q": 2}."""
     t: Literal["hero_input"]
     data: Annotated[dict[Annotated[str, Field(min_length=1, max_length=8, pattern=r"^[a-z]+$")],
                          Annotated[int, Field(ge=0, le=100000, strict=True)]], Field(max_length=8)]

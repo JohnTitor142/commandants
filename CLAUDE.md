@@ -718,22 +718,20 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`World.set_hero` : salon ou pause avant la vague 1 ; `hero_pick` gardé par `restart()` ; siège libéré au salon =
   retour au socle ; les IA gardent le socle), `players.heroes`, `hello.heroes` (nom, rôle, description, sorts) et
   `hello.talents` pour tout le registre. Message générique `{"t":"hero_input","data":{…entiers…}}` (`World.hero_input`).
-  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (touches J =
-  don / K = ka réglables, actions `taiko1`/`taiko2`) : « Roulement de guerre » (1 projectile par 2 points de jeu sur le
-  monstre le plus proche < 520 px), « Tambour des marchands » (or), « Chant de cadence » (moral des régiments à
-  < 320 px), « Grand Taiko » (niveau 6 : les 3 effets x1,5 + onde de choc de 450 px si >= 85 % de parfaits). REFAIT le
-  21/12 : une partie dure 5 s et a 8 notes au plus, toutes sur les demi-temps d'un tempo (96 bpm x 8 temps ; ultime 144 bpm
-  x 12 temps), précédées de 4 temps de décompte (`lead_of(mode)`). Le SERVEUR choisit la partition (`taiko_chart(mode,
-  variante)`, `CHARTS`, 2 variantes par mode) et l'ENVOIE (`me.hero.mech.chart`, plus de graine ni de jumeau client). Le
-  CLIENT joue une vraie musique synthétisée sur ces temps (`client/src/heroes/taikomusic.js`, pur, testé : décompte, kick,
-  caisse claire, charleston, basse, accords par mode ; `Sound.taikoSong`, programmée d'un coup sur l'horloge audio) ;
-  frapper juste joue la note de MÉLODIE de la note (`melodyNote`), repères de temps qui défilent sur la voie. Un parfait
-  vaut 1,5 ; la série multiplie jusqu'à x2 (8 notes). Le CLIENT juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p,
-  c}` toutes les ~450 ms ; le SERVEUR plafonne et applique. Valeurs de BASE x4 par rapport à l'ancienne partie de 18 s
-  (40 notes) pour garder la même force : tir 160 +12/niveau, or 4 +0,08/niveau, moral 2 +0,04/niveau (à régler en jouant ;
-  recharges des sorts inchangées, 24 s : 5 s de jeu sur 24 s de recharge). Musique PAS écoutée par un humain.
-  Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
-  XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA joue le Paladin).
+  TAIKO : refait le 24/12, voir le paragraphe TAIKO.
+- TAIKO (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md § 3 ; `heroes/taiko.py`, tests `tests/test_taiko.py`, `client/test/taiko.test.mjs`) : chaque
+  sort est une PHRASE de 4 notes (2,5 s, 96 bpm, J / K), toujours la même ; chaque note juste agit TOUT DE SUITE ; une phrase lancée pendant une autre
+  s'enchaîne sur la mesure d'après (une en cours + une annoncée au plus, `refuses`). TRANSE 0-4 : + 1 par phrase à 3/4 de notes justes, - 1 ratée ou silence
+  (10 s, puis 5 s), 0 à la mort ; + 20 % par cran. Sorts : `taiko_shot` (onde droit devant), `taiko_gold` (zone de butin : l'or des monstres qui y MEURENT
+  augmente, `World.loot_zones`, `_mark_loot`, plafonné), `taiko_morale` (moral, puis `f_atk` / `f_speed` 8 s), `taiko_ultimate` = SOLO LIBRE (niv. 6 : 12 battements à
+  120 bpm sans notes imposées, J blesse, K soutient, crescendo 0-12 ; puis 2 s à marteler, explosion selon les frappes). Le CLIENT juge (parfait +-50 ms, bon
+  +-130), le SERVEUR n'accepte que le possible (chaque note une fois, autour de son heure ; roulement plafonné). Messages : privé `{"t":"drum", sid, mode, bpm,
+  beats, notes, lead, ticks, roll, cap}` (mode null = tout s'arrête), réponse `hero_input {sid, i, q}` / `{sid, b, k}` / `{sid, m}` / `{sid, r}` ; fx `taiko_play / wave /
+  loot / song / beat / blast`. Réutilisable : `World.lift_regs`, `charge_regs`. Client : `heroes/taiko.js` (jugement, voie de notes), `taikomusic.js` (un instrument de
+  plus par cran de Transe), `taikofx.js` (dessins, `BasileLayer`) ; Réglages : décalage du son (casque Bluetooth, on tape sur 10 bips), rythme facile
+  (`localStorage['commandants.taiko']`). Mesure (héros seul, dégâts/s niveau 6 / 16) : robot parfait 1 722 / 3 023, moyen 1 051 / 1 808 (avant, parfait : 1 858 /
+  1 957). Vu dans Chromium (partie locale, robot qui joue, monstres posés à la main) : phrases, enchaînement, solo, roulement, réglages. PAS vu : vraie partie
+  jouée, main humaine au clavier ; PAS écouté : musique ; valeurs = premiers jets. L'IA ne le joue pas.
 - GAMBLER (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md ; `heroes/gambler.py`, autorité SERVEUR ; tests `tests/test_gambler.py`,
   `client/test/gambler.test.mjs`, `gamblerfx.test.mjs`) : savoir s'arrêter. JETONS (0-10 : 2 par malchance, 1 par 15 tués). DÉ `gambler_dice` (visé) : roule
   1 s, reste POSÉ `DOUBLE_TIME` 2 s, puis explose ; rappuyer (`hero_input {op:3}`) = doubler (mêmes dégâts x 2, 2 fois au plus, 1-2 = tout est perdu, recharge

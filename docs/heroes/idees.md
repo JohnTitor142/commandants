@@ -12,7 +12,7 @@
 
 ---
 
-## Taiko
+## Taiko (idée de départ ; refait le 24/12/2026, voir FICHES_REWORK.md)
 - **Idée centrale** : un menu dépliable en haut de l'écran fait jouer un jeu de rythme (tambour japonais) ; plus le
   score est bon, plus l'effet est fort.
   - **Rôle** : Polyvalent

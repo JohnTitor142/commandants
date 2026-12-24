@@ -10,7 +10,8 @@ import { authToken, mountAccount, saveBestiary, saveKeybinds } from './account.j
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
 import { combos, DOUBLE, handHtml, MarketPanel, stuck } from './heroes/gambler.js';
-import { drawTaiko, TaikoGame } from './heroes/taiko.js';
+import { drawTaiko, lagFrom, TaikoGame, tranceHtml } from './heroes/taiko.js';
+import { TAIKO_FX, taikoAim, TaikoFx } from './heroes/taikofx.js';
 import { backing, melodyNote } from './heroes/taikomusic.js';
 import { DiceTable, diePose, drawFx, drawGroundDie, drawHand, isOver, makeFx } from './heroes/gamblerfx.js';
 import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as BOUTEFEU_DELAY, Frozen, ICE as ICE_COL } from './heroes/boutefeufx.js';
@@ -155,6 +156,9 @@ const tideLayer = new BasileLayer(tideFx);
 const paladinFx = new PaladinFx();        // Paladin : liens, mur, étendard (heroes/paladinfx.js)
 paladinFx.colors = OWNER_COLORS;
 const paladinLayer = new BasileLayer(paladinFx);
+const taikoFx = new TaikoFx();            // Taiko : ondes, zone de butin, chant, solo (heroes/taikofx.js)
+taikoFx.tranceOf = (o) => heroInfo(o)?.trance ?? 0;
+const taikoLayer = new BasileLayer(taikoFx);
 const elfFx = new ElfFx();                // marques des elfes (factions/elfes.js)
 const elfGround = new Graphics();
 const elfAir = new Graphics();
@@ -174,7 +178,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -240,7 +244,12 @@ let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 let myHeroPick = localStorage.getItem('commandants.hero') || 'socle';
 let heroPicks = [];       // héros de chaque commandant (message « players »)
 const market = new MarketPanel(document.getElementById('market'), (data) => net.send({ t: 'hero_input', data }));
-const taiko = new TaikoGame();            // mini-jeu de rythme du héros Taiko (heroes/taiko.js)
+const taiko = new TaikoGame();            // tambour du héros Taiko (heroes/taiko.js)
+// Réglages du tambour : retard du son (ms, casque Bluetooth) et rythme facile
+const TAIKO_KEY = 'commandants.taiko';
+const taikoOpts = { lag: 0, easy: false };
+try { Object.assign(taikoOpts, JSON.parse(localStorage.getItem(TAIKO_KEY) || '{}')); } catch { /* valeur abîmée : réglages par défaut */ }
+taiko.easy = taikoOpts.easy;
 let away = new Set();                     // commandants dont le joueur s'est déconnecté (siège réservé)
 let selected = new Set();
 let activeSub = null;     // type du sous-groupe actif de la sélection (étape C4)
@@ -502,6 +511,7 @@ function setup(h) {
   unpick();                                          // (carte changée : ni les mêmes gisements, ni les mêmes bâtiments)
   basileFx.clear();                                  // (reconnexion : l'effet en cours revient par `me`)
   paladinFx.clear();
+  stopTaiko();
   alerts.reset();
   state = new WorldState(h.cap);
   playback = new Playback(state, h.tick_rate, 0.2);
@@ -585,6 +595,44 @@ window.addEventListener('blur', () => { mouse.x = mouse.y = -1; });
   on.addEventListener('change', () => { camOpts.edge = on.checked; save(); });
   speed.addEventListener('input', () => { camOpts.speed = speed.value / 100; save(); });
   show();
+}
+
+// Tambour : rythme facile, et réglage du décalage du son (on tape sur 10 bips, le jeu mesure le retard)
+{
+  const easy = document.getElementById('taiko-easy'), btn = document.getElementById('taiko-lag'), say = document.getElementById('taiko-lag-say');
+  const save = () => localStorage.setItem(TAIKO_KEY, JSON.stringify(taikoOpts));
+  const show = () => { say.textContent = `retard corrigé : ${taikoOpts.lag} ms`; };
+  easy.checked = taikoOpts.easy;
+  easy.addEventListener('change', () => { taikoOpts.easy = taiko.easy = easy.checked; save(); });
+  show();
+  let taps = null;
+  const tap = (e) => {
+    if (e.type === 'keydown' && (e.repeat || e.code !== 'Space')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    taps.push(performance.now());
+    say.textContent = `${taps.length} frappes`;
+  };
+  btn.addEventListener('click', () => {
+    if (taps) return;
+    if (!sound.ready) { say.textContent = 'le son est coupé : rétablissez-le d’abord'; return; }
+    taps = [];
+    const start = performance.now() + 1200, beats = Array.from({ length: 10 }, (_, i) => start + 500 * i);
+    sound.taikoSong(beats.map((_, i) => ({ t: 0.5 * i, kind: 'tick', accent: i % 4 === 0 })), (start - performance.now()) / 1000);
+    btn.textContent = 'Tapez sur Espace (ou ici) à chaque bip';
+    say.textContent = '';
+    window.addEventListener('keydown', tap, true);
+    btn.addEventListener('pointerdown', tap);
+    setTimeout(() => {
+      window.removeEventListener('keydown', tap, true);
+      btn.removeEventListener('pointerdown', tap);
+      const lag = lagFrom(taps, beats);
+      taps = null;
+      btn.textContent = 'Régler le décalage du son';
+      if (lag === null) say.textContent = 'trop peu de frappes, ou trop irrégulières : recommencez';
+      else { taikoOpts.lag = lag; save(); show(); }
+    }, 1200 + 500 * 10 + 300);
+  });
 }
 
 // Plein écran : la souris ne peut plus sortir de la fenêtre, le défilement au bord devient fiable
@@ -967,8 +1015,10 @@ window.addEventListener('keydown', (e) => {
     renderSelection();
   } else if (act === 'taiko1' || act === 'taiko2') {
     if (!e.repeat) {
-      const grade = taiko.press(act === 'taiko1' ? 0 : 1, performance.now());
-      sound.drum(act === 'taiko1' ? 0 : 1, grade, grade && grade !== 'miss' ? melodyNote(taiko.mode, taiko.lastIdx) : null);
+      const key = act === 'taiko1' ? 0 : 1;
+      const hit = taiko.press(key, performance.now());
+      if (hit?.msg) net.send(hit.msg);
+      if (hit) sound.drum(key, hit.grade === 'roll' ? 'good' : hit.grade, hit.grade === 'miss' ? null : melodyNote(hit.mode, hit.i, key));
     }
   } else if (act === 'keepFervor') { if (!e.repeat) toggleFervor(); }
   else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
@@ -1067,9 +1117,6 @@ const net = connect({
     }
     else if (msg.t === 'me') {
       mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); if (applyMods(info, msg.augs?.mods)) buildEco(); updateEco(); renderDraft(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
-      if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
-        sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
-      } else if (!taiko.active && sound.songBus) sound.taikoStop();
       market.update(msg.hero?.mech, msg.gold, [0, 1, 2, 3].filter((o) => o !== me).map((o) => ({ owner: o, name: players[o] || OWNER_NAMES[o], color: OWNER_COLORS[o] })));
       basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
       tideFx.sync(me, msg.hero?.mech, mineAt / 1000);
@@ -1125,6 +1172,7 @@ const net = connect({
       if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
       if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
       if (PALADIN_FX.has(msg.spell)) startPaladinFx(msg, performance.now() / 1000);
+      if (TAIKO_FX.has(msg.spell)) startTaikoFx(msg, performance.now() / 1000);
       if (msg.spell === 'modern_shell') modernShells(msg, performance.now() / 1000 + DRAKE_DELAY);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       if (msg.spell === 'drake_meteor') msg.delay += DRAKE_DELAY;          // son et monstres touchés : quand la météorite AFFICHÉE tombe
@@ -1168,6 +1216,11 @@ const net = connect({
       game = msg; updateGame(); meetMonsters(msg.present);
       applyPendingMap();
       if (backToLobby && me !== null) showMenu(true);   // retour au salon : on ouvre le menu (faction, héros, carte)
+    }
+    else if (msg.t === 'drum') {                            // phrase ou solo du Taiko : la musique part, calée sur la 1re note
+      const song = taiko.drum(msg, performance.now());
+      if (song) sound.taikoSong(backing(song.mode, song.bpm, song.beats, { ...song, trance: mine?.hero?.mech?.trance ?? 0 }), song.delay - taikoOpts.lag / 1000);
+      else sound.taikoStop();
     }
     else if (msg.t === 'scores') { scoreHistory = remember(scoreHistory, msg); scores = msg; renderScores(); }
     else if (msg.t === 'profile') {
@@ -3236,6 +3289,7 @@ function resetBattlefield() {
   vampires.clear();
   basileFx.clear();
   paladinFx.clear();
+  stopTaiko();
   boutefeuFx.clear();
   frozen.clear();
   vfxList.length = 0;
@@ -3301,7 +3355,7 @@ function updateDeaths(t) {
     frozen.forget(g.id);
     lassos.forget(g.id);
     drakeMarks.forget(g.id);
-    if (g.kind === HERO) { tideFx.drop((g.flags >> 5) & 3); paladinFx.drop((g.flags >> 5) & 3); }
+    if (g.kind === HERO) { tideFx.drop((g.flags >> 5) & 3); paladinFx.drop((g.flags >> 5) & 3); taikoFx.drop((g.flags >> 5) & 3); }
     if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
     const x = g.x * scale;
     const y = g.y * scale;
@@ -3599,6 +3653,7 @@ function frame(ticker) {
   drakeMarks.prune(t, alive);
   basileFx.prune(t);
   paladinFx.prune(t);
+  taikoFx.prune(t);
   tideFx.prune(t);
   tideFx.grow([0, 1, 2, 3].map((o) => ({ hero: heroPicks[o], power: heroInfo(o)?.power })), dtDay);
   for (const [id, secs] of basileFx.freezes(t)) frozen.add(id, t, secs);
@@ -3616,10 +3671,10 @@ function frame(ticker) {
     const k = kind[id] & KIND_MASK;
     const fl = flags[id];
     const owner = (fl >> 5) & 3;
-    // Pose de lancer : le héros qui joue du tambour (mon Taiko) ou lance dés / cartes (Gambler) fait son geste d'attaque
+    // Pose de lancer : le héros qui joue du tambour (Taiko) ou lance dés / cartes (Gambler) fait son geste d'attaque
     const chop = k === HERO && heroPicks[owner] === 'helior' ? tideFx.swing(owner, t) : null;   // coup de hache d'Excanor
     const anim = chop ? ANIM.ATTACK : k === HERO && heroPicks[owner] === 'helior' && ((fl >> 3) & 3) === ANIM.ATTACK ? ANIM.IDLE
-      : k === HERO && ((owner === me && taiko.active) || dice.rolling(owner, now) || gamblerFx.some((g) => g.owner === owner && now - g.t0 < 400)) ? ANIM.ATTACK : (fl >> 3) & 3;
+      : k === HERO && (taikoFx.playing(owner, t) || dice.rolling(owner, now) || gamblerFx.some((g) => g.owner === owner && now - g.t0 < 400)) ? ANIM.ATTACK : (fl >> 3) & 3;
     s.visible = true;
     s.x = (px[id] + (x[id] - px[id]) * alpha) * scale;
     s.y = (py[id] + (y[id] - py[id]) * alpha) * scale;
@@ -3660,7 +3715,7 @@ function frame(ticker) {
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
   tideLayer.draw(t, heroAt, cam.z);
-  paladinFx.regAt = (id) => {                        // régiment lié : son emprise, à sa position affichée
+  taikoFx.regAt = paladinFx.regAt = (id) => {        // régiment lié ou qui entend le Chant : son emprise, à sa position affichée
     const r = state.regById[id];
     if (!r?.alive) return null;
     const at = { ...r, ...regPose(r, alpha) };
@@ -3668,6 +3723,9 @@ function frame(ticker) {
     return { pts: footprint(at, info.spacing).flat(), x, y };
   };
   paladinLayer.draw(t, heroAt, cam.z);
+  taikoFx.me = me;
+  taikoFx.beat = taiko.stage(now);
+  taikoLayer.draw(t, heroAt, cam.z);
   drawSteppes(t, alpha, v);
   drawElves(t, v);
   for (const id of new Set([...tideMarks.weak.keys(), ...tideMarks.bleed.keys()])) {
@@ -3817,6 +3875,15 @@ function drawBoutefeu(t) {
   }
   hideFrom(iceLayer, n);
 }
+/** Effets du Taiko : dessinés par taikofx.js ; ici, les monstres touchés qui clignotent. */
+function startTaikoFx(msg, t) {
+  taikoFx.add(msg, t);
+  if (msg.spell === 'taiko_wave' && msg.n) {
+    for (const k of [0.2, 0.5, 0.8]) pendingHits.push({ at: t + 0.3 * k, x: msg.from[0] + (msg.x - msg.from[0]) * k, y: msg.from[1] + (msg.y - msg.from[1]) * k, r: msg.r, monsters: true });
+  } else if (msg.spell === 'taiko_loot') floatTexts.push({ text: `+${msg.bonus} % d’or`, color: '#facc15', x: msg.x, y: msg.y - msg.r * 0.5, t0: performance.now() });
+  else if (msg.spell === 'taiko_beat' || msg.spell === 'taiko_blast') pendingHits.push({ at: t + 0.1, x: msg.x, y: msg.y, r: msg.r, monsters: true });
+}
+function stopTaiko() { taiko.reset(); taikoFx.clear(); sound.taikoStop(); }
 /** Effets du Paladin : dessinés par paladinfx.js ; ici, ce qui touche le reste (monstres qui clignotent, textes). */
 function startPaladinFx(msg, t) {
   paladinFx.add(msg, t);
@@ -4146,7 +4213,7 @@ function startCast(slot) {
     else flashSpell(slot);
     return;
   }
-  if (blocker(hero, slot, mineAt, performance.now()) || stuck(sp.id, hero.mech)) { flashSpell(slot); return; }
+  if (blocker(hero, slot, mineAt, performance.now()) || stuck(sp.id, hero.mech) || (hero.mech?.kind === 'taiko' && taiko.busy(performance.now()))) { flashSpell(slot); return; }
   if (sp.target !== 'point') { net.send(castMessage(slot, sp)); return; }
   if (aiming === slot && mouse.x >= 0) { if (castAt(slot, ...toWorld(mouse.x, mouse.y))) aiming = null; return; }
   aimAbil = null;
@@ -4175,7 +4242,7 @@ function castAt(slot, x, y) {
   net.send(castMessage(slot, sp, ...to));
   return true;
 }
-const AIM_DIR = new Set(['basile_frost', 'dracula_bats', 'helior_slam', 'paladin_bash']);      // sorts qui n'ont besoin que d'une direction
+const AIM_DIR = new Set(['basile_frost', 'dracula_bats', 'helior_slam', 'paladin_bash', 'taiko_shot']);      // sorts qui n'ont besoin que d'une direction
 /** Cible de la Morsure sous la souris (la même pour l'aperçu et pour le clic). */
 function biteAt(sp, x, y) {
   const scale = 1 / (info.pos_scale || 8);
@@ -4268,7 +4335,7 @@ talentsEl.addEventListener('click', (e) => {
   if (msg) net.send(msg);
 });
 
-// Tambour du Taiko (étape H6) : le canvas s'affiche pendant une partie de rythme ; les résumés partent vers le serveur
+// Tambour du Taiko : le canvas s'affiche pendant une phrase ou le solo
 const taikoCv = document.getElementById('taiko');
 const taikoCtx = taikoCv.getContext('2d');
 function updateTaiko(now) {
@@ -4276,6 +4343,7 @@ function updateTaiko(now) {
   if (msg) net.send(msg);
   const show = taiko.active && menuEl.hidden && me !== null;
   taikoCv.hidden = !show;
+  taikoCv.classList.toggle('solo', !!taiko.solo && !taiko.phrases.length);           // solo : au-dessus du héros, pas dessus
   if (show && (taikoCv.width !== taikoCv.clientWidth || taikoCv.height !== taikoCv.clientHeight) && taikoCv.clientWidth) {
     taikoCv.width = taikoCv.clientWidth; taikoCv.height = taikoCv.clientHeight;      // 1 px de canvas = 1 px d'écran
   }
@@ -4315,6 +4383,7 @@ function updateSpellbar(now) {
     bar.querySelector('.hand').addEventListener('pointerdown', (e) => { if (e.target.closest('.ferv-keep')) toggleFervor(); });   // (réécrit souvent : pas de « click »)
   }
   setHtml(bar.querySelector('.hand'), hero.mech?.kind === 'gambler' ? handHtml(hero.mech)
+    : hero.mech?.kind === 'taiko' ? tranceHtml(hero.mech, taiko.stage(now), [binds.taiko1?.[0], binds.taiko2?.[0]].map((c) => (c ? escape(keyLabel(c, layout)) : '—')))
     : fervorHtml(hero.mech, binds.keepFervor?.[0] ? escape(keyLabel(binds.keepFervor[0], layout)) : '—'));
   const dead = !myHeroAlive();
   const tal = bar.querySelector('.tal');
@@ -4388,7 +4457,8 @@ function drawSpells(now) {
       else if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
         const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info) ?? tideAim(sp, mine.hero.mech, p[0], p[1], x, y)
-          ?? paladinAim(sp, mine.hero.mech, p[0], p[1], ...(wallFrom ? toWorld(mouse.x, mouse.y) : [x, y]), wallFrom);      // Basile : rebonds, cône
+          ?? paladinAim(sp, mine.hero.mech, p[0], p[1], ...(wallFrom ? toWorld(mouse.x, mouse.y) : [x, y]), wallFrom)
+          ?? taikoAim(sp, p[0], p[1], x, y);      // Basile : rebonds, cône
         if (aimId === 'paladin_wall') aimTip(wallFrom ? 'Relâchez pour dresser le mur' : 'Glissez pour tracer le mur (un clic : face à vous)', true);
         if (shapes) drawBasile(orders, shapes, z);
         else {
@@ -4441,7 +4511,6 @@ function drawSpells(now) {
       continue;
     }
     const k = age / 0.6;
-    if (f.spell === 'taiko_shot') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
     orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
       .stroke({ width: 3 / z, color, alpha: 1 - k });
   }

@@ -237,6 +237,7 @@ class Sound {
     this.voices = 0;
     this.next = { arrow: 0, spell: 0, death: 0, clash: 0, boom: 0 };
     this.nextCue = {};
+    this.songs = new Set();                          // musiques du Taiko en cours
     this.attackState = { next: 0, last: {} };       // voir pickAttack (attackvoices.js)
     this.onChange = () => {};
   }
@@ -631,22 +632,23 @@ class Sound {
     }
   }
 
-  /** Accompagnement d'une partie de Taiko : `events` = taikomusic.backing, la première note tombe dans `delay` s. Tout est
-   * programmé d'un coup sur l'horloge audio (donc sans dérive) sur un bus à part, coupé par `taikoStop`. */
+  /** Musique du Taiko : `events` = taikomusic.backing, la première note tombe dans `delay` s. Tout est programmé d'un coup sur
+   * l'horloge audio (donc sans dérive). Une phrase enchaînée s'ajoute à celle qui finit ; `taikoStop` coupe tout. */
   taikoSong(events, delay) {
     if (!this.ready) return;
-    this.taikoStop();
     const bus = this.ctx.createGain();
     bus.gain.value = 0.5;
     bus.connect(this.sfxBus);
-    this.songBus = bus;
-    const t0 = this.ctx.currentTime + Math.max(0.02, delay);
+    this.songs.add(bus);
+    const t0 = this.ctx.currentTime + delay;
     for (const e of events) {
       const t = t0 + e.t;
       if (t < this.ctx.currentTime) continue;
+      const g = e.gain ?? 1;
       if (e.kind === 'tick') this.tone(bus, t, e.accent ? 1700 : 1100, e.accent ? 1700 : 1100, 0.06, 0.35, 'square', 0.001);
       else if (e.kind === 'kick') { this.tone(bus, t, 130, 45, 0.22, e.accent ? 0.85 : 0.6, 'sine', 0.002); }
-      else if (e.kind === 'snare') { this.noiseBurst(bus, t, 0.12, 'highpass', 1800, 0.45); this.tone(bus, t, 220, 160, 0.08, 0.2, 'triangle', 0.001); }
+      else if (e.kind === 'snare') { this.noiseBurst(bus, t, 0.12, 'highpass', 1800, 0.45 * g); this.tone(bus, t, 220, 160, 0.08, 0.2 * g, 'triangle', 0.001); }
+      else if (e.kind === 'crash') { this.noiseBurst(bus, t, 1.2, 'highpass', 4000, 0.5); this.tone(bus, t, 90, 30, 0.7, 0.9, 'sine', 0.003); }
       else if (e.kind === 'hat') this.noiseBurst(bus, t, 0.04, 'highpass', 7000, e.accent ? 0.22 : 0.13);
       else if (e.kind === 'bass') this.tone(this.lowpass(bus, 600), t, hz(e.midi), hz(e.midi), e.len, 0.55, 'triangle', 0.01);
       else if (e.kind === 'pad') {
@@ -654,17 +656,16 @@ class Sound {
         for (const m of e.midis) this.tone(lp, t, hz(m), hz(m), e.len, 0.07, 'sawtooth', 0.08);
       }
     }
-    this.songTimer = setTimeout(() => this.taikoStop(), (delay + 8) * 1000);
+    const last = events.length ? events[events.length - 1].t : 0;
+    setTimeout(() => { if (this.songs.delete(bus)) bus.disconnect(); }, (delay + last + 3) * 1000);
   }
 
   taikoStop() {
-    clearTimeout(this.songTimer);
-    if (this.songBus) {
-      const bus = this.songBus;
+    for (const bus of this.songs) {
       bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
       setTimeout(() => bus.disconnect(), 400);
-      this.songBus = null;
     }
+    this.songs.clear();
   }
 
   /**

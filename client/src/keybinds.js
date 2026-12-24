@@ -28,8 +28,8 @@ export const ACTIONS = [
   { id: 'scores', label: 'Tableau des scores (maintenir)', keys: ['Tab'] },
   { id: 'bestiary', label: 'Bestiaire', keys: ['KeyI'], mnemonic: true },
   // Tambour du héros Taiko (étape H6) : deux touches, sur la rangée du milieu (J, K : mêmes places en AZERTY et QWERTY)
-  { id: 'taiko1', label: 'Taiko : disque rouge (don)', keys: ['KeyJ'] },
-  { id: 'taiko2', label: 'Taiko : disque bleu (ka)', keys: ['KeyK'] },
+  { id: 'taiko1', label: 'Taiko : note rouge (attaque pendant le solo)', keys: ['KeyJ'] },
+  { id: 'taiko2', label: 'Taiko : note bleue (soutien pendant le solo)', keys: ['KeyK'] },
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
