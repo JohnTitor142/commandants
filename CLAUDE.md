@@ -932,6 +932,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `Colossus.png` (`tools/build_colossus.py`, 8 directions x 9 poses), rochers (`boulders`), annonce pendant la pause sous le compteur
   (`bossNotice`, un conseil par boss dans `HINTS`, silhouette tant qu'il n'est pas rencontré). Nouveau boss = `UnitDef` + `ATTACKS` + `BODIES` + `HINTS` + `TIPS`.
   Esquive (bossdodge, vague 5) : poing 48 % des PV si on reste, 7 % si on s'écarte après 1 s ; éboulement 27-38 % contre 0-2 %.
+  Mesure IA seule (tout Royaume, monstres 1,5 / 1,2, 2 graines) : Colosse et Mère-Gelée tiennent ~250 s sur le terrain, même vague atteinte à la même heure.
   Vu dans Chromium (partie locale, Colosse posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
 - SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
   `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
