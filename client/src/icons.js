@@ -245,13 +245,13 @@ export const ICONS = {
     '..kkkkkkkk..', '.kwwwwwwwwk.', '.kwkkwwkkwk.', '.kwkkwwkkwk.', '.kwwwwwwwwk.', '.kwwwkkwwwk.',
     '.kwwwkkwwwk.', '.kwwwwwwwwk.', '.kwkkwwkkwk.', '.kwkkwwkkwk.', '.kwwwwwwwwk.', '..kkkkkkkk..',
   ],
-  gambler_tarot: [
+  gambler_draw: [
     '...kkkkkk...', '..kwwwwwwk..', '..kwppppwk..', '..kwpyypwk..', '..kwpyypwk..', '..kwppppwk..',
     '..kwpyypwk..', '..kwpyypwk..', '..kwppppwk..', '..kwwwwwwk..', '...kkkkkk...', '............',
   ],
-  gambler_duel: [
-    'w..........w', '.w........w.', '..w......w..', '...w....w...', '....w..w....', '.....ss.....',
-    '....n..n....', '...y....y...', '..yn....ny..', '..n......n..', '............', '............',
+  gambler_play: [
+    '............', '.kkkk..kkkk.', 'kwwwwkkwwwwk', 'kwrrwwwwyywk', 'kwrrwkkwyywk', 'kwwwkwwkwwwk',
+    '.kwkwppwkwk.', '.kwkwppwkwk.', '..kkwwwwkk..', '...kwwwwk...', '....kkkk....', '............',
   ],
   gambler_ultimate: [
     '...kkkkkk...', '..kwwwwwwk..', '.kwwwwwwwwk.', '.kwrrwwrrwk.', '.kwrrwwrrwk.', '.kwwwrrwwwk.',
@@ -355,7 +355,7 @@ export const TINTS = {
   prayer: '#14532d', pila: '#7c2d12', piercing: '#5b3a1e', discourse: '#7f1d1d', repression: '#334155',
   whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
-  gambler_dice: '#78350f', gambler_tarot: '#4c1d95', gambler_duel: '#9f1239', gambler_ultimate: '#7f1d1d',
+  gambler_dice: '#78350f', gambler_draw: '#4c1d95', gambler_play: '#9f1239', gambler_ultimate: '#7f1d1d',
   basile_ember: '#7c2d12', basile_frost: '#155e75', basile_giant: '#365314', basile_prism: '#581c87',
   drake_fire: '#7c2d12', drake_roar: '#334155', drake_soar: '#155e75', drake_ultimate: '#7f1d1d',
   helior_orb: '#7c2d12', helior_slam: '#5b3a1e', helior_shine: '#854d0e', helior_noon: '#9a3412',

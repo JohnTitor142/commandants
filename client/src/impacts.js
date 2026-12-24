@@ -43,6 +43,10 @@ export const DAMAGE_SPELLS = new Set(['whirl', 'leap', 'smite', 'taiko_shot', 't
   'gambler_ultimate', 'drake_land', 'drake_meteor', 'basile_burst',
   'helior_burst', 'helior_noon_on']);
 
+/** Le dé qui explose et l'Épée du Gambler blessent aussi. */
+export const gamblerHurts = (msg) => (msg.spell === 'gambler_die' && msg.stage === 'boom')
+  || (msg.spell === 'gambler_hand' && (msg.cards.includes('Épée') || msg.cards.every((c) => c === 'Joker')));
+
 export const HIT_TIME = 0.16;        // s : durée du clignotement d'une unité touchée
 export const HIT_TINT = 0xff5a5a;    // teinte (multipliée) d'une unité touchée : rouge
 export const MIN_SCREEN = 14;        // px d'écran : un impact ne devient pas plus petit que ça en dézoomant

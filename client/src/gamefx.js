@@ -13,9 +13,9 @@ export const CUES = ['shield', 'power', 'gallop', 'horn', 'arcane', 'whoosh', 'b
 
 // Sort du héros (message fx, `spell`) -> son. Les sorts absents gardent le son générique des sorts.
 export const SPELL_CUES = {
+  gambler_draw: 'card', gambler_hand: 'card',
   whirl: 'whoosh', rally: 'horn', leap: 'blink', smite: 'holy',
   taiko_shot: 'crit', taiko_gold: 'coins', taiko_morale: 'chime', taiko_ultimate: 'slam', taiko_shock: 'slam',
-  gambler_duel: 'crit', gambler_ultimate: 'thunder',
   drake_trail: 'fireball', drake_cry: 'roar', drake_flight: 'wings', drake_land: 'slam', drake_breath: 'roar', drake_meteor: 'meteor',
   basile_seed: 'whoosh', basile_burst: 'fireball', basile_frost_cone: 'arcane', basile_grow: 'power', basile_halo: 'holy', basile_halo_end: 'chime',
   helior_orb_go: 'fireball', helior_burst: 'keg', helior_swing: 'whoosh', helior_cleave: 'slam', helior_glow: 'holy', helior_noon_on: 'boom', helior_peak_end: 'chime',
@@ -24,15 +24,12 @@ export const SPELL_CUES = {
   boutefeu_charge: 'fuse', boutefeu_boom: 'boom',
 };
 
+const DIE_CUES = { roll: 'tumble', ready: 'chime', again: 'tumble', save: 'crit', miss: 'crit', bust: 'defeat' };   // dé du Gambler ; boom : l'explosion
+
 /** Son d'un message fx (null = rien : le sort a son propre son ailleurs, ou aucun). */
 export function spellCue(msg) {
-  if (msg.spell === 'gambler_roll') {
-    if (msg.foe === undefined) return msg.good ? 'regen' : 'crit';            // dé : soin / blessure
-    if (msg.faces === 12) return msg.good ? 'thunder' : 'crit';               // quitte ou double
-    return 'coins';                                                            // duel
-  }
-  if (msg.spell === 'gambler_card') return msg.card === 'Pièce' ? 'coins' : msg.card === 'Étoile' ? 'chime' : 'card';
-  if (msg.spell === 'gambler_draw') return 'card';
+  if (msg.spell === 'gambler_roll') return msg.faces === 12 ? (msg.good ? 'thunder' : 'crit') : 'coins';   // ultime / duel
+  if (msg.spell === 'gambler_die') return DIE_CUES[msg.stage] ?? (msg.face === 6 || msg.n > 0 ? 'boom' : 'keg');
   return SPELL_CUES[msg.spell] ?? null;
 }
 

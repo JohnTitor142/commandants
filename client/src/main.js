@@ -9,10 +9,10 @@ import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Tex
 import { authToken, mountAccount, saveBestiary, saveKeybinds } from './account.js';
 import { ControlGroups, groupLabel, groupMode } from './groups.js';
 import { levelUps, statsTitle, xpProgress } from './herostats.js';
-import { MarketPanel } from './heroes/gambler.js';
+import { combos, DOUBLE, handHtml, MarketPanel, stuck } from './heroes/gambler.js';
 import { drawTaiko, TaikoGame } from './heroes/taiko.js';
 import { backing, melodyNote } from './heroes/taikomusic.js';
-import { drawFx, isOver, makeFx } from './heroes/gamblerfx.js';
+import { DiceTable, diePose, drawFx, drawGroundDie, drawHand, isOver, makeFx } from './heroes/gamblerfx.js';
 import { BOUTEFEU_FX, BoutefeuFx, CELL as BIT_CELL, COLS as BIT_COLS, DELAY as BOUTEFEU_DELAY, Frozen, ICE as ICE_COL } from './heroes/boutefeufx.js';
 import { ALTITUDE, CELL as DRAKE_CELL, COLS as DRAKE_COLS, blob, DELAY as DRAKE_DELAY, DRAKE_FX, DRAKE_SCALE, DrakeFx, flame, Marks, ROWS as DRAKE_ROWS, wings } from './heroes/drakefx.js';
 import { aimFar, aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basilefx.js';
@@ -44,7 +44,7 @@ import { BONE_STYLE, bodyCount, bodyFx, Corpses } from './factions/undead.js';
 import { loadVfxLayer } from './vfxlayer.js';
 import * as vfx from './vfx.js';
 import * as bossaoe from './bossaoe.js';
-import { applyHits, DAMAGE_SPELLS, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
+import { applyHits, DAMAGE_SPELLS, gamblerHurts, HIT_TINT, impactOf, isFoe, isRebel, MONSTER_KINDS, screenFloor, UnitGrid } from './impacts.js';
 import * as empire from './factions/empire.js';
 import { bondTip, CLERIC, linkEnds, previewLinks } from './factions/royaume.js';
 import { chipTitle, NEST, NEST_CELL, NEST_R, NEST_SCALE, nestAt, nestChip, nestLabel, nestNews, urgent } from './nests.js';
@@ -304,7 +304,8 @@ const drakeMarks = new Marks();  // monstres ralentis / enflammés par son cri
 let drakeBurnAt = 0;
 const boutefeuFx = new BoutefeuFx();   // explosifs du héros Boutefeu (heroes/boutefeufx.js)
 const frozen = new Frozen();
-const gamblerFx = [];     // dés et cartes du Gambler en cours d'animation (heroes/gamblerfx.js)
+const gamblerFx = [];     // duels et cartes abattues du Gambler en cours d'animation (heroes/gamblerfx.js)
+const dice = new DiceTable();   // ses dés au sol
 const vfxList = [];       // effets visuels en cours (voir vfx.js)
 let prevBuffs = {};       // game.buffs du message précédent : un nouvel effet = une compétence qui vient de partir
 const RAISE_SIZE = 44;      // px de carte : largeur de l'effet de relève des morts (cdx/bloom) autour d'un soldat relevé
@@ -1049,7 +1050,7 @@ const net = connect({
       if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
         sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
       } else if (!taiko.active && sound.songBus) sound.taikoStop();
-      market.update(msg.hero?.mech, msg.gold);
+      market.update(msg.hero?.mech, msg.gold, [0, 1, 2, 3].filter((o) => o !== me).map((o) => ({ owner: o, name: players[o] || OWNER_NAMES[o], color: OWNER_COLORS[o] })));
       basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
       tideFx.sync(me, msg.hero?.mech, mineAt / 1000);
     }
@@ -1089,7 +1090,14 @@ const net = connect({
       sound.alert(true);
     }
     else if (msg.t === 'fx') {
-      if (/^gambler_(roll|draw|card)$/.test(msg.spell) && msg.dur > 0) gamblerFx.push({ ...makeFx(msg, performance.now()), x: msg.x, y: msg.y });
+      if (msg.spell === 'gambler_die') dice.add(msg, performance.now());
+      if (msg.spell === 'gambler_roll' || msg.spell === 'gambler_hand') gamblerFx.push(makeFx(msg, performance.now()));
+      if (msg.spell === 'gambler_hand') {
+        for (const [card] of combos(msg.cards)) {
+          const a = vfx.cardAnim(card, msg.r);
+          if (a) vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { ...a, delay: 0.15 });
+        }
+      }
       if (msg.spell === 'ability') abilityFx(msg);
       if (msg.spell === 'basile_burst') msg.delay = DRAKE_DELAY;           // éclat et son quand la graine AFFICHÉE touche le sol
       if (LATE.has(msg.spell)) msg.delay = DRAKE_DELAY;
@@ -1115,7 +1123,7 @@ const net = connect({
           vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
         }
       }
-      if (DAMAGE_SPELLS.has(msg.spell)) spellImpact(msg, performance.now() / 1000);
+      if (DAMAGE_SPELLS.has(msg.spell) || gamblerHurts(msg)) spellImpact(msg, performance.now() / 1000);
     }
     else if (msg.t === 'buildings') {
       const next = parseBuildings(msg.b);
@@ -3198,6 +3206,7 @@ function resetBattlefield() {
   spellFx.length = 0;
   bossAoes.length = 0;
   gamblerFx.length = 0;
+  dice.clear();
   drakeFx.clear();
   drakeMarks.clear();
   tideFx.clear();
@@ -3587,7 +3596,7 @@ function frame(ticker) {
     // Pose de lancer : le héros qui joue du tambour (mon Taiko) ou lance dés / cartes (Gambler) fait son geste d'attaque
     const chop = k === HERO && heroPicks[owner] === 'helior' ? tideFx.swing(owner, t) : null;   // coup de hache d'Excanor
     const anim = chop ? ANIM.ATTACK : k === HERO && heroPicks[owner] === 'helior' && ((fl >> 3) & 3) === ANIM.ATTACK ? ANIM.IDLE
-      : k === HERO && ((owner === me && taiko.active) || gamblerFx.some((g) => g.owner === owner && now - g.t0 < g.dur * 1000)) ? ANIM.ATTACK : (fl >> 3) & 3;
+      : k === HERO && ((owner === me && taiko.active) || dice.rolling(owner, now) || gamblerFx.some((g) => g.owner === owner && now - g.t0 < 400)) ? ANIM.ATTACK : (fl >> 3) & 3;
     s.visible = true;
     s.x = (px[id] + (x[id] - px[id]) * alpha) * scale;
     s.y = (py[id] + (y[id] - py[id]) * alpha) * scale;
@@ -4078,7 +4087,12 @@ function startCast(slot) {
   const hero = mine?.hero;
   const sp = hero?.spells?.[slot];
   if (!sp || !myHeroAlive()) return;
-  if (blocker(hero, slot, mineAt, performance.now())) { flashSpell(slot); return; }
+  if (sp.id === 'gambler_dice' && dice.busy(me)) {                    // un dé est en jeu : la touche le double (ou le rattrape)
+    if (dice.choice(me, performance.now())) net.send({ t: 'hero_input', data: { op: DOUBLE } });
+    else flashSpell(slot);
+    return;
+  }
+  if (blocker(hero, slot, mineAt, performance.now()) || stuck(sp.id, hero.mech)) { flashSpell(slot); return; }
   if (sp.target !== 'point') { net.send(castMessage(slot, sp)); return; }
   if (aiming === slot && mouse.x >= 0) { if (castAt(slot, ...toWorld(mouse.x, mouse.y))) aiming = null; return; }
   aimAbil = null;
@@ -4207,7 +4221,7 @@ function updateSpellbar(now) {
   const sig = hero.spells.map((s) => s.id).join() + keys.join() + (binds.talents?.[0] ?? '');
   if (sig !== spellSig) {                                   // (re)création des boutons : seulement si ça change
     spellSig = sig;
-    bar.innerHTML = `<div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" style="--tint:${tintOf(s.id)};background-image:${iconUrl(s.id)}" title="${escape(
+    bar.innerHTML = `<div class="hand"></div><div class="row">${hero.spells.map((s, i) => `<button class="sp" data-slot="${i}" style="--tint:${tintOf(s.id)};background-image:${iconUrl(s.id)}" title="${escape(
       `${s.name} : ${s.desc}\n${s.mana} mana · recharge ${s.cd} s${s.level > 1 ? ` · niveau ${s.level}` : ''}`)}">
       <b>${keys[i] ? keyLabel(keys[i], layout) : '—'}</b><span class="nm">${escape(s.name)}</span><span class="cd"></span><span class="n"></span><i class="held"></i></button>`).join('')}
       <button class="sp tal" title="Arbre de talents du héros"><b>${binds.talents?.[0] ? keyLabel(binds.talents[0], layout) : '—'}</b><span class="nm">Talents</span><span class="pts"></span></button></div>
@@ -4215,6 +4229,7 @@ function updateSpellbar(now) {
     bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
     bar.querySelector('.tal').addEventListener('click', () => showTalents(talentsEl.hidden));
   }
+  setHtml(bar.querySelector('.hand'), hero.mech?.kind === 'gambler' ? handHtml(hero.mech) : '');
   const dead = !myHeroAlive();
   const tal = bar.querySelector('.tal');
   tal.classList.toggle('glow', hero.points > 0);
@@ -4229,7 +4244,14 @@ function updateSpellbar(now) {
     b.classList.toggle('aim', aiming === i);
     if (s.id === 'boutefeu_keg' && hero.mech) b.querySelector('.held').textContent = `${hero.mech.kegs_max - hero.mech.kegs}/${hero.mech.kegs_max}`;   // barils disponibles
     if (s.id === 'dracula_bats') b.querySelector('.held').textContent = swarmPips(hero.mech);   // tous les 3 lancers : trois vagues
-    if (s.id === 'gambler_tarot') b.querySelector('.held').textContent = hero.mech?.card ?? '';   // carte piochée
+    if (s.id === 'gambler_dice') {                             // dé en jeu : la case propose de doubler
+      const c = dice.choice(me, now);
+      b.querySelector('.held').textContent = c ? (c.save ? 'RELANCER : 1 jeton' : `DOUBLER : x${c.mult}`) : '';
+      b.classList.toggle('dare', !!c);
+      if (c) { b.querySelector('.cd').style.height = '0%'; b.querySelector('.n').textContent = ''; }
+    }
+    const why = stuck(s.id, hero.mech);
+    if (hero.mech?.kind === 'gambler') b.classList.toggle('locked', dead || hero.level < s.level || !!why);
   });
   bar.querySelector('.mana i').style.width = `${(100 * hero.mana / Math.max(1, hero.mana_max)).toFixed(0)}%`;
 }
@@ -4331,38 +4353,42 @@ function drawSpells(now) {
   }
 }
 
-// Dés et cartes du Gambler : canvas 2D plein écran PAR-DESSUS le jeu. Petit lancer au-dessus du héros (tout le monde le voit),
-// grand lancer au milieu de l'écran pour les joueurs concernés (lanceur ; adversaire d'un duel).
+// Dés et cartes du Gambler : canvas 2D plein écran PAR-DESSUS le jeu. Le dé et les cartes abattues sont au point visé ; un
+// duel ou un quitte ou double se joue en grand au milieu de l'écran des joueurs concernés, en petit au-dessus du héros.
 const gfxCv = document.getElementById('gfx');
 const gfxCtx = gfxCv.getContext('2d');
 let gfxDirty = false;
 function drawGambler(now) {
   for (let i = gamblerFx.length - 1; i >= 0; i--) if (isOver(gamblerFx[i], now)) gamblerFx.splice(i, 1);
-  if (!gamblerFx.length && !gfxDirty) return;
+  dice.prune(now);
+  const busy = gamblerFx.length > 0 || dice.dice.size > 0;
+  if (!busy && !gfxDirty) return;
   if (gfxCv.width !== innerWidth || gfxCv.height !== innerHeight) { gfxCv.width = innerWidth; gfxCv.height = innerHeight; }
   gfxCtx.clearRect(0, 0, gfxCv.width, gfxCv.height);
-  gfxDirty = gamblerFx.length > 0;
+  gfxDirty = busy;
   const cs = getComputedStyle(document.documentElement);
   const topH = parseFloat(cs.getPropertyValue('--top-h')) || 44;
   const botH = parseFloat(cs.getPropertyValue('--bottom-h')) || 150;
   const cx = innerWidth / 2;
   const cy = (topH + innerHeight - botH) / 2;
-  const faceCard = mine?.hero?.mech?.card ?? null;
+  const zoom = Math.min(cam.z, 2);
+  const key = binds.spell1?.[0] ? keyLabel(binds.spell1[0], layout) : 'clic';
+  for (const d of dice.dice.values()) {
+    const p = diePose(d, now);
+    drawGroundDie(gfxCtx, d, now, p.x * cam.z + cam.x, p.y * cam.z + cam.y, (d.side ? 24 : 30) + 6 * zoom, d.owner === me && !d.side ? key : null);
+  }
   for (const fx of gamblerFx) {
+    if (fx.kind === 'hand') { drawHand(gfxCtx, fx, now, fx.x * cam.z + cam.x, fx.y * cam.z + cam.y - 40, 34 + 6 * zoom); continue; }
     const p = heroAt[fx.owner] ?? [fx.x, fx.y];
-    const sx = p[0] * cam.z + cam.x;
-    const sy = p[1] * cam.z + cam.y;
-    // Au-dessus du héros pour les autres ; le lanceur voit son dé / sa carte en GRAND au milieu (une carte en double,
-    // petite et grande, déroutait : seul le dé garde aussi sa petite version, qui montre où il roule)
-    if (fx.owner !== me || fx.kind === 'roll') drawFx(gfxCtx, fx, now, sx, sy - 70 - 40 * Math.min(cam.z, 2), 30, { faceCard: fx.owner === me ? faceCard : null });
-    if (fx.owner === me) drawFx(gfxCtx, fx, now, cx, cy, 84, { big: true, faceCard });
-    else if (fx.foeOwner === me) drawFx(gfxCtx, { ...fx, roll: fx.foe, foe: fx.roll }, now, cx, cy, 84, { big: true, you: true });
+    if (fx.owner === me) drawFx(gfxCtx, fx, now, cx, cy, 84, { big: true });
+    else if (fx.foeOwner === me) drawFx(gfxCtx, { ...fx, roll: fx.foe, foe: fx.roll }, now, cx, cy, 84, { big: true });
+    else drawFx(gfxCtx, fx, now, p[0] * cam.z + cam.x, p[1] * cam.z + cam.y - 70 - 40 * zoom, 30);
   }
 }
 
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }

@@ -47,8 +47,7 @@ export const SPELL_ANIMS = {
   whirl: 'cdx/vortex', rally: 'pfx/rally', leap: 'cdx/puff', smite: 'cdx/thunder',
   taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'pfx/coins', taiko_morale: 'pfx/feathers',
   taiko_ultimate: 'cdx/quake', taiko_shock: 'cdx/quake',
-  gambler_dice: 'px/explosion-gold-48', gambler_roll: 'px/explosion-gold-48', gambler_tarot: 'arcane/arcane-cast',
-  gambler_card: 'arcane/arcane-cast', gambler_draw: 'arcane/arcane-cast', gambler_duel: 'pfx/power', gambler_ultimate: 'cdx/thunder',
+  gambler_dice: 'cdx/fireball', gambler_ultimate: 'cdx/thunder',
   basile_burst: 'cdx/fireball', helior_burst: 'cdx/fireball', helior_noon_on: 'cdx/fireball',
 };
 // Zone du sort pendant la visée : cercle rouge animé (en boucle) posé AU SOL. Dessiné en 3/4 (ellipse 2 fois plus
@@ -64,9 +63,9 @@ export function aimSprite(x, y, radius, age) {
 }
 export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-a';
 
-// Sorts dont la MÉCANIQUE envoie ses propres effets (dé, tarot, ultime du Gambler : message `fx` gambler_roll / draw /
-// card, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
-export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_ultimate',
+// Sorts dont la MÉCANIQUE envoie ses propres effets (dé, cartes, ultime du Gambler : message `fx` gambler_die / hand /
+// roll, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
+export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate', 'gambler_hand',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',       // Drake : dessiné par heroes/drakefx.js
   'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',   // Basile : dessiné par heroes/basilefx.js
@@ -74,25 +73,25 @@ export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_tarot', 'gambler_u
   'helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night', 'dracula_rise',   // heroes/tidefx.js
   'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',   // Boutefeu : heroes/boutefeufx.js
   'boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice', 'boutefeu_charge', 'boutefeu_boom']);
-const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Soleil: 'cdx/burn' };
-// Cartes qui agissent sur le héros (pas de zone) : un petit éclat sur lui (or, mana)
-const HERO_CARD_ANIMS = { 'Pièce': 'pfx/coins', 'Étoile': 'cdx/aegis' };
-const HERO_CARD_SIZE = 80;
+// Cartes du Gambler : l'Étoile n'agit que sur lui, elle ne fait qu'un petit éclat au point visé
+const CARD_ANIMS = { 'Épée': 'cdx/thunder', Coupe: 'cdx/sigil', Bouclier: 'cdx/aegis', 'Étoile': 'pfx/coins', Soleil: 'cdx/burn' };
+/** Animation d'une carte abattue dans un rayon `r`. */
+export const cardAnim = (card, r) => (CARD_ANIMS[card] ? { anim: CARD_ANIMS[card], size: card === 'Étoile' ? 80 : 2 * r } : null);
 
 /**
  * Animation au sol d'un message `fx` : { anim, size } (size = largeur en px de carte), ou null = rien au sol (sort tu,
- * ou effet sans zone : r = 0, comme la pioche du tarot et les cartes qui agissent sur le héros).
+ * ou effet sans zone : r = 0).
  */
 export function fxAnim(msg) {
-  if (msg.spell === 'gambler_card' && HERO_CARD_ANIMS[msg.card]) return { anim: HERO_CARD_ANIMS[msg.card], size: HERO_CARD_SIZE };
   if (QUIET_SPELLS.has(msg.spell) || msg.r === 0) return null;
   const size = 2 * (msg.r || 40);
   if (msg.spell === 'gambler_roll') {
-    if (msg.foe === undefined) return { anim: msg.good ? 'cdx/sigil' : 'px/explosion-fire-64-a', size };   // dé : soin / blessure
     if (msg.faces === 12) return msg.good ? { anim: 'cdx/thunder', size } : null;                         // quitte ou double
     return { anim: 'px/explosion-gold-48', size: Math.min(size, 60) };                                    // duel
   }
-  if (msg.spell === 'gambler_card') return CARD_ANIMS[msg.card] ? { anim: CARD_ANIMS[msg.card], size } : null;
+  if (msg.spell === 'gambler_die') {                                                                      // le dé explose
+    return msg.stage === 'boom' ? { anim: msg.face === 6 ? 'px/explosion-gold-48' : 'cdx/fireball', size: size * (1 + 0.15 * msg.n) } : null;
+  }
   return { anim: spellAnim(msg.spell), size };
 }
 

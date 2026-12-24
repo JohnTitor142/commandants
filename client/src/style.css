@@ -527,6 +527,31 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #spellbar .sp .held { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; font-style: normal; color: #fff;
   background: rgba(109, 40, 217, 0.9); pointer-events: none; }
 #spellbar .sp .held:empty { display: none; }
+#spellbar .sp.dare { border-color: #fde047; box-shadow: 0 0 14px #fde047; }
+#spellbar .sp.dare .held { background: #b45309; font-weight: bold; padding: 2px 0; }
+#spellbar .hand:empty { display: none; }
+#spellbar .hand { display: flex; gap: 10px; align-items: center; padding: 5px 10px; pointer-events: auto;
+  background: rgba(12, 12, 10, 0.86); border: 1px solid #6b5d45; border-radius: 8px; }
+.gb-cards { display: flex; gap: 4px; }
+.gb-cards .gb-card { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 38px; height: 50px; font-style: normal;
+  color: var(--c); background: #fffbeb; border: 2px solid var(--c); border-radius: 5px; box-sizing: border-box; }
+.gb-cards .gb-card b { color: var(--c); font-size: 20px; line-height: 1.1; }
+.gb-cards .gb-card small { font-size: 8px; line-height: 1; color: #44403c; }
+.gb-cards .gb-card.empty { background: none; border: 2px dashed #6b5d45; }
+.gb-side { display: flex; flex-direction: column; gap: 5px; min-width: 190px; font-size: 13px; color: var(--text); }
+.gb-chips { display: flex; gap: 3px; align-items: center; }
+.gb-chips .chip { width: 11px; height: 11px; border-radius: 50%; border: 2px dashed #6b5d45; box-sizing: border-box; }
+.gb-chips .chip.on { border: 2px dotted #fff7ed; background: #dc2626; }
+.gb-chips b { margin-left: 4px; color: var(--gold); }
+.mk-chg, .mk-own { white-space: nowrap; }
+.mk-rumor { margin: 4px 0 6px; padding: 5px 8px; font-size: 13px; background: #1c1812; border-radius: 5px; }
+.mk-rumor.up, .mk-rumor.yes { color: #4ade80; }
+.mk-rumor.down, .mk-rumor.no { color: #f87171; }
+.mk-row.told { background: rgba(250, 204, 21, 0.1); }
+.mk-duel { display: flex; gap: 5px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px solid #2e281f; }
+.mk-duel button { padding: 2px 8px; font-size: 11px; color: var(--c); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-duel button:disabled { opacity: 0.4; }
+.mk-duel select { font-size: 11px; }
 
 #banner button { pointer-events: auto; cursor: pointer; font-size: 16px; padding: 8px 22px; margin: 8px 6px 4px; }
 #banner:has(button) { pointer-events: auto; }

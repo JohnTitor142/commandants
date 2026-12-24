@@ -541,12 +541,10 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `pfx/power`, cartes Pièce / Étoile = petit éclat sur le héros. SONS : `audio.js CUE_RECIPES` (25 recettes synthétisées, `Sound.cue(nom,
   pan, près, fort)`, une même recette au plus toutes les 0,12 s, gains `CUE_GAIN` mesurés hors ligne : ~0,04-0,1 RMS). PAS écouté par un
   humain : volumes et timbres à régler en jouant.
-  RETOUCHES (17/12) : dé du Gambler -> `pfx/heal` (4-6) ou explosion (1-3) quand il s'arrête ; Bond (renommé TÉLÉPORTATION) -> `pfx/blink_out` au
+  RETOUCHES (17/12) : Bond (renommé TÉLÉPORTATION) -> `pfx/blink_out` au
   départ + `pfx/blink_in` à l'arrivée (l'ancienne planche Foundry montrait un petit bonhomme étranger) ; `vfx.fxAnim(msg)`
   choisit l'effet au sol d'un message `fx` (null = rien : `QUIET_SPELLS` dont la mécanique envoie ses propres effets, ou
-  r = 0). TAROT : la pioche ne marque plus rien au sol ; une carte de zone (Épée, Coupe, Soleil : `PLACED`) se POSE au point
-  visé (`CARD_RANGE` 650 px) grâce au crochet `HeroMechanic.aim(sp)` -> `Hero.target_of` (cible effective dans `me.hero.spells`,
-  utilisée par `World.cast`) ; le lanceur ne voit plus la carte en double (seulement la grande, au milieu). Vérifié dans le navigateur (effets lancés à la main, zoom 1,2) ; PAS vu en vraie partie.
+  r = 0). Crochet `HeroMechanic.aim(sp)` -> `Hero.target_of` = cible effective d'un sort (dans `me.hero.spells`, utilisée par `World.cast`).
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
@@ -575,14 +573,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   droite inversées par rapport à Arthax : `rowMap`), Gambler = Zhinja (6 x 9 cases, écharpe rouge repeinte). Types client 19 / 20
   = `ALIAS` vers `KINDS[13]` / `KINDS[14]`. Vérifié : planche composée et orientations (test de pixels + rendu de l'atlas) ;
   PAS vérifié en partie (le volet du navigateur bridait l'affichage : 1 image/s).
-- ANIMATIONS DU GAMBLER ET TAMBOUR CENTRÉ (12/12/2026) : le serveur tire le résultat tout de suite mais n'APPLIQUE l'effet qu'au bout de
-  `ROLL_TIME` = 3 s (`GamblerMechanic._later` / `pending`, `delay` = 0 dans les tests ; `busy` : pas de 2e dé / carte pendant le
-  lancer, sort remboursé) ; le tarot ne révèle la carte (`mech.card`) qu'à la fin. `fx` `gambler_roll` (`roll`, `faces`, `foe`, `foe_owner`,
-  `dur`), `gambler_draw` (carte piochée, face cachée pour les autres), `gambler_card` (carte jouée, `card`). Client : `heroes/gamblerfx.js`
-  (pose pure testée + dessin canvas) sur le canvas plein écran `#gfx` : petit lancer au-dessus du héros pour tous, GRAND lancer au milieu
-  de l'écran du lanceur (et de l'adversaire d'un duel : deux dés, « Vous gagnez ! »). Taiko : le tambour est TRANSLUCIDE, la cible au centre
-  de l'écran de jeu (CSS `#taiko`), notes qui arrivent de la droite. Vérifié : tests, rendu statique des dés / cartes / tambour dans le
-  navigateur ; PAS vérifié en partie (volet bridé à 1 image/s) : placement réel, durée ressentie, tambour au centre.
+- TAMBOUR CENTRÉ (12/12/2026) : le tambour du Taiko est TRANSLUCIDE, la cible au centre de l'écran de jeu (CSS `#taiko`), notes qui arrivent
+  de la droite.
 - HÉROS : STATS, XP, NIVEAUX (étape H3, 12/12/2026) : `app/content/stats.py` (pur, testé : `tests/test_stats.py`) :
   `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
   critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,
@@ -728,18 +720,19 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   recharges des sorts inchangées, 24 s : 5 s de jeu sur 24 s de recharge). Musique PAS écoutée par un humain.
   Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
   XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
-- ÉTAPE G GAMBLER (12/12/2026, `heroes/gambler.py`, autorité SERVEUR) : `Market` (3 monnaies fictives Orcoin / Gobelium /
-  Draconex, marche aléatoire à régimes calme / hausse / baisse / folie + sauts de 10 à 35 %, pas de 0,5 s, graine de la
-  partie, frais 2 %) ; achat / vente par `hero_input {op 1|2, k, q}` (q = or dépensé, ou % détenu) ; le marché tourne même
-  héros mort. Sorts : dé (1-3 blesse, 4-6 soigne les soldats de TOUS les commandants autour, jamais mortel), tarot (1er
-  lancer pioche une carte, 2e la joue : Épée, Coupe, Pièce, Étoile, Soleil), duel de dés (sort « point » : clic sur le héros
-  d'un autre commandant, mise 100 or +15/niveau, une IA accepte, un humain a 15 s pour répondre), ultime niveau 6 « Quitte
-  ou double » (d12 contre le monstre aux PV les plus hauts à < 650 px ; écart x 10 % de ses PV max ; 12 le tue ; double 12 :
-  héros mort aussi). Nouveaux services du monde (sim.py) : `gold_of`, `spend_gold`, `troops_zone`, `strongest_monster`,
-  `hit_unit`, `unit_max_hp`, `hero_unit`, `notify` et `ask` / `answer_prompt` (messages privés `private_out` vidés par
-  main.py : `notice`, `prompt` ; réponse client `{"t":"prompt_answer","id","ok"}`). `on_cast` reçoit maintenant (x, y). Client :
-  `heroes/gambler.js` (panneau « Marchés » dépliable, courbes), notices dans le fil, boîte de demande. Vérifié : marché, achat,
-  dé, tarot dans le navigateur ; PAS vérifié : boîte de duel entre deux humains, visuel de l'ultime. Valeurs à régler en jouant.
+- GAMBLER (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md ; `heroes/gambler.py`, autorité SERVEUR ; tests `tests/test_gambler.py`,
+  `client/test/gambler.test.mjs`, `gamblerfx.test.mjs`) : savoir s'arrêter. JETONS (0-10 : 2 par malchance, 1 par 15 tués). DÉ `gambler_dice` (visé) : roule
+  1 s, reste POSÉ `DOUBLE_TIME` 2 s, puis explose ; rappuyer (`hero_input {op:3}`) = doubler (mêmes dégâts x 2, 2 fois au plus, 1-2 = tout est perdu, recharge
+  doublée). Il ne blesse plus les troupes ; 6 = soin. CARTES : `gambler_draw` (main de 3, publique) puis `gambler_play` abat TOUTE la main : paire x 2,5, brelan
+  x 5 (`combos`, jumeau client). ULTIME : d12 contre le plus gros monstre, 2 jetons = + 2, seul un DOUBLE 12 tue le héros. MARCHÉ : aucune
+  tendance affichée (la flèche = les 10 dernières s), RUMEURS vraies 2 fois sur 3 (verdict envoyé après coup seulement), or placé plafonné (300 + 25 par
+  niveau), frais 1 % ; simulé : au hasard ~0, à l'écoute ~+88 or/min (~+18 %). DUEL = bouton du marché (`op:4, k: commandant, q: mise`), mises BLOQUÉES
+  pendant le lancer (`World.refund_gold`). Messages `fx` : `gambler_die` {stage}, `gambler_hand`, `gambler_roll`. Réutilisable : `World.regs_in_zone`,
+  `troops_zone(owner, x, y, r, part)` (soin, compté dans les scores), services `gold_of`, `spend_gold`, `strongest_monster`, `hit_unit`, `notify`, `ask` /
+  `answer_prompt` (messages privés `notice` / `prompt`). Client : `DiceTable` (gamblerfx.js, dés au sol), main et jetons au-dessus de la barre de sorts, la touche
+  du dé devient « DOUBLER ». Mesure (héros seul, dégâts/s niveau 6 / 16) : ~1 500 / 3 000 sans doubler, ~2 200 / 3 000 en doublant
+  (avant 181 / 341). Vu dans Chromium (partie locale, dés et cartes choisis, monstres posés à la main). PAS vu : vraie partie jouée, duel entre deux
+  humains ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets. L'IA ne le joue pas.
 - HÉROS DRAKE (22/12/2026, `heroes/drake.py`, tests `tests/test_drake.py`) : dragon qui VOLE (`HeroDef.flies` -> `reg_fly`, `u_fly`) :
   trajet droit au-dessus des obstacles, ne bouche pas la ligne ; les soldats alliés sous lui s'écartent (`_ruffle`, `RUFFLE_*`). Sorts :
   `drake_fire` (couloir : dégâts puis sol en feu 5 s), `drake_roar` (attaque et vitesse x 0,5 pendant 5 s ; talent `cri_embrase` = brûlure),

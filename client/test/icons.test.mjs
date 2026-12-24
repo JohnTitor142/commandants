@@ -4,7 +4,7 @@ import { ICONS, PALETTE, SIZE, iconUrl, tintOf } from '../src/icons.js';
 
 const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 
   'whirl', 'rally', 'leap', 'smite', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
-  'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate',
+  'gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',
   'helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night',

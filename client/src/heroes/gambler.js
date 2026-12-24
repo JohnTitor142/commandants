@@ -1,11 +1,14 @@
-// Le Gambler : panneau de marché (menu dépliable en haut de l'écran). Ici le SERVEUR décide de tout (cours, achats,
-// ventes, dés : server/app/content/heroes/gambler.py) ; ce fichier affiche les cours reçus dans `me.hero.mech` et
-// envoie `{ t: 'hero_input', data: { op: 1 achat / 2 vente, k: n° de monnaie, q: or (achat) ou % détenu (vente) } }`.
+// Le Gambler (server/app/content/heroes/gambler.py) : marché, main de cartes, jetons. Le SERVEUR décide de tout ; ce
+// fichier affiche `me.hero.mech` et envoie `{ t: 'hero_input', data: { op, k, q } }` : op 1 achat (q or), 2 vente (q %
+// détenu), 3 doubler le dé, 4 défier un commandant (k) aux dés (q = mise).
 // Les fonctions PURES (testées sous Node : test/gambler.test.mjs) sont séparées du DOM.
 
 export const BUY = [50, 200, 100000];          // montants d'achat proposés (le dernier = « tout » : le serveur plafonne)
 export const SELL = [50, 100];                 // parts vendues proposées (%)
-export const REGIMES = { calme: '·', hausse: '▲', baisse: '▼', folie: '⚡' };
+export const DOUBLE = 3;
+export const DUEL = 4;
+const TREND_POINTS = 5;                        // 5 points d'historique = 10 s
+const FLAT = 1;                                // % : en dessous, le cours « ne bouge pas »
 
 /** Tracé d'une courbe (attribut `d` d'un <path>) dans un cadre w x h ; les valeurs sont recadrées sur [min, max]. */
 export function sparkPath(values, w, h) {
@@ -16,11 +19,13 @@ export function sparkPath(values, w, h) {
   return values.map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - lo) / span) * (h - 4)).toFixed(1)}`).join('');
 }
 
-/** Variation (en %) entre le premier et le dernier cours de l'historique. */
+/** Variation (en %) des 10 dernières secondes : ce que le cours VIENT de faire, pas ce qu'il va faire. */
 export function change(values) {
-  if (values.length < 2 || !values[0]) return 0;
-  return (values[values.length - 1] / values[0] - 1) * 100;
+  const from = values[Math.max(0, values.length - 1 - TREND_POINTS)];
+  if (values.length < 2 || !from) return 0;
+  return (values[values.length - 1] / from - 1) * 100;
 }
+export const arrow = (pct) => (pct > FLAT ? '▲' : pct < -FLAT ? '▼' : '·');
 
 /** Valeur actuelle de ce qu'on détient, et gain (or) par rapport à ce qu'on y a mis. */
 export function holding(asset) {
@@ -33,26 +38,83 @@ export function fmt(n) {
   return a >= 1000 ? `${(n / 1000).toFixed(1)}k` : a >= 100 ? n.toFixed(0) : n.toFixed(2);
 }
 
-/** Panneau DOM. `send(data)` envoie un hero_input ; `update(mech, gold)` est appelé à chaque message `me`. */
+/** La rumeur en une phrase : { text, cls } (cls : up / down pendant l'annonce, true / false au verdict). */
+export function rumorText(mech) {
+  const r = mech?.rumor;
+  if (!r) return { text: 'Pas de rumeur pour l’instant.', cls: '' };
+  const name = mech.assets[r.k]?.name ?? '';
+  if (r.true === null) {
+    return { text: `« ${name} va ${r.up ? 'monter' : 'baisser'} ${r.left > 0 ? `dans ~${Math.ceil(r.left)} s` : '!'} »`, cls: r.up ? 'up' : 'down' };
+  }
+  return { text: r.true ? `${name} : la rumeur disait vrai.` : `${name} : c’était un mensonge.`, cls: r.true ? 'yes' : 'no' };
+}
+
+// ---- cartes
+export const SYMBOLS = { 'Épée': '⚔', Coupe: '♥', Bouclier: '⛨', 'Étoile': '★', Soleil: '☀', Joker: 'J' };
+export const CARD_COLORS = { 'Épée': '#dc2626', Coupe: '#db2777', Bouclier: '#2563eb', 'Étoile': '#7c3aed', Soleil: '#ea580c', Joker: '#15803d' };
+const ORDER = ['Épée', 'Coupe', 'Bouclier', 'Étoile', 'Soleil'];
+const SETS = ['', '', 'Paire', 'Brelan', 'Carré'];
+const COMBO = ['', '', '2,5', '5', '8'];
+
+/** Main -> [[carte, nombre]], la plus grosse combinaison d'abord (jumeau de gambler.py : combos). */
+export function combos(cards) {
+  const count = new Map(ORDER.filter((c) => cards.includes(c)).map((c) => [c, cards.filter((x) => x === c).length]));
+  const jokers = cards.filter((c) => c === 'Joker').length;
+  if (jokers) {
+    const best = [...count].reduce((a, b) => (b[1] > a[1] ? b : a), [ORDER[0], 0])[0];
+    count.set(best, (count.get(best) ?? 0) + jokers);
+  }
+  return [...count].sort((a, b) => b[1] - a[1]);
+}
+
+/** Ce que ferait la main si on l'abattait : « Paire : Épée x2,5 · Coupe ». */
+export function handLabel(cards) {
+  if (!cards.length) return 'Main vide : piochez';
+  return combos(cards).map(([c, n]) => (n > 1 ? `${SETS[Math.min(n, 4)]} : ${c} x${COMBO[Math.min(n, 4)]}` : c)).join(' · ');
+}
+
+/** HTML de la main et des jetons, au-dessus de la barre de sorts. */
+export function handHtml(mech) {
+  const cards = Array.from({ length: mech.hand_max }, (_, i) => {
+    const c = mech.hand[i];
+    return c ? `<i class="gb-card" style="--c:${CARD_COLORS[c]}" title="${c}"><b>${SYMBOLS[c]}</b><small>${c}</small></i>` : '<i class="gb-card empty"></i>';
+  }).join('');
+  const chips = Array.from({ length: mech.chips_max }, (_, i) => `<i class="chip${i < mech.chips ? ' on' : ''}"></i>`).join('');
+  return `<div class="gb-cards">${cards}</div><div class="gb-side"><span>${handLabel(mech.hand)}</span>
+    <span class="gb-chips" title="Jetons : gagnés quand la chance tourne mal et en tuant des monstres. Ils changent une carte et aident au Quitte ou double.">${chips}<b>${mech.chips}</b></span></div>`;
+}
+
+/** Pourquoi un sort du Gambler ne peut pas partir (en plus du mana et de la recharge) : phrase, ou null. */
+export function stuck(id, mech) {
+  if (mech?.kind !== 'gambler') return null;
+  if (id === 'gambler_play' && !mech.hand.length) return 'Main vide : piochez d’abord.';
+  if (id === 'gambler_draw' && mech.hand.length >= mech.hand_max && mech.chips < 1) return 'Main pleine, et pas de jeton pour changer une carte.';
+  return null;
+}
+
+/** Panneau DOM. `send(data)` envoie un hero_input ; `update(mech, gold, others)` à chaque message `me`
+ * (`others` : [{ owner, name, color }] = commandants à défier). */
 export class MarketPanel {
   constructor(el, send) {
     this.el = el;
     this.send = send;
     this.rows = [];
     this.open = true;
-    this.built = 0;
+    this.built = '';
+    this.stake = 100;
   }
 
-  build(n) {
-    this.built = n;
-    this.el.innerHTML = `<button class="mk-head" aria-expanded="true">📈 Marchés <small class="mk-card"></small></button>
-      <div class="mk-body">${Array.from({ length: n }, (_, k) => `<div class="mk-row" data-k="${k}">
-        <b class="mk-name"></b><span class="mk-price"></span><span class="mk-chg"></span>
+  build(n, others, stakes) {
+    this.el.innerHTML = `<button class="mk-head" aria-expanded="${this.open}">📈 Marchés <small class="mk-gossip"></small></button>
+      <div class="mk-body"${this.open ? '' : ' hidden'}><p class="mk-rumor"></p>${Array.from({ length: n }, (_, k) => `<div class="mk-row" data-k="${k}">
+        <b class="mk-name"></b><span class="mk-price"></span><span class="mk-chg" title="Variation des 10 dernières secondes"></span>
         <svg class="mk-spark" viewBox="0 0 90 26" preserveAspectRatio="none"><path d="" /></svg>
         <span class="mk-own"></span>
-        <span class="mk-btns">${BUY.map((q) => `<button data-op="1" data-q="${q}">${q > 1000 ? 'Tout' : `+${q}`}</button>`).join('')}
+        <span class="mk-btns">${BUY.map((q) => `<button data-op="1" data-q="${q}">${q > 1000 ? 'Max' : `+${q}`}</button>`).join('')}
           ${SELL.map((q) => `<button data-op="2" data-q="${q}" class="sell">−${q}%</button>`).join('')}</span></div>`).join('')}
-      <small class="mk-note">Frais : 2 % par ordre. Les cours sont fous : calme, hausse, baisse… et chutes brutales.</small></div>`;
+      <small class="mk-note"></small>
+      <div class="mk-duel"><span>🎲 Duel de dés, mise</span><select title="Mise">${[...new Set([stakes[0], 200, stakes[1]])].map((q) => `<option${q === this.stake ? ' selected' : ''}>${q}</option>`).join('')}</select>
+        ${others.map((o) => `<button data-duel="${o.owner}" style="--c:${o.color}"></button>`).join('')}<small class="mk-wait"></small></div></div>`;
     this.el.querySelector('.mk-head').addEventListener('click', (e) => {
       this.open = !this.open;
       this.el.querySelector('.mk-body').hidden = !this.open;
@@ -62,29 +124,49 @@ export class MarketPanel {
     this.el.querySelectorAll('.mk-btns button').forEach((b) => b.addEventListener('click', () => {
       this.send({ op: Number(b.dataset.op), k: Number(b.closest('.mk-row').dataset.k), q: Number(b.dataset.q) });
     }));
+    const select = this.el.querySelector('select');
+    select.addEventListener('change', () => { this.stake = Number(select.value); select.blur(); });
+    this.el.querySelectorAll('[data-duel]').forEach((b) => b.addEventListener('click', () => {
+      this.send({ op: DUEL, k: Number(b.dataset.duel), q: this.stake });
+    }));
   }
 
-  update(mech, gold) {
+  update(mech, gold, others = []) {
     const assets = mech?.kind === 'gambler' ? mech.assets : [];
     this.el.hidden = !assets.length;
     if (!assets.length) return;
-    if (this.built !== assets.length) this.build(assets.length);
-    this.el.querySelector('.mk-card').textContent = mech.card ? `· carte : ${mech.card}` : '';
+    const sig = `${assets.length}|${others.map((o) => o.owner).join()}`;
+    if (this.built !== sig) { this.built = sig; this.build(assets.length, others, mech.stakes); }
+    const rumor = rumorText(mech);
+    const line = this.el.querySelector('.mk-rumor');
+    line.textContent = `👂 ${rumor.text}`;
+    line.className = `mk-rumor ${rumor.cls}`;
+    this.el.querySelector('.mk-gossip').textContent = this.open || !mech.rumor ? '' : `👂 ${rumor.text}`;
+    const room = mech.cap - mech.placed;
+    this.el.querySelector('.mk-note').textContent = `Or placé : ${mech.placed} / ${mech.cap} · frais ${Math.round(mech.fee * 100)} % · `
+      + `une rumeur est vraie ${mech.truth > 0.7 ? '3 fois sur 4' : '2 fois sur 3'}`;
     assets.forEach((a, i) => {
       const row = this.rows[i];
       const chg = change(a.history);
+      const dir = chg >= 0 ? 'up' : 'down';
       const { value, gain } = holding(a);
-      row.querySelector('.mk-name').textContent = `${REGIMES[a.regime] ?? ''} ${a.name}`;
+      row.classList.toggle('told', mech.rumor?.k === i);
+      row.querySelector('.mk-name').textContent = a.name;
       row.querySelector('.mk-price').textContent = fmt(a.price);
       const c = row.querySelector('.mk-chg');
-      c.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(1)} %`;
-      c.className = `mk-chg ${chg >= 0 ? 'up' : 'down'}`;
+      c.textContent = `${arrow(chg)} ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}%`;
+      c.className = `mk-chg ${dir}`;
       row.querySelector('.mk-spark path').setAttribute('d', sparkPath(a.history, 90, 26));
-      row.querySelector('.mk-spark').setAttribute('class', `mk-spark ${chg >= 0 ? 'up' : 'down'}`);
-      row.querySelector('.mk-own').textContent = a.units > 0
-        ? `${fmt(value)} or (${gain >= 0 ? '+' : ''}${fmt(gain)})` : '—';
-      row.querySelectorAll('button[data-op="1"]').forEach((b) => { b.disabled = gold < 1; });
+      row.querySelector('.mk-spark').setAttribute('class', `mk-spark ${dir}`);
+      row.querySelector('.mk-own').textContent = a.units > 0 ? `${Math.round(value)} or (${gain >= 0 ? '+' : ''}${Math.round(gain)})` : '—';
+      row.querySelectorAll('button[data-op="1"]').forEach((b) => { b.disabled = gold < 1 || room < 1; });
       row.querySelectorAll('button[data-op="2"]').forEach((b) => { b.disabled = a.units <= 0; });
     });
+    others.forEach((o) => {
+      const b = this.el.querySelector(`[data-duel="${o.owner}"]`);
+      b.textContent = o.name;
+      b.disabled = mech.duel > 0 || gold < 1;
+    });
+    this.el.querySelector('.mk-wait').textContent = mech.duel > 0 ? `${Math.ceil(mech.duel)} s` : '';
   }
 }

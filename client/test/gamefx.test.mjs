@@ -34,10 +34,12 @@ test('familles de compétences : arcanes, attaque, défense, vitesse, moral', ()
 });
 
 test('sons des sorts : dé, cartes, duel', () => {
-  assert.equal(spellCue({ spell: 'gambler_roll', good: true }), 'regen');
-  assert.equal(spellCue({ spell: 'gambler_roll', good: false }), 'crit');
+  for (const stage of ['roll', 'ready', 'again', 'save', 'miss', 'bust', 'boom']) {
+    assert.ok(CUES.includes(spellCue({ spell: 'gambler_die', stage, face: 4, n: 0 })), stage);
+  }
   assert.equal(spellCue({ spell: 'gambler_roll', foe: 2, faces: 6 }), 'coins');
-  assert.equal(spellCue({ spell: 'gambler_card', card: 'Pièce' }), 'coins');
+  assert.equal(spellCue({ spell: 'gambler_roll', foe: 2, faces: 12, good: true }), 'thunder');
+  assert.equal(spellCue({ spell: 'gambler_hand', cards: ['Coupe'] }), 'card');
   assert.equal(spellCue({ spell: 'leap' }), 'blink');
   assert.equal(spellCue({ spell: 'inconnu' }), null);
 });

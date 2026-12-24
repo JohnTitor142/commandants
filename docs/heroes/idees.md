@@ -30,6 +30,7 @@
 ---
 
 ## Gambler
+(Idée de départ ; refait le 24/12/2026 : voir FICHES_REWORK.md.)
 - **Idée centrale / fantasme de jeu** : un menu dépliable mise sur des marchés fictifs (cryptos fictifs) et essaie de gagner de l'argent dessus (gambling)
 - **Rôle** : économie, dégât
 - **Mécanique unique** : achat revente en point and click en haut de l'écran, les marchés fluctuent complètement aléatoirement et chaotiquement (on peut avoir des chutes brutales, ou des grosses hausses pendant longtemps

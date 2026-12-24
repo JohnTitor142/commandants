@@ -1753,10 +1753,14 @@ class World:
             self.gold[owner] += amount
             self.gold_earned[owner] += amount
 
+    def regs_in_zone(self, x: float, y: float, radius: float) -> np.ndarray:
+        """Régiments en ligne dont le centre est dans le rayon (tous les commandants, héros exclus)."""
+        return np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
+                              & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= radius))
+
     def rally_zone(self, owner: int, x: float, y: float, radius: float, morale: float) -> None:
         """+ moral (jusqu'au max) aux régiments alliés en ligne dans le rayon (tous les commandants, héros exclus)."""
-        regs = np.flatnonzero((self.reg_state == REG_LINE) & (self.reg_alive > 0) & ~self.reg_hero
-                              & (np.hypot(self.reg_cx - x, self.reg_cy - y) <= radius))
+        regs = self.regs_in_zone(x, y, radius)
         self.reg_morale[regs] = np.minimum(self.reg_max_morale[regs], self.reg_morale[regs] + morale)
 
     def gold_of(self, owner: int) -> float:
@@ -1769,14 +1773,17 @@ class World:
         self.gold[owner] -= amount
         return True
 
-    def troops_zone(self, x: float, y: float, radius: float, fraction: float) -> int:
-        """Soigne (`fraction` > 0) ou blesse (< 0) de cette part de leurs PV max les soldats de tous les commandants
-        dans le rayon (héros exclus). Un soldat blessé ne meurt jamais de ça : il reste à 1 PV au moins. Renvoie le
-        nombre de soldats touchés."""
+    def refund_gold(self, owner: int, amount: float) -> None:
+        """Rend de l'or déjà dépensé (il ne compte pas comme gagné)."""
+        self.gold[owner] += amount
+
+    def troops_zone(self, owner: int, x: float, y: float, radius: float, fraction: float) -> int:
+        """Le héros de `owner` soigne de cette part de leurs PV max les soldats de tous les commandants dans le rayon
+        (héros exclus). Renvoie le nombre de soldats touchés."""
         sold = np.flatnonzero(self.alive & (self.team == 0) & (self.kind != HERO))
         sold = sold[np.hypot(self.x[sold] - x, self.y[sold] - y) <= radius]
-        top = self.ks[self.kind[sold], HP]
-        self.hp[sold] = np.clip(self.hp[sold] + fraction * top, np.minimum(1.0, self.hp[sold]), top)
+        if len(sold):
+            sc.healed(self, sold, fraction * self.ks[self.kind[sold], HP], owner, HERO)
         return len(sold)
 
     def strongest_monster(self, x: float, y: float, radius: float) -> int | None:

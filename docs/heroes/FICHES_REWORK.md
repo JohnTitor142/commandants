@@ -1,6 +1,6 @@
-# Reworks de héros : fiches à valider (24/12/2026)
+# Reworks de héros (24/12/2026)
 
-État : **PROPOSÉES, rien n'est codé.** Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
+État : les deux fiches sont **validées** (24/12) ; Gambler **codé**, Paladin à faire. Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
 Repère de force (héros seul contre une horde renouvelée, dégâts par seconde, niveaux 6 / 16) : Gambler 181 / 341,
 Héros de base 1 819 / 3 168, Drake 2 205 / 4 919.
 
@@ -22,7 +22,7 @@ donc on gagne à coup sûr (300 or -> ~9 000 en 10 min simulées).
 ### Sorts
 | Touche | Sort | Effet |
 |---|---|---|
-| 1 | **Dés pipés** (visé, 8 s) | Un dé roule jusqu'au point visé (1 s). 1 = raté, +2 jetons ; 2-5 = explosion de plus en plus forte ; 6 = explosion maximale et soin des soldats dans la zone. **Doubler** : rappuyer dans les 3 s relance le dé au même endroit pour le double ; sur 1 ou 2, plus rien et le sort recharge deux fois plus longtemps. Deux doublements au plus. |
+| 1 | **Dés pipés** (visé, 8 s) | Un dé roule jusqu'au point visé (1 s). 1 = raté, +2 jetons ; 2-5 = explosion de plus en plus forte ; 6 = explosion maximale et soin des soldats dans la zone. **Doubler** : rappuyer dans les 2 s relance le dé au même endroit pour le double ; sur 1 ou 2, plus rien et le sort recharge deux fois plus longtemps. Deux doublements au plus. |
 | 2 | **Piocher** (3 s) | Ajoute une carte à sa main, visible à l'écran, 3 au plus. Main pleine : 1 jeton remplace la carte la plus ancienne. |
 | 3 | **Abattre** (visé, 6 s) | Joue toute la main au point visé. Cartes différentes : chacune fait son effet. **Paire** : effet x 2,5. **Brelan** : x 5. |
 | 4 | **Quitte ou double** (niv. 6, 90 s) | D12 contre le plus gros monstre proche : l'écart fait les dégâts, 12 naturel = mort, double 12 = le héros tombe aussi. Nouveau : jusqu'à 2 jetons, +1 au dé chacun (sans compter comme un 12 naturel) ; un duel perdu rend 3 jetons au lieu de rien. |
@@ -93,9 +93,9 @@ quand la ligne cède) et une nouvelle mesure de la difficulté.
 
 ---
 
-## Questions à trancher
-1. Gambler : d'accord pour que le dé ne blesse plus ses propres troupes ? (Dans l'idée de départ, c'était le prix de la malchance.)
-2. Paladin : le héros des IA devient aussi ce Paladin (conseillé), ou les IA gardent l'ancien héros, invisible dans le menu ?
+## Décisions
+1. Gambler : le dé ne blesse plus ses propres troupes.
+2. Paladin : les commandants IA le jouent aussi (réflexes simples, difficulté à mesurer de nouveau).
 
 ## Ordre conseillé
 Gambler d'abord (son marché casse les parties), Paladin ensuite, puis le Taiko.
