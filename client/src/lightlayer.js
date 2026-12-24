@@ -8,14 +8,14 @@ import { cloudPixels, flicker, glowPixels, keepEmissive, keepLights, LightGrid, 
 import { HALL_CELL } from './decor.js';
 
 const MASK_K = 0.75;               // finesse de l'image des ombres (1 = un pixel par pixel d'écran)
-const LAMP_K = 0.25;               // … de celle des lampes : tout y est flou, elle peut être petite
+export const LAMP_K = 0.25;               // … de celle des lampes : tout y est flou, elle peut être petite
 const MAX_LIGHTS = 96;
 const FEET = 0.73;                 // pieds d'un soldat dans sa case de 32 px (part de la hauteur)
 const UNIT_ZOOM = 0.22;            // plus loin, un soldat fait 5 px : son ombre ne se verrait pas
 const MIN_CAST = 24;               // px de carte : un brin d'herbe ou un caillou ne projette pas d'ombre
 const CLOUD = 0.17;                // assombrissement au cœur d'un nuage
 
-const VERT = `in vec2 aPosition;
+export const VERT = `in vec2 aPosition;
 in vec2 aUV;
 out vec2 vUV;
 out vec2 vWorld;
@@ -85,7 +85,7 @@ void main() {
   gl_FragColor = texture2D(uTexture, uv) * (1.0 + 0.16 * crest);
 }`;
 
-function canvasTexture(w, h, data) {
+export function canvasTexture(w, h, data) {
   const c = document.createElement('canvas');
   [c.width, c.height] = [w, h];
   c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
@@ -93,12 +93,12 @@ function canvasTexture(w, h, data) {
 }
 
 // Flamme de torche en pixels (3 images de 7 x 9) : r rouge sombre, o orange, j jaune, b blanc chaud
-const FLAMES = [
+export const FLAMES = [
   ['...o...', '...o...', '..oj...', '..ojo..', '.ojjo..', '.ojbjo.', '.ojbjo.', '..obo..', '..rrr..'],
   ['..o....', '...o...', '...oo..', '..ojo..', '..ojjo.', '.ojbjo.', '.ojbjo.', '..obo..', '..rrr..'],
   ['.......', '....o..', '...o...', '..ojo..', '.ojjo..', '.ojbjo.', '..jbjo.', '..obo..', '..rrr..'],
 ];
-const INK = { r: [120, 40, 16], o: [240, 124, 28], j: [255, 192, 64], b: [255, 246, 176] };
+export const INK = { r: [120, 40, 16], o: [240, 124, 28], j: [255, 192, 64], b: [255, 246, 176] };
 function flameTextures() {
   return FLAMES.map((rows) => {
     const d = new Uint8ClampedArray(7 * 9 * 4);
@@ -204,6 +204,7 @@ export class LightLayer {
     cloudPixels(n).forEach((v, i) => cloud.set([v, v, v, 255], i * 4));
     const cloudTex = canvasTexture(n, n, cloud);
     cloudTex.source.addressMode = 'repeat';
+    this.cloudTex = cloudTex;
 
     // --- ombres
     this.maskRT = RenderTexture.create({ width: 8, height: 8, dynamic: true });
@@ -257,6 +258,7 @@ export class LightLayer {
       },
     });
     const geometry = new Geometry({ attributes: { aPosition: [0, 0, 1, 0, 1, 1, 0, 1], aUV: [0, 0, 1, 0, 1, 1, 0, 1] }, indexBuffer: [0, 1, 2, 0, 2, 3] });
+    this.quad = geometry;                                    // (servi aussi à la brume et au halo : ambiencelayer.js)
     this.mesh = new Mesh({ geometry, shader: this.shader });
     this.mesh.blendMode = 'multiply';
     this.veil.addChild(this.mesh);

@@ -207,10 +207,11 @@ export function keepEmissive(data) {
 
 // Réglages (menu, gardés dans le navigateur)
 export const GFX_KEY = 'commandants.graphics';
-export const GFX_DEFAULTS = { light: true, waves: true };
+export const GFX_DEFAULTS = { light: true, waves: true, halo: false };
 export function readGfx(text, calm = false) {
   let v = {};
   try { v = JSON.parse(text || '{}') ?? {}; } catch { /* réglage illisible : valeurs d'origine */ }
   return { light: typeof v.light === 'boolean' ? v.light : GFX_DEFAULTS.light,
-    waves: typeof v.waves === 'boolean' ? v.waves : GFX_DEFAULTS.waves && !calm };   // calm : « réduire les animations » du système
+    waves: typeof v.waves === 'boolean' ? v.waves : GFX_DEFAULTS.waves && !calm,
+    halo: typeof v.halo === 'boolean' ? v.halo : GFX_DEFAULTS.halo };   // calm : « réduire les animations » du système
 }

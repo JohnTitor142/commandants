@@ -117,9 +117,9 @@ test('fenêtres éclairées : seuls les pixels qui brillent restent', () => {
 });
 
 test('réglages : valeurs d\'origine, choix gardés, texte abîmé ignoré, « réduire les animations » respecté', () => {
-  assert.deepEqual(readGfx(null), { light: true, waves: true });
-  assert.deepEqual(readGfx('{"light":false}'), { light: false, waves: true });
-  assert.deepEqual(readGfx('{pas du json'), { light: true, waves: true });
-  assert.deepEqual(readGfx('null', true), { light: true, waves: false });
-  assert.deepEqual(readGfx('{"waves":true}', true), { light: true, waves: true });
+  assert.deepEqual(readGfx(null), { light: true, waves: true, halo: false });
+  assert.deepEqual(readGfx('{"light":false}'), { light: false, waves: true, halo: false });
+  assert.deepEqual(readGfx('{pas du json'), { light: true, waves: true, halo: false });
+  assert.deepEqual(readGfx('null', true), { light: true, waves: false, halo: false });
+  assert.deepEqual(readGfx('{"waves":true}', true), { light: true, waves: true, halo: false });
 });

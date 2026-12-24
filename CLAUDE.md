@@ -1024,8 +1024,18 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   gardent un minimum (`UNIT_LIFT`) : lisibles dans le noir. Le jour garde les couleurs d'origine (`dayclock.js light`), testé. ONDE DE CHOC : filtre sur `world`, 3 au plus,
   posé seulement pendant une grosse explosion. Nouvelle lumière = une entrée de `ANIM_LIGHTS` (effet animé) ou `FLASHES` (sort). Réglages > Image : deux cases
   (`localStorage['commandants.graphics']`) ; décochée, l'ancien rendu revient. Mesures SANS GPU, 4 549 unités, médiane JavaScript par image : ~+0,5 ms le jour, +1 à 2 ms la nuit.
+  AVEC LE DÉCOR (nature.js) : `setNature` = ombres des arbres par carré de carte, créées quand on les voit ; cristaux et champignons (`GLOW`) éclairent la nuit ;
+  lumières actives = nuages du shader, `nature.shade` cachée (jamais les deux).
   Vu dans Chromium sans GPU (partie locale) : matin, midi, soir, nuit, forêt, plateau, combat, onde. PAS vu : images/s avec un vrai GPU, vraie partie jouée, lumières de chaque
   boss et héros une par une.
+- AMBIANCE (24/12/2026, client seul ; `client/src/ambience.js` pur, `ambiencelayer.js` Pixi, tests `client/test/ambience.test.mjs`) : BRUME (shader, sur le terrain, SOUS les
+  unités) : `mistAt(heure)`, pleine à l'aube, levée le matin, légère la nuit, absente autour du château ; violette aux arrivées de la horde et sur les nids. FUMÉES ET BRAISES sans
+  liste à tenir : la position d'une bouffée est une fonction du temps et de sa source (`SOURCES`, `puffs`) ; cheminées des casernes (`VENTS`, en pixels de Halls.png), torches, nids, feu
+  des dragons, nuage après une grosse explosion (`BOOMS`). SIGNAL UTILE : bâtiment ou château sous 60 % de PV = fumée noire, sous 30 % = il brûle et éclaire (`hurt`). Nouvelle fumée = une
+  entrée de `SOURCES`. HALO des sorts (`drawHalo`) : lueur autour des effets seulement, leurs pixels restent nets ; ESSAI, DÉCOCHÉ par défaut (Réglages > Image). Brume et fumées suivent la
+  case « Décor animé ». Mesures SANS GPU, 4 600 unités, carte entière à l'écran ou presque, médiane JavaScript par image : tout coupé 6-7 ms, lumières 7,4-8,2 le jour et 8,2-10,1 la nuit,
+  avec l'ambiance 7,2-8,3 et 9,6-12,1. Vu dans Chromium (partie locale) : aube, jour, nuit, forêt, arrivée, bâtiments en feu, 12 effets avec et sans halo. PAS vu : GPU réel, vraie partie jouée,
+  halo sur les sorts dessinés par les héros, spores des nids, feu des dragons.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

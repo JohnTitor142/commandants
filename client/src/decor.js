@@ -157,7 +157,7 @@ export function buildDecor(D, h, groundLayer, layer) {
 // Casernes (tools/build_halls.py) : une ligne par modèle (hello.halls), une colonne par niveau ; le centre de l'emprise
 // au sol est en (HALL_AX, HALL_AY) dans la case ; dessinées à l'échelle HALL_SCALE.
 export const HALL_CELL = 72;
-const [HALL_AX, HALL_AY, HALL_SCALE] = [36, 50, 2];
+export const [HALL_AX, HALL_AY, HALL_SCALE] = [36, 50, 2];
 
 /** Vignette d'une caserne (toile découpée dans la planche de son commandant), pour les menus : cadrée sur le bâtiment. */
 export function hallThumb(D, hall, tier, owner) {

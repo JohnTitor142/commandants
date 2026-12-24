@@ -26,6 +26,7 @@ import { dayInfo, darkness, DayTime, drawClock, light, nightText } from './daycl
 import { Creep, PX as CREEP_PX, SIZE as CREEP_SIZE } from './creep.js';
 import { FLASHES, flashLight, fxLight, fxWave, GFX_KEY, readGfx, skyAt } from './lighting.js';
 import { LightLayer } from './lightlayer.js';
+import { AmbienceLayer } from './ambiencelayer.js';
 import { ICONS, iconUrl, PALETTE, SIZE, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
 import { activeKind, cycle, doubleClicker, doubleTapper, hpColor, MIXED, myHero, sameKind, sameKindInView, subgroups } from './selection.js';
@@ -218,6 +219,8 @@ const nightVeil = new Graphics();
 nightVeil.blendMode = 'multiply';
 nightVeil.visible = false;
 const lamps = new LightLayer(app, base.source, decorTex.halls[0].source.resource);   // ombres, lampes, nuages (lightlayer.js)
+const air = new AmbienceLayer(app, lamps);  // brume, fumées, braises, halo des sorts (ambiencelayer.js)
+air.haloFrom(vfxSprites.layer, [basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, drakeAir]);
 const dayTime = new DayTime();
 const orders = new Graphics();
 const halos = new Graphics();             // lueur de compétence de chaque soldat concerné (halos.js), en mode additif
@@ -229,7 +232,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(nature.ground, plateauLayer, ground, creepLayer, corpses, nature.props, decor, nestLayer, nature.shade, nightVeil, lamps.veil, lamps.lit, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, nature.sky, lamps.glow, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(nature.ground, plateauLayer, ground, creepLayer, corpses, nature.props, decor, nestLayer, nature.shade, nightVeil, lamps.veil, lamps.lit, air.mist, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, air.air, nature.sky, lamps.glow, halos, fx, vfxSprites.layer, air.halo, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -439,6 +442,7 @@ function drawMap(h) {
   placeGhost = null;
   lamps.setDecor(decor.children, h.base);
   lamps.setNature(nature);
+  air.setMap(h);
   syncBuildings();
 }
 
@@ -462,6 +466,7 @@ function syncBuildings() {
   }
   for (const [id, e] of bldSprites) if (!seen.has(id)) { e.c.destroy({ children: true }); bldSprites.delete(id); }
   lamps.setBuildings(buildings.filter((b) => b.done).map((b) => ({ b, c: bldSprites.get(b.id).c })));
+  air.setBuildings(info?.base && game ? [...buildings, { id: 991, type: 3, x: info.base[0], y: info.base[1] - 40, hp: (100 * game.hq) / game.hq_max, done: true }] : buildings);
 }
 /** Mes ouvriers vivants et leur position affichée : [{ id, x, y }]. */
 function workersAt() {
@@ -2398,7 +2403,7 @@ function updateDay(g) {
 // --- Lumières (lighting.js, lightlayer.js) : tout ce qui éclaire à cette image, en dehors des bâtiments et des torches
 let gfx = readGfx(localStorage.getItem(GFX_KEY), window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 lamps.show(gfx.light);
-for (const [id, key] of [['gfx-light', 'light'], ['gfx-waves', 'waves']]) {
+for (const [id, key] of [['gfx-light', 'light'], ['gfx-waves', 'waves'], ['gfx-halo', 'halo']]) {
   const box = document.getElementById(id);
   box.checked = gfx[key];
   box.disabled = !lamps.ok;                              // (sans WebGL : l'ancien voile de nuit)
@@ -2427,6 +2432,7 @@ function lightsNow(t, alpha) {
     if (t < f.t0 || t > f.t0 + f.dur) continue;
     for (let d = 60; d < f.len; d += 170) out.push({ x: f.x + Math.cos(f.ang) * d, y: f.y + Math.sin(f.ang) * d, r: 230, color: 0xff7a28, a: 0.9, glow: 0.35 });
   }
+  air.lights(out);
   if (!lamps.sky.dark) return out;                                    // en plein jour, le reste ne se verrait pas
   let shots = 0;
   for (const f of flying) {
@@ -2446,6 +2452,20 @@ function lightsNow(t, alpha) {
   for (const n of lich.shrinesOf(game)) out.push({ x: n.x, y: n.y - 20, r: 200, color: 0x5ce8a8, a: 0.75, glow: 0.2 });
   for (const p of lichAt.values()) out.push({ x: p.x, y: p.y - 20, r: 220, color: 0x5ce8a8, a: 0.7, glow: 0.15 });
   for (const g of game?.relics?.ground ?? []) out.push({ x: g.x, y: g.y, r: 90, color: 0xffdf80, a: 0.8, glow: 0.3 });
+  return out;
+}
+/** Fumées et braises du moment (ambiencelayer.js), en plus des cheminées et des bâtiments abîmés. */
+function smokesNow(t) {
+  const out = lamps.on ? lamps.torchAt.map((l) => ({ kind: 'sparks', x: l.f.x, y: l.f.y - 14, seed: l.f.flame + 1 })) : [];
+  for (const n of game?.nests ?? []) out.push({ kind: 'spores', x: n.x, y: n.y, seed: n.x % 89 });
+  for (const f of dragons.fires) {
+    if (t < f.t0 + f.run || t > f.t0 + f.dur) continue;
+    for (let d = 80; d < f.len; d += 220) {
+      const at = { x: f.x + Math.cos(f.ang) * d, y: f.y + Math.sin(f.ang) * d, seed: d };
+      out.push({ kind: 'burning', ...at }, { kind: 'blaze', ...at });
+    }
+  }
+  drakeFx.burning(t).forEach((b, i) => { if (i % 2 === 0) out.push({ kind: 'blaze', x: b.x, y: b.y, seed: i }); });
   return out;
 }
 /** Teinte d'un boss (placé à part) à la lumière de l'endroit où il est. */
@@ -4303,6 +4323,8 @@ function frame(ticker) {
     if (k === HERO) heroAt[owner] = roll ? [roll.x, roll.y] : [s.x, s.y];
   }
   if (lamps.on) lamps.end(cam, sprites, noShadow);
+  air.update(cam, t, viewRect(cam, app.screen.width, app.screen.height), dayTime.t ?? 0.25, { live: nature.animated, halo: gfx.halo, extra: smokesNow(t),
+    nests: (game?.nests ?? []).map((n) => ({ x: n.x, y: n.y, r: 300, a: 0.9 })), fxs: vfxList, light: (c) => c });
   lamps.shock(world, gfx.waves ? vfxList.map((f) => fxWave(f, t)).filter(Boolean) : [], cam);
   drawDrake(t);
   drawBoutefeu(t);
@@ -5165,6 +5187,6 @@ function drawGambler(now) {
 window.addEventListener('resize', () => { if (info && !pan) fitCamera(); });
 if (import.meta.env.DEV) {
   window.__commandants = { app, net, nature, cam, sound, get buildings() { return buildings; }, get state() { return state; }, get me() { return me; },
-    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, lamps, world, drakeMarks, get game() { return game; },
+    selected: () => selected, get info() { return info; }, get crew() { return crew; }, get workers() { return workers; }, workersAt, get mine() { return mine; }, taiko, dice, gamblerFx, vfxList, bossAoes, drakeFx, boutefeuFx, frozen, basileFx, tideFx, elfFx, tideMarks, vampires, biteAt, dayTime, lamps, air, world, drakeMarks, get game() { return game; },
     get hitUntil() { return hitUntil; }, get moraleTrend() { return moraleTrend; } };
 }
