@@ -101,7 +101,7 @@ test('1. rejoindre la partie : 300 or, des ouvriers déjà là, aucune caserne',
   await page.click('#box-hero');
   await page.click('#picker .tile[data-id="socle"]');
   await page.click('#picker [data-choose]');
-  await page.waitForFunction(() => /Polyvalent/.test(document.getElementById('box-hero').innerText) && !/Taiko/.test(document.getElementById('box-hero').innerText));
+  await page.waitForFunction(() => /Protecteur/.test(document.getElementById('box-hero').innerText) && !/Taiko/.test(document.getElementById('box-hero').innerText));
   await page.keyboard.press('Escape');                                  // ferme le menu : le salon reste ouvert
   await page.waitForFunction(() => document.getElementById('menu').hidden);
   assert.equal(await gold(), 300);
