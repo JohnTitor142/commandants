@@ -64,6 +64,7 @@ import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued, recruitState } from './recruit.js';
 import * as mod from './factions/moderne.js';
 import * as wk from './workers.js';
+import { WAVER_TIP, waverText, waverView } from './waver.js';
 import { UpgradeClicks, bldSummary, buildingAt } from './bldpanel.js';
 
 /** Nom d'un régiment de ce type (escouade moderne : son nom ; sinon le pluriel du type). */
@@ -1022,6 +1023,7 @@ const net = connect({
     }
     else if (msg.t === 'elf') elfFx.heal(msg.heal, performance.now() / 1000);   // soins nés des marques
     else if (msg.t === 'revolt') revoltMessage(msg);
+    else if (msg.t === 'waver') waverMessage(msg);
     else if (msg.t === 'rupture') {       // Royaume : un régiment lié s'est débandé ou est mort
       eventFx('rupture', msg.x, msg.y, { loud: msg.owner === me ? 1 : 0.4 });
       floatTexts.push({ text: `lien rompu : −${msg.lost} moral`, x: msg.x, y: msg.y, color: '#ff8f7a', t0: performance.now() });
@@ -2192,6 +2194,19 @@ function revoltMessage(msg) {
   eventFx(msg.stage === 'warn' ? 'revoltWarn' : msg.stage === 'crushed' ? 'revoltCrushed' : 'revolt', msg.x, msg.y);
   if (own && msg.stage !== 'crushed') sound.alert(true);
 }
+/** Régiment chancelant (waver.js) : fil et bip pour les miens, cercle sur la mini-carte pour tous, éclat quand il est sauvé. */
+function waverMessage(msg) {
+  const text = waverText({ ...msg, secs: info?.waver?.secs }, me, msg.kind === MIXED ? 'mixtes' : KIND_PLURAL[msg.kind].toLowerCase(), OWNER_NAMES);
+  const mine = msg.owner === me;
+  if (text) {
+    localFeed.push({ html: `<span class="lvl">${escape(text)}</span>`, until: performance.now() + 7000 });
+    renderFeed();
+  }
+  if (msg.stage === 'start') {
+    pings.push({ x: msg.x, y: msg.y, loud: mine, t: performance.now() });
+    if (mine) { lastAlert = { x: msg.x, y: msg.y }; sound.alert(true); }
+  } else eventFx('waverSaved', msg.x, msg.y, { loud: text ? 1.3 : 0.5 });
+}
 /** Crieurs choisis : cercle du Discours, et au-dessus de chaque régiment qui l'entendrait, son risque de révolte. */
 function drawSpeech(z) {
   const emp = info?.empire;
@@ -2439,13 +2454,16 @@ function renderSelection() {
     const steady = game?.steady?.[r.id];
     const empireTip = (risk ? `\n${risk.tip}` : '') + (revolt ? `\nVA SE RÉVOLTER dans ${Math.ceil(revolt)} s` : '')
       + (steady ? `\nNe peut pas se débander : ${Math.ceil(steady)} s` : '');
+    const shaky = waverView(game?.waver?.[r.id], info?.waver?.secs, 0);
+    const waverTip = shaky ? `\nCHANCELLE, débandade dans ${shaky.secs} s. ${WAVER_TIP}` : '';
     const arms = game?.bonds?.[r.id];
     const bonds = arms ? `<span class="bonds">${arms.map((k) => `<img src="${iconSrc(k, r.owner)}" alt="">`).join('')}</span>` : '';
-    const extra = bonds + (revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
+    const extra = bonds + (shaky ? `<span class="rk" style="color:#fff;background:#c2410c">⚠ ${shaky.secs} s</span>`
+      : revolt ? `<span class="rk" style="color:#fff;background:#b91c1c">révolte ${Math.ceil(revolt)}</span>`
       : risk ? `<span class="rk" style="color:${empire.riskColor(risk.speech.p)}">⚑${empire.percent(risk.speech.p)}</span>` : '');
     const bondsTip = arms ? `\n${bondTip(arms, info?.royaume, KIND_PLURAL)}` : '';
     const face = r.kind === MIXED ? '<span class="mx">◆</span>' : `<img src="${iconSrc(r.kind, r.owner)}" alt="">`;
-    return `<div class="rc${off}${st}${revolt ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip + squadTip + boneTip + empireTip + bondsTip)}">${tags}${face}${bodyTag}${extra}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
+    return `<div class="rc${off}${st}${revolt || shaky ? ' rout' : ''}${steady ? ' steady' : ''}" data-reg="${r.id}" title="${escape(tip + gaugeTip + squadTip + boneTip + empireTip + waverTip + bondsTip)}">${tags}${face}${bodyTag}${extra}${high ? '<span class="hi">⛰</span>' : ''}${trip?.step ? `<span class="trip">${trip.short}</span>` : ''}
       <span class="tr ${d.dir}">${d.arrows}</span><span class="n">${d.count}</span>
       <div class="bar s"><i style="width:${(100 * d.strength).toFixed(0)}%"></i></div>
       <div class="bar"><i style="width:${d.morale}%;background:${d.moraleColor}"></i></div>${pips}${boneBar}</div>`;
@@ -3532,6 +3550,12 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   const d = cardData(r, regCap(r), moraleTrend.level(r, now));
   const revolt = game?.revolt?.[r.id];                      // Empire : va passer à l'ennemi (cadre rouge qui clignote)
   const steady = game?.steady?.[r.id];                      // Répression : ne peut pas se débander (cadre doré)
+  const shaky = waverView(game?.waver?.[r.id], info.waver?.secs, now);
+  if (shaky) {                                             // chancelant : décompte, et cercle où un héros le sauve
+    marks.rect(x0 - 6 * s, y0 - 6 * s, w + 12 * s, 2 * bh + 13 * s).fill(shaky.on ? '#f97316' : '#7c2d12');
+    marks.circle(r.cx, r.cy, info.waver.hero_r).stroke({ width: 2.5 / cam.z, color: '#fb923c', alpha: shaky.on ? 0.95 : 0.55 });
+    mapText(`CHANCELLE ${shaky.secs}`, fx, fy - 30 * s, '#fdba74');
+  }
   if (revolt) {
     if (Math.floor(now / 160) % 2) marks.rect(x0 - 7 * s, y0 - 7 * s, w + 14 * s, 3 * bh + 17 * s).fill('#dc2626');
     mapText(`RÉVOLTE ${Math.ceil(revolt)}`, fx, fy - 30 * s, '#ff6b6b');

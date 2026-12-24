@@ -400,7 +400,7 @@ le bâtiment tombe ; pas d'ouvrier ; la file attend pendant l'amélioration ; ch
 But : « on tient la ligne ensemble, ou elle cède ». Les idées ci-dessous sont RETENUES. Les réglages marqués
 « proposition » restent à valider avant de coder. Aucune valeur n'est mesurée.
 
-### S1. Socle social — EN COURS (don d'or, pings, salons)
+### S1. Socle social — FAIT le 23/12 (don d'or, pings, salons)
 - **Don d'or** : d'un commandant à un autre (joueur ou IA), pendant la partie.
 - **Pings** : « ici », « à l'aide », « attaquez », « défendez » ; vus par tout le salon, sur la carte et la mini-carte.
 - **Salons** : plusieurs parties en même temps, privées (code) ou publiques (listées). Un seul processus : le nombre de
@@ -414,14 +414,14 @@ pour tous les joueurs. Chaque combo : une règle vectorisée, un test, un effet 
 ### S3. Déroute et ralliement (proposition)
 Aujourd'hui les fuyards courent au QG, alimentent le dépôt, et un régiment reformé mixte n'a pas de compétence : se
 reformer vaut peu.
-1. **Chancelant avant la débandade** : à moral 0, ~6 s où le régiment recule lentement et se bat mal. Il est SAUVÉ si
+1. **Chancelant avant la débandade** — FAIT le 23/12 (réglages et mesures : CLAUDE.md) : à moral 0, ~6 s où le régiment recule lentement et se bat mal. Il est SAUVÉ si
    un héros (le sien ou un allié) arrive à portée, si un sort de ralliement le touche, ou si un régiment (allié compris)
    passe devant lui. Sinon, déroute comme aujourd'hui. C'est le moment de coopération.
 2. **Vétérans** : un survivant rentré au QG garde un grade (+ moral, + dégâts) ; un régiment reformé de vétérans vaut
    mieux qu'un régiment neuf.
 3. **Les survivants comblent d'abord les trous** des régiments du même type (gratuit) ; le mixte reste le dernier recours.
 4. Un mixte à au moins 60 % d'un type garde la compétence de ce type.
-Ordre : 1, puis 3 et 4, puis 2.
+Ordre : 1 (fait), puis 3 et 4, puis 2.
 
 ### S4. Nids de monstres (proposition)
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.

@@ -130,6 +130,7 @@ export const EVENTS = {
   levelUp: { anim: 'cdx/relic', size: 200, cue: 'levelup' },   // un héros monte de niveau
   heroDeath: { anim: 'pfx/soul', size: 70, cue: 'soul' },         // un héros tombe : son âme s'élève
   heroBack: { anim: 'cdx/bloom', size: 90, cue: 'respawn' },    // il réapparaît près du QG
+  waverSaved: { anim: 'cdx/barrier', size: 130, cue: 'shield' },    // régiment chancelant sauvé
   revoltWarn: { anim: 'pfx/power', size: 130, cue: 'roar' },       // Empire : un régiment va se révolter
   revolt: { anim: 'cdx/burn', size: 150, cue: 'defeat' },          // il passe à l'ennemi
   revoltCrushed: { anim: 'cdx/barrier', size: 130, cue: 'keg' },   // ou la Répression l'en empêche

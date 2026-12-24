@@ -198,6 +198,20 @@ PANIC_R = 250.0                # px : un régiment qui se débande fait paniquer
 PANIC_HIT = 15.0               # moral perdu d'un coup par les voisins (x 1,5 pour un mixte)
 HQ_CALM_R = 500.0              # px : près du QG le moral remonte 2 fois plus vite
 CAUSE_MEMORY = 5.0             # s : la raison d'une déroute = la cause qui a coûté le plus de moral récemment
+# Régiment CHANCELANT (23/12/2026, docs/PLAN.md § 10, S3.1) : à moral 0 il ne fuit pas tout de suite. Pendant WAVER_TIME
+# s il recule vers le QG et se bat mal ; un héros proche, un regain de moral ou un régiment devant lui le SAUVE.
+WAVER_TIME = float(os.environ.get("WAVER_TIME", 6.0))   # s ; 0 = débandade immédiate (tests d'avant)
+WAVER_MIN = 1.0                # s : pas sauvé avant (sinon on ne le verrait même pas chanceler)
+WAVER_SPEED = 14.0             # px / s : recul vers le QG, face à l'ennemi
+WAVER_ATK = 0.5                # x dégâts donnés
+WAVER_TAKEN = 0.5              # x dégâts reçus : il se replie boucliers levés (sinon il meurt sur place, mesuré)
+WAVER_HERO_R = 160.0           # px : un héros (n'importe lequel) à cette distance le sauve
+WAVER_COVER_R = 170.0          # px : un régiment allié solide DEVANT lui (à 45° près) à cette distance le sauve
+WAVER_RALLY = 10.0             # moral rendu (sort, discours, compétence) qui le sauve
+WAVER_MORALE = 35.0            # moral d'un régiment sauvé
+SURGE_TIME = 8.0               # s : SURSAUT d'un régiment sauvé
+SURGE_ATK, SURGE_TAKEN = 1.25, 0.7
+WAVER_AGAIN = 45.0             # s : retombé à 0 avant ce délai, il se débande sans chanceler (un seul sauvetage)
 CAUSES = ("pertes", "pris de flanc ou de dos", "panique")
 CHARGE_RUN = 1.5               # s de marche avant le contact pour que ce soit une charge
 CHARGE_GRACE = 1.0             # s : arrêté depuis plus longtemps, ce n'est plus une charge
@@ -442,6 +456,7 @@ AI_HERO_FLEE = 0.5             # sous cette part de ses PV, le héros IA rentre 
 AI_HERO_HEALED = 0.9           # ... et y reste jusqu'à cette part
 AI_HERO_WHIRL = 5              # le héros IA lance son sort de zone autour de lui dès ce nombre de monstres touchés
 AI_HERO_SMITE = 12             # ... et son sort de zone ciblé sur un groupe d'au moins ce nombre de monstres
+AI_RESCUE_R = 600.0            # px : un héros IA va sauver un régiment chancelant (à n'importe qui) jusque-là
 AI_HERO_MOVE = 40.0            # px : l'IA ne redonne un ordre au héros que si son point visé a bougé d'au moins cela
 
 NEIGH = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
@@ -1103,6 +1118,9 @@ class World:
         self.reg_idle = np.zeros(n_reg)                     # temps depuis l'arrêt
         self.reg_charge = np.zeros(n_reg)                   # temps de charge restant
         self.reg_steady = np.zeros(n_reg)                   # s pendant lesquelles il ne peut pas se débander
+        self.reg_waver = np.zeros(n_reg)                    # s avant la débandade (> 0 : chancelant)
+        self.reg_saved = np.zeros(n_reg)                    # s pendant lesquelles il ne peut plus chanceler
+        self.waver_saves = np.zeros((OWNERS, 3), dtype=np.int64)   # sauvetages par commandant : héros, moral, relève
         self.aids: dict[tuple[int, str], list[float]] = {}  # effets reçus d'un autre régiment (aid_reg)
         self.turned = np.zeros(CAP, dtype=bool)             # unités qui viennent de changer de camp (à renvoyer)
         self.reg_kite_t = np.full(n_reg, np.inf)            # steppes : s depuis le dernier recul ou harcèlement
@@ -1298,7 +1316,7 @@ class World:
         self.reg_mixed[r] = False
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
         self.reg_gauge[r], self.reg_cran[r], self.ai_lead[r] = 0.0, 0, False
-        self.reg_steady[r] = 0.0
+        self.reg_steady[r] = self.reg_waver[r] = self.reg_saved[r] = 0.0
         self.aids = {k: v for k, v in self.aids.items() if k[0] != r}
         for rule in self.rules.values():
             rule.new_regiment(r)
@@ -2058,6 +2076,8 @@ class World:
         if (KIND_GAUGE[k] >= 0).any():
             for f, table in GAUGE_MULT.items():
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
+        self.f_atk[self.reg_waver > 0] *= WAVER_ATK
+        self.f_taken[self.reg_waver > 0] *= WAVER_TAKEN
         self._f_on = any((getattr(self, "f_" + f) != 1.0).any() for f in F_FACTORS)
 
     def aid_reg(self, r: int, key: str, secs: float, atk: float = 1.0, taken: float = 1.0, speed: float = 1.0) -> None:
@@ -2222,6 +2242,14 @@ class World:
                     if d > AI_HERO_BACK + HERO_SPAWN_R:
                         ux, uy = (mx - self.bx) / d, (my - self.by) / d
                         tx, ty, face = mx - ux * AI_HERO_BACK, my - uy * AI_HERO_BACK, math.atan2(uy, ux)
+                shaky = np.flatnonzero(self.reg_waver > 0)                 # un régiment chancelle : il y court
+                if len(shaky):
+                    d = np.hypot(self.reg_cx[shaky] - self.x[u], self.reg_cy[shaky] - self.y[u])
+                    k = int(np.argmin(d))
+                    if d[k] <= AI_RESCUE_R:
+                        q = shaky[k]
+                        back = math.atan2(self.by - self.reg_cy[q], self.bx - self.reg_cx[q])
+                        tx, ty = self.reg_cx[q] + 80 * math.cos(back), self.reg_cy[q] + 80 * math.sin(back)
             if math.hypot(tx - self.reg_tx[r], ty - self.reg_ty[r]) > AI_HERO_MOVE:
                 self._send(r, tx, ty, face, 1)
                 self._set_home([r])
@@ -3242,6 +3270,78 @@ class World:
         return np.where(self.team[t] == 0, mult, 1.0)          # (un ouvrier n'a pas de formation)
 
 
+    def _update_waver(self, dt: float, line: np.ndarray, zero: np.ndarray) -> np.ndarray:
+        """Régiments chancelants : ceux qui tombent à 0 de moral commencent, les autres reculent, sont sauvés ou
+        se débandent. Renvoie le masque de ceux qui se débandent maintenant (une poignée à la fois : boucle)."""
+        self.reg_saved = np.maximum(self.reg_saved - dt, 0.0)
+        self.reg_waver[~line | (self.reg_alive == 0)] = 0.0
+        on = self.reg_waver > 0
+        broke = zero & ~on & (self.reg_saved > 0)
+        new = zero & ~on & ~broke & (self.reg_alive > 0)
+        self.reg_waver[new] = WAVER_TIME
+        self.reg_morale[new] = 0.0
+        for r in np.flatnonzero(new):
+            self._waver_msg(int(r), "start")
+        if not on.any():
+            return broke
+        self.reg_morale[on] = np.maximum(self.reg_morale[on], 0.0)
+        self.reg_waver[on] -= dt
+        units = self._hero_units()
+        solid = line & ~self.reg_hero & (self.reg_alive > 0) & (self.reg_waver <= 0) & ~zero
+        for r in np.flatnonzero(on):
+            self._recoil(int(r), dt)
+            if self.reg_waver[r] > WAVER_TIME - WAVER_MIN:
+                continue
+            how, by = self._rescuer(int(r), units, solid)
+            if how >= 0:
+                self.reg_waver[r] = 0.0
+                self.reg_saved[r] = WAVER_AGAIN
+                self.reg_morale[r] = min(self.reg_max_morale[r], max(self.reg_morale[r], WAVER_MORALE))
+                self.reg_loss[r] = 0.0
+                self.aid_reg(int(r), "surge", SURGE_TIME, SURGE_ATK, SURGE_TAKEN)
+                if by >= 0:
+                    self.waver_saves[by, how] += 1
+                self._waver_msg(int(r), "saved", how=("hero", "rally", "cover")[how], by=by)
+            elif self.reg_waver[r] <= 0:
+                self.reg_waver[r] = 0.0
+                broke[r] = True
+        return broke
+
+    def _waver_msg(self, r: int, stage: str, **more) -> None:
+        self.emit_fx({"t": "waver", "stage": stage, "reg": r, "owner": int(self.reg_owner[r]),
+                      "kind": MIXED if self.reg_mixed[r] else int(self.reg_kind[r]),
+                      "x": round(float(self.reg_cx[r])), "y": round(float(self.reg_cy[r])), **more})
+
+    def _recoil(self, r: int, dt: float) -> None:
+        """Recul lent vers le QG, face à l'ennemi. À l'arrêt, sa place recule avec lui ; en marche, son ordre attend."""
+        cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
+        d = math.hypot(self.bx - cx, self.by - cy)
+        if d < HERO_SPAWN_R:
+            return
+        nx, ny = cx + (self.bx - cx) / d * WAVER_SPEED * dt, cy + (self.by - cy) / d * WAVER_SPEED * dt
+        if self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]:
+            return
+        self.reg_cx[r], self.reg_cy[r] = nx, ny
+        if not self.reg_moving[r]:
+            self.reg_tx[r], self.reg_ty[r] = nx, ny
+
+    def _rescuer(self, r: int, units: np.ndarray, solid: np.ndarray) -> tuple[int, int]:
+        """Qui sauve le régiment chancelant `r` : (0 héros / 1 moral rendu / 2 relève devant lui, sauveur ou -1
+        s'il est inconnu) ; (-1, -1) = personne."""
+        cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
+        near = [(math.hypot(self.x[u] - cx, self.y[u] - cy), o) for o, u in enumerate(units) if u >= 0]
+        if near and min(near)[0] <= WAVER_HERO_R:
+            return 0, min(near)[1]
+        if self.reg_morale[r] >= WAVER_RALLY:
+            return 1, -1
+        dx, dy = self.reg_cx - cx, self.reg_cy - cy
+        d = np.hypot(dx, dy)
+        ahead = dx * math.cos(self.reg_face[r]) + dy * math.sin(self.reg_face[r])
+        front = np.flatnonzero(solid & (d <= WAVER_COVER_R) & (ahead > 0.7 * d) & (d > 0))
+        if len(front):
+            return 2, int(self.reg_owner[front[np.argmin(d[front])]])
+        return -1, -1
+
     def _on_rout(self, broke: np.ndarray) -> None:
         """Des régiments viennent de se débander : la raison est notée (fil d'événements) et leurs voisins
         paniquent (une seule fois par déroute)."""
@@ -3473,6 +3573,7 @@ class World:
                 "day": round(self.day_t, 4),
                 "heroes": self.heroes_state(), "map": self.map.id, "buffs": self.buffs_state(),
                 "gauges": self.gauges_state(),
+                "waver": {int(r): round(float(self.reg_waver[r]), 1) for r in np.flatnonzero(self.reg_waver > 0)},
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
@@ -5421,9 +5522,10 @@ class World:
         calm = np.hypot(self.reg_cx - self.bx, self.reg_cy - self.by) < HQ_CALM_R
         rate = MORALE_REGEN * np.where(calm, 2.0, 1.0)
         regen = np.minimum(self.reg_max_morale, self.reg_morale + rate * dt)
-        self.reg_morale = np.where(line, regen, self.reg_morale)
-        # Moral à zéro : déroute
-        broke = line & (self.reg_morale <= 0) & ~self.reg_hero & (self.reg_steady <= 0)   # (un héros : jamais)
+        self.reg_morale = np.where(line & (self.reg_waver <= 0), regen, self.reg_morale)
+        # Moral à zéro : il chancelle, puis c'est la déroute
+        zero = line & (self.reg_morale <= 0) & ~self.reg_hero & (self.reg_steady <= 0)    # (un héros : jamais)
+        broke = self._update_waver(dt, line, zero) if WAVER_TIME > 0 else zero
         self.reg_state[broke] = REG_ROUT
         self._on_rout(np.flatnonzero(broke))
         self._update_charges(dt, sold)
@@ -5461,7 +5563,8 @@ class World:
         # Marche en bloc : le centre du 1er rang avance vers l'objectif (en suivant ses points de passage) au pas du
         # régiment, tourné dans le sens de la marche (au plus TURN_RATE rad/s) ; il contourne les autres régiments ;
         # à l'arrivée il prend l'orientation et la largeur demandées. (Au plus 24 régiments : boucle Python.)
-        mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving & ~self.reg_lock)
+        mv = np.flatnonzero((self.reg_state == REG_LINE) & self.reg_moving & ~self.reg_lock
+                            & (self.reg_waver <= 0))         # chancelant : l'ordre attend
         if len(mv):
             solid = np.flatnonzero((self.reg_state != REG_ROUT) & (self.reg_alive > 0) & ~self.reg_hero)
             boxes = {int(o): _obb(self.reg_cx[o], self.reg_cy[o], self.reg_face[o], int(self.reg_files[o]),
@@ -5485,7 +5588,8 @@ class World:
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
-                "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
+                "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
+            "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R}, "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,

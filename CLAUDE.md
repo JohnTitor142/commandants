@@ -860,6 +860,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `python -m tests.test_sheets` (régénère `client/test/codex.json`). `GET /api/maps/<id>/view` = carte en petit (`map_view`) ; `drawTerrain` (minimap.js) la
   dessine. `setHtml` n'écrit que si le HTML change (les clics aboutissent) ; l'état du menu est déclaré AVANT `connect()`. Vu dans Chromium
   (1 280 x 800 et 1 440 x 810, deux joueurs) ; PAS vu : petit écran, téléphone.
+- RÉGIMENT CHANCELANT (23/12/2026, docs/PLAN.md § 10 S3.1 ; tests `tests/test_waver.py`, `client/test/waver.test.mjs`) : à moral 0 un régiment ne se
+  débande plus tout de suite : `WAVER_TIME` 6 s (`reg_waver`) où il recule vers le QG (dégâts donnés x 0,5, reçus x 0,5, ordre de marche en attente). SAUVÉ par
+  un héros quelconque à < 160 px, 10 de moral rendu, ou un régiment solide devant lui (< 170 px) : moral 35 et SURSAUT de 8 s (x 1,25 / x 0,7) ; un
+  seul sauvetage par 45 s (`reg_saved`), sinon déroute directe. La panique ne part qu'à la vraie déroute. Héros IA : il y court (`AI_RESCUE_R` 600 px).
+  `WAVER_TIME=0` = ancienne règle (les tests, conftest). Messages : `game.waver` {régiment: s}, `{"t":"waver","stage":start|saved,"how","by"}`,
+  `hello.waver`. `waver_saves` = sauvetages par commandant (pour le futur tableau de fin). Client : `src/waver.js` (pur), cercle orange + « CHANCELLE n ».
+  Mesure IA seule, tout Royaume, 5 graines, durée tenue : sans la règle ~705 s, avec ~600 s (500 à 900 selon la graine : écart non
+  concluant) ; premier jet sans repli protégé ni sursaut ~525 s : il mourait sur place au lieu de se reformer. Vu dans Chromium (moral forcé). PAS vu : vraie partie.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
