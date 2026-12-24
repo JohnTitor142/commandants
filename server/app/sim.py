@@ -5589,7 +5589,7 @@ class World:
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
-            "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R}, "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
+                "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,
                 "owners": OWNERS, "reg_size": REG_SIZE, "reg_sizes": KIND_SIZE.tolist(),
                 "abilities": [[{"id": a.id, "name": a.name, "desc": a.desc, "cooldown": a.cooldown,
