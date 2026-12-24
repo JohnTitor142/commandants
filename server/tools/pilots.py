@@ -229,7 +229,9 @@ class Pilot:
                 del self.back[r]
         for r in self.army():
             r = int(r)
-            if self.melee(r) or w.reg_moving[r] or r in self.away or w.reg_kind[r] in self.heavy or (w.reg_away[r] and r not in self.back):
+            if self.melee(r) or w.reg_moving[r] or r in self.away or w.reg_kind[r] in self.heavy:
+                continue
+            if w.reg_away[r] and r not in self.back:
                 continue
             near = self.close(r, KITE_NEAR + 40.0)
             d = math.hypot(w.reg_cx[r] - w.bx, w.reg_cy[r] - w.by)
