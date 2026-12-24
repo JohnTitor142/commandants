@@ -569,7 +569,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `tests/test_hero.py`, `client/test/hero.test.mjs`. Banc `--waves 20 --seconds 600`, avant / après alternés : 7,09 / 6,93 puis
   6,21 / 5,92 ms par pas (pas de surcoût mesurable) ; vague 6 atteinte dans les deux cas, QG intact.
 - SPRITES DES HÉROS (12/12/2026) : le serveur envoie toujours le type 12 ; le client choisit l'image selon le héros du commandant
-  (`heroSprite(heroPicks[owner])` dans atlas.js) : Socle = Arthax (bleu repeint), Taiko = Okomo (orange repeint, lignes gauche /
+  (`heroSprite(heroPicks[owner])` dans atlas.js) : Paladin = Arthax + écu (bleu repeint), Taiko = Okomo (orange repeint, lignes gauche /
   droite inversées par rapport à Arthax : `rowMap`), Gambler = Zhinja (6 x 9 cases, écharpe rouge repeinte). Types client 19 / 20
   = `ALIAS` vers `KINDS[13]` / `KINDS[14]`. Vérifié : planche composée et orientations (test de pixels + rendu de l'atlas) ;
   PAS vérifié en partie (le volet du navigateur bridait l'affichage : 1 image/s).
@@ -579,7 +579,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
   critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,
   stat, flat, mult)`, `remove(source)`) ; valeur finale = `(base(niveau) + bonus fixes) x multiplicateurs`, calculée
-  dans `Modifiers.apply` seulement. `app/content/heroes.py` : héros « socle » (PV 900 +60, attaque 30 +2,5, armure 10
+  dans `Modifiers.apply` seulement. `app/content/heroes.py` : héros « socle » (PV 900 +60, attaque 30 +2,5, armure 25
   +1,5, régén. 2 +0,3 PV/s, vitesse 95) et courbe `XP_LEVELS` (21 niveaux, XP cumulée, 10 880 au niveau 21).
   `app/hero.py` : `Hero` (un objet par commandant, recréé à chaque partie) : niveau, XP, points de talent (+1 par
   niveau ; dépense en H5), modificateurs, stats résolues. Dans `sim.py` (chemin vectorisé intact) : multiplicateurs PAR
@@ -595,13 +595,27 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   à la fin de la vague 16, mais le CENTRE (commandants 1-2) y est vers la vague 8-9 et les flancs vers 13-18
   (pression inégale, voir docs/HEROES_DESIGN.md § 7).
 - SORTS DU HÉROS (étape H4, 11/12/2026) : `content/spells.py` = `SpellDef` (cible none/point, mana, recharge, rayon,
-  portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash`. Héros « socle » : Tourbillon, Cri de ralliement,
-  Téléportation (ex-Bond), Frappe céleste (niv. 6, délai 1 s). `World.cast(owner, slot, x, y)` valide (vie, niveau, recharge, mana, portée,
-  case praticable) ; les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus
-  rapporte or + XP au lanceur (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition.
-  Message `cast {slot,x,y}` ; réponse diffusée `fx` (effet visuel). Héros IA : tourbillon si entouré, cri si un régiment
-  flanche, frappe sur un gros groupe. Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée
-  (clic = lancer, clic droit / Échap = annuler, même touche = lancer sous la souris).
+  portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash` / `Play` (un sort de `Play` est joué par la mécanique du héros).
+  `World.cast(owner, slot, x, y, reg, to)` valide (vie, niveau, recharge, mana, portée, case praticable) ; `reg` = régiment désigné, `to` = fin d'un
+  tracé. Les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus rapporte or + XP au lanceur
+  (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition. Messages : `cast {slot, x, y, reg?, x2?, y2?}` ;
+  réponse diffusée `fx` (effet visuel). Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée (clic = lancer,
+  clic droit / Échap = annuler, même touche = lancer sous la souris). L'ancien héros de base (Tourbillon, Cri, Téléportation, Frappe céleste) ne vit
+  plus que dans `tests/classic_hero.py`, pour tester les briques génériques.
+- PALADIN (24/12/2026, REMPLACE le héros de base, id `socle` conservé ; fiche docs/heroes/FICHES_REWORK.md § 2 ; `heroes/paladin.py`, tests
+  `tests/test_paladin.py`, `client/test/paladin.test.mjs`) : héros par défaut et héros des IA. FERVEUR (0-100) : monte avec les dégâts encaissés, 2 fois plus
+  vite pour ceux pris à la place d'un allié, redescend après 8 s de calme ; à 50, le prochain sort (sauf l'ultime) la dépense et part BÉNI ;
+  `hero_input {op:1, on:0}` = la garder (bouton, touche `keepFervor` = Maj+Q physique). Sorts : `paladin_bash` (cône, recul, PROVOCATION 4 s),
+  `paladin_oath` (Serment sur un régiment allié, `cast.reg` : 40 % de ses dégâts vont au Paladin, réduits par son armure), `paladin_wall` (Mur de lumière tracé
+  au glisser : monstres au sol arrêtés, soldats et tirs passent), `paladin_stand` (niv. 6 : 8 s immobile et immortel, régiments à < 260 px protégés, puis explosion
+  qui repousse, +25 % PV, Ferveur pleine). Sauve un régiment chancelant à 240 px (160 pour les autres). Réutilisable dans sim.py : `taunt_units`,
+  `light_walls` (barrières), `mend_units` / `mend_reg`, `troop_regs` ; crochets neufs de `HeroMechanic` : `on_loss` (modifie les dégâts du pas, si `guards`),
+  `on_factors`, `thorns`, `rescue_r`, `ai_back`, `ai_cast` (réflexes propres du héros IA). Client : `heroes/paladinfx.js` (pur ; `wallLine` = jumeau de
+  `wall_line`, vecteurs `client/test/wall.json`), cible du Serment = `biteTarget`. Sprite : Arthax + écu (`tools/build_paladin.py`).
+  Mesures (héros mené par l'IA) : 2 régiments contre 70 monstres renouvelés, le premier cède en 32 s sans héros, ~42 s avec lui au niveau 6, ~49 s au 12 (ancien
+  héros : 34 / 40 s) ; seul contre une horde ~1 100 / 1 850 dégâts/s aux niveaux 6 / 16 (ancien : 1 819 / 3 168) ; 4 IA Royaume, Grand carrefour, 6 graines : 385 s tenues
+  contre 360 (354 à 415 contre 341 à 372), pas de surcoût mesurable par pas. Vu dans Chromium (partie locale, orcs posés à la main) : salon, 4 sorts, Ferveur gardée ou bénie.
+  PAS vu : vraie partie jouée ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets.
 - CARTES EN DONNÉES (11/12/2026) : un JSON par carte dans `server/app/maps/` (format et méthode : `maps/README.md`),
   chargé et validé par `content/maps.py` (`MapDef` : QG, obstacles, gisements, arrivées de la horde `spawns`, secteurs
   `facing/arc/ellipse/fan`). Toute la géométrie de sim.py (ligne de départ, casernes, place d'armes, réserves, garde,
@@ -689,13 +703,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   vague 5 battu, 10,8 ms/pas (PC non calme, 1 479 unités en moyenne). PAS vérifié : l'aspect à l'écran, les vagues 10+ (boss
   plus gros), l'équilibre à 20 vagues (partie IA complète à relancer), valeurs de PV / zone / soin à régler en jouant.
 - ÉTAPE H5 TALENTS (11/12/2026) : `content/talents.py` (`TalentNode` : branche, niveau requis, rangs, prérequis
-  déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Héros socle :
-  3 branches (Guerrier, Chef, Arcanes), 36 rangs pour 20 points. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
+  déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Paladin :
+  3 branches (Bouclier, Serment, Lumière), 18 talents dont ~8 changent une règle. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
   sorts EFFECTIFS (à utiliser à la place de `defn.spells`). `World.learn_talent` (message `talent`), héros IA : achat
   automatique (`HeroDef.ai_talents`, un identifiant par rang). Arbre dans `hello.talents[<héros>]`, rangs dans
   `me.hero.talents`. Client : `src/talents.js` (pur), panneau ouvert par T ou le bouton « Talents » de la barre de sorts.
 - ÉTAPE H6 MÉCANIQUE ENFICHABLE + HÉROS TAIKO (12/12/2026) : `content/heroes/` est un PAQUET (un fichier par héros :
-  `socle.py`, `taiko.py` ; `base.py` = `HeroDef`, courbe d'XP ; `__init__.py` = registre `HEROES`, `DEFAULT_HERO`).
+  `paladin.py`, `taiko.py`… ; `base.py` = `HeroDef`, courbe d'XP ; `__init__.py` = registre `HEROES`, `DEFAULT_HERO`).
   `content/mechanics.py` = classe `HeroMechanic` (crochets `on_cast(world, owner, sp, play, level)`, `on_input`,
   `on_tick`, `on_death`, `state_for_client` -> `me.hero.mech`), branchée par `HeroDef.mechanic` ; brique de sort
   `Play(mode, power)` (spells.py) qui l'appelle ; `SpellBonus.damage` = + puissance du mode. Services du monde pour
@@ -719,7 +733,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (40 notes) pour garder la même force : tir 160 +12/niveau, or 4 +0,08/niveau, moral 2 +0,04/niveau (à régler en jouant ;
   recharges des sorts inchangées, 24 s : 5 s de jeu sur 24 s de recharge). Musique PAS écoutée par un humain.
   Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
-  XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
+  XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA joue le Paladin).
 - GAMBLER (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md ; `heroes/gambler.py`, autorité SERVEUR ; tests `tests/test_gambler.py`,
   `client/test/gambler.test.mjs`, `gamblerfx.test.mjs`) : savoir s'arrêter. JETONS (0-10 : 2 par malchance, 1 par 15 tués). DÉ `gambler_dice` (visé) : roule
   1 s, reste POSÉ `DOUBLE_TIME` 2 s, puis explose ; rappuyer (`hero_input {op:3}`) = doubler (mêmes dégâts x 2, 2 fois au plus, 1-2 = tout est perdu, recharge

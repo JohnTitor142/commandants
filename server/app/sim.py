@@ -466,6 +466,7 @@ AI_HERO_FLEE = 0.5             # sous cette part de ses PV, le héros IA rentre 
 AI_HERO_HEALED = 0.9           # ... et y reste jusqu'à cette part
 AI_HERO_WHIRL = 5              # le héros IA lance son sort de zone autour de lui dès ce nombre de monstres touchés
 AI_HERO_SMITE = 12             # ... et son sort de zone ciblé sur un groupe d'au moins ce nombre de monstres
+TAUNT_REACH = 24.0             # px ajoutés à la portée d'un monstre provoqué contre le héros qui l'a provoqué
 AI_RESCUE_R = 600.0            # px : un héros IA va sauver un régiment chancelant (à n'importe qui) jusque-là
 AI_HERO_MOVE = 40.0            # px : l'IA ne redonne un ordre au héros que si son point visé a bougé d'au moins cela
 
@@ -1075,6 +1076,10 @@ class World:
         self.hit_src = HERO                                  # source des dégâts en cours (compétence : le régiment)
         self._tower_hits: tuple | None = None                # tirs des tours de ce pas (monstres, commandants, dégâts)
         self._bites = (np.zeros(0, np.int64),) * 3           # morsures des vampires de ce pas (idem)
+        self.taunt_t = np.zeros(CAP)                   # provocation (Paladin) : s restantes, et par quel héros
+        self.taunt_by = np.full(CAP, -1, dtype=np.int64)
+        self._occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)     # grille du pas d'avant
+        self.light_walls: list[dict] = []              # murs de lumière (heroes/paladin.py)
         self.pending: list[tuple[float, int, SpellDef, float, float, int]] = []   # effets retardés (t, lanceur…)
         self.wobble = self.rng.uniform(-1, 1, CAP)     # écart propre à chacun pendant une déroute
         self.m_seg = np.full(CAP, -1, dtype=np.int64)  # monstre : segment de chemin suivi (-1 = aucun)
@@ -1424,9 +1429,9 @@ class World:
 
     # ------------------------------------------------------------------ sorts des héros (étape H4)
     def cast(self, owner: int, slot: int, x: float | None = None, y: float | None = None,
-             reg: int | None = None) -> dict | None:
+             reg: int | None = None, to: tuple[float, float] | None = None) -> dict | None:
         """Le héros de ce commandant lance son sort `slot` (vers x, y pour un sort ciblé, ramené à sa portée ; `reg` :
-        régiment désigné, pour les sorts qui en acceptent un, voir HeroMechanic.pick).
+        régiment désigné, pour les sorts qui en acceptent un, voir HeroMechanic.pick ; `to` : fin d'un tracé).
         Refusé (None) : partie pas en cours, héros mort, niveau, recharge, mana, bond vers une case impraticable.
         Renvoie l'effet visuel à diffuser à tous (message `fx`)."""
         if self.phase not in (PHASE_PAUSE, PHASE_WAVE) or not 0 <= owner < OWNERS:
@@ -1451,6 +1456,8 @@ class World:
                 return None
         else:
             x, y = hx, hy
+        if h.mechanic is not None:
+            h.mechanic.to = to
         if h.mechanic is not None and not h.mechanic.pick(self, owner, sp, x, y, reg):
             return None
         h.mana -= sp.mana
@@ -1573,6 +1580,76 @@ class World:
         """Rend ces MONSTRES vulnérables : dégâts reçus (de tout le monde) x `mult` pendant `secs`."""
         self.u_taken[units] = np.maximum(self.u_taken[units], mult)
         self.vuln_t[units] = np.maximum(self.vuln_t[units], secs)
+
+    def taunt_units(self, owner: int, units: np.ndarray, secs: float) -> None:
+        """PROVOCATION : ces monstres (sauf les boss) ne s'en prennent plus qu'au héros de `owner`."""
+        units = units[~IS_BOSS[self.kind[units]] & (self.kind[units] != NEST)]
+        self.taunt_t[units], self.taunt_by[units] = secs, owner
+
+    def _taunted(self, mons: np.ndarray, m_target: np.ndarray) -> None:
+        """Cible des monstres provoqués : le héros dès qu'il est à portée ; sinon personne (ils vont à lui), sauf si la
+        ligne leur barre la route : ils frappent alors ce qu'ils ont devant eux."""
+        k = np.flatnonzero((self.taunt_t[mons] > 0) & (self.ice_t[mons] <= 0))
+        if not len(k):
+            return
+        u = self._hero_units()[self.taunt_by[mons[k]]]
+        k, u = k[u >= 0], u[u >= 0]
+        k, u = k[~self.u_air[u]], u[~self.u_air[u]]
+        m = mons[k]
+        dx, dy = self.x[u] - self.x[m], self.y[u] - self.y[m]
+        d = np.hypot(dx, dy) + 1e-6
+        near = d <= self.ks[self.kind[m], REACH] + TAUNT_REACH
+        ax = np.clip(self.x[m] + dx / d * CELL / 2, 0, self.w - 1)
+        ay = np.clip(self.y[m] + dy / d * CELL / 2, 0, self.h - 1)
+        barred = self._occ[_occ_index(ax, ay, self.orows)] & (self.ks[self.kind[m], FLY] <= 0)
+        m_target[k] = np.where(near, u, np.where(barred, m_target[k], -1))
+
+    def _taunt_steer(self, mons: np.ndarray, dx: np.ndarray, dy: np.ndarray) -> None:
+        """Les monstres provoqués marchent droit sur le héros."""
+        k = np.flatnonzero(self.taunt_t[mons] > 0)
+        if len(k):
+            u = self._hero_units()[self.taunt_by[mons[k]]]
+            k, u = k[u >= 0], u[u >= 0]
+            dx[k], dy[k] = self.x[u] - self.x[mons[k]], self.y[u] - self.y[mons[k]]
+
+    def troop_regs(self) -> np.ndarray:
+        """Par régiment : une troupe (pas un héros) qui tient la ligne ?"""
+        return (self.reg_state == REG_LINE) & ~self.reg_hero & (self.reg_alive > 0)
+
+    def mend_units(self, owner: int, units: np.ndarray, part: float) -> None:
+        """Le héros de `owner` rend à ces soldats cette part de leurs PV max."""
+        if len(units):
+            sc.healed(self, units, part * self.ks[self.kind[units], HP], owner, HERO)
+
+    def mend_reg(self, owner: int, reg: int, amount: float) -> float:
+        """Il rend `amount` PV en tout à ce régiment, aux plus blessés en proportion. Renvoie les PV vraiment rendus."""
+        u = np.flatnonzero(self.alive & (self.team == 0) & (self.reg == reg))
+        miss = np.maximum(0.0, self.ks[self.kind[u], HP] - self.hp[u])
+        total = float(miss.sum())
+        if total <= 0:
+            return 0.0
+        given = min(amount, total)
+        sc.healed(self, u, miss * given / total, owner, HERO)
+        return given
+
+    def _light_bands(self, x: np.ndarray, y: np.ndarray) -> list[tuple[dict, np.ndarray]]:
+        """Pour chaque mur de lumière : lesquels de ces points sont dans son épaisseur ?"""
+        out = []
+        for w in self.light_walls:
+            ox, oy = x - w["x"], y - w["y"]
+            out.append((w, (np.abs(ox * w["nx"] + oy * w["ny"]) <= BLOCK_R + OCELL)
+                        & (np.abs(ox * w["tx"] + oy * w["ty"]) <= w["half"] + BLOCK_R + OCELL)))
+        return out
+
+    def _light_occ(self, occ: np.ndarray) -> None:
+        """Ajoute les murs de lumière à la grille d'occupation (comme une ligne de soldats bien serrée)."""
+        for w in self.light_walls:
+            t = np.linspace(-w["half"], w["half"], int(2 * w["half"] // OCELL) + 1)
+            px, py = w["x"] + w["tx"] * t, w["y"] + w["ty"] * t
+            ok = (px >= 0) & (py >= 0) & (px < self.w) & (py < self.h)
+            base = _occ_index(px[ok], py[ok], self.orows)
+            for off in self.disc_flat:
+                occ[base + off] = True
 
     def strike_units(self, owner: int, units: np.ndarray, amount: float) -> float:
         """`hit_units`, qui renvoie les PV vraiment retirés (vulnérabilité comprise ; rien pour ce qui dépasse la vie
@@ -1710,6 +1787,7 @@ class World:
             self.ice_t[iced] -= dt
             over = iced[self.ice_t[iced] <= 0]
             self.slow[over] = self.slow_m[over]            # dégelé, peut-être encore ralenti
+        self.taunt_t = np.maximum(0.0, self.taunt_t - dt)
         weak = np.flatnonzero(self.vuln_t > 0)
         if len(weak):
             self.vuln_t[weak] -= dt
@@ -2141,6 +2219,9 @@ class World:
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
         self.aug.factors()
         self._update_levels()
+        for owner, h in enumerate(self.heroes):
+            if h.mechanic is not None:
+                h.mechanic.on_factors(self, owner)
         self.f_atk[self.reg_waver > 0] *= WAVER_ATK
         self.f_taken[self.reg_waver > 0] *= WAVER_TAKEN
         self._f_on = any((getattr(self, "f_" + f) != 1.0).any() for f in F_FACTORS)
@@ -2328,9 +2409,11 @@ class World:
                 if len(front):
                     mx, my = float(self.reg_cx[front].mean()), float(self.reg_cy[front].mean())
                     d = math.hypot(mx - self.bx, my - self.by)
-                    if d > AI_HERO_BACK + HERO_SPAWN_R:
+                    mech = self.heroes[owner].mechanic
+                    back = mech.ai_back if mech is not None and mech.ai_back is not None else AI_HERO_BACK
+                    if d > back + HERO_SPAWN_R:
                         ux, uy = (mx - self.bx) / d, (my - self.by) / d
-                        tx, ty, face = mx - ux * AI_HERO_BACK, my - uy * AI_HERO_BACK, math.atan2(uy, ux)
+                        tx, ty, face = mx - ux * back, my - uy * back, math.atan2(uy, ux)
                 shaky = np.flatnonzero(self.reg_waver > 0)                 # un régiment chancelle : il y court
                 if len(shaky):
                     d = np.hypot(self.reg_cx[shaky] - self.x[u], self.reg_cy[shaky] - self.y[u])
@@ -2348,6 +2431,9 @@ class World:
         """Sorts du héros IA (étape H4), règles simples : zone autour de lui s'il est entouré, ralliement si un de ses
         régiments proches flanche, frappe de zone sur un gros groupe à portée. Il ne saute pas (bond : joueurs)."""
         h = self.heroes[owner]
+        if h.mechanic is not None and h.mechanic.ai_cast is not None:
+            h.mechanic.ai_cast(self, owner, u)
+            return
         mons = np.flatnonzero(self.alive & (self.team == 1))
         if not len(mons):
             return
@@ -2433,6 +2519,7 @@ class World:
         self.u_leech[i] = 0.0
         self.u_fly[i] = self.u_air[i] = self.u_mute[i] = self.u_safe[i] = False
         self.u_reach[i] = self.slow_t[i] = self.ice_t[i] = self.burn_t[i] = self.kb_t[i] = self.vuln_t[i] = 0.0
+        self.taunt_t[i] = 0.0
         self.mark_t[i] = 0.0
         self.slow[i] = self.slow_m[i] = 1.0
         self.reg[i] = reg
@@ -2470,6 +2557,7 @@ class World:
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
+        self.taunt_t[free] = 0.0
         self.mark_t[free] = 0.0
         self.alive[free] = True
         self.spawned[free] = True
@@ -2751,6 +2839,7 @@ class World:
         m_target[frozen] = -1
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
+        self._taunted(mons, m_target)
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
         s_target = np.full(CAP, -1, dtype=np.int64)
@@ -2817,6 +2906,10 @@ class World:
             up = (self.ks[kind[hit], REACH] >= 60) & hi[m_target[m_target >= 0]] & ~hi[hit]
             m_dmg = np.where(up, m_dmg * HIGH_COVER, m_dmg)
         np.add.at(dmg, m_target[m_target >= 0], m_dmg)
+        for owner, h in enumerate(self.heroes):           # coups de mêlée renvoyés (Représailles du Paladin)
+            if h.mechanic is not None and h.mechanic.thorns and (u := self.hero_unit(owner)) >= 0:
+                k = (m_target[m_target >= 0] == u) & (self.ks[kind[hit], REACH] < 60)
+                self.hit_units(owner, hit[k], m_dmg[k] * h.mechanic.thorns, HERO)
         self._monster_specials(hit, m_target[m_target >= 0], dmg, dt)
         bitten = self._vampire_blows(vamp, v_target, mons, dmg, dt)
         if self.tick % HEAL_EVERY == 0:
@@ -2893,6 +2986,9 @@ class World:
         loss = np.where(self.u_safe, 0.0, dmg * taken)
         for rule in self.rules.values():
             rule.hurt(loss)
+        for owner, h in enumerate(self.heroes):           # dégâts pris à la place d'un allié (Paladin)
+            if h.mechanic is not None and h.mechanic.guards and (u := self.hero_unit(owner)) >= 0:
+                h.mechanic.on_loss(self, owner, u, loss)
         self.hp -= loss
         if self.phase in (PHASE_PAUSE, PHASE_WAVE):
             self.scores.time += dt
@@ -2961,6 +3057,7 @@ class World:
         self.nests.steer(mons, dx, dy, sold)              # les gardes d'un nid ne suivent pas la horde
         for rule in self.rules.values():
             rule.steer_monsters(mons, dx, dy)
+        self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed()
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -3115,6 +3212,9 @@ class World:
         # Les soldats qui tiennent la ligne forment un MUR pour les monstres au sol (grille d'occupation)
         self._update_walls()
         occ = self._occupancy() | self.wall_occ             # palissades terminées (étape C3) : même mur
+        if self.light_walls:
+            self._light_occ(occ)
+        self._occ = occ
         ground_mon = (self.team[act] == 1) & ~flying
         ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
         oy0 = np.clip(y[act], 2, self.h - 2)
@@ -3131,6 +3231,10 @@ class World:
             fx, fy = _sample(self.fdx, self.fdy, ox0[inside], oy0[inside])
             nx[inside] = np.clip(ox0[inside] - fx * EJECT_SPEED * dt, 2, self.w - 2)
             ny[inside] = np.clip(oy0[inside] - fy * EJECT_SPEED * dt, 2, self.h - 2)
+            for w, band in self._light_bands(ox0, oy0) if self.light_walls else ():
+                band &= inside                             # pris dans un mur de lumière : dehors, côté ennemi
+                nx[band] = np.clip(ox0[band] + w["nx"] * EJECT_SPEED * dt, 2, self.w - 2)
+                ny[band] = np.clip(oy0[band] + w["ny"] * EJECT_SPEED * dt, 2, self.h - 2)
         stop = blocked_at(nx, ny) & ~inside
         wall_in = inside & self.blocked[(nx // CELL).astype(np.int64), (ny // CELL).astype(np.int64)]
         nx = np.where(wall_in, ox0, nx)
@@ -3487,12 +3591,18 @@ class World:
         if not self.reg_moving[r]:
             self.reg_tx[r], self.reg_ty[r] = nx, ny
 
+    def rescue_r(self, owner: int) -> float:
+        """Distance (px) à laquelle ce héros sauve un régiment chancelant."""
+        mech = self.heroes[owner].mechanic
+        return mech.rescue_r if mech is not None and mech.rescue_r else WAVER_HERO_R
+
     def _rescuer(self, r: int, units: np.ndarray, solid: np.ndarray) -> tuple[int, int]:
         """Qui sauve le régiment chancelant `r` : (0 héros / 1 moral rendu / 2 relève devant lui, sauveur ou -1
         s'il est inconnu) ; (-1, -1) = personne."""
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
-        near = [(math.hypot(self.x[u] - cx, self.y[u] - cy), o) for o, u in enumerate(units) if u >= 0]
-        if near and min(near)[0] <= WAVER_HERO_R:
+        near = [(math.hypot(self.x[u] - cx, self.y[u] - cy) - self.rescue_r(o), o)
+                for o, u in enumerate(units) if u >= 0]
+        if near and min(near)[0] <= 0:
             return 0, min(near)[1]
         if self.reg_morale[r] >= WAVER_RALLY:
             return 1, -1

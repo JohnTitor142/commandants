@@ -59,57 +59,6 @@ class TalentNode:
                 "min_level": self.min_level, "ranks": self.ranks, "requires": list(self.requires)}
 
 
-G, C, A = "Guerrier", "Chef", "Arcanes"
-
-# Arbre du héros « socle » : 3 branches, paliers aux niveaux 2, 5, 9, 13 et 17 ; dernier palier = talent ultime.
-SOCLE_TALENTS: tuple[TalentNode, ...] = (
-    # Guerrier : le héros qui tient la ligne lui-même
-    TalentNode("force", "Force", "+8 % d'attaque.", G, 2, (StatBonus(Stat.ATTACK, mult=0.08),), ranks=3),
-    TalentNode("cuir", "Cuir épais", "+6 d'armure.", G, 2, (StatBonus(Stat.ARMOR, flat=6),), ranks=3),
-    TalentNode("tourbillon", "Grand tourbillon", "Tourbillon : +20 px de zone et +20 dégâts.", G, 5,
-               (SpellBonus("whirl", radius=20, damage=20),), ranks=2, requires=("force",)),
-    TalentNode("vigueur", "Vigueur", "+10 % de PV max.", G, 9, (StatBonus(Stat.HP, mult=0.10),), ranks=2,
-               requires=("cuir",)),
-    TalentNode("lames", "Lames sanglantes", "Tourbillon : +60 dégâts et 1 s de recharge en moins.", G, 13,
-               (SpellBonus("whirl", damage=60, cooldown=-1),), requires=("tourbillon",)),
-    TalentNode("colosse", "Colosse", "+20 % d'attaque et +300 PV.", G, 17,
-               (StatBonus(Stat.ATTACK, mult=0.20), StatBonus(Stat.HP, flat=300)), requires=("lames", "vigueur")),
-    # Chef : le héros qui fait tenir ses régiments
-    TalentNode("endurance", "Endurance", "+2 PV régénérés par seconde.", C, 2, (StatBonus(Stat.HP_REGEN, flat=2),),
-               ranks=3),
-    TalentNode("pas", "Pas rapide", "+6 % de vitesse de déplacement.", C, 2,
-               (StatBonus(Stat.MOVE_SPEED, mult=0.06),), ranks=2),
-    TalentNode("voix", "Voix portante", "Cri de ralliement : +40 px de zone et +10 de moral.", C, 5,
-               (SpellBonus("rally", radius=40, morale=10),), ranks=2),
-    TalentNode("soins", "Soins de campagne", "Cri de ralliement : +10 % de PV soignés, 2 s de recharge en moins.",
-               C, 9, (SpellBonus("rally", heal=0.10, cooldown=-2),), ranks=2, requires=("voix",)),
-    TalentNode("elan", "Élan", "Téléportation : +80 px de portée, +30 dégâts, 2 s de recharge en moins.", C, 13,
-               (SpellBonus("leap", range=80, damage=30, cooldown=-2),), ranks=2, requires=("pas",)),
-    TalentNode("banniere", "Bannière immortelle", "Cri de ralliement : +30 de moral, 6 s de recharge en moins.", C,
-               17, (SpellBonus("rally", morale=30, cooldown=-6),), requires=("soins",)),
-    # Arcanes : le héros qui lance ses sorts plus souvent et plus fort
-    TalentNode("reserve", "Réserve", "+40 de mana max.", A, 2, (StatBonus(Stat.MANA, flat=40),), ranks=3),
-    TalentNode("source", "Source", "+1 mana régénéré par seconde.", A, 2, (StatBonus(Stat.MANA_REGEN, flat=1),),
-               ranks=3),
-    TalentNode("concentration", "Concentration", "-8 % de recharge des sorts.", A, 5,
-               (StatBonus(Stat.COOLDOWN_REDUCTION, flat=0.08),), ranks=2, requires=("source",)),
-    TalentNode("foudre", "Foudre élargie", "Frappe céleste : +25 px de zone et +60 dégâts.", A, 9,
-               (SpellBonus("smite", radius=25, damage=60),), ranks=2),
-    TalentNode("orage", "Orage", "Frappe céleste : 20 s de recharge en moins, 20 mana en moins.", A, 13,
-               (SpellBonus("smite", cooldown=-20, mana=-20),), requires=("foudre",)),
-    TalentNode("colere", "Colère du ciel", "Frappe céleste : +250 dégâts et +40 px de zone.", A, 17,
-               (SpellBonus("smite", damage=250, radius=40),), requires=("orage", "concentration")),
-)
-
-# Ordre d'achat des héros IA (un identifiant par rang ; le premier talent achetable est pris) : un peu de tout, la
-# survie d'abord (l'IA est prudente), puis les sorts qu'elle lance (tourbillon, cri, frappe ; pas le bond).
-SOCLE_AI_ORDER: tuple[str, ...] = (
-    "cuir", "force", "endurance", "cuir", "force", "voix", "tourbillon", "vigueur", "source", "soins",
-    "foudre", "vigueur", "lames", "orage", "voix", "tourbillon", "colosse", "banniere", "force", "cuir",
-    "reserve", "endurance", "soins", "foudre", "concentration", "colere",
-)
-
-
 def validate(nodes: tuple[TalentNode, ...], spell_ids: set[str], ai_order: tuple[str, ...] = ()) -> list[str]:
     """Erreurs de données d'un arbre (liste vide si tout va bien). Les prérequis doivent être DÉCLARÉS AVANT le talent
     qui les demande (pas de cycle possible) et ne pas demander un niveau plus haut que lui."""

@@ -40,7 +40,7 @@ test('sons des sorts : dé, cartes, duel', () => {
   assert.equal(spellCue({ spell: 'gambler_roll', foe: 2, faces: 6 }), 'coins');
   assert.equal(spellCue({ spell: 'gambler_roll', foe: 2, faces: 12, good: true }), 'thunder');
   assert.equal(spellCue({ spell: 'gambler_hand', cards: ['Coupe'] }), 'card');
-  assert.equal(spellCue({ spell: 'leap' }), 'blink');
+  assert.equal(spellCue({ spell: 'paladin_shove' }), 'slam');
   assert.equal(spellCue({ spell: 'inconnu' }), null);
 });
 

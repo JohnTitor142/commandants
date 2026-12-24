@@ -93,7 +93,7 @@ def test_a_taiko_spell_opens_a_session_and_the_state_is_sent_to_the_owner():
     assert st["notes"] == len(st["chart"]) <= MAX_NOTES
     me = w.player_state(0)["hero"]["mech"]
     assert me["kind"] == "taiko" and me["chart"] == st["chart"]
-    assert w.player_state(1)["hero"]["mech"] is None             # un héros sans mécanique : rien
+    assert w.player_state(1)["hero"]["mech"]["kind"] == "paladin"   # chacun ne reçoit que le sien
     w.cast(0, GOLD)                                              # en recharge : refusé, la partie continue
     assert w.heroes[0].mechanic.sid == 1
 

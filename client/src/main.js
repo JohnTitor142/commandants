@@ -19,6 +19,7 @@ import { aimFar, aimShapes, BASILE_FX, BasileFx, haloGauge } from './heroes/basi
 import { BasileLayer, drawShapes as drawBasile } from './heroes/basilelayer.js';
 import { aimRange, biteShapes, LATE, powerGauge, TIDE_FX, tideAim, swarmPips, TideFx, TideMarks, VAMP_TINT, Vampires } from './heroes/tidefx.js';
 import { biteTarget, preys } from './heroes/bite.js';
+import { blessedSpell, fervorHtml, fervorView, KEEP_OP, oathShapes, PALADIN_FX, PaladinFx, paladinAim, unlinkText } from './heroes/paladinfx.js';
 import { dayInfo, DayTime, drawClock, light } from './dayclock.js';
 import { iconUrl, tintOf } from './icons.js';
 import { blocker, castMessage, cdLeft, clampToRange, SPELL_COLORS } from './spells.js';
@@ -151,6 +152,9 @@ const tideFx = new TideFx();              // Excanor et Dracula (heroes/tidefx.j
 const tideMarks = new TideMarks();        // monstres ralentis, qui saignent ou vulnérables (Dracula)
 const vampires = new Vampires();          // monstres relevés par Dracula, alliés
 const tideLayer = new BasileLayer(tideFx);
+const paladinFx = new PaladinFx();        // Paladin : liens, mur, étendard (heroes/paladinfx.js)
+paladinFx.colors = OWNER_COLORS;
+const paladinLayer = new BasileLayer(paladinFx);
 const elfFx = new ElfFx();                // marques des elfes (factions/elfes.js)
 const elfGround = new Graphics();
 const elfAir = new Graphics();
@@ -170,7 +174,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
+world.addChild(grassLayer, ground, corpses, decor, nestLayer, nightVeil, corpseRings, marks, groundFx, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, elfAir, drakeAir, ...drakeShadows, flyLayer, halos, fx, vfxSprites.layer, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -297,6 +301,7 @@ let crew = new Set();     // ouvriers CHOISIS (numéros d'unité) ; jamais en m�
 let mineAt = 0;           // heure de réception du dernier message « me » (recharges décomptées localement)
 let aimAbil = null;       // compétence de troupe en visée (barricade) : { slot, ids, def }, ou null
 let aiming = null;        // numéro du sort en visée, ou null
+let wallFrom = null;      // Mur de lumière du Paladin : début du tracé [x, y] (carte), bouton gauche enfoncé
 const drakeFx = new DrakeFx();   // effets du héros Drake en cours (heroes/drakefx.js)
 let aimHarass = false;           // zone de « Harceler » en cours de choix (steppes)
 const lassos = new Lassos();     // monstres pris au lasso
@@ -496,6 +501,7 @@ function setup(h) {
   nightVeil.clear().rect(-VEIL, -VEIL, h.w + 2 * VEIL, h.h + 2 * VEIL).fill(0xffffff);
   unpick();                                          // (carte changée : ni les mêmes gisements, ni les mêmes bâtiments)
   basileFx.clear();                                  // (reconnexion : l'effet en cours revient par `me`)
+  paladinFx.clear();
   alerts.reset();
   state = new WorldState(h.cap);
   playback = new Playback(state, h.tick_rate, 0.2);
@@ -655,6 +661,11 @@ app.canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 1) { aimHarass = false; return; }
   }
   if (aiming !== null) {                          // visée d'un sort : clic gauche = lancer, clic droit = annuler
+    if (e.button === 0 && mine?.hero?.spells?.[aiming]?.id === 'paladin_wall' && heroAt[me]) {   // le mur se trace : il part au relâcher
+      wallFrom = clampToRange(...heroAt[me], ...toWorld(e.clientX, e.clientY), mine.hero.spells[aiming].range);
+      return;
+    }
+    if (e.button === 2) wallFrom = null;
     if (e.button === 0 && !castAt(aiming, ...toWorld(e.clientX, e.clientY))) return;   // rien à viser là : on continue
     if (e.button !== 1) { aiming = null; return; }
   }
@@ -694,6 +705,14 @@ window.addEventListener('pointermove', (e) => {
   }
 });
 window.addEventListener('pointerup', (e) => {
+  if (e.button === 0 && wallFrom) {                // fin du tracé du Mur de lumière
+    const from = wallFrom;
+    wallFrom = null;
+    const sp = aiming !== null ? mine?.hero?.spells?.[aiming] : null;
+    if (sp?.id === 'paladin_wall') net.send(castMessage(aiming, sp, ...from, undefined, toWorld(e.clientX, e.clientY)));
+    aiming = null;
+    return;
+  }
   if (e.button === 0 && placing?.from) {           // fin du tracé d'une palissade
     const [ax, ay] = placing.from;
     const [bx, by] = toWorld(e.clientX, e.clientY);
@@ -951,7 +970,8 @@ window.addEventListener('keydown', (e) => {
       const grade = taiko.press(act === 'taiko1' ? 0 : 1, performance.now());
       sound.drum(act === 'taiko1' ? 0 : 1, grade, grade && grade !== 'miss' ? melodyNote(taiko.mode, taiko.lastIdx) : null);
     }
-  } else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
+  } else if (act === 'keepFervor') { if (!e.repeat) toggleFervor(); }
+  else if (act.startsWith('build')) { if (me !== null && info?.buildings) buildHotkey(act); }
   else if (act.startsWith('spell')) startCast(Number(act.slice(5)) - 1);
   else if (act.startsWith('ability')) castAbility(Number(act.slice(7)) - 1);
   else if (act.startsWith('formation')) setFormation(Number(act.slice(9)) - 1);
@@ -1053,6 +1073,7 @@ const net = connect({
       market.update(msg.hero?.mech, msg.gold, [0, 1, 2, 3].filter((o) => o !== me).map((o) => ({ owner: o, name: players[o] || OWNER_NAMES[o], color: OWNER_COLORS[o] })));
       basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
       tideFx.sync(me, msg.hero?.mech, mineAt / 1000);
+      paladinFx.sync(me, msg.hero?.mech, mineAt / 1000);
     }
     else if (msg.t === 'notice') {
       localFeed.push({ html: `<span class="lvl">${escape(msg.text)}</span>`, until: performance.now() + 7000 });
@@ -1103,6 +1124,7 @@ const net = connect({
       if (LATE.has(msg.spell)) msg.delay = DRAKE_DELAY;
       if (TIDE_FX.has(msg.spell)) tideFx.add(msg, performance.now() / 1000);
       if (BASILE_FX.has(msg.spell)) basileFx.add(msg, performance.now() / 1000);
+      if (PALADIN_FX.has(msg.spell)) startPaladinFx(msg, performance.now() / 1000);
       if (msg.spell === 'modern_shell') modernShells(msg, performance.now() / 1000 + DRAKE_DELAY);
       if (DRAKE_FX.has(msg.spell)) startDrakeFx(msg, performance.now() / 1000);
       if (msg.spell === 'drake_meteor') msg.delay += DRAKE_DELAY;          // son et monstres touchés : quand la météorite AFFICHÉE tombe
@@ -1117,7 +1139,6 @@ const net = connect({
       if (ground) {
         if (!cue) sound.spells(1, 0, 1);
         vfx.spawn(vfxList, 'anim', msg.x, msg.y, performance.now() / 1000, { ...ground, delay: msg.delay || 0 });
-        if (msg.spell === 'leap' && msg.from) vfx.spawn(vfxList, 'anim', msg.from[0], msg.from[1], performance.now() / 1000, { anim: 'cdx/puff', size: ground.size });
         if (msg.r > 0) {
           spellFx.push({ ...msg, t0: performance.now() });
           vfx.spawn(vfxList, 'burst', msg.x, msg.y, performance.now() / 1000, { r: msg.r, color: SPELL_COLORS[msg.spell] ?? 0xffffff, delay: msg.delay || 0 });
@@ -3214,6 +3235,7 @@ function resetBattlefield() {
   elfFx.clear();
   vampires.clear();
   basileFx.clear();
+  paladinFx.clear();
   boutefeuFx.clear();
   frozen.clear();
   vfxList.length = 0;
@@ -3279,7 +3301,7 @@ function updateDeaths(t) {
     frozen.forget(g.id);
     lassos.forget(g.id);
     drakeMarks.forget(g.id);
-    if (g.kind === HERO) tideFx.drop((g.flags >> 5) & 3);
+    if (g.kind === HERO) { tideFx.drop((g.flags >> 5) & 3); paladinFx.drop((g.flags >> 5) & 3); }
     if (g.kind === HERO) basileFx.drop((g.flags >> 5) & 3);          // mort : ni géant ni halo à son retour
     const x = g.x * scale;
     const y = g.y * scale;
@@ -3576,6 +3598,7 @@ function frame(ticker) {
   drakeFx.prune(t);
   drakeMarks.prune(t, alive);
   basileFx.prune(t);
+  paladinFx.prune(t);
   tideFx.prune(t);
   tideFx.grow([0, 1, 2, 3].map((o) => ({ hero: heroPicks[o], power: heroInfo(o)?.power })), dtDay);
   for (const [id, secs] of basileFx.freezes(t)) frozen.add(id, t, secs);
@@ -3637,6 +3660,14 @@ function frame(ticker) {
   drawBoutefeu(t);
   basileLayer.draw(t, heroAt, cam.z);
   tideLayer.draw(t, heroAt, cam.z);
+  paladinFx.regAt = (id) => {                        // régiment lié : son emprise, à sa position affichée
+    const r = state.regById[id];
+    if (!r?.alive) return null;
+    const at = { ...r, ...regPose(r, alpha) };
+    const [x, y] = middle(at, info.spacing);
+    return { pts: footprint(at, info.spacing).flat(), x, y };
+  };
+  paladinLayer.draw(t, heroAt, cam.z);
   drawSteppes(t, alpha, v);
   drawElves(t, v);
   for (const id of new Set([...tideMarks.weak.keys(), ...tideMarks.bleed.keys()])) {
@@ -3786,6 +3817,20 @@ function drawBoutefeu(t) {
   }
   hideFrom(iceLayer, n);
 }
+/** Effets du Paladin : dessinés par paladinfx.js ; ici, ce qui touche le reste (monstres qui clignotent, textes). */
+function startPaladinFx(msg, t) {
+  paladinFx.add(msg, t);
+  if (msg.spell === 'paladin_shove') {
+    const at = t + DRAKE_DELAY;
+    const mid = (k) => [msg.from[0] + (msg.x - msg.from[0]) * k, msg.from[1] + (msg.y - msg.from[1]) * k];
+    for (const [k, r] of [[0.35, 0.35], [0.8, 0.45]]) pendingHits.push({ at, x: mid(k)[0], y: mid(k)[1], r: msg.r * r, monsters: true });
+    for (const [x, y] of msg.hops) pendingHits.push({ at: at + 0.2, x, y, r: 12, monsters: true });
+  }
+  if (msg.spell === 'paladin_unlink') {
+    const say = unlinkText(msg);
+    if (say) floatTexts.push({ ...say, x: msg.x, y: msg.y, t0: performance.now() });
+  }
+}
 // Clans des steppes (factions/steppes.js) : poussière de l'élan, monstres appâtés ou ralentis, cordes. Après
 // tideLayer.draw, qui vide ces deux calques
 function drawSteppes(t, alpha, v) {
@@ -3847,7 +3892,7 @@ function drawBadge(r, fx, fy, s0, mine, now) {
   const shaky = waverView(game?.waver?.[r.id], info.waver?.secs, now);
   if (shaky) {                                             // chancelant : décompte, et cercle où un héros le sauve
     marks.rect(x0 - 6 * s, y0 - 6 * s, w + 12 * s, 2 * bh + 13 * s).fill(shaky.on ? '#f97316' : '#7c2d12');
-    marks.circle(r.cx, r.cy, info.waver.hero_r).stroke({ width: 2.5 / cam.z, color: '#fb923c', alpha: shaky.on ? 0.95 : 0.55 });
+    marks.circle(r.cx, r.cy, mine?.hero?.mech?.rescue_r ?? info.waver.hero_r).stroke({ width: 2.5 / cam.z, color: '#fb923c', alpha: shaky.on ? 0.95 : 0.55 });
     mapText(`CHANCELLE ${shaky.secs}`, fx, fy - 30 * s, '#fdba74');
   }
   if (revolt) {
@@ -4058,6 +4103,15 @@ function drawHeroBars() {
       orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill('#111111');
       orders.rect(p[0] - w / 2, gy, w * glow.frac, 7 / z).fill(glow.low ? '#f97316' : '#e879f9');
     }
+    // Mon Paladin : Ferveur, avec le seuil de bénédiction ; dorée quand le prochain sort part béni
+    const zeal = o === me ? fervorView(mine?.hero?.mech) : null;
+    if (zeal) {
+      const gy = top + bh + 5 / z;
+      orders.rect(p[0] - w / 2 - 2 / z, gy - 2 / z, w + 4 / z, 11 / z).fill(zeal.blessed ? '#fff3c4' : '#111111');
+      orders.rect(p[0] - w / 2, gy, w, 7 / z).fill('#2a2008');
+      orders.rect(p[0] - w / 2, gy, w * zeal.frac, 7 / z).fill(zeal.ready ? '#ffc83d' : '#a8894a');
+      orders.rect(p[0] - w / 2 + w * zeal.mark - 1 / z, gy, 2 / z, 7 / z).fill('#111111');
+    }
     // Mon Excanor / Dracula : puissance de l'heure, sous la barre de vie
     const might = o === me ? powerGauge(mine?.hero?.mech) : null;
     if (might) {
@@ -4098,6 +4152,7 @@ function startCast(slot) {
   aimAbil = null;
   aimHarass = false;
   aiming = slot;
+  wallFrom = null;
 }
 /** Lance vers (x, y) ; false = rien d'envoyé, la visée continue (Morsure sans cible). */
 function castAt(slot, x, y) {
@@ -4110,11 +4165,17 @@ function castAt(slot, x, y) {
     net.send(b.kind === 'ally' ? castMessage(slot, sp, b.reg.cx, b.reg.cy, b.reg.id) : castMessage(slot, sp, b.x, b.y));
     return true;
   }
+  if (sp.id === 'paladin_oath') {
+    const b = allyAt(sp, x, y);
+    if (b.kind !== 'ally') { flashSpell(slot); return false; }
+    net.send(castMessage(slot, sp, b.reg.cx, b.reg.cy, b.reg.id));
+    return true;
+  }
   const to = AIM_DIR.has(sp.id) ? aimFar(p[0], p[1], x, y, sp.range, info) : clampToRange(p[0], p[1], x, y, sp.range);
   net.send(castMessage(slot, sp, ...to));
   return true;
 }
-const AIM_DIR = new Set(['basile_frost', 'dracula_bats', 'helior_slam']);      // sorts qui n'ont besoin que d'une direction
+const AIM_DIR = new Set(['basile_frost', 'dracula_bats', 'helior_slam', 'paladin_bash']);      // sorts qui n'ont besoin que d'une direction
 /** Cible de la Morsure sous la souris (la même pour l'aperçu et pour le clic). */
 function biteAt(sp, x, y) {
   const scale = 1 / (info.pos_scale || 8);
@@ -4126,23 +4187,46 @@ function biteAt(sp, x, y) {
   };
   return biteTarget(state.regs, x, y, ...heroAt[me], sp, info.spacing, cam.z, near);
 }
+/** Régiment allié sous la souris (Serment du Paladin). */
+const allyAt = (sp, x, y) => biteTarget(state.regs, x, y, ...heroAt[me], sp, info.spacing, cam.z, () => false);
 let biteTip = false;
+/** Bulle à côté de la souris pendant la visée ; `ok` = le clic fera quelque chose. */
+function aimTip(text, ok) {
+  const tip = document.getElementById('place-tip');
+  tip.hidden = false;
+  biteTip = true;
+  tip.className = ok ? '' : 'bad';
+  tip.textContent = text;
+  tip.style.left = `${mouse.x + 16}px`;
+  tip.style.top = `${mouse.y + 16}px`;
+}
+const whose = (reg) => `${reg.kind === MIXED ? 'Mixtes' : regName(reg.kind)} (${reg.owner === me ? 'à vous' : OWNER_NAMES[reg.owner]})`;
+function drawOathAim(sp, p, now) {
+  const b = allyAt(sp, ...toWorld(mouse.x, mouse.y));
+  const pts = (r) => footprint(r, info.spacing).flat();
+  const at = b.reg ? middle(b.reg, info.spacing) : [0, 0];
+  const open = preys(state.regs, p[0], p[1], sp.range, info.spacing).filter((c) => !c.far && c.reg !== b.reg).map((c) => pts(c.reg));
+  const mech = mine.hero.mech;
+  drawBasile(orders, oathShapes({ ...b, pts: b.reg && pts(b.reg), x: at[0], y: at[1] }, open, p[0], p[1], mech.blessed, now / 1000), cam.z);
+  aimTip(b.kind === 'ally' ? `Protéger : ${whose(b.reg)} · ${mech.double ? 25 : 40} % de ses dégâts pour vous${mech.blessed ? ' · BÉNI' : ''}`
+    : b.kind === 'far' ? `${whose(b.reg)} : trop loin` : 'Visez un régiment allié', b.kind === 'ally');
+}
 function drawBiteAim(sp, p, now) {
   const b = biteAt(sp, ...toWorld(mouse.x, mouse.y));
   const pts = (r) => footprint(r, info.spacing).flat();
   const at = b.reg ? middle(b.reg, info.spacing) : [b.x, b.y];
   const open = preys(state.regs, p[0], p[1], sp.range, info.spacing).filter((c) => !c.far && c.reg !== b.reg).map((c) => pts(c.reg));
   drawBasile(orders, biteShapes({ ...b, pts: b.reg && pts(b.reg), x: at[0], y: at[1] }, open, sp, p[0], p[1], now / 1000), cam.z);
-  const who = b.reg && `${b.reg.kind === 255 ? 'Mixtes' : regName(b.reg.kind)} (${b.reg.owner === me ? 'à vous' : OWNER_NAMES[b.reg.owner]})`;
-  const tip = document.getElementById('place-tip');
-  tip.hidden = false;
-  biteTip = true;
-  tip.className = b.kind === 'ally' || b.kind === 'monster' ? '' : 'bad';
-  tip.textContent = b.kind === 'ally' ? `Boire le sang : ${who} · +${mine.hero.mech.bonus} % de dégâts`
+  const who = b.reg && whose(b.reg);
+  aimTip(b.kind === 'ally' ? `Boire le sang : ${who} · +${mine.hero.mech.bonus} % de dégâts`
     : b.kind === 'far' ? `${who} : trop loin` : b.kind === 'monster' ? 'Mordre le monstre le plus vigoureux de la zone'
-      : 'Visez un régiment allié ou un monstre';
-  tip.style.left = `${mouse.x + 16}px`;
-  tip.style.top = `${mouse.y + 16}px`;
+      : 'Visez un régiment allié ou un monstre', b.kind === 'ally' || b.kind === 'monster');
+}
+/** Paladin : garder la Ferveur en réserve, ou la laisser bénir le prochain sort. */
+function toggleFervor() {
+  const mech = mine?.hero?.mech;
+  if (mech?.kind !== 'paladin') return;
+  net.send({ t: 'hero_input', data: { op: KEEP_OP, on: mech.keep ? 1 : 0 } });
 }
 function flashSpell(slot) {
   const b = document.querySelectorAll('#spellbar .sp')[slot];
@@ -4228,8 +4312,10 @@ function updateSpellbar(now) {
       <div class="mana"><i></i></div>`;
     bar.querySelectorAll('.sp[data-slot]').forEach((b) => b.addEventListener('click', () => startCast(Number(b.dataset.slot))));
     bar.querySelector('.tal').addEventListener('click', () => showTalents(talentsEl.hidden));
+    bar.querySelector('.hand').addEventListener('pointerdown', (e) => { if (e.target.closest('.ferv-keep')) toggleFervor(); });   // (réécrit souvent : pas de « click »)
   }
-  setHtml(bar.querySelector('.hand'), hero.mech?.kind === 'gambler' ? handHtml(hero.mech) : '');
+  setHtml(bar.querySelector('.hand'), hero.mech?.kind === 'gambler' ? handHtml(hero.mech)
+    : fervorHtml(hero.mech, binds.keepFervor?.[0] ? escape(keyLabel(binds.keepFervor[0], layout)) : '—'));
   const dead = !myHeroAlive();
   const tal = bar.querySelector('.tal');
   tal.classList.toggle('glow', hero.points > 0);
@@ -4243,6 +4329,11 @@ function updateSpellbar(now) {
     b.classList.toggle('nomana', hero.mana < s.mana);
     b.classList.toggle('aim', aiming === i);
     if (s.id === 'boutefeu_keg' && hero.mech) b.querySelector('.held').textContent = `${hero.mech.kegs_max - hero.mech.kegs}/${hero.mech.kegs_max}`;   // barils disponibles
+    if (hero.mech?.kind === 'paladin') {                       // prochain sort béni : case dorée
+      const on = blessedSpell(s.id, hero.mech) && hero.level >= s.level;
+      b.classList.toggle('blessed', on);
+      b.querySelector('.held').textContent = on ? 'BÉNI' : '';
+    }
     if (s.id === 'dracula_bats') b.querySelector('.held').textContent = swarmPips(hero.mech);   // tous les 3 lancers : trois vagues
     if (s.id === 'gambler_dice') {                             // dé en jeu : la case propose de doubler
       const c = dice.choice(me, now);
@@ -4283,18 +4374,22 @@ function drawBossAoes(now) {
 function drawSpells(now) {
   const z = cam.z;
   let aimAt = null;
-  const biting = aiming !== null && mine?.hero?.spells?.[aiming]?.id === 'dracula_bite' && mouse.x >= 0 && myHeroAlive();
-  if (biteTip && !biting) { biteTip = false; document.getElementById('place-tip').hidden = true; }
+  const aimId = aiming !== null && mouse.x >= 0 && myHeroAlive() ? mine?.hero?.spells?.[aiming]?.id : null;
+  const biting = aimId === 'dracula_bite';
+  if (biteTip && !biting && aimId !== 'paladin_oath' && aimId !== 'paladin_wall') { biteTip = false; document.getElementById('place-tip').hidden = true; }
   if (aiming !== null) {
     const sp = mine?.hero?.spells?.[aiming];
     const p = heroAt[me];
-    if (!sp || !p || !myHeroAlive()) aiming = null;
+    if (!sp || !p || !myHeroAlive()) { aiming = null; wallFrom = null; }
     else {
       orders.circle(p[0], p[1], aimRange(sp, mine.hero.mech)).stroke({ width: 1.5 / z, color: '#fcd34d', alpha: 0.6 });
       if (biting) drawBiteAim(sp, p, now);
+      else if (aimId === 'paladin_oath') drawOathAim(sp, p, now);
       else if (mouse.x >= 0) {
         const [x, y] = clampToRange(p[0], p[1], ...toWorld(mouse.x, mouse.y), sp.range);
-        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info) ?? tideAim(sp, mine.hero.mech, p[0], p[1], x, y);      // Basile : rebonds, cône
+        const shapes = aimShapes(sp, mine.hero.mech, p[0], p[1], x, y, info) ?? tideAim(sp, mine.hero.mech, p[0], p[1], x, y)
+          ?? paladinAim(sp, mine.hero.mech, p[0], p[1], ...(wallFrom ? toWorld(mouse.x, mouse.y) : [x, y]), wallFrom);      // Basile : rebonds, cône
+        if (aimId === 'paladin_wall') aimTip(wallFrom ? 'Relâchez pour dresser le mur' : 'Glissez pour tracer le mur (un clic : face à vous)', true);
         if (shapes) drawBasile(orders, shapes, z);
         else {
           orders.circle(x, y, sp.radius).stroke({ width: 2 / z, color: SPELL_COLORS[sp.id] ?? 0xffffff, alpha: 0.9 });
@@ -4347,7 +4442,6 @@ function drawSpells(now) {
     }
     const k = age / 0.6;
     if (f.spell === 'taiko_shot') orders.moveTo(f.from[0], f.from[1]).lineTo(f.x, f.y).stroke({ width: 3 / z, color, alpha: 1 - k });
-    if (f.spell === 'smite') orders.rect(f.x - 6, f.y - 400 * (1 - k), 12, 400 * (1 - k)).fill({ color, alpha: 1 - k });
     orders.circle(f.x, f.y, f.r * (0.4 + 0.6 * k)).fill({ color, alpha: 0.35 * (1 - k) })
       .stroke({ width: 3 / z, color, alpha: 1 - k });
   }

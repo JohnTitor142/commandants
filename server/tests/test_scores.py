@@ -27,9 +27,10 @@ def soldier(w: World, reg: int) -> int:
     return int(np.flatnonzero(w.alive & (w.reg == reg))[0])
 
 
-def test_every_hit_point_taken_from_a_monster_is_attributed():
+def test_every_hit_point_taken_from_a_monster_is_attributed(monkeypatch):
     """Vraie mêlée (soldats, mages, héros) : dégâts attribués = PV perdus ; tués attribués = monstres morts."""
     w = World(Settings(monsters=2000, waves=0, seed=3, factions=("royaume", "nains", "elfes", "moderne")))
+    monkeypatch.setattr(type(w.heroes[0].mechanic), "ai_back", -30.0)   # les héros IA au premier rang, pas derrière
     lost = [0.0]
     real = w.scores.hits
 

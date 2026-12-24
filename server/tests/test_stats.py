@@ -1,12 +1,12 @@
 """Statistiques des héros (étape H3) : base + croissance par niveau, résolveur de modificateurs (ordre, retrait par
-source, plusieurs sources), données du héros « socle » et courbe d'XP."""
+source, plusieurs sources), données du Paladin et courbe d'XP."""
 from __future__ import annotations
 
 from itertools import pairwise
 
 import pytest
 
-from app.content.heroes import MAX_LEVEL, SOCLE, XP_LEVELS, level_for
+from app.content.heroes import MAX_LEVEL, PALADIN, XP_LEVELS, level_for
 from app.content.stats import Modifiers, Stat, Stats, resolve
 from app.content.units import DPS, HERO_KIND, HP, KIND_STATS, REACH, SPEED, UNITS, XP_BY_KIND, validate
 
@@ -47,15 +47,15 @@ def test_remove_takes_away_every_modifier_of_a_source_and_only_those():
 def test_resolve_gives_every_stat_at_the_level():
     m = Modifiers()
     m.add("x", Stat.HP, flat=100, mult=1.1)
-    out = resolve(SOCLE.stats, 10, m)
+    out = resolve(PALADIN.stats, 10, m)
     assert set(out) == set(Stat)
     assert out[Stat.HP] == pytest.approx((900 + 9 * 60 + 100) * 1.1)
-    assert out[Stat.ATTACK] == pytest.approx(30 + 9 * 2.5) and out[Stat.ARMOR] == pytest.approx(10 + 9 * 1.5)
+    assert out[Stat.ATTACK] == pytest.approx(30 + 9 * 2.5) and out[Stat.ARMOR] == pytest.approx(25 + 9 * 1.5)
 
 
-def test_the_socle_hero_matches_the_hero_unit_type_at_level_1():
+def test_the_base_hero_matches_the_hero_unit_type_at_level_1():
     u = UNITS[HERO_KIND]
-    st = SOCLE.stats
+    st = PALADIN.stats
     assert st.base(Stat.HP, 1) == u.hp == KIND_STATS[HERO_KIND, HP]
     assert st.base(Stat.ATTACK, 1) == u.dps == KIND_STATS[HERO_KIND, DPS]
     assert st.base(Stat.MOVE_SPEED, 1) == u.speed == KIND_STATS[HERO_KIND, SPEED]

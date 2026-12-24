@@ -39,7 +39,7 @@ export const impactOf = (kind) => IMPACTS[kind] ?? ARROW;
 
 // Sorts des héros (message `fx`) qui font des DÉGÂTS aux monstres : leur zone clignote. Les autres (ralliement, or,
 // soin, cartes…) ne montrent que leur effet.
-export const DAMAGE_SPELLS = new Set(['whirl', 'leap', 'smite', 'taiko_shot', 'taiko_shock', 'taiko_ultimate',
+export const DAMAGE_SPELLS = new Set(['paladin_dawn', 'taiko_shot', 'taiko_shock', 'taiko_ultimate',
   'gambler_ultimate', 'drake_land', 'drake_meteor', 'basile_burst',
   'helior_burst', 'helior_noon_on']);
 

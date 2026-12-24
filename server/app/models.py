@@ -268,7 +268,9 @@ class CastMsg(_Msg):
     slot: Annotated[int, Field(ge=0, le=3)]
     x: Coord | None = None
     y: Coord | None = None
-    reg: Annotated[int, Field(ge=0, le=255)] | None = None       # régiment allié visé (Morsure de Dracula)
+    x2: Coord | None = None                                      # fin du tracé (Mur de lumière du Paladin)
+    y2: Coord | None = None
+    reg: Annotated[int, Field(ge=0, le=255)] | None = None       # régiment allié visé (Morsure de Dracula, Serment)
 
 
 class TalentMsg(_Msg):

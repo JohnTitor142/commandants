@@ -23,14 +23,15 @@ export function clampToRange(hx, hy, x, y, range) {
   return [hx + (x - hx) * range / d, hy + (y - hy) * range / d];
 }
 
-/** Message `cast` à envoyer : sans point pour un sort sans cible ; `reg` = régiment désigné. */
-export function castMessage(slot, spell, x, y, reg) {
+/** Message `cast` à envoyer : sans point pour un sort sans cible ; `reg` = régiment désigné, `to` = fin d'un tracé. */
+export function castMessage(slot, spell, x, y, reg, to) {
   if (reg !== undefined) return { t: 'cast', slot, x: Math.round(x), y: Math.round(y), reg };
+  if (to) return { t: 'cast', slot, x: Math.round(x), y: Math.round(y), x2: Math.round(to[0]), y2: Math.round(to[1]) };
   return spell.target === 'point' ? { t: 'cast', slot, x: Math.round(x), y: Math.round(y) } : { t: 'cast', slot };
 }
 
 /** Couleur de l'effet visuel d'un sort (par identifiant). */
-export const SPELL_COLORS = { whirl: 0xfcd34d, rally: 0x4ade80, leap: 0x93c5fd, smite: 0xe0f2ff,
+export const SPELL_COLORS = { paladin_bash: 0x7dd3fc, paladin_oath: 0x7dd3fc, paladin_wall: 0xffe9a8, paladin_stand: 0xffc83d, paladin_dawn: 0xffc83d,
   taiko_shot: 0xf87171, taiko_gold: 0xfacc15, taiko_morale: 0x4ade80, taiko_ultimate: 0xe879f9, taiko_shock: 0xe879f9,
   gambler_dice: 0xfbbf24, gambler_draw: 0xa78bfa, gambler_play: 0xa78bfa, gambler_ultimate: 0xef4444,
   gambler_roll: 0xfbbf24, gambler_die: 0xfbbf24, gambler_hand: 0xa78bfa,

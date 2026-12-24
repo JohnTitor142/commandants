@@ -1,6 +1,6 @@
 # Reworks de héros (24/12/2026)
 
-État : les deux fiches sont **validées** (24/12) ; Gambler **codé**, Paladin à faire. Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
+État : les deux fiches sont **validées** (24/12) ; Gambler et Paladin **codés**. Tous les chiffres sont des premiers jets, à régler par la mesure puis en jouant.
 Repère de force (héros seul contre une horde renouvelée, dégâts par seconde, niveaux 6 / 16) : Gambler 181 / 341,
 Héros de base 1 819 / 3 168, Drake 2 205 / 4 919.
 
@@ -69,7 +69,7 @@ fuite (la Téléportation et la Frappe céleste disparaissent).
 | 1 | **Coup de bouclier** (direction, 7 s) | Cône court : blesse, repousse, et force les monstres touchés à l'attaquer LUI pendant 4 s (sauf boss). | Cône deux fois plus large, étourdit 1,5 s. |
 | 2 | **Serment** (sur un régiment allié, à lui ou à un autre joueur, 14 s) | Un lien visible, 8 s : 40 % des dégâts du régiment vont au Paladin, réduits par son armure. Le lien casse à plus de 260 px ou s'il tombe sous 15 % de PV. | À la fin, la moitié de ce qu'il a encaissé par le lien est rendue en soins au régiment. |
 | 3 | **Mur de lumière** (tracé, 20 s) | Barrière de 180 px pendant 6 s : les monstres au sol ne passent pas, les soldats et les tirs alliés si. Les volants l'ignorent. | 260 px ; les soldats juste derrière reçoivent 20 % de dégâts en moins. |
-| 4 | **Dernier rempart** (niv. 6, 100 s) | Il plante son étendard et ne bouge plus pendant 8 s. Régiments à moins de 260 px : moral bloqué, ni repli ni déroute, dégâts reçus -40 %, dont une part va au Paladin, qui ne peut pas mourir. À la fin, il rend tout : explosion de lumière selon les dégâts encaissés (plafonnée). | Pas de version bénie : l'ultime remplit la Ferveur. |
+| 4 | **Dernier rempart** (niv. 6, 100 s) | Il plante son étendard et ne bouge plus pendant 8 s. Régiments à moins de 260 px : moral bloqué, ni repli ni déroute, dégâts reçus -40 %, dont une part va au Paladin, qui ne peut pas mourir. À la fin, il rend tout : explosion de lumière selon les dégâts encaissés (plafonnée), qui repousse la horde ; il récupère 25 % de ses PV. | Pas de version bénie : l'ultime remplit la Ferveur. |
 
 **L'enchaînement type** : une brèche s'ouvre -> Mur pour gagner 6 s -> Serment sur le régiment entamé -> le Paladin encaisse, sa Ferveur
 monte -> Coup de bouclier béni pour dégager. Mal joué (Serment trop tôt, seul au milieu), il meurt.
@@ -85,6 +85,11 @@ monte -> Coup de bouclier béni pour dégager. Mal joué (Serment trop tôt, seu
 
 **Cible** : ~900 dégâts/s au niveau 6, ~1 600 au 16 (moitié moins qu'aujourd'hui), mais une ligne qui tient nettement plus longtemps. Se
 mesure sur la LIGNE : même horde, mêmes régiments, avec et sans lui.
+
+**Mesuré après codage** (24/12) : deux régiments contre 70 monstres renouvelés, le premier cède en 32 s sans héros, ~42 s avec le
+Paladin au niveau 6 et ~49 s au 12 (ancien héros : 34 et 40 s). Au niveau 1, peu d'écart (33-37 s). Seul contre une horde : ~1 100 / 1 850
+dégâts/s, un peu au-dessus de la cible. Ajout à la fiche : l'explosion finale repousse la horde et lui rend 25 % de ses PV, car
+il finissait à 1 PV au milieu des monstres et mourait aussitôt.
 
 **Commandants IA** : ils jouent ce héros. Il leur faut des réflexes simples (Serment sur le régiment le plus touché, Mur ou ultime
 quand la ligne cède) et une nouvelle mesure de la difficulté.

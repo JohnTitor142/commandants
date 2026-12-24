@@ -30,6 +30,7 @@ obligatoire. On crédite quand même l'auteur.
 | HordeDrummer (+ Alt) (tambours de guerre orques, 23/12/2026) | Création originale du projet (`tools/build_drummer.py`) | — | — | CC0 (donnée au domaine public) |
 | SteppeScout, SteppeLancer, SteppeLasso, SteppeShaman (+ Alt) (steppes, 23/12/2026) | Création originale du projet (`tools/build_steppes.py`) | — | — | CC0 (donnée au domaine public) |
 | EmpireCommissar, EmpireCrier (+ Alt) (Empire, 23/12/2026) | Création originale du projet (`tools/build_empire.py`) | — | — | CC0 (donnée au domaine public) |
+| Paladin (24/12/2026) | Arthax (MiniWorld, Shade, CC0, voir plus haut) + bouclier dessiné par le projet (`tools/build_paladin.py`) | — | — | CC0 |
 | Nest (nid de monstres, 24/12/2026) | Création originale du projet (`tools/build_nest.py`) | — | — | CC0 (donnée au domaine public) |
 | RoyalCleric (+ Alt) (Royaume, 23/12/2026) | Création originale du projet (`tools/build_royaume.py`) | — | — | CC0 (donnée au domaine public) |
 

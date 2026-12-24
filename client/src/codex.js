@@ -116,8 +116,8 @@ export const TROOP_NOTES = {
 
 /** Style de jeu de chaque héros. */
 export const HERO_SHEETS = {
-  socle: { ease: 1, style: 'Restez près de vos lignes : tourbillon dans la mêlée, cri quand un régiment flanche, foudre sur les gros paquets.',
-    pros: ['Un sort pour chaque situation', 'Le cri sauve des régiments'], cons: ['N’excelle nulle part'] },
+  socle: { ease: 1, style: 'Mettez-vous juste derrière un régiment et liez-vous à lui : plus vous encaissez, plus vos sorts sont forts.',
+    pros: ['Fait tenir une ligne bien plus longtemps', 'Très solide, sauve de loin un régiment qui chancelle'], cons: ['Tue peu de monstres', 'Peu utile loin de ses régiments'] },
   taiko: { ease: 2, style: 'Chaque sort est un court jeu de rythme (J et K) : plus vous jouez juste, plus l’effet est fort.',
     pros: ['Rapporte de l’or et du moral à la demande', 'Très fort si vous avez le rythme'], cons: ['Demande vos deux mains et votre attention pendant 5 s'] },
   gambler: { ease: 3, style: 'Doublez vos dés, montez une paire ou un brelan avant d’abattre, et sachez vous arrêter à temps.',

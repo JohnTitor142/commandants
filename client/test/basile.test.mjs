@@ -20,7 +20,7 @@ test('visée : un cercle par impact, un cône pour le givre, plus larges pendant
   const [c] = aimShapes(frost, MECH, 10, 10, 10, 50, MAP);
   assert.deepEqual(c.pts.slice(0, 2), [10, 10]);
   assert.ok(Math.max(...c.pts.filter((_, i) => i % 2)) > 249);           // il pointe vers le bas, comme la souris
-  assert.equal(aimShapes({ id: 'smite', radius: 100 }, { kind: 'drake' }, 0, 0, 1, 1, MAP), null);
+  assert.equal(aimShapes({ id: 'drake_roar', radius: 100 }, { kind: 'drake' }, 0, 0, 1, 1, MAP), null);
   assert.equal(aimShapes(ember, null, 0, 0, 1, 1, MAP), null);
 });
 

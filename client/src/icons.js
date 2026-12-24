@@ -221,9 +221,21 @@ export const ICONS = {
     '.....yy.....', '.....yy.....', '...yyyyyy...', '...yyyyyy...', '.....yy.....', '.....yy.....',
     '.w...yy...w.', 'www.gyyg.www', '.wwgggggggw.', '..wwggggww..', '...wwggww...', '.....ww.....',
   ],
-  whirl: [
-    '...yyyyyy...', '..yy....yy..', '.yy......yy.', '.y........y.', '.y........y.', '.y...ww...y.',
-    '.y...ww...y.', '.y........y.', '.yy......yy.', '..yy....yy..', '...yyyyyy...', '............',
+  paladin_bash: [
+    '..........y.', '.sssss..y..y', 'sbbybbs..y..', 'sbbybbs...y.', 'syyyyys.y..y', 'sbbybbs..y..',
+    'sbbybbs...y.', 'sbbybbs.y..y', '.sbbbs...y..', '..sbs.....y.', '...s.....y..', '............',
+  ],
+  paladin_oath: [
+    '............', '.sss....www.', 'sbbbs..wyyyw', 'sbybs..wyyyw', 'sbbbsccwyyyw', '.sbscwwcwyw.',
+    '.sbscwwcwyw.', 'sbbbsccwyyyw', 'sbybs..wyyyw', 'sbbbs..wyyyw', '.sss....www.', '............',
+  ],
+  paladin_wall: [
+    '............', 'y..y..y..y..', 'yy.yy.yy.yy.', 'wy.wy.wy.wy.', 'wy.wy.wy.wy.', 'wywwywwywwyw',
+    'yyyyyyyyyyyy', 'wwwwwwwwwwww', 'yyyyyyyyyyyy', 'oooooooooooo', '............', '............',
+  ],
+  paladin_stand: [
+    '.n..........', 'nywwwwwwwww.', '.nwbbbybbbw.', '.nwbbbybbbw.', '.nwbyyyyybw.', '.nwbbbybbbw.',
+    '.nwbbbybbbw.', '.nwwwwwwwww.', '.nww.www.ww.', '.n...w......', 'ynyyyyyyyyy.', 'yyyyyyyyyyyy',
   ],
   rally: [
     '....gggg....', '....gwwg....', '....gwwg....', 'ggggwwwwgggg', 'gwwwwwwwwwwg', 'gwwwwwwwwwwg',
@@ -232,10 +244,6 @@ export const ICONS = {
   leap: [
     '.....cc.....', '....cccc....', '...cccccc...', '..cccwwccc..', '.cccwwwwccc.', '.....cc.....',
     '.....cc.....', '.....cc.....', '....cccc....', '..cccccccc..', '.cc......cc.', '............',
-  ],
-  smite: [
-    '.....yyyy...', '....yyyy....', '...yyyy.....', '..yyyyyyyy..', '......yyyy..', '.....yyyy...',
-    '....yyyy....', '...yyy......', '..yy........', '.y..........', '............', '............',
   ],
   taiko_shot: SWAP(DRUM, 'r', 'r'),
   taiko_gold: SWAP(DRUM, 'r', 'y'),
@@ -353,7 +361,7 @@ export const TINTS = {
   precision: '#14532d', blade_dance: '#155e75', designate: '#14532d', detonation: '#365314', sap: '#14532d', ghost_charge: '#14532d',
   run_and_gun: '#334155', burst: '#854d0e', emplace: '#334155', barrage: '#7c2d12', armor: '#14532d',
   prayer: '#14532d', pila: '#7c2d12', piercing: '#5b3a1e', discourse: '#7f1d1d', repression: '#334155',
-  whirl: '#854d0e', rally: '#14532d', leap: '#155e75', smite: '#312e81',
+  rally: '#14532d', leap: '#155e75', paladin_bash: '#1e3a5f', paladin_oath: '#334155', paladin_wall: '#5b4a12', paladin_stand: '#713f12',
   taiko_shot: '#7f1d1d', taiko_gold: '#854d0e', taiko_morale: '#14532d', taiko_ultimate: '#581c87',
   gambler_dice: '#78350f', gambler_draw: '#4c1d95', gambler_play: '#9f1239', gambler_ultimate: '#7f1d1d',
   basile_ember: '#7c2d12', basile_frost: '#155e75', basile_giant: '#365314', basile_prism: '#581c87',

@@ -15,6 +15,13 @@ Une mécanique est un objet Python (un par héros, 4 au plus par partie : hors d
 - `pick(world, owner, sp, x, y, reg)`  : dernière vérification de la CIBLE avant de payer (faux = rien n'est dépensé) ;
 - `own_blows`, `flying`               : attributs lus par sim.py (coups portés par la mécanique ; vol momentané) ;
 - `on_kills(world, owner, units)`     : des monstres meurent sous SES coups ou sorts (si `counts_kills`) ;
+- `on_loss(world, owner, u, loss)`    : dégâts que TOUTES les unités vont perdre à ce pas, armures comprises (si
+  `guards`) : la mécanique peut en déplacer ou en retirer ; `u` = l'unité du héros vivant ;
+- `on_factors(world, owner)`          : après le calcul des facteurs `f_*` de chaque régiment, avant les dégâts ;
+- `ai_cast(world, owner, u)`          : réflexes du héros joué par l'IA (absent = règles génériques de sim.py) ;
+- `thorns`, `rescue_r`, `ai_back`     : part des coups de mêlée renvoyée ; distance à laquelle il sauve un régiment
+  chancelant ; recul de l'IA derrière ses lignes (None = réglage commun) ;
+- `to`                                : fin du tracé d'un sort dessiné à la souris (x, y), None sans tracé ;
 - `aim(sp)`                           : portée si un sort sans cible doit pour l'instant être visé (sinon None).
 
 Principe général : le client JOUE, le serveur PLAFONNE. Un mini-jeu d'adresse est jugé par le client (horloge
@@ -42,8 +49,21 @@ class HeroMechanic:
     counts_kills = False   # vrai : sim.py appelle on_kills
     flying = False         # vrai tant qu'il vole (World.refresh_hero après un changement)
 
+    guards = False         # vrai : sim.py appelle on_loss
+    thorns = 0.0
+    rescue_r: float | None = None
+    ai_back: float | None = None
+    ai_cast = None
+    to: tuple[float, float] | None = None
+
     def __init__(self, hero: Hero) -> None:
         self.hero = hero
+
+    def on_loss(self, world: World, owner: int, u: int, loss: np.ndarray) -> None:
+        pass
+
+    def on_factors(self, world: World, owner: int) -> None:
+        pass
 
     def on_cast(self, world: World, owner: int, sp: SpellDef, play: Play, level: int, x: float = 0.0,
                 y: float = 0.0) -> None:

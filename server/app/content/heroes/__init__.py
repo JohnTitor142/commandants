@@ -9,13 +9,13 @@ from .dracula import DRACULA
 from .drake import DRAKE
 from .gambler import GAMBLER
 from .helior import HELIOR
-from .socle import SOCLE
+from .paladin import PALADIN
 from .taiko import TAIKO
 
-HEROES: dict[str, HeroDef] = {h.id: h for h in (SOCLE, TAIKO, GAMBLER, DRAKE, BOUTEFEU, BASILE, HELIOR,
+HEROES: dict[str, HeroDef] = {h.id: h for h in (PALADIN, TAIKO, GAMBLER, DRAKE, BOUTEFEU, BASILE, HELIOR,
                                          DRACULA)}
-DEFAULT_HERO = SOCLE.id
+DEFAULT_HERO = PALADIN.id
 
 __all__ = ["BASILE", "BOUTEFEU", "DEFAULT_HERO", "DRACULA",
-           "DRAKE", "GAMBLER", "HELIOR", "HEROES", "MAX_LEVEL", "SOCLE", "TAIKO", "XP_LEVELS",
+           "DRAKE", "GAMBLER", "HELIOR", "HEROES", "MAX_LEVEL", "PALADIN", "TAIKO", "XP_LEVELS",
            "HeroDef", "level_for"]

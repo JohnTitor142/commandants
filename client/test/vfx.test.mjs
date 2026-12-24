@@ -91,11 +91,11 @@ test('effets au sol des messages fx : sorts tus, zones nulles, dé et cartes du 
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'cdx/thunder');
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 9, good: false }), null);
   for (const card of ['Épée', 'Coupe', 'Bouclier', 'Étoile', 'Soleil']) assert.ok(cardAnim(card, 130).size > 0, card);
-  assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'cdx/thunder', size: 180 });
+  assert.deepEqual(fxAnim({ spell: 'taiko_shock', r: 90 }), { anim: 'cdx/quake', size: 180 });
 });
 
 test('chaque sort a une animation, avec un repli', () => {
-  assert.equal(spellAnim('smite'), 'cdx/thunder');
+  assert.equal(spellAnim('taiko_shock'), 'cdx/quake');
   assert.equal(spellAnim('inconnu'), 'px/explosion-fire-48-a');
 });
 

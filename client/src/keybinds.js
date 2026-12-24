@@ -23,6 +23,7 @@ export const ACTIONS = [
   { id: 'selectHero', label: 'Choisir mon héros', keys: ['Backquote'] },
   // Sorts du héros (étape H4) : lancés SANS le choisir, sur la rangée physique Q W E R (A Z E R en AZERTY)
   ...[1, 2, 3, 4].map((n) => ({ id: `spell${n}`, label: `Sort ${n} du héros`, keys: [['KeyQ', 'KeyW', 'KeyE', 'KeyR'][n - 1]] })),
+  { id: 'keepFervor', label: 'Paladin : garder / utiliser la Ferveur', keys: ['Shift+KeyQ'] },
   { id: 'talents', label: 'Arbre de talents du héros', keys: ['KeyT'], mnemonic: true },
   { id: 'scores', label: 'Tableau des scores (maintenir)', keys: ['Tab'] },
   { id: 'bestiary', label: 'Bestiaire', keys: ['KeyI'], mnemonic: true },

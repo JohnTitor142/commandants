@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from app.content.heroes import SOCLE, XP_LEVELS
-from app.content.spells import SOCLE_SPELLS
+from app.content.heroes import XP_LEVELS
 from app.content.stats import Stat
 from app.content.talents import (
-    SOCLE_AI_ORDER,
-    SOCLE_TALENTS,
     SpellBonus,
     StatBonus,
     TalentNode,
@@ -18,22 +15,23 @@ from app.content.talents import (
 from app.hero import Hero
 from app.models import client_msg
 from app.sim import PHASE_LOBBY, Settings, World
+from tests.classic_hero import CLASSIC, CLASSIC_AI_ORDER, CLASSIC_SPELLS, CLASSIC_TALENTS, classic
 from tests.test_hero import hero_unit, quiet
 
 WHIRL, RALLY, LEAP, SMITE = range(4)
 
 
 def at_level(level: int) -> Hero:
-    h = Hero(0)
+    h = Hero(0, CLASSIC)
     h.gain_xp(XP_LEVELS[level - 1])
     return h
 
 
 def test_talent_data_is_valid_and_offers_a_real_choice():
-    assert validate(SOCLE_TALENTS, {s.id for s in SOCLE_SPELLS}, SOCLE_AI_ORDER) == []
-    assert SOCLE.talents == SOCLE_TALENTS
-    assert sum(n.ranks for n in SOCLE_TALENTS) > 20                # plus de rangs que de points : il faut choisir
-    assert {n.branch for n in SOCLE_TALENTS} == {"Guerrier", "Chef", "Arcanes"}
+    assert validate(CLASSIC_TALENTS, {s.id for s in CLASSIC_SPELLS}, CLASSIC_AI_ORDER) == []
+    assert CLASSIC.talents == CLASSIC_TALENTS
+    assert sum(n.ranks for n in CLASSIC_TALENTS) > 20                # plus de rangs que de points : il faut choisir
+    assert {n.branch for n in CLASSIC_TALENTS} == {"Guerrier", "Chef", "Arcanes"}
 
 
 def test_validation_catches_design_errors():
@@ -53,7 +51,7 @@ def test_validation_catches_design_errors():
 
 
 def test_points_level_prerequisites_and_max_rank():
-    h = Hero(0)
+    h = Hero(0, CLASSIC)
     assert h.points == 0 and not h.learn("force")                   # niveau 1 : aucun point
     h = at_level(5)
     assert h.points == 4
@@ -96,14 +94,15 @@ def test_spell_talents_change_the_spells():
     assert rally.radius == 260 + 40 and rally.effects[0].morale == 35 + 10
     assert rally.effects[0].heal == pytest.approx(0.35) and rally.cooldown == 18
     assert smite.cooldown == 40 and smite.mana == 80 and smite.radius == 165
-    assert SOCLE.spells[WHIRL].radius == 90                         # les données d'origine ne bougent pas
+    assert CLASSIC.spells[WHIRL].radius == 90                         # les données d'origine ne bougent pas
     me = h.private_state()
-    assert me["spells"][WHIRL]["radius"] == 130 and me["talents"]["tourbillon"] == 2 and me["hero"] == "socle"
+    assert me["spells"][WHIRL]["radius"] == 130 and me["talents"]["tourbillon"] == 2 and me["hero"] == "classic"
 
 
 def test_world_applies_hp_talents_and_refuses_outside_the_game():
     w = quiet()
     o = w.claim_commander("Alice")
+    classic(w, o)
     w.grant_xp(o, XP_LEVELS[8])                                     # niveau 9
     assert w.heroes[o].points == 8 and w.heroes[o].ranks == {}      # un joueur choisit lui-même
     u = hero_unit(w, o)
@@ -121,11 +120,12 @@ def test_world_applies_hp_talents_and_refuses_outside_the_game():
 
 def test_ai_heroes_spend_their_points_by_themselves():
     w = quiet()
+    classic(w, 2)
     w.grant_xp(2, XP_LEVELS[20])                                    # niveau 21 d'un coup
     h = w.heroes[2]
     assert h.points == 0 and sum(h.ranks.values()) == 20
     assert h.ranks["cuir"] == 3 and "colosse" in h.ranks            # l'ordre de l'IA, jusqu'au talent ultime
-    assert w.static_info()["talents"]["socle"][0]["id"] == "force"
+    assert w.static_info()["talents"]["socle"][0]["id"] == "cuir"
 
 
 def test_talent_message_is_validated():

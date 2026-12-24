@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ICONS, PALETTE, SIZE, iconUrl, tintOf } from '../src/icons.js';
 
 const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 
-  'whirl', 'rally', 'leap', 'smite', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
+  'rally', 'leap', 'paladin_bash', 'paladin_oath', 'paladin_wall', 'paladin_stand', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
   'gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',

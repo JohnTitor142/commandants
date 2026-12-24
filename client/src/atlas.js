@@ -205,7 +205,7 @@ const KINDS = [
   mw('MusketeerRed', 'MusketeerCyan', 5, 8, 5, 4),                                   // arquebusier
   // Héros « Arthax » (MiniWorld, Champions) : même agencement que les soldats MiniWorld (5 x 8 cases de 16 px :
   // marche puis attaque à l'épée, 5 images). Une seule couleur dans le pack : sa tunique BLEUE est repeinte.
-  mw('Arthax', null, 5, 8, 5, 5, { tint: 'blue' }),                                  // héros
+  mw('Paladin', null, 5, 8, 5, 5, { tint: 'blue' }),                                 // héros : Arthax + bouclier (tools/build_paladin.py)
   // Autres héros (Champions MiniWorld) : types PROPRES AU CLIENT (le serveur envoie toujours 12) ; voir heroSprite().
   // Okomo (Taiko) : même agencement qu'Arthax mais 12 lignes (4 dernières = bâton) ; tunique orange repeinte.
   mw('Okomo', null, 5, 12, 5, 4, { tint: 'orange', rowMap: [3, 0, 2, 1] }),                                // KINDS[13], appelé 19 : Taiko

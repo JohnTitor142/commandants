@@ -44,7 +44,6 @@ export function animFrame(id, age) {
 // par tools/build_pixelfx.mjs, `cdx/*` = effets pixel-vfx-codex cuits par tools/build_vfxcodex.mjs (17/12/2026) ; leur
 // feuille est recadrée : `size` = largeur de ce qui est dessiné.
 export const SPELL_ANIMS = {
-  whirl: 'cdx/vortex', rally: 'pfx/rally', leap: 'cdx/puff', smite: 'cdx/thunder',
   taiko_shot: 'px/hit-spark-white-32', taiko_gold: 'pfx/coins', taiko_morale: 'pfx/feathers',
   taiko_ultimate: 'cdx/quake', taiko_shock: 'cdx/quake',
   gambler_dice: 'cdx/fireball', gambler_ultimate: 'cdx/thunder',
@@ -66,6 +65,8 @@ export const spellAnim = (spell) => SPELL_ANIMS[spell] ?? 'px/explosion-fire-48-
 // Sorts dont la MÉCANIQUE envoie ses propres effets (dé, cartes, ultime du Gambler : message `fx` gambler_die / hand /
 // roll, au bon endroit et au bon moment) : l'effet générique du lancer (au héros, tout de suite) est tu.
 export const QUIET_SPELLS = new Set(['gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate', 'gambler_hand',
+  'paladin_bash', 'paladin_oath', 'paladin_wall', 'paladin_stand',   // Paladin : dessiné par heroes/paladinfx.js
+  'paladin_shove', 'paladin_link', 'paladin_unlink', 'paladin_light', 'paladin_banner', 'paladin_dawn',
   'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',       // Drake : dessiné par heroes/drakefx.js
   'drake_trail', 'drake_cry', 'drake_flight', 'drake_land', 'drake_breath', 'drake_meteor',
   'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',   // Basile : dessiné par heroes/basilefx.js
