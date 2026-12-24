@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pytest
 
-from app.content.units import KIND_SIZE
+from app.content.units import GOLD_BY_KIND, KIND_SIZE
 from app.sim import (
     BASE_X,
     BASE_Y,
@@ -23,6 +23,7 @@ from app.sim import (
     REG_REFORM,
     REG_ROUT,
     REG_SIZE,
+    REG_TIME,
     SHOT_DTYPE,
     SNAP_DTYPE,
     SPEED,
@@ -441,7 +442,7 @@ def test_ai_reserve_fills_a_ranged_breach_without_thinning_the_line():
     w = World(Settings(monsters=0))
     w.gold[:] = 1000
     start = np.flatnonzero(w.reg_state == REG_LINE)
-    for _ in range(40 * TICK_RATE):                  # recrutement (10 s par régiment) puis marche jusqu'au poste
+    for _ in range(60 * TICK_RATE):                  # recrutement (30 s par régiment) puis marche jusqu'au poste
         w.step(DT)
     reserve = np.flatnonzero(w.reg_reserve)
     assert sorted(KIND_STATS[w.reg_kind[reserve], REACH] >= 60) == [False] * 4 + [True] * 4   # 1 + 1 par IA
@@ -514,16 +515,17 @@ def test_recruiting_a_regiment_from_the_barracks():
     assert w.gold[0] == 0
     assert not w.recruit(0, 0)                                  # plus assez d'or
     w.step(DT)
-    r = int(w.mustering[0, 3])
+    b = w.barracks_of(0, 3)
+    r = int(w.b_reg[b])
     assert r >= 0 and w.reg_state[r] == REG_REFORM and w.reg_kind[r] == 3
-    for _ in range(2 * TICK_RATE):
+    for _ in range(9 * TICK_RATE):
         w.step(DT)
-    assert 4 <= w.reg_alive[r] < KIND_SIZE[3]                   # les recrues sortent une par une
-    for _ in range(12 * TICK_RATE):
+    assert 4 <= w.reg_alive[r] <= 5                             # les recrues sortent une par une (toutes les 2 s)
+    for _ in range(round((REG_TIME - 8) * TICK_RATE)):
         w.step(DT)
     assert w.reg_state[r] == REG_LINE and w.reg_alive[r] == KIND_SIZE[3] == 15   # les mages sont 15
     assert (w.kind[w.alive & (w.reg == r)] == 3).all()         # régiment pur
-    assert w.mustering[0, 3] == -1                              # la caserne est libre
+    assert w.b_reg[b] == -1                                     # la caserne est libre
 
 
 def test_recruit_queue_and_regiment_cap():
@@ -576,53 +578,54 @@ def test_mixed_regiment_is_slower_less_steady_with_melee_in_front():
     assert w.reg_morale[r] == MIXED_MORALE                      # le moral ne remonte pas au-delà de 70
 
 
-# ---------------------------------------------------------------- étape 1c-bis : mines
-def test_a_mine_costs_gold_then_pays_every_second():
-    from app.sim import DEPOSITS, MINE_COST
-    w = World(Settings(monsters=0))
-    w.claim_commander("joueur")                      # commandant 0 : pas d'IA qui dépense à sa place
-    w.gold[0] = MINE_COST
-    assert w.build_mine(0, 0)
-    assert not w.build_mine(0, 1)                    # plus assez d'or
-    w.gold[1] = 1000
-    assert not w.build_mine(1, 0)                    # gisement déjà pris
-    g0 = w.gold[0]
-    for _ in range(10 * TICK_RATE):
+# ---------------------------------------------------------------- récolte (le détail des ouvriers : test_workers.py)
+def test_the_horde_flows_to_a_remote_deposit_and_its_income_stops():
+    """Carte sans chemins : la carte de flux vise aussi les ouvriers. Une équipe seule sur un gisement lointain est
+    trouvée et tuée ; plus une pièce n'arrive ensuite."""
+    from app.sim import WARG
+    w = World(Settings(monsters=0, waves=0))
+    w.claim_commander("joueur")                      # commandant 0 : ses ouvriers n'obéissent qu'à nous
+    d = 4                                            # gisement du no man's land
+    crew = [w._new_worker(0) for _ in range(4)]
+    assert w.order_workers(0, crew, "mine", d) == 4
+    w.gold[0] = 0
+    for _ in range(90 * TICK_RATE):                  # sans horde, il rapporte
         w.step(DT)
-    assert w.gold[0] - g0 == pytest.approx(10 * DEPOSITS[0][2], rel=0.02)
-
-
-def test_monsters_destroy_a_mine_and_its_income_stops():
-    from app.sim import BAT, RAT
-    w = World(Settings(monsters=0))
-    w.claim_commander("joueur")
-    w.gold[0] = 1000
-    d = 4                                            # gisement lointain, au milieu de la horde
-    assert w.build_mine(0, d)
-    x, y = w.dep[d, 0], w.dep[d, 1]
-    for i in range(60):                              # une meute colle à la mine (et une chauve-souris)
-        w._spawn(1, RAT if i else BAT, x + 30 * np.cos(i), y + 30 * np.sin(i))
+        if w.gold[0] > 0:
+            break
+    assert w.gold[0] > 0
+    for u in crew:                                   # toute l'équipe est au gisement
+        w.x[u], w.y[u], w.w_cargo[u] = w.dep[d, 0], w.dep[d, 1], 0
+        w._mine(u, d)
+    # au sud du gisement : pour aller droit au QG ou à la ligne, la meute lui tournerait le dos
+    # (des loups : les seuls au sol à courir plus vite qu'un ouvrier chargé)
+    pack = [w._spawn(1, WARG, w.dep[d, 0] + 10 * (i % 5), w.dep[d, 1] + 150 + 10 * (i // 5))
+            for i in range(40)]
+    assert min(pack) >= 0
     for _ in range(30 * TICK_RATE):
         w.step(DT)
-        if w.mine_owner[d] < 0:
+        if not len(w.workers_of(0)):
             break
-    assert w.mine_owner[d] == -1 and w.mine_hp[d] == 0     # détruite : le gisement est libre
+    assert not len(w.workers_of(0))
+    w.alive[w.team == 1] = False                     # (l'or des monstres tués ne compte pas ici)
     g = w.gold[0]
     for _ in range(5 * TICK_RATE):
         w.step(DT)
     assert w.gold[0] == pytest.approx(g)             # plus de revenu
-    assert w.mines_state()["mines"][d] == [-1, 0]
 
 
-def test_ai_builds_a_sheltered_mine_once_its_posts_are_filled():
-    from app.sim import AI_MINE_RANGE
-    w = World(Settings(monsters=0))
-    w.gold[:] = 2000
+def test_ai_workers_mine_the_sheltered_deposits():
+    """L'IA envoie ses ouvriers au plus près du QG, jamais dans le no man's land."""
+    from app.content.workers import HOME_DEPOSIT_R
+    w = World(Settings(monsters=0, workers=5))
+    for u in w.workers_of(1).tolist():               # désœuvrés : elle les renvoie à la récolte
+        w.order_workers(1, [u], "stop")
     for _ in range(40 * TICK_RATE):
         w.step(DT)
-    built = np.flatnonzero(w.mine_owner >= 0)
-    assert len(built)
-    assert (np.hypot(w.dep[built, 0] - BASE_X, w.dep[built, 1] - BASE_Y) < AI_MINE_RANGE).all()
+    used = np.unique(w.w_dep[w.alive & (w.team == 2)])
+    assert used.min() >= 0 and (w.dep_dist[used] < HOME_DEPOSIT_R).all()
+    assert (np.hypot(w.dep[used, 0] - BASE_X, w.dep[used, 1] - BASE_Y) < 900).all()
+    assert (w.ore_gold > 0).all()
 
 
 # ---------------------------------------------------------------- étape 1e : vagues, QG, fin de partie
@@ -784,7 +787,7 @@ def test_a_rich_ai_buys_archers_to_guard_the_hq():
     from app.sim import AI_GUARDS, ARCHER, GUARD_R
     w = World(Settings(monsters=0, waves=0))
     w.gold[1:] = 5000
-    for _ in range(60 * TICK_RATE):
+    for _ in range(110 * TICK_RATE):                 # la réserve (30 s) puis les 2 gardes l'un après l'autre
         w.step(DT)
     assert w.guards[1:].tolist() == [AI_GUARDS] * 3 and w.guards[0] == 0     # le commandant 0 n'est pas riche
     near = (w.reg_state == REG_LINE) & (np.hypot(w.reg_cx - BASE_X, w.reg_cy - BASE_Y) < GUARD_R + 5)
@@ -819,8 +822,10 @@ def test_attacks_from_the_rear_cost_more_morale_than_from_the_front():
     assert front < 0.01 < flank < rear
 
 
-def test_a_rout_makes_neighbours_panic_once_and_the_chain_stops():
+def test_a_rout_makes_neighbours_panic_once_and_the_chain_stops(monkeypatch):
+    from app.content.factions import royaume
     from app.sim import PANIC_HIT, PANIC_R
+    monkeypatch.setattr(royaume, "compute_links", lambda *a: [])  # la panique seule, sans liens (test_royaume.py)
     w = World(Settings(monsters=0, waves=0))
     for name in "abcd":
         w.claim_commander(name)                                   # pas d'IA qui bouge les régiments
@@ -906,7 +911,7 @@ def test_archers_send_visible_shots_at_their_target():
     assert all(SHOT_PERIOD[w.kind[i]] > 0 for i, _, _ in c.shots)
 
 
-def test_kills_are_credited_to_commanders_like_the_gold():
+def test_gold_of_a_kill_is_shared_between_its_attackers():
     w = World(Settings(monsters=0))
     a = int(np.flatnonzero(w.alive & (w.reg == 0))[0])          # soldat du commandant 0
     b = int(np.flatnonzero(w.alive & (w.reg == 6))[0])          # soldat du commandant 1
@@ -919,13 +924,13 @@ def test_kills_are_credited_to_commanders_like_the_gold():
         dead[m] = True
         w._share_gold(np.array([a, b]), target, dead)
     w._share_gold(np.array([a]), target, dead)
-    assert list(w.owner_kills[:2]) == [2.5, 1.5]
+    assert list(w.gold_earned[:2]) == [2.5 * GOLD_BY_KIND[6], 1.5 * GOLD_BY_KIND[6]]
 
 
 def test_game_result_is_published_once_for_the_players():
     w = World(Settings(monsters=0, waves=2))
     w.claim_commander("Alice")
-    w.owner_kills[0], w.owner_kills[1] = 41.6, 99                # le commandant 1 est une IA : pas de bilan
+    w.scores.kills[0, 0], w.scores.kills[1, 0] = 41.6, 99                # le commandant 1 est une IA : pas de bilan
     w.phase, w.wave, w.wave_left = "wave", 2, 0
     w.step(DT)
     assert w.phase == "won"
@@ -940,36 +945,33 @@ def test_game_result_is_published_once_for_the_players():
 
 # ---------------------------------------------------------------- étape 4a : factions
 def test_dwarf_commanders_start_and_recruit_from_their_own_barracks():
-    from app.sim import FACTIONS, GUN, OWNERS, ROSTER_MAX, SWORD, WARDEN, _muster
+    from app.sim import FACTIONS, GUN, OWNERS, SWORD, WARDEN, _muster
     w = World(Settings(monsters=0, factions=("nains",) * OWNERS))
     assert set(w.reg_kind[(w.reg_state == REG_LINE) & ~w.reg_hero].tolist()) == set(FACTIONS["nains"]["start"])
     w.gold[0] = 1000
     assert not w.recruit(0, SWORD)                               # pas d'épéistes chez les nains
     assert w.recruit(0, GUN)
     w.step(DT)
-    r = int(w.mustering[0, GUN])
+    r = int(w.b_reg[w.barracks_of(0, GUN)])
     assert r >= 0 and w.reg_kind[r] == GUN
     slot = FACTIONS["nains"]["roster"].index(GUN)
     assert (w.reg_cx[r], w.reg_cy[r]) == pytest.approx(_muster(0, slot)[:2])
-    assert tuple(w.reg_door[r]) == pytest.approx(w.barracks[0 * ROSTER_MAX + slot][:2])
+    assert tuple(w.reg_door[r]) == pytest.approx(w.barracks[1][:2])      # l'arquebuserie : 2e modèle des nains
     assert w._roster_kind(0, SWORD) == WARDEN                    # un poste IA d'épéistes : des gardiens à la place
 
 
-def test_knights_muster_on_the_reform_square_and_wait_if_it_is_busy():
-    from app.sim import BARRACKS, KNIGHT, _muster
+def test_knights_muster_beside_the_reform_square_if_it_is_busy():
+    from app.sim import KNIGHT, MUSTER_CLEAR
     w = World(Settings(monsters=0))
     w.gold[0] = 2000
     w.depot[0, 0] = 30
-    x, y, _, _ = w.barracks[w._slot(0, KNIGHT)]
-    w._add_building(BARRACKS, 0, x, y, KNIGHT, done=True)         # (pas de cavaliers dans l'armée de départ)
     assert w.form(0)                                              # des survivants occupent la place de reformation
     assert w.recruit(0, KNIGHT)
     w.step(DT)
-    assert w.mustering[0, KNIGHT] == -1                           # la 5e caserne attend que la place se libère
-    assert w.queue[0] == [KNIGHT]
-    mx, my, _ = _muster(0, 4)
+    r = int(w.b_reg[w.barracks_of(0, KNIGHT)])
+    assert r >= 0 and w.queued(0) == 0                            # la recrue sort quand même, au plus proche libre
     f = int(w.forming[0])
-    assert math.hypot(w.reg_cx[f] - mx, w.reg_cy[f] - my) < 1
+    assert math.hypot(w.reg_cx[r] - w.reg_cx[f], w.reg_cy[r] - w.reg_cy[f]) >= MUSTER_CLEAR
 
 
 def test_a_player_gets_a_commander_of_the_faction_he_picked():

@@ -97,7 +97,7 @@ class Nature {
 
   /** (Re)construit le paysage ; ne fait rien si la carte n'a pas changé (« hello » revient à chaque relance). */
   build(h) {
-    const key = JSON.stringify([h.w, h.h, h.base, h.obstacles, h.deposits, h.paths]);
+    const key = JSON.stringify([h.w, h.h, h.base, h.obstacles, h.deposits, h.paths, h.plateaus]);
     if (key === this.key) return;
     this.key = key;
     for (const l of [this.ground, this.props, this.shade, this.sky]) for (const c of l.removeChildren()) c.destroy({ children: true });
@@ -213,8 +213,9 @@ class Nature {
     return this.occ[Math.floor(y / OCC) * this.occCols + Math.floor(x / OCC)];
   }
 
-  /** À chaque image : t (s), dt (s), vue [x0, y0, x1, y1] en px de carte, zoom z. */
-  update(t, dt, [x0, y0, x1, y1], z, state, buildings, posScale) {
+  /** À chaque image : t (s), dt (s), vue [x0, y0, x1, y1] en px de carte, zoom z, obscurité `night` (0 à 1 :
+   * les papillons dorment la nuit, les lucioles sortent et les lueurs se renforcent). */
+  update(t, dt, [x0, y0, x1, y1], z, state, buildings, posScale, night = 0) {
     if (!this.key) return;
     this.posScale = 1 / posScale;
     if (state && t - this.occAt > 0.2) { this.occAt = t; this.readTroops(state, buildings); }
@@ -240,16 +241,16 @@ class Nature {
           const want = o === 2 ? 0 : o ? 0.4 : 1;
           if (s.alpha !== want) s.alpha = Math.abs(s.alpha - want) < 0.02 ? want : s.alpha + (want - s.alpha) * ease;
         }
-        if (live) for (const g of c.glow) g.s.alpha = g.a * (0.65 + 0.35 * Math.sin(t * 1.6 + g.ph));
+        if (live) for (const g of c.glow) g.s.alpha = g.a * (1 + 0.8 * night) * (0.65 + 0.35 * Math.sin(t * 1.6 + g.ph));
         if (!close) continue;
         // Vent : une onde traverse la carte ; l'herbe se penche plus que les arbres
         for (const w of c.sway) w.s.skew.x = w.amp * (Math.sin(t * 1.7 - w.ph) + 0.45 * Math.sin(t * 3.9 - w.ph * 2.3));
-        for (const f of c.flies) used = this.drawFly(f, t, used);
+        for (const f of c.flies) if (f.n ? night < 0.5 : night > 0.2) used = this.drawFly(f, t, used);
       }
     }
     for (let i = used; i < this.flyPool.length; i++) this.flyPool[i].visible = false;
     this.moveAnimals(t, dt, x0, y0, x1, y1, z, live);
-    this.moveBirds(t, dt, x0, y0, x1, y1, z, live);
+    this.moveBirds(t, dt, x0, y0, x1, y1, z, live, night);
   }
 
   drawFly(f, t, used) {
@@ -312,8 +313,8 @@ class Nature {
   }
 
   /** De temps en temps, un vol d'oiseaux blancs traverse la vue, avec son ombre au sol. */
-  moveBirds(t, dt, x0, y0, x1, y1, z, live) {
-    if (live && z >= 0.3 && !this.birds.length && (this.nextBirds -= dt) <= 0) {
+  moveBirds(t, dt, x0, y0, x1, y1, z, live, night) {
+    if (live && night < 0.5 && z >= 0.3 && !this.birds.length && (this.nextBirds -= dt) <= 0) {
       this.nextBirds = 14 + Math.random() * 22;
       const dir = Math.random() < 0.5 ? 1 : -1;
       const y = y0 + (0.15 + 0.6 * Math.random()) * (y1 - y0);

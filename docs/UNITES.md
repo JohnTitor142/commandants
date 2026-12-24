@@ -43,10 +43,16 @@ interne). Un régiment = `Effectif` soldats ; sa force totale = effectif × stat
 | Unité | Effectif | PV | Dégâts/s | Portée | Vitesse | Prix | Cadence | Moral | Contres | Actif actuel (Z) | Votre valeur / votre actif |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Gardiens au pavois | 30 | 307 | 9,3 | 24 | 45 | 250 | - | x0,5 | - | Mur de boucliers : 10 s, dégâts reçus x0,35, vitesse x0,5 (40 s) | |
-| Brise-fer | 40 | 95 | 22 | 22 | 62 | 250 | - | x1 | orc x1,3 | Fureur : 8 s, dégâts x1,6, reçus x1,3 (40 s) | |
-| Arquebusiers | 30 | 93 | 13,3 | 210 | 55 | 300 | 2,2 | x1 | orc x2 | Tir groupé : 4 s, dégâts x2 (35 s) | |
+| Brise-fer | 40 | 95 | 22 | 22 | 62 | 250 | - | x1 | orc x1,3 | Coup de tonnerre : dépense les crans, zone et recul (25 s) | |
+| Arquebusiers | 30 | 93 | 13,3 | 210 | 55 | 300 | 2,2 | x1 | orc x2 | Salve : un tir chacun, x1 à x4 selon les crans, puis repart à zéro | |
+| Marteliers | 20 | 260 | 18 | 50 | 52 | 380 | - | x0,7 | zone | Onde de choc : ralentit autour d'eux | |
+| Ingénieurs | 20 | 120 | 12 | 170 | 58 | 320 | 1,8 | x0,8 | - | Barricade : mur de 160 px posé où l'on clique, 45 s | |
+| Canons | 4 | 600 | 110 | 480 (min. 130) | 30 | 500 | 3 | x0,3 | zone | Mitraille : cône de 230 px | |
 
-Tous : case 2 (X) = « Serrez les rangs » (+30 moral, recharge 45 s). Un régiment mixte n'a que celle-là.
+Tous s'ENRACINENT (docs/FACTIONS.md) : 5 / 12 / 22 s sans marcher. Les canons ne tirent qu'à partir du cran 1.
+
+Une seule compétence par type depuis le 23/12/2026 (« Serrez les rangs », commune à tous, est supprimé). Un régiment mixte n'en a pas.
+Caserne et niveau qui débloquent chaque troupe : docs/PLAN.md § 9.
 
 ## 3. Elfes — PROPOSITION (petits régiments, forts, distants)
 
@@ -94,6 +100,7 @@ effets temporaires (comme les premiers jets des elfes) ; les mécaniques d'ident
 | | Ogres | 8 | 700 | 30 | 28 | 50 | 450 | x0,5 | Fracas : dégâts x1,8, reçus x0,7 |
 | | Chamans de guerre | 10 | 150 | 20 | 170 | 60 | 420 | x1 | Fureur des esprits : dégâts x2 + moral (zone) |
 | **Légions des morts** (`undead`) | Squelettes | 40 | 60 | 10 | 22 | 68 | 150 | x0,25 | Marée d'os : vitesse x1,3, dégâts x1,5 |
+| | Archers squelettes | 30 | 45 | 5 | 170 | 66 | 220 | x0,25 | Grêle d'os : dégâts x2 |
 | | Lanciers squelettes | 40 | 55 | 9 | 32 | 64 | 170 | x0,25 | Hérissement : dégâts x1,7 (contre orc x1,4) |
 | | Goules | 20 | 140 | 16 | 22 | 105 | 300 | x1 | Frénésie : dégâts x1,8, vitesse x1,3, reçus x1,2 |
 | | Revenants | 15 | 330 | 14 | 26 | 52 | 380 | x0 | Volonté de fer : reçus x0,4, vitesse x0,7 |
@@ -126,6 +133,11 @@ Identités de faction (valeurs = premiers jets, à régler en jouant ; règles d
   cheval, lanciers légers, gardes du khan) : dégâts x 1,5 contre un monstre frappé à plus de 60° de sa face.
 
 Sprites : dessinés par code (`tools/build_orcs.py`, `tools/build_factions.py`), pixel art original CC0.
+
+## 4 ter. Ouvriers (22/12/2026) — un par faction, récolteur ET bâtisseur
+
+Mêmes stats pour tous (vitesse 100, 80 PV, 50 or, 12 s, ne se battent pas) : Paysans (Royaume), Mineurs nains, Cueilleurs sylvains (elfes),
+Sapeurs (moderne), Péons (orcs), Serfs squelettes (morts-vivants), Bâtisseurs (Empire), Nomades (steppes). Les différencier : à décider.
 
 ## 5. Héros
 

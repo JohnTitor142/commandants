@@ -7,7 +7,8 @@ sa position : les numéros existants ne doivent JAMAIS changer, ils circulent da
 
 Rôles (`role`) : forme de l'icône du régiment (docs/HEROES_DESIGN.md § 10) — "tank" bouclier, "melee" épée,
 "ranged" arc, "support" croix, "monster" pour la horde, "hero" pour le héros d'un commandant (étape H2 : un
-régiment d'un seul homme, sans prix, immunisé au moral).
+régiment d'un seul homme, sans prix, immunisé au moral), "worker" pour l'OUVRIER d'une faction (22/12/2026 : ni soldat
+ni monstre, il récolte et bâtit ; règles : content/workers.py).
 """
 from __future__ import annotations
 
@@ -18,9 +19,12 @@ import numpy as np
 
 from .abilities import TROOP_ABILITIES
 from .formations import NAMES as FORM_NAMES
+from .gauges import CRANS, FACTORS, GAUGE_INDEX, GAUGES
+from .workers import WORKER_COST
 
 CHARGE_MULT = 3.0              # dégâts multipliés pendant une charge (valeur par défaut d'un type)
 RANGED_REACH = 60.0            # px : à partir de cette portée, une unité est un tireur (ligne de tir, cible lointaine)
+MARCH_FIRE_DEFAULT = 0.5       # un tireur en marche fait moitié moins de dégâts (23/12/2026)
 STD_SIZE = 40                  # effectif d'un régiment « standard » (épéistes, lanciers, archers…)
 
 
@@ -55,11 +59,20 @@ class UnitDef:
     formations: tuple[str, ...] = ()   # formations permises (content/formations.py), la 1re = par défaut ; vide =
                                        # selon le rôle (mêlée : ligne, colonne, carré ; tir : ligne, colonne)
     # Identités de faction (17/12/2026, docs/UNITES.md § 4 bis ; règles dans sim.py) :
-    rage: bool = False         # orcs : moral gagné à chaque monstre tué ; tient bon tant que le moral est haut, puis
-                               # s'effondre d'un coup (RAGE_* dans sim.py)
     kite: bool = False         # steppes : tireur monté qui recule de lui-même quand la horde s'approche (tir parthe)
     flank: float = 1.0         # steppes : x dégâts contre un monstre pris de flanc ou de dos (il regarde ailleurs)
-    discipline: bool = False   # empire : moral plus solide quand un régiment allié est aligné à côté
+    support: bool = False      # soutien (commissaires, crieurs…) : posté juste DERRIÈRE la ligne, l'IA ne lui fait
+                               # jamais boucher une brèche
+    gauge: str = ""            # jauge de son régiment (content/gauges.py) : "root" = enracinement des nains, "fury" =
+                               # fureur des orcs
+    root_min: int = 0          # nains : ne frappe qu'à partir de ce cran (canons : il faut les mettre en batterie)
+    min_reach: float = 0.0     # px : ne vise rien de plus près (canons)
+    march_fire: float | None = None    # tireur : part de ses dégâts et de sa cadence quand son régiment MARCHE (None =
+                               # MARCH_FIRE_DEFAULT ; 1 = tire en courant ; 0 = arme lourde, muette en marche)
+    settle: float = 0.0        # s d'immobilité avant de pouvoir tirer (fusil-mitrailleur, mortier : content/squads.py)
+    burst: bool = False        # tire par COUPS (dps x shot_period toutes les shot_period s) au lieu de dégâts
+                               # continus ; sa cible est choisie par la règle de sa faction (crochet `aim`)
+    spread: float = 1.0        # écart entre soldats du régiment, x SPACING (pièces d'artillerie plus larges)
 
 
 CAVALRY = ("wedge", "line", "column")   # cavalerie de choc : en coin par défaut
@@ -98,11 +111,11 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("knight", "Cavaliers", "melee", 115.0, 130.0, 10.0, 58.0, cost=350.0,
             charge=5.0, size=15, formations=CAVALRY),  # rapide, charge dévastatrice, moyen ensuite
     UnitDef("warden", "Gardiens au pavois", "tank", 45.0, 230.0, 7.0, 24.0, cost=250.0,
-            morale_taken=0.5, size=30),                # très lent, moral solide
+            morale_taken=0.5, size=30, gauge="root"),     # très lent, moral solide
     UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 55.0, cost=250.0,
-            bonus={"orc": 1.3}),                       # hache à deux mains : gros dégâts, peu de défense
+            bonus={"orc": 1.3}, gauge="root"),            # hache à deux mains : gros dégâts, peu de défense
     UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 450.0, cost=300.0, shot_period=2.2,
-            bonus={"orc": 2.0}, size=30),              # longue portée, tir lent, une balle traverse le cuir d'un orc
+            bonus={"orc": 2.0}, size=30, gauge="root"),   # longue portée, tir lent, une balle traverse le cuir d'un orc
     # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
     # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
     # régén. : content/heroes.py (étape H3), appliquées par sim.py en multiplicateurs par unité.
@@ -131,22 +144,28 @@ UNITS: tuple[UnitDef, ...] = (
             formations=CAVALRY),
     # 24-28 : ARMÉE MODERNE : armes à feu, mitraille, blindé
     UnitDef("pistol", "Pistoliers", "ranged", 75.0, 63.75, 9.0, 120.0, cost=250.0, shot_period=0.8, size=30),
-    UnitDef("smg", "Mitrailleurs légers", "ranged", 72.0, 67.5, 15.0, 110.0, cost=320.0, shot_period=0.3, size=30),
-    UnitDef("hmg", "Mitrailleurs lourds", "ranged", 40.0, 75.0, 20.625, 240.0, cost=450.0, shot_period=0.2, size=15),
-    UnitDef("grenadier", "Grenadiers", "ranged", 60.0, 48.75, 9.375, 170.0, cost=380.0, shot_period=1.8, size=15,
+    # Armée moderne revue le 23/12/2026 : des ESCOUADES de plusieurs types (content/squads.py). Prix et effectif = ceux
+    # de l'escouade dont le type est le porteur ; PV et dps = valeur d'UN soldat x effectif / 40. Les pistoliers (24) ne
+    # sont plus formés nulle part : le sergent (63) les remplace.
+    UnitDef("smg", "Mitrailleurs légers", "ranged", 76.0, 45.0, 7.5, 110.0, cost=280.0, shot_period=0.3, size=10,
+            march_fire=1.0, gauge="ammo"),
+    UnitDef("hmg", "Fusils-mitrailleurs", "ranged", 62.0, 34.0, 9.0, 240.0, cost=320.0, shot_period=0.2, size=8,
+            march_fire=0.0, settle=1.0, gauge="ammo"),
+    UnitDef("grenadier", "Grenadiers", "ranged", 68.0, 37.5, 6.25, 170.0, cost=380.0, shot_period=1.8, size=10,
             zone=True),
-    UnitDef("tank", "Chars", "ranged", 50.0, 150.0, 7.0, 240.0, cost=700.0, shot_period=1.5, morale_taken=0.4,
-            bonus={"orc": 1.5}, size=4),               # régiment de 4 blindés (PV x 10 chacun)
-    # 29-33 : HORDE ORQUE (15/12/2026) : moral solide, charge énorme, tireurs médiocres. Stats « par soldat telles que
-    # le jeu les applique », stockées divisées par 40 / size comme les elfes.
-    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7, rage=True),
+    UnitDef("tank", "Chars", "ranged", 50.0, 112.5, 5.25, 240.0, cost=600.0, shot_period=1.5, morale_taken=0.4,
+            bonus={"orc": 1.5}, size=3, gauge="ammo", spread=2.5),
+    # 29-33 : HORDE ORQUE (15/12/2026) : charge énorme, tireurs médiocres, forts quand leur FUREUR est montée. Stats
+    # « par soldat telles que le jeu les applique », stockées divisées par 40 / size comme les elfes.
+    UnitDef("grunt", "Brutes", "melee", 65.0, 120.0, 16.0, 24.0, cost=220.0, charge=4.0, morale_taken=0.7,
+            gauge="fury"),
     UnitDef("wolf", "Chevaucheurs de loups", "melee", 125.0, 112.5, 10.5, 24.0, cost=350.0, charge=6.0, size=15,
-            formations=CAVALRY, rage=True),
+            formations=CAVALRY, gauge="fury"),
     UnitDef("javelin", "Lanceurs de javelots", "ranged", 65.0, 60.0, 10.5, 140.0, cost=260.0, shot_period=1.0,
-            size=30, rage=True),
-    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8, rage=True),
+            size=30, gauge="fury"),
+    UnitDef("ogre", "Ogres", "tank", 50.0, 140.0, 6.0, 28.0, cost=450.0, morale_taken=0.5, size=8, gauge="fury"),
     UnitDef("warshaman", "Chamans de guerre", "ranged", 60.0, 37.5, 5.0, 170.0, cost=420.0, shot_period=1.8, size=10,
-            zone=True, rage=True),
+            zone=True, gauge="fury"),
     # 34-38 : MORTS-VIVANTS : peu chers, presque jamais de panique ; les nécromanciens soutiennent de loin
     UnitDef("skeleton", "Squelettes", "melee", 68.0, 60.0, 10.0, 22.0, cost=150.0, morale_taken=0.25),
     UnitDef("bonespear", "Lanciers squelettes", "melee", 64.0, 55.0, 9.0, 32.0, cost=170.0, morale_taken=0.25,
@@ -155,37 +174,100 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("revenant", "Revenants", "tank", 52.0, 123.75, 5.25, 26.0, cost=380.0, morale_taken=0.0, size=15),
     UnitDef("necromancer", "Nécromanciens", "ranged", 62.0, 35.0, 4.5, 190.0, cost=420.0, shot_period=1.8, size=10,
             zone=True),
-    # 39-43 : EMPIRE DU SOLEIL : lignes disciplinées, artillerie, cavalerie lourde
-    UnitDef("legionary", "Légionnaires", "tank", 60.0, 130.0, 12.0, 24.0, cost=260.0, morale_taken=0.6,
-            formations=TESTUDO_FORMS, discipline=True),
+    # 39-43 : EMPIRE DU SOLEIL : tension et révoltes (content/factions/empire.py). `base_dmg` = PV du QG perdus quand un
+    # RÉVOLTÉ y arrive (seuls les types qui ont une tension se révoltent).
+    UnitDef("legionary", "Légionnaires", "tank", 60.0, 150.0, 15.0, 24.0, cost=260.0, morale_taken=0.6,
+            formations=TESTUDO_FORMS, gauge="tension", base_dmg=1.0),
     UnitDef("auxiliary", "Archers auxiliaires", "ranged", 68.0, 45.0, 4.5, 190.0, cost=250.0, shot_period=1.2, size=30,
-            discipline=True),
+            gauge="tension", base_dmg=1.0),
     UnitDef("ballista", "Balistes", "ranged", 40.0, 80.0, 12.0, 380.0, cost=450.0, shot_period=2.5, size=8,
-            discipline=True),
+            gauge="tension", march_fire=0.0, base_dmg=1.0),
     UnitDef("cataphract", "Cataphractaires", "melee", 100.0, 114.0, 8.4, 24.0, cost=420.0, charge=5.0,
-            morale_taken=0.8, size=12, formations=CAVALRY, discipline=True),
+            morale_taken=0.8, size=12, formations=CAVALRY),    # retirés de l'Empire le 23/12/2026 (numéro gardé)
     UnitDef("praetorian", "Prétoriens", "melee", 58.0, 100.0, 10.0, 24.0, cost=380.0, morale_taken=0.5, size=20,
-            formations=TESTUDO_FORMS, discipline=True),
-    # 44-48 : CLANS DES STEPPES : mobilité, tir à cheval, flancs
-    UnitDef("hunter", "Chasseurs", "ranged", 85.0, 55.0, 5.0, 160.0, cost=220.0, shot_period=1.2),
+            formations=TESTUDO_FORMS, bonus={"legionary": 1.5, "auxiliary": 1.5, "ballista": 1.5}),  # les révoltés
+    # 44-48 : CLANS DES STEPPES (23/12/2026, docs/FICHES_FACTIONS.md § 5) : toute l'armée est montée. Élan (jauge),
+    # tir en marche, recul automatique des tireurs (`kite`), flancs ; règles : content/factions/steppes.py.
+    UnitDef("hunter", "Éclaireurs", "ranged", 115.0, 53.125, 5.0, 160.0, cost=220.0, shot_period=1.2, size=25,
+            kite=True, march_fire=1.0, gauge="momentum"),
     UnitDef("horsearcher", "Archers à cheval", "ranged", 120.0, 45.0, 6.0, 170.0, cost=350.0, shot_period=1.0, size=20,
-            kite=True, flank=1.5),
+            kite=True, flank=1.5, march_fire=1.0, gauge="momentum"),
     UnitDef("lightlancer", "Lanciers légers", "melee", 95.0, 60.0, 8.25, 34.0, cost=230.0, charge=4.0, size=30,
-            formations=CAVALRY, flank=1.5),
+            formations=CAVALRY, flank=1.5, gauge="momentum"),
     UnitDef("kheshig", "Gardes du khan", "melee", 115.0, 90.0, 7.8, 24.0, cost=400.0, charge=5.0, size=12,
-            formations=CAVALRY, flank=1.5),
+            formations=CAVALRY, flank=1.5, gauge="momentum"),
     UnitDef("windshaman", "Chamans du vent", "ranged", 75.0, 37.5, 4.0, 170.0, cost=420.0, shot_period=1.6, size=10,
-            zone=True),
+            zone=True, kite=True, march_fire=1.0, gauge="momentum"),
     # 49-50 : bêtes sauvages de la horde (17/12/2026, sprites PunyMonsters, CC0). Monstres « spéciaux » lâchés au fil
     # de la vague (sim.wave_special) : le LOUP court vite (premier au contact, il ronge les flancs avant le gros de
     # la horde), l'ARAIGNÉE est fragile mais mord fort (à tuer avant qu'elle n'atteigne les rangs).
     UnitDef("warg", "Loup", "monster", 125.0, 60.0, 8.0, 20.0, gold=3.0, base_dmg=3.0),
     UnitDef("spider", "Araignée", "monster", 85.0, 35.0, 10.0, 18.0, gold=2.0, base_dmg=2.0),
+    # 51-58 : OUVRIERS, un par faction (22/12/2026), dans l'ordre de sim.FACTIONS. Mêmes statistiques pour tous
+    # (premier jet) : ils ne se battent pas, et une bête qui les attrape les tue vite.
+    *(UnitDef(i, n, "worker", 100.0, 80.0, 0.0, 20.0, cost=WORKER_COST, size=1) for i, n in (
+        ("peasant", "Paysans"), ("miner", "Mineurs nains"), ("gatherer", "Cueilleurs sylvains"),
+        ("sapper", "Sapeurs"), ("peon", "Péons"), ("thrall", "Serfs squelettes"), ("fabri", "Bâtisseurs"),
+        ("nomad", "Nomades"))),
+    # 59 : ARCHER SQUELETTE (23/12/2026) : le tir anti-volants des morts-vivants dès le niveau 1 (les nécromanciens ne
+    # viennent qu'au niveau 2). Peu cher, fragile ; il se relève comme les autres os.
+    UnitDef("bonearcher", "Archers squelettes", "ranged", 66.0, 33.75, 3.75, 170.0, cost=220.0, shot_period=1.6,
+            morale_taken=0.25, size=30),
+    # 60-62 : nains (23/12/2026, docs/FACTIONS.md). Marteliers : chaque coup touche toute la case de la cible (nuées).
+    # Ingénieurs : tir court, ils posent des barricades. Canons : 4 pièces, tir de zone lointain, muets de près et tant
+    # qu'ils ne sont pas en batterie (cran 1).
+    UnitDef("hammer", "Marteliers", "melee", 52.0, 130.0, 9.0, 50.0, cost=380.0, morale_taken=0.7, size=20, zone=True,
+            gauge="root"),
+    UnitDef("engineer", "Ingénieurs", "ranged", 58.0, 60.0, 6.0, 170.0, cost=320.0, shot_period=1.8, morale_taken=0.8,
+            size=20, gauge="root"),
+    UnitDef("cannon", "Canons", "ranged", 30.0, 60.0, 11.0, 480.0, cost=500.0, shot_period=3.0, morale_taken=0.3,
+            size=4, zone=True, formations=("line",), gauge="root", root_min=1, min_reach=130.0, spread=2.5),
+    # 63-72 : RÉSERVÉS (23/12/2026, docs/FICHES_FACTIONS.md) : une place par unité nouvelle des sept fiches. Ébauches :
+    # elles ne sont dans aucune caserne tant que le chantier de leur faction ne les a pas finies.
+    # 63-66 : armée moderne (codée) : sergent (bonus d'escouade), fusilier, tireur d'élite, servant de mortier
+    UnitDef("sergeant", "Sergents", "ranged", 76.0, 40.0, 4.5, 120.0, cost=220.0, shot_period=0.4, size=10,
+            march_fire=1.0),
+    UnitDef("rifleman", "Fusiliers", "ranged", 66.0, 37.5, 5.5, 220.0, cost=220.0, shot_period=0.8, size=10,
+            gauge="ammo"),
+    UnitDef("sniper", "Tireurs d'élite", "ranged", 62.0, 18.0, 12.0, 480.0, cost=380.0, shot_period=3.5, size=6,
+            march_fire=0.0, burst=True, gauge="ammo"),
+    UnitDef("mortar", "Mortiers", "ranged", 55.0, 24.0, 6.5, 560.0, cost=450.0, shot_period=4.0, size=8, zone=True,
+            march_fire=0.0, settle=5.0, burst=True, min_reach=250.0, gauge="ammo"),
+    UnitDef("commissar", "Commissaires", "melee", 62.0, 36.0, 4.0, 24.0, cost=300.0, size=8, support=True),
+    UnitDef("crier", "Crieurs", "ranged", 60.0, 24.0, 1.6, 120.0, cost=320.0, shot_period=1.5, size=8,
+            support=True),
+    UnitDef("cleric", "Clercs", "ranged", 60.0, 39.0, 2.4, 140.0, cost=380.0, shot_period=1.6, size=12),
+    UnitDef("treewarden", "Gardiens de l'arbre", "ranged", 65.0, 40.0, 2.0, 140.0, cost=420.0, shot_period=1.6,
+            size=10),
+    UnitDef("lasso", "Lanceurs de lasso", "ranged", 110.0, 48.0, 3.0, 90.0, cost=380.0, shot_period=1.4, size=12,
+            kite=True, march_fire=1.0, gauge="momentum"),       # steppes : immobilise les gros
+    UnitDef("drummer", "Tambours de guerre", "ranged", 60.0, 30.0, 1.6, 80.0, cost=300.0, shot_period=1.5, size=8,
+            gauge="fury"),                             # orcs : 8 joueurs de 150 PV, retiennent la fureur autour d'eux
+    # 73-74 : NIDS (24/12/2026, content/nests.py) : le nid est un monstre immobile et sans attaque (son butin va à tous
+    # les commandants, hors du partage habituel) ; la reine, mini-boss, en sort s'il n'est pas rasé à temps.
+    UnitDef("nest", "Nid", "monster", 0.0, 2000.0, 0.0, 20.0),
+    UnitDef("queen", "Reine araignée", "monster", 48.0, 3500.0, 40.0, 38.0, gold=50.0, base_dmg=25.0, splash=55.0,
+            morale_hit=2.5, boss=True, splits_into="spider", split_count=10),
+    # 75 : COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md) : face, dos et attaques dans content/bossattacks.py
+    UnitDef("colossus", "Colosse de pierre", "monster", 41.7, 14000.0, 45.0, 56.0, gold=90.0, base_dmg=45.0,
+            splash=60.0, boss=True),
+    # 76 : VER DES SABLES (§ 2) : sa vitesse est celle de SOUS TERRE, dehors il est immobile (content/sandworm.py)
+    UnitDef("sandworm", "Ver des sables", "monster", 150.0, 10860.0, 45.0, 58.0, gold=110.0, base_dmg=50.0,
+            splash=50.0, boss=True),
+    # 77-79 : ROI-LICHE (§ 3, content/lich.py), ses reliquaires (immobiles, sans attaque) et ceux qu'il relève
+    UnitDef("lich", "Roi-liche", "monster", 50.0, 12857.0, 40.0, 40.0, gold=140.0, base_dmg=60.0, splash=45.0,
+            morale_hit=2.0, boss=True),
+    UnitDef("phylactery", "Reliquaire", "monster", 0.0, 2286.0, 0.0, 20.0, gold=40.0),
+    UnitDef("risen", "Squelette relevé", "monster", 70.0, 45.0, 5.0, 22.0, gold=1.0, base_dmg=2.0),
+    # 80 : DRAGON DE CENDRE (§ 4, content/dragon.py), boss final : sa vitesse est celle de sa marche
+    UnitDef("dragon", "Dragon de cendre", "monster", 60.0, 20000.0, 45.0, 60.0, gold=200.0, base_dmg=60.0,
+            splash=60.0, morale_hit=2.0, boss=True),
 )
 
 NK = len(UNITS)
 KIND_INDEX: dict[str, int] = {u.id: i for i, u in enumerate(UNITS)}
 MONSTER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "monster")
+WORKER_KINDS = tuple(i for i, u in enumerate(UNITS) if u.role == "worker")
 HERO_KIND = KIND_INDEX["hero"]         # type du héros (12) : un régiment d'un seul homme par commandant
 
 # Tableaux lus par la simulation (une ligne / case par type)
@@ -216,13 +298,40 @@ def _dps(u: UnitDef) -> float:
 
 def _power(u: UnitDef) -> float:
     """Multiplicateur de PV et de dégâts d'un soldat dont le régiment compte moins que STD_SIZE (troupes seulement)."""
-    return 1.0 if u.role in ("monster", "hero") else STD_SIZE / u.size
+    return 1.0 if u.role in ("monster", "hero", "worker") else STD_SIZE / u.size
 
 
 KIND_STATS = np.array([[u.speed, _hp(u), _dps(u), u.reach, float(u.fly)] for u in UNITS],
                       dtype=np.float64)
 ZONE = np.array([u.zone for u in UNITS])      # troupes dont les tirs font des dégâts de zone
 IS_MONSTER = np.array([u.role == "monster" for u in UNITS])
+# Jauge de chaque type (-1 = aucune), part des dégâts d'un tireur en marche
+KIND_GAUGE = np.array([GAUGE_INDEX.get(u.gauge, -1) for u in UNITS], dtype=np.int64)
+ROOTS = np.array([u.gauge == "root" for u in UNITS])            # nains : enracinement
+FURY = np.array([u.gauge == "fury" for u in UNITS])             # orcs : fureur
+MARCH_FIRE = np.array([1.0 if u.role != "ranged" else MARCH_FIRE_DEFAULT if u.march_fire is None else u.march_fire
+                       for u in UNITS])
+
+
+def _gauge_tables() -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Seuils [type, cran - 1] (infini = pas de cran) et multiplicateurs {facteur: [type, cran]}."""
+    at = np.full((NK, CRANS), np.inf)
+    tables = {f: np.ones((NK, CRANS + 1)) for f in FACTORS}
+    for k in np.flatnonzero(KIND_GAUGE >= 0):
+        g = GAUGES[KIND_GAUGE[k]]
+        at[k, :len(g.at)] = g.at
+        for f in FACTORS:
+            v = getattr(g, f)
+            tables[f][k, :len(v)] = v
+    return at, tables
+
+
+GAUGE_AT, GAUGE_MULT = _gauge_tables()
+ROOT_MIN = np.array([u.root_min for u in UNITS], dtype=np.int64)
+MIN_REACH = np.array([u.min_reach for u in UNITS])
+KIND_SPREAD = np.array([u.spread for u in UNITS])
+SETTLE = np.array([u.settle for u in UNITS])
+BURST = np.array([u.burst for u in UNITS])
 
 
 def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, troop_speed: float) -> np.ndarray:
@@ -255,10 +364,9 @@ BASE_DMG = np.array([u.base_dmg for u in UNITS])
 SHOT_PERIOD = np.array([u.shot_period for u in UNITS])
 KIND_CHARGE = np.array([u.charge for u in UNITS])
 MORALE_TAKEN = np.array([u.morale_taken for u in UNITS])
-RAGE = np.array([u.rage for u in UNITS])                 # identités de faction (lues par sim.py)
-KITE = np.array([u.kite for u in UNITS])
+KITE = np.array([u.kite for u in UNITS])                 # identités de faction (lues par sim.py)
 FLANK_MULT = np.array([u.flank for u in UNITS])
-DISCIPLINE = np.array([u.discipline for u in UNITS])
+SUPPORT = np.array([u.support for u in UNITS])           # soutien : derrière la ligne
 BONUS = np.ones((NK, NK))                              # BONUS[attaquant, cible]
 for _a, _u in enumerate(UNITS):
     for _target, _mult in _u.bonus.items():
@@ -272,9 +380,10 @@ def validate() -> list[str]:
     if len(set(ids)) != len(ids):
         errors.append("identifiants en double")
     for u in UNITS:
-        if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero"):
+        if u.role not in ("tank", "melee", "ranged", "support", "monster", "hero", "worker"):
             errors.append(f"{u.id} : rôle inconnu {u.role!r}")
-        if not u.name or u.speed <= 0 or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
+        still = u.id in ("nest", "phylactery")
+        if not u.name or (u.speed <= 0 and not still) or u.hp <= 0 or u.dps < 0 or u.reach <= 0:
             errors.append(f"{u.id} : statistiques invalides")
         if (u.role in ("monster", "hero")) != (u.cost == 0):
             errors.append(f"{u.id} : une troupe a un prix, un monstre ou un héros n'en a pas")
@@ -294,12 +403,20 @@ def validate() -> list[str]:
         forms = unit_formations(u)
         if len(set(forms)) != len(forms) or not set(forms) <= set(FORM_NAMES):
             errors.append(f"{u.id} : formations invalides {forms!r}")
-        if u.role in ("monster", "hero") and (u.rage or u.kite or u.flank != 1.0 or u.discipline):
+        if u.role in ("monster", "hero") and (u.kite or u.flank != 1.0 or u.support or u.gauge):
             errors.append(f"{u.id} : les identités de faction sont réservées aux troupes")
         if u.kite and u.role != "ranged":
             errors.append(f"{u.id} : seul un tireur fait du tir parthe")
         if u.flank < 1.0:
             errors.append(f"{u.id} : bonus de flanc < 1")
+        if u.gauge and u.gauge not in GAUGE_INDEX:
+            errors.append(f"{u.id} : jauge inconnue {u.gauge!r}")
+        if u.march_fire is not None and (u.role != "ranged" or not 0 <= u.march_fire <= 1):
+            errors.append(f"{u.id} : tir en marche invalide")
+        if (u.settle or u.burst) and u.role != "ranged" or u.settle < 0 or (u.burst and not u.shot_period):
+            errors.append(f"{u.id} : mise en place ou tir par coups invalides")
+        if u.root_min and not u.gauge or not 0 <= u.min_reach < u.reach or u.spread < 1.0:
+            errors.append(f"{u.id} : enracinement, portée minimale ou écart invalides")
         if u.role in ("monster", "hero") and forms != ("line",):
             errors.append(f"{u.id} : un monstre ou un héros n'a pas de formation")
     return errors

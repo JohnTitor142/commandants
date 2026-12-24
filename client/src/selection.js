@@ -34,6 +34,12 @@ export function cycle(subs, current, dir = 1) {
 /** Tous mes régiments du même type (Ctrl + clic sur un régiment). */
 export const sameKind = (regs, kind, owner) => regs.filter((r) => r.owner === owner && r.kind === kind).map((r) => r.id);
 
+/** Double-clic sur une troupe (comme StarCraft) : mes régiments du même type dont le centre est dans la vue
+ *  `view` = [x0, y0, x1, y1] en coordonnées monde (viewRect). */
+export const sameKindInView = (regs, kind, owner, view) => regs
+  .filter((r) => r.owner === owner && r.kind === kind && r.cx >= view[0] && r.cx <= view[2] && r.cy >= view[1] && r.cy <= view[3])
+  .map((r) => r.id);
+
 // --- Héros (étape H2) : touche « choisir mon héros » (² par défaut), deux appuis rapprochés = la caméra y va
 export const DOUBLE_TAP = 350;         // ms (comme les groupes de contrôle)
 
@@ -47,6 +53,17 @@ export function doubleTapper(gap = DOUBLE_TAP) {
   return (t) => {
     const double = t - last <= gap;
     last = double ? -Infinity : t;
+    return double;
+  };
+}
+
+/** Détecteur de double-clic sur un même régiment : click(id, t) renvoie true dès le 2e clic à moins de `gap` ms du précédent,
+ * et ENCORE pour les suivants (un 3e clic rapide n'annule pas la sélection élargie). id < 0 : clic à côté, on oublie. */
+export function doubleClicker(gap = DOUBLE_TAP) {
+  let last = { id: -1, t: -Infinity };
+  return (id, t) => {
+    const double = id >= 0 && id === last.id && t - last.t <= gap;
+    last = { id, t };
     return double;
   };
 }

@@ -2,10 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ICONS, PALETTE, SIZE, iconUrl, tintOf } from '../src/icons.js';
 
-const IDS = ['bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 'fury', 'massed_fire', 'close_ranks',
-  'whirl', 'rally', 'leap', 'smite', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
-  'gambler_dice', 'gambler_tarot', 'gambler_duel', 'gambler_ultimate',
-  'precision', 'blade_dance', 'rain', 'nova', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor'];
+const IDS = ['tower', 'palisade', 'workshop', 'bulwark', 'pikes', 'volley', 'overload', 'gallop', 'shield_wall', 
+  'rally', 'leap', 'paladin_bash', 'paladin_oath', 'paladin_wall', 'paladin_stand', 'taiko_shot', 'taiko_gold', 'taiko_morale', 'taiko_ultimate',
+  'gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate',
+  'basile_ember', 'basile_frost', 'basile_giant', 'basile_prism',
+  'drake_fire', 'drake_roar', 'drake_soar', 'drake_ultimate',
+  'helior_orb', 'helior_slam', 'helior_shine', 'helior_noon', 'dracula_bats', 'dracula_mist', 'dracula_bite', 'dracula_night',
+  'boutefeu_keg', 'boutefeu_roll', 'boutefeu_frost', 'boutefeu_ultimate',
+  'precision', 'blade_dance', 'designate', 'detonation', 'sap', 'ghost_charge', 'run_and_gun', 'burst', 'emplace', 'barrage', 'armor',
+  'thunderclap', 'salvo', 'shockwave', 'barricade', 'grapeshot',
+  'war_cry', 'howl', 'javelin_volley', 'smash', 'drumroll', 'bloodletting',
+  'frag', 'sweep', 'suppress', 'headshot', 'shelling', 'breakthrough',
+  'pila', 'piercing', 'discourse', 'repression', 'prayer', 'pickaxe', 'chest', 'nuggets',
+  ...['ember', 'frost', 'crown', 'seed', 'horn', 'chalice', 'purse', 'blade', 'echo', 'hourglass', 'boots', 'giant'].map((r) => `relic_${r}`)];
 
 test('chaque compétence et chaque sort a une icône 12 x 12 aux couleurs connues', () => {
   for (const id of IDS) {

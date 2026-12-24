@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AIM_ANIM, EFFECTS, SPELL_ANIMS, aimSprite, animFrame, fxAnim, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
+import { AIM_ANIM, EFFECTS, SPELL_ANIMS, aimSprite, animFrame, cardAnim, fxAnim, primitives, prune, rng, setCatalog, spawn, spellAnim } from '../src/vfx.js';
 import { IMPACTS } from '../src/impacts.js';
 
 test('rng : même graine, même suite, valeurs dans [0, 1[', () => {
@@ -82,20 +82,20 @@ test('effet anim : durée du catalogue, taille voulue, coupure par dur = 0, inco
 });
 
 test('effets au sol des messages fx : sorts tus, zones nulles, dé et cartes du Gambler', () => {
-  assert.equal(fxAnim({ spell: 'gambler_tarot', r: 260 }), null);              // la mécanique envoie ses effets
-  assert.equal(fxAnim({ spell: 'gambler_ultimate', r: 60 }), null);
-  assert.equal(fxAnim({ spell: 'gambler_draw', r: 0 }), null);                  // la pioche ne marque rien au sol
-  assert.deepEqual(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: true }), { anim: 'cdx/sigil', size: 440 });
-  assert.equal(fxAnim({ spell: 'gambler_roll', r: 220, faces: 6, good: false }).anim, 'px/explosion-fire-64-a');
+  for (const spell of ['gambler_dice', 'gambler_draw', 'gambler_play', 'gambler_ultimate', 'gambler_hand']) {
+    assert.equal(fxAnim({ spell, r: 130 }), null, spell);                        // la mécanique envoie ses effets
+  }
+  assert.equal(fxAnim({ spell: 'gambler_die', stage: 'ready', r: 78, face: 6, n: 0 }), null);
+  assert.deepEqual(fxAnim({ spell: 'gambler_die', stage: 'boom', r: 78, face: 6, n: 0 }), { anim: 'px/explosion-gold-48', size: 156 });
+  assert.equal(fxAnim({ spell: 'gambler_die', stage: 'boom', r: 78, face: 3, n: 1 }).anim, 'cdx/fireball');
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 3, good: true }).anim, 'cdx/thunder');
   assert.equal(fxAnim({ spell: 'gambler_roll', r: 60, faces: 12, foe: 9, good: false }), null);
-  assert.equal(fxAnim({ spell: 'gambler_card', r: 260, card: 'Coupe' }).anim, 'cdx/sigil');
-  assert.equal(fxAnim({ spell: 'gambler_card', r: 0, card: 'Pièce' }).anim, 'pfx/coins');   // petit éclat sur le héros
-  assert.deepEqual(fxAnim({ spell: 'smite', r: 90 }), { anim: 'cdx/thunder', size: 180 });
+  for (const card of ['Épée', 'Coupe', 'Bouclier', 'Étoile', 'Soleil']) assert.ok(cardAnim(card, 130).size > 0, card);
+  assert.equal(fxAnim({ spell: 'taiko_wave', r: 48 }), null);
 });
 
 test('chaque sort a une animation, avec un repli', () => {
-  assert.equal(spellAnim('smite'), 'cdx/thunder');
+  assert.equal(spellAnim('gambler_ultimate'), 'cdx/thunder');
   assert.equal(spellAnim('inconnu'), 'px/explosion-fire-48-a');
 });
 

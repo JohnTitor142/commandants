@@ -7,6 +7,7 @@
 - Profil (étape 3c) : parties jouées, victoires, meilleure vague, monstres tués, race préférée.
 - Raccourcis clavier (étape C1) : surcharges du joueur, JSON opaque (le client connaît les actions ; la forme est
   validée par models.Keybinds).
+- Bestiaire (22/12/2026) : identifiants des monstres déjà rencontrés, liste JSON (content/bestiary.py).
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+from .progression import game_xp, level_info, waves_held
+
 NAME_RE = re.compile(r"^[\w\- ]{3,16}$")       # lettres (accents compris), chiffres, _ - et espaces
 PASSWORD_MIN, PASSWORD_MAX = 6, 128
 SESSION_DAYS = 60                               # un jeton inutilisé pendant 60 jours expire
@@ -38,7 +41,9 @@ CREATE TABLE IF NOT EXISTS accounts (
     best_wave INTEGER NOT NULL DEFAULT 0,
     kills INTEGER NOT NULL DEFAULT 0,
     race TEXT NOT NULL DEFAULT 'humains',
-    keybinds TEXT NOT NULL DEFAULT '{}'
+    xp INTEGER NOT NULL DEFAULT 0,
+    keybinds TEXT NOT NULL DEFAULT '{}',
+    bestiary TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -46,9 +51,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used REAL NOT NULL
 );
 """
-PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race")
+PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race", "xp")
 # Colonnes ajoutées après la création de la base en ligne : ajoutées au démarrage si elles manquent (migration)
-ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'"}
+ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'", "xp": "INTEGER NOT NULL DEFAULT 0",
+                 "bestiary": "TEXT NOT NULL DEFAULT '[]'"}
 
 
 class AccountError(ValueError):
@@ -144,7 +150,11 @@ class Accounts:
         with closing(self._db()) as db:
             row = db.execute(f"SELECT {', '.join(PROFILE_FIELDS)} FROM accounts WHERE id = ?",
                              (account_id,)).fetchone()
-        return dict(zip(PROFILE_FIELDS, row, strict=True)) if row else {}
+        if not row:
+            return {}
+        p = dict(zip(PROFILE_FIELDS, row, strict=True))
+        p.update(level_info(p["xp"]))
+        return p
 
 
     def keybinds(self, account_id: int) -> dict:
@@ -157,12 +167,33 @@ class Accounts:
             db.execute("UPDATE accounts SET keybinds = ? WHERE id = ?",
                        (json.dumps(binds, separators=(",", ":")), account_id))
 
+    def bestiary(self, account_id: int) -> list[str]:
+        """Identifiants des monstres déjà rencontrés par ce compte."""
+        with closing(self._db()) as db:
+            row = db.execute("SELECT bestiary FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return json.loads(row[0]) if row else []
+
+    def add_bestiary(self, account_id: int, ids: set[str]) -> list[str]:
+        """Ajoute des monstres rencontrés (jamais de retrait) ; renvoie la liste complète. Lecture et écriture dans
+        la même transaction : la boucle de jeu et la route HTTP peuvent écrire en même temps."""
+        with closing(self._db()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT bestiary FROM accounts WHERE id = ?", (account_id,)).fetchone()
+            seen = sorted(set(json.loads(row[0]) if row else []) | ids)
+            db.execute("UPDATE accounts SET bestiary = ? WHERE id = ?", (json.dumps(seen), account_id))
+        return seen
+
     def record_game(self, account_id: int, won: bool, wave: int, kills: int) -> dict:
-        """Ajoute une partie finie au profil ; renvoie le profil à jour."""
+        """Ajoute une partie finie au profil (dont l'XP de compte, voir progression.py) ; renvoie le profil à jour,
+        avec `gain` = {xp gagnée, niveaux montés}."""
+        before = self.profile(account_id).get("level", 1)
+        gain = game_xp(waves_held(wave, won), won)
         with closing(self._db()) as db, db:
             db.execute("""UPDATE accounts SET games = games + 1, wins = wins + ?, best_wave = MAX(best_wave, ?),
-                          kills = kills + ? WHERE id = ?""", (int(won), wave, kills, account_id))
-        return self.profile(account_id)
+                          kills = kills + ?, xp = xp + ? WHERE id = ?""", (int(won), wave, kills, gain, account_id))
+        p = self.profile(account_id)
+        p["gain"] = {"xp": gain, "levels": p["level"] - before}
+        return p
 
 
 class _NoClose:

@@ -6,11 +6,11 @@ import math
 
 import pytest
 
-from app.content.heroes import SOCLE
-from app.content.spells import SOCLE_SPELLS, validate
+from app.content.spells import validate
 from app.content.units import GOLD_BY_KIND, XP_BY_KIND
 from app.models import client_msg
 from app.sim import HP, KIND_STATS, ORC, PHASE_LOBBY, RAT, World
+from tests.classic_hero import CLASSIC, CLASSIC_SPELLS, classic
 from tests.test_hero import DT, hero_unit, put_hero, quiet, run
 
 WHIRL, RALLY, LEAP, SMITE = range(4)
@@ -18,12 +18,13 @@ WHIRL, RALLY, LEAP, SMITE = range(4)
 
 def ready(w: World, owner: int = 0, x: float = 2400, y: float = 1600) -> int:
     w.claim_commander("Alice")
+    classic(w, owner)
     return put_hero(w, owner, x, y)
 
 
 def test_spell_data_is_valid():
-    assert validate(SOCLE_SPELLS) == []
-    assert len(SOCLE.spells) == 4 and [s.id for s in SOCLE.spells] == ["whirl", "rally", "leap", "smite"]
+    assert validate(CLASSIC_SPELLS) == []
+    assert len(CLASSIC.spells) == 4 and [s.id for s in CLASSIC.spells] == ["whirl", "rally", "leap", "smite"]
 
 
 def test_whirl_kills_monsters_around_and_credits_the_caster():
@@ -38,7 +39,7 @@ def test_whirl_kills_monsters_around_and_credits_the_caster():
     assert not any(w.alive[r] for r in rats) and w.alive[far]
     assert w.gold[0] == pytest.approx(gold + 6 * GOLD_BY_KIND[RAT])
     assert w.heroes[0].xp == pytest.approx(xp + 6 * XP_BY_KIND[RAT])
-    assert w.heroes[0].mana == pytest.approx(mana - SOCLE.spells[WHIRL].mana, abs=1)
+    assert w.heroes[0].mana == pytest.approx(mana - CLASSIC.spells[WHIRL].mana, abs=1)
     assert w.alive[u]
 
 
@@ -47,7 +48,7 @@ def test_cooldown_mana_level_and_death_refuse_a_cast():
     u = ready(w)
     assert w.cast(0, WHIRL) is not None
     assert w.cast(0, WHIRL) is None                               # en recharge
-    run(w, SOCLE.spells[WHIRL].cooldown + 0.1)
+    run(w, CLASSIC.spells[WHIRL].cooldown + 0.1)
     w.heroes[0].mana = 10
     assert w.cast(0, WHIRL) is None                               # pas assez de mana
     w.heroes[0].mana = 500
@@ -78,10 +79,10 @@ def test_point_spells_are_clamped_to_their_range():
     w = quiet()
     ready(w)
     fx = w.cast(0, LEAP, 2400, 1600 - 1000)                       # vers le haut (case libre à 300 px)
-    assert fx["y"] == pytest.approx(1600 - SOCLE.spells[LEAP].range, abs=1) and fx["x"] == 2400
+    assert fx["y"] == pytest.approx(1600 - CLASSIC.spells[LEAP].range, abs=1) and fx["x"] == 2400
     w.step(DT)
     u = hero_unit(w, 0)
-    assert w.y[u] == pytest.approx(1600 - SOCLE.spells[LEAP].range, abs=5)   # il a sauté au bout de sa portée
+    assert w.y[u] == pytest.approx(1600 - CLASSIC.spells[LEAP].range, abs=5)   # il a sauté au bout de sa portée
 
 
 def test_leap_into_an_obstacle_is_refused():
@@ -140,12 +141,13 @@ def test_private_state_lists_the_spells_with_cooldowns():
     w.cast(0, WHIRL)
     st = w.player_state(0)["hero"]
     assert st["mana_max"] == 200 and len(st["spells"]) == 4
-    assert st["spells"][WHIRL]["cd_left"] == pytest.approx(SOCLE.spells[WHIRL].cooldown, abs=0.1)
+    assert st["spells"][WHIRL]["cd_left"] == pytest.approx(CLASSIC.spells[WHIRL].cooldown, abs=0.1)
     assert st["spells"][SMITE]["level"] == 6 and st["spells"][LEAP]["target"] == "point"
 
 
 def test_ai_hero_whirls_when_surrounded():
     w = quiet()
+    classic(w, 1)
     u = put_hero(w, 1, 2400, 1600)
     for k in range(8):
         w._spawn(1, RAT, 2400 + 50 * math.cos(k), 1600 + 50 * math.sin(k))

@@ -1,11 +1,57 @@
+import { pingPhase } from './alerts.js';
+import { CLIFF, rampRect } from './plateau.js';
 // Mini-carte (étape C2) : un <canvas> HTML dans la barre du bas, redessiné ~8 fois par seconde (pas à chaque image :
 // 3 000 unités en pixels suffisent largement à cette cadence). Fond (sol, obstacles, QG, gisements) dessiné une fois ;
 // par-dessus : monstres (rouge, plus vif là où ils sont nombreux), soldats (clair), régiments aux couleurs des
-// commandants (les miens cerclés de blanc), mines, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
+// commandants (les miens cerclés de blanc), ouvriers, cadre de la vue. Le client affiche seulement : aucun calcul de jeu.
 
-import { MONSTER_KINDS as MONSTERS } from './impacts.js';   // bestiaire et bêtes compris (avant : 4-7 seulement)
+import { VAMPIRE } from './protocol.js';
+import { isFoe } from './impacts.js';                         // bestiaire, bêtes et révoltés de l'Empire compris
+const [WORKER_MIN, WORKER_MAX] = [51, 58];       // types des ouvriers (content/units.py)
 const BOX_W = 180;                      // place de la mini-carte dans la barre du bas (px) : la carte y garde ses
 const BOX_H = 120;                      // proportions (une carte haute est plus étroite)
+
+/** Terrain d'une carte vu de haut (sol, chemins, obstacles, plateaux, QG, gisements), `k` pixels par px du monde : la
+ *  mini-carte et les aperçus du menu. info = `hello` ou `GET /api/maps/<id>/view`. */
+export function drawTerrain(g, info, k) {
+  g.fillStyle = '#26301d';
+  g.fillRect(0, 0, info.w * k, info.h * k);
+  g.fillStyle = '#14110b';
+  g.strokeStyle = 'rgba(120, 96, 60, 0.55)';          // chemins de la horde
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const p of info.paths || []) {
+    g.lineWidth = Math.max(2, p.width * k);
+    g.beginPath();
+    p.points.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+    g.stroke();
+  }
+  for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
+  for (const p of info.plateaus || []) {               // plateaux : clair, falaises sombres, rampes ouvertes
+    const [x, y, pw, ph] = p.rect;
+    g.fillStyle = '#17190f';
+    g.fillRect(x * k, y * k, pw * k, ph * k);
+    g.fillStyle = '#56693b';
+    const e = Math.max(1, CLIFF * k);
+    g.fillRect(x * k + e, y * k + e, pw * k - 2 * e, ph * k - 2 * e);
+    for (const r of p.ramps) {
+      const [rx, ry, rw, rh] = rampRect(p, r);
+      g.fillRect(rx * k, ry * k, Math.max(1.5, rw * k), Math.max(1.5, rh * k));
+    }
+  }
+  const [bx, by, br] = info.base;
+  g.fillStyle = '#6b6257';
+  g.beginPath();
+  g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
+  g.fill();
+  for (const [x, y, rich] of info.deposits || []) {     // gisements : carrés d'or, plus gros s'ils sont plus riches
+    const s = Math.min(3.5, 1.5 + rich * 0.35);
+    g.fillStyle = '#14110b';
+    g.fillRect(x * k - s - 1, y * k - s - 1, 2 * s + 2, 2 * s + 2);
+    g.fillStyle = '#facc15';
+    g.fillRect(x * k - s, y * k - s, 2 * s, 2 * s);
+  }
+}
 
 export class Minimap {
   constructor(canvas, ownerColors) {
@@ -15,6 +61,10 @@ export class Minimap {
     this.bg = null;
     this.info = null;
     this.last = 0;
+    this.relics = [];                     // reliques au sol { x, y }
+    this.nests = [];                      // nids de monstres { x, y, urgent }
+    this.shrines = [];                    // reliquaires du Roi-liche { x, y }
+    this.worms = [];                      // Ver des sables sous terre, Dragon { x, y, color? }
     this.focus = null;                    // [x, y] : arrivée principale de la vague (anneau rouge qui pulse)
   }
 
@@ -32,31 +82,12 @@ export class Minimap {
     bg.width = w;
     bg.height = h;
     const g = bg.getContext('2d');
-    g.fillStyle = '#26301d';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#14110b';
-    g.strokeStyle = 'rgba(120, 96, 60, 0.55)';          // chemins de la horde
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    for (const p of info.paths || []) {
-      g.lineWidth = Math.max(2, p.width * k);
-      g.beginPath();
-      p.points.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
-      g.stroke();
-    }
-    for (const [x, y, ow, oh] of info.obstacles) g.fillRect(x * k, y * k, Math.max(1, ow * k), Math.max(1, oh * k));
-    const [bx, by, br] = info.base;
-    g.fillStyle = '#6b6257';
-    g.beginPath();
-    g.arc(bx * k, by * k, Math.max(3, br * k), 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#5c4a1c';
-    for (const [x, y] of info.deposits || []) g.fillRect(x * k - 2, y * k - 2, 4, 4);
+    drawTerrain(g, info, k);
     this.bg = bg;
   }
 
   /** Redessine si le dernier dessin date de plus de `every` ms. view = [x0, y0, x1, y1] (monde). */
-  draw(now, state, mines, me, view, every = 120) {
+  draw(now, state, me, view, every = 120, pings = []) {
     if (!this.bg || now - this.last < every) return;
     this.last = now;
     const { ctx, canvas, info } = this;
@@ -75,12 +106,15 @@ export class Minimap {
         const py = (state.y[i] * f) | 0;
         if (px < 0 || py < 0 || px >= w || py >= h) continue;
         const o = (py * w + px) * 4;
-        if (MONSTERS.has(state.kind[i])) {
+        if (isFoe(state.kind[i])) {
           d[o] = Math.min(255, d[o] + 90);
           d[o + 1] >>= 1;
           d[o + 2] >>= 1;
+        } else if (state.kind[i] & VAMPIRE) {
+          d[o] = 200; d[o + 1] = 90; d[o + 2] = 255;                 // vampire de Dracula : violet
         } else {
-          d[o] = 200; d[o + 1] = 200; d[o + 2] = 185;
+          const wk = state.kind[i] >= WORKER_MIN && state.kind[i] <= WORKER_MAX;     // ouvrier : point jaune pâle
+          d[o] = wk ? 255 : 200; d[o + 1] = wk ? 236 : 200; d[o + 2] = wk ? 130 : 185;
         }
       }
       ctx.putImageData(img, 0, 0);
@@ -125,24 +159,69 @@ export class Minimap {
         ctx.stroke();
       }
     }
-    // Mines construites : losange à la couleur du propriétaire
-    (info.deposits || []).forEach(([x, y], i) => {
-      const o = mines?.[i]?.[0] ?? -1;
-      if (o < 0) return;
-      ctx.fillStyle = this.colors[o] || '#ccc';
+    // Nids de monstres : œuf violet cerclé de blanc (rouge vif s'il va éclore)
+    for (const g of this.relics) {                                      // reliques au sol : losange doré
+      ctx.fillStyle = '#fcd34d';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(x * k, y * k - 4);
-      ctx.lineTo(x * k + 4, y * k);
-      ctx.lineTo(x * k, y * k + 4);
-      ctx.lineTo(x * k - 4, y * k);
+      ctx.moveTo(g.x * k, g.y * k - 6);
+      ctx.lineTo(g.x * k + 5, g.y * k);
+      ctx.lineTo(g.x * k, g.y * k + 6);
+      ctx.lineTo(g.x * k - 5, g.y * k);
+      ctx.closePath();
       ctx.fill();
-    });
+      ctx.stroke();
+    }
+    for (const w of this.worms) {                                       // bosse de terre : anneau couleur sable
+      ctx.fillStyle = w.color ?? '#7a4a2a';
+      ctx.strokeStyle = '#ffd9a0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(w.x * k, w.y * k, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const s of this.shrines) {                                     // cristal vert
+      const [x, y] = [s.x * k, s.y * k];
+      ctx.fillStyle = '#34d399';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x + 4, y);
+      ctx.lineTo(x, y + 5);
+      ctx.lineTo(x - 4, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const n of this.nests) {
+      ctx.fillStyle = n.urgent ? '#ff4d3d' : '#c026d3';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(n.x * k, n.y * k, 4, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     // Côté attaqué en priorité par la vague (ou la prochaine, pendant la pause)
     if (this.focus) {
       ctx.strokeStyle = `rgba(255, 70, 50, ${0.55 + 0.45 * Math.sin(now / 160)})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(this.focus[0] * k, this.focus[1] * k, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Alertes (on m'attaque) : cercles rouges qui s'étendent, plus gros et plus vifs si c'est grave
+    for (const pg of pings) {
+      const ph = pingPhase(pg, now);
+      if (!ph) continue;
+      ctx.strokeStyle = pg.color === undefined ? `rgba(255, ${pg.loud ? 60 : 160}, 40, ${ph.alpha})`
+        : `rgba(${pg.color >> 16}, ${(pg.color >> 8) & 255}, ${pg.color & 255}, ${ph.alpha})`;   // ping d'un allié
+      ctx.lineWidth = pg.loud ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(pg.x * k, pg.y * k, 4 + ph.r * (pg.loud ? 16 : 11), 0, Math.PI * 2);
       ctx.stroke();
     }
     // Cadre de la vue

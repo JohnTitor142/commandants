@@ -1,195 +1,196 @@
-// Le Taiko (étape H6) : mini-jeu de rythme du héros Taiko. Logique PURE (testée sous Node : test/taiko.test.mjs) +
-// dessin sur un canvas 2D. Le client JUGE chaque note avec son horloge locale et envoie un résumé au serveur, qui
-// plafonne (server/app/content/heroes/taiko.py : même partition, mêmes constantes).
+// Le Taiko (content/heroes/taiko.py) : phrases de 4 notes, solo libre et roulement. Logique PURE (testée : test/taiko.test.mjs) +
+// dessin du tambour sur un canvas 2D. Le client JUGE chaque frappe avec son horloge et l'envoie aussitôt ; le serveur
+// n'accepte que ce qui est possible.
 
-export const GRACE = 1.5;          // s après la dernière note : le serveur accepte encore un résumé
 export const PERFECT = 0.05;       // s : écart maximal pour un « parfait »
-export const GOOD = 0.13;          // s : écart maximal pour un « bon » ; au-delà d'un côté = trop tôt (ignoré), de l'autre = raté
-export const APPROACH = 1.7;       // s : temps de défilement d'une note, de son apparition à la cible
-export const FLUSH_MS = 450;       // un résumé au plus toutes les 450 ms (le serveur accepte 30 messages/s)
+export const GOOD = 0.13;          // s : écart maximal pour un « bon »
+export const EASY = 0.2;           // s : le même avec le rythme facile (mais jamais de « parfait »)
+export const APPROACH = 1.7;       // s : temps de défilement d'une note jusqu'à la cible
+export const ROLL_MS = 120;        // le roulement est envoyé par paquets
+export const ROLL_EARLY = 0.13;    // s : on peut commencer à marteler un peu avant l'heure
+const FADE = 0.45;                 // s : une phrase finie reste un instant à l'écran
 
-/** Partition : [{ t, kind }] (t en s depuis la 1re note, kind 0 = « don » / 1 = « ka »). Refait à l'identique ce que
- * calcule `taiko_chart` côté serveur (générateur congruentiel 32 bits) : mêmes vecteurs de test des deux côtés. */
-export function chart(seed, duration, unit, density) {
-  let s = seed >>> 0;
-  const out = [];
-  const cells = Math.floor(duration / unit + 1e-9);
-  for (let i = 0; i < cells; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    const r = s >>> 8;
-    if (i % 8 === 0 || r % 100 < density) out.push({ t: Math.round(i * unit * 1000) / 1000, kind: (r >>> 7) & 1 });
-  }
-  return out;
-}
-
-/** Une partie de tambour côté client. `mech` = `me.hero.mech` (message du serveur). */
+/** Les phrases annoncées par le serveur (message `drum`) et le solo en cours. */
 export class TaikoGame {
-  constructor() { this.reset(); }
+  constructor() { this.easy = false; this.reset(); }
 
   reset() {
-    this.sid = 0;
-    this.active = false;
-    this.mode = null;
-    this.notes = [];          // { t, kind, state: 0 attente | 1 bon | 2 parfait | 3 raté }
-    this.t0 = 0;              // heure locale (ms) de la 1re note
-    this.dur = 0;
-    this.combo = 0;
-    this.best = 0;
-    this.pend = { n: 0, p: 0 };   // notes jouées pas encore envoyées
-    this.pendAt = 0;          // heure de la 1re note jouée pas encore envoyée
-    this.flash = null;        // { text, at, kind } dernier jugement
-    this.total = { n: 0, p: 0, miss: 0 };
-    this.ended = false;
+    this.phrases = [];             // { sid, mode, bpm, beats, t0 (ms, 1re note), end, notes: [{ t, kind, state 0 attente | 1 bon | 2 parfait | 3 raté }] }
+    this.solo = null;              // { sid, t0, step, beats, hits: Set, roll0, end, n, sent, sentAt }
+    this.flash = null;             // { text, at, kind } dernier jugement
   }
 
-  /** Nouveau message `me` : démarre une partie si le numéro de partie a changé. `at` = heure locale de réception. */
-  sync(mech, at) {
-    if (!mech || mech.kind !== 'taiko') { if (this.active) this.reset(); return false; }
-    if (mech.mode && mech.sid !== this.sid) {
-      this.reset();
-      this.sid = mech.sid;
-      this.mode = mech.mode;
-      this.notes = chart(mech.seed, mech.duration, mech.unit, mech.density).map((n) => ({ ...n, state: 0 }));
-      this.t0 = at - mech.elapsed * 1000 + mech.lead * 1000;
-      this.dur = mech.duration;
-      this.active = true;
-      return true;
+  get active() { return this.phrases.length > 0 || this.solo !== null; }
+
+  /** Le serveur refuserait un sort de plus : solo en cours, ou une phrase en cours et une déjà annoncée. */
+  busy(now) { return (this.solo !== null && now < this.solo.end) || this.phrases.filter((p) => now < p.end).length >= 2; }
+
+  /** Message `drum` reçu à l'heure `at` (ms). Renvoie la musique à lancer { mode, bpm, beats, delay (s), ticks, roll }, ou null. */
+  drum(msg, at) {
+    if (!msg.mode) { this.reset(); return null; }
+    const t0 = at + msg.lead * 1000, beat = 60 / msg.bpm;
+    if (msg.mode === 'solo') {
+      const roll0 = t0 + msg.beats * beat * 1000;
+      this.solo = { sid: msg.sid, t0, step: beat, beats: msg.beats, hits: new Set(), roll0, end: roll0 + msg.roll * 1000, n: 0, max: msg.cap, sent: 0, sentAt: 0 };
+    } else {
+      this.phrases.push({ sid: msg.sid, mode: msg.mode, bpm: msg.bpm, beats: msg.beats, t0, end: t0 + msg.beats * beat * 1000,
+        notes: msg.notes.map(([t, kind]) => ({ t, kind, state: 0 })) });
     }
-    if (!mech.mode && this.active && mech.sid === this.sid) this.active = false;   // le serveur a clos la partie
-    return false;
+    return { mode: msg.mode, bpm: msg.bpm, beats: msg.beats, roll: msg.roll, delay: msg.lead, ticks: msg.ticks };
   }
 
-  noteMs(n) { return this.t0 + n.t * 1000; }
+  _judge(gap) {
+    if (this.easy) return gap <= EASY ? 'good' : null;
+    return gap <= PERFECT ? 'perfect' : gap <= GOOD ? 'good' : null;
+  }
 
-  /** Touche `kind` (0 = don, 1 = ka) pressée à l'heure `now` (ms). Renvoie 'perfect' | 'good' | 'miss' | null (ignorée). */
+  _say(grade, now, text) {
+    this.flash = { text: text ?? { perfect: 'Parfait !', good: 'Bon', miss: 'Raté' }[grade], at: now, kind: grade };
+  }
+
+  /** Touche `kind` (0 = J, 1 = K) à l'heure `now` (ms) : { grade: 'perfect' | 'good' | 'miss' | 'roll', msg (à envoyer) | null,
+   * mode, i }, ou null (frappe ignorée). */
   press(kind, now) {
-    if (!this.active) return null;
-    const i = this.notes.findIndex((n) => n.state === 0 && this.noteMs(n) >= now - GOOD * 1000);
-    if (i < 0) return null;
-    const n = this.notes[i];
-    const dt = Math.abs(this.noteMs(n) - now) / 1000;
-    if (this.noteMs(n) - now > GOOD * 1000) return null;               // trop tôt : on n'a pas encore le droit
-    if (n.kind !== kind) { this._miss(n, now); return 'miss'; }       // mauvaise touche : la note est perdue
-    const perfect = dt <= PERFECT;
-    n.state = perfect ? 2 : 1;
-    this.combo += 1;
-    this.best = Math.max(this.best, this.combo);
-    if (!this.pend.n) this.pendAt = now;
-    this.pend.n += 1;
-    if (perfect) this.pend.p += 1;
-    this.total.n += 1;
-    if (perfect) this.total.p += 1;
-    this.flash = { text: perfect ? 'Parfait !' : 'Bon', at: now, kind: perfect ? 'perfect' : 'good' };
-    return perfect ? 'perfect' : 'good';
-  }
-
-  _miss(n, now) {
-    n.state = 3;
-    this.combo = 0;
-    this.total.miss += 1;
-    this.flash = { text: 'Raté', at: now, kind: 'miss' };
-  }
-
-  /** À appeler à chaque image : marque les notes dépassées comme ratées. Renvoie le message `hero_input` à envoyer
-   * (ou null) : les notes jouées sont groupées pendant FLUSH_MS, et un dernier après la dernière note. */
-  frame(now) {
-    if (!this.active) return null;
-    for (const n of this.notes) if (n.state === 0 && now - this.noteMs(n) > GOOD * 1000) this._miss(n, now);
-    const last = this.notes.length ? this.noteMs(this.notes[this.notes.length - 1]) : this.t0;
-    const over = now > last + (GOOD + 0.12) * 1000;
-    if (this.pend.n && (now - this.pendAt >= FLUSH_MS || over)) {
-      const msg = { t: 'hero_input', data: { sid: this.sid, n: this.pend.n, p: this.pend.p, c: this.combo } };
-      this.pend = { n: 0, p: 0 };
-      return msg;
+    const wide = (this.easy ? EASY : GOOD) * 1000;
+    for (const p of this.phrases) {
+      const i = p.notes.findIndex((n) => n.state === 0 && Math.abs(p.t0 + n.t * 1000 - now) <= wide);
+      if (i < 0) continue;
+      const n = p.notes[i];
+      const grade = n.kind === kind ? this._judge(Math.abs(p.t0 + n.t * 1000 - now) / 1000) : 'miss';
+      n.state = grade === 'perfect' ? 2 : grade === 'good' ? 1 : 3;
+      this._say(grade, now);
+      const msg = grade === 'miss' ? null : { t: 'hero_input', data: { sid: p.sid, i, q: n.state } };
+      return { grade, msg, mode: p.mode, i };
     }
-    if (over && !this.pend.n && now > last + (GRACE + 0.5) * 1000) this.active = false;
+    const s = this.solo;
+    if (!s || now < s.t0 - wide) return null;
+    if (now >= s.roll0 - ROLL_EARLY * 1000) {
+      if (now > s.end) return null;
+      s.n += 1;
+      return { grade: 'roll', msg: null, mode: 'solo', i: s.n };
+    }
+    const b = Math.max(0, Math.min(s.beats - 1, Math.round((now - s.t0) / 1000 / s.step)));
+    const grade = this._judge(Math.abs(s.t0 + b * s.step * 1000 - now) / 1000);
+    if (grade && s.hits.has(b)) return null;                          // ce battement est déjà joué
+    if (!grade) { this._say('miss', now, 'À contretemps'); return { grade: 'miss', msg: { t: 'hero_input', data: { sid: s.sid, m: 1 } }, mode: 'solo', i: b }; }
+    s.hits.add(b);
+    this._say(grade, now, kind ? 'Soutien !' : 'Attaque !');
+    return { grade, msg: { t: 'hero_input', data: { sid: s.sid, b, k: kind } }, mode: 'solo', i: b };
+  }
+
+  /** À chaque image : notes dépassées ratées, phrases finies retirées. Renvoie un message à envoyer (roulement), ou null. */
+  frame(now) {
+    const wide = (this.easy ? EASY : GOOD) * 1000;
+    for (const p of this.phrases) {
+      for (const n of p.notes) if (n.state === 0 && now - (p.t0 + n.t * 1000) > wide) { n.state = 3; this._say('miss', now); }
+    }
+    this.phrases = this.phrases.filter((p) => now < p.end + FADE * 1000);
+    const s = this.solo;
+    if (!s) return null;
+    if (s.n > s.sent && (now - s.sentAt >= ROLL_MS || now >= s.end)) {
+      s.sent = s.n;
+      s.sentAt = now;
+      return { t: 'hero_input', data: { sid: s.sid, r: s.n } };
+    }
+    if (now > s.end + FADE * 1000) this.solo = null;
     return null;
   }
 
-  /** Avancement 0..1 de la partition (pour la barre de temps). */
-  progress(now) {
-    if (!this.dur) return 0;
-    return Math.max(0, Math.min(1, (now - this.t0) / 1000 / this.dur));
-  }
-
-  /** Note : part des notes jouées / nombre de notes (parfaites comptent double dans la barre de précision). */
-  accuracy() {
-    return this.notes.length ? this.total.n / this.notes.length : 0;
+  /** Où en est le solo : { stage: 'wait' | 'solo' | 'roll', left (s), beat (0-1 : battement qui approche), n }, ou null. */
+  stage(now) {
+    const s = this.solo;
+    if (!s || now > s.end) return null;
+    if (now >= s.roll0) return { stage: 'roll', left: (s.end - now) / 1000, beat: 0, n: s.n, max: s.max };
+    const k = (now - s.t0) / 1000 / s.step;
+    return { stage: k < -0.5 ? 'wait' : 'solo', left: ((k < -0.5 ? s.t0 : s.roll0) - now) / 1000, beat: k - Math.floor(k), n: 0, max: s.max };
   }
 }
 
-export const MODE_LABEL = { damage: 'Roulement de guerre', gold: 'Tambour des marchands', morale: 'Chant de cadence',
-  ultimate: 'GRAND TAIKO' };
-export const MODE_COLOR = { damage: '#f87171', gold: '#facc15', morale: '#4ade80', ultimate: '#e879f9' };
+/** Réglage du décalage audio : `taps` et `beats` en ms (heures des frappes, heures PROGRAMMÉES des battements). Renvoie le retard
+ * entendu en ms (0 à 400), ou null si les frappes sont trop peu nombreuses ou trop irrégulières. */
+export function lagFrom(taps, beats) {
+  const gaps = [];
+  for (const t of taps) {
+    const near = beats.map((b) => t - b).filter((d) => d > -120 && d < 420).sort((a, b) => Math.abs(a - 120) - Math.abs(b - 120))[0];
+    if (near !== undefined) gaps.push(near);
+  }
+  if (gaps.length < 5) return null;
+  const mid = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const m = mid(gaps);
+  if (mid(gaps.map((g) => Math.abs(g - m))) > 45) return null;
+  return Math.max(0, Math.min(400, Math.round(m)));
+}
+
+export const MODE_LABEL = { damage: 'Roulement de guerre', gold: 'Appel au butin', morale: 'Chant de cadence', solo: 'SOLO LIBRE' };
+export const MODE_COLOR = { damage: '#f87171', gold: '#facc15', morale: '#4ade80', solo: '#e879f9' };
 const NOTE_COLOR = ['#ef4444', '#38bdf8'];
 
-/** Dessine le tambour, TRANSLUCIDE, au milieu de l'écran du joueur : la cible est à gauche du canvas (x = CX, au centre de
- * l'écran) et les notes arrivent de la DROITE. On joue sans quitter le combat des yeux. `labels` = [touche don, touche ka]. */
+/** Bandeau au-dessus de la barre de sorts : crans de Transe, ou crescendo pendant le solo. `keys` = [touche J, touche K]. */
+export function tranceHtml(mech, stage, keys) {
+  if (mech?.kind !== 'taiko') return '';
+  const [j, k] = keys;
+  if (stage) {
+    if (stage.stage === 'roll') return `<div class="trance roll"><span class="t"><b>ROULEMENT !</b> martelez ${j} et ${k} : <b>${Math.min(stage.n, stage.max)} / ${stage.max}</b> frappes</span></div>`;
+    const c = mech.solo?.cres ?? 0, max = mech.solo?.max ?? 12;
+    return `<div class="trance solo"><span class="t"><b>Crescendo ${Math.round(c)} / ${max}</b> · sur le battement : <b>${j}</b> blesse, <b>${k}</b> soutient</span>
+      <i class="bar"><i style="width:${(100 * Math.min(1, c / max)).toFixed(0)}%"></i></i></div>`;
+  }
+  const pips = Array.from({ length: mech.trance_max }, (_, i) => `<i class="${i < mech.trance ? 'on' : ''}"></i>`).join('');
+  const say = !mech.trance ? 'réussissez une phrase pour monter' : mech.left > 0 && mech.left < 5 ? `retombe dans ${Math.ceil(mech.left)} s : jouez !` : 'à tous ses effets';
+  return `<div class="trance${mech.left > 0 && mech.left < 5 ? ' low' : ''}" title="Chaque phrase réussie (3 notes sur 4) donne un cran : +20 % à tous ses effets. Une phrase ratée ou 10 s de silence en retirent un."><span class="t"><b>Transe</b>
+    <span class="pips">${pips}</span> +${20 * mech.trance} % ${mech.trance && say.startsWith('à') ? '' : '· '}${say}</span></div>`;
+}
+
+/** Dessine le tambour, TRANSLUCIDE, au milieu de l'écran : la cible à gauche du canvas (x = CX, au centre de l'écran), les notes
+ * arrivent de la DROITE. Pendant le solo, aucune note : seulement ce qu'il faut faire. `labels` = [touche don, touche ka]. */
 export const CX = 92;
 export function drawTaiko(ctx, w, h, g, now, labels = ['J', 'K']) {
   ctx.clearRect(0, 0, w, h);
-  const accent = MODE_COLOR[g.mode] ?? '#fcd34d';
-  const cy = 40, cx = CX, r = 24, speed = (w - cx - 20) / APPROACH;                 // px par seconde
-  const lane = ctx.createLinearGradient(cx - 40, 0, w, 0);                          // voie de défilement qui s'estompe à droite
-  lane.addColorStop(0, 'rgba(255,255,255,0.16)');
-  lane.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = lane;
-  ctx.fillRect(cx - 40, cy - 32, w - cx + 40, 64);
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.6;
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.stroke();
-  ctx.globalAlpha = 1;
-  for (let i = g.notes.length - 1; i >= 0; i--) {                                    // les plus proches de la cible par-dessus
-    const n = g.notes[i];
-    const dt = (g.noteMs(n) - now) / 1000;
-    if (dt > APPROACH + 0.1 || dt < -0.5) continue;
-    if (n.state === 1 || n.state === 2) continue;                                    // jouée : disparaît
-    const x = cx + dt * speed;
-    const edge = Math.min(1, Math.max(0, (w - 10 - x) / 80));                        // apparition en fondu sur le bord droit
-    ctx.globalAlpha = (n.state === 3 ? Math.max(0, 0.45 + dt) : 0.92) * edge;
-    ctx.fillStyle = NOTE_COLOR[n.kind];
-    ctx.beginPath(); ctx.arc(x, cy, n.kind ? r - 5 : r, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = n.kind ? '#e0f2fe' : '#fff';
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  const cy = 34, cx = CX, r = 19, speed = (w - cx - 20) / APPROACH;                 // px par seconde
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0,0,0,0.9)';
-  ctx.shadowBlur = 4;
-  ctx.font = 'bold 13px system-ui, sans-serif';
-  ctx.fillStyle = accent;
-  ctx.fillText(MODE_LABEL[g.mode] ?? 'Taiko', cx - r - 4, cy + 38);
-  ctx.fillStyle = '#e7e0d0';
-  ctx.textAlign = 'right';
-  ctx.fillText(`Série ${g.combo} · meilleure ${g.best} · ${g.total.p} parfaits / ${g.notes.length}`, w - 10, cy + 38);
-  ctx.font = '11px system-ui, sans-serif';
-  ctx.fillStyle = '#c9c0ae';
-  ctx.fillText(`${labels[0]} = disque rouge (don) · ${labels[1]} = disque bleu (ka)`, w - 10, cy + 55);
-  ctx.textAlign = 'left';
-  const wait = (g.t0 - now) / 1000;
-  if (wait > 0) {
-    ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(`Prêt… ${wait.toFixed(1)}`, cx + 60, cy - 12);
+  const text = (s, x, y, font, color, align = 'left') => {
+    ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 4;
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align;
+    ctx.fillText(s, x, y);
+    ctx.shadowBlur = 0; ctx.textAlign = 'left';
+  };
+  const st = g.stage(now);
+  if (g.phrases.length) {
+    const p = g.phrases.find((q) => now < q.end) ?? g.phrases[0];
+    const lane = ctx.createLinearGradient(cx - 34, 0, w, 0);                        // voie de défilement qui s'estompe à droite
+    lane.addColorStop(0, 'rgba(255,255,255,0.14)');
+    lane.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = lane;
+    ctx.fillRect(cx - 34, cy - 25, w - cx + 34, 50);
+    for (const [rr, c, lw] of [[r + 4, 'rgba(255,255,255,0.75)', 3], [r + 9, MODE_COLOR[p.mode], 2]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+    }
+    for (const q of g.phrases) {
+      for (let i = q.notes.length - 1; i >= 0; i--) {                               // les plus proches de la cible par-dessus
+        const n = q.notes[i];
+        const dt = (q.t0 + n.t * 1000 - now) / 1000;
+        if (dt > APPROACH + 0.1 || dt < -0.4 || n.state === 1 || n.state === 2) continue;
+        const x = cx + dt * speed;
+        ctx.globalAlpha = (n.state === 3 ? Math.max(0, 0.4 + dt) : 0.92) * Math.min(1, Math.max(0, (w - 10 - x) / 80));
+        ctx.fillStyle = NOTE_COLOR[n.kind];
+        ctx.beginPath(); ctx.arc(x, cy, n.kind ? r - 4 : r, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+        text(labels[n.kind], x, cy - 7, 'bold 14px system-ui, sans-serif', '#fff', 'center');
+        ctx.globalAlpha = 1;
+      }
+    }
+    text(MODE_LABEL[p.mode], cx - r - 4, cy + 30, 'bold 13px system-ui, sans-serif', MODE_COLOR[p.mode]);
+  } else if (st) {
+    const go = { wait: `SOLO dans ${Math.ceil(st.left)}…`, solo: 'IMPROVISEZ !', roll: `MARTELEZ ${labels[0]} ${labels[1]} !` }[st.stage];
+    text(go, cx, 2, 'bold 20px system-ui, sans-serif', MODE_COLOR.solo, 'center');
+    if (st.stage === 'roll') text(st.n >= st.max ? 'MAX !' : String(st.n), cx, 26, `bold ${34 + Math.min(20, st.n)}px system-ui, sans-serif`, '#fde047', 'center');
   }
-  if (g.flash && now - g.flash.at < 450) {                                           // jugement au-dessus de la cible
+  if (g.flash && now - g.flash.at < 450 && st?.stage !== 'roll') {
     const k = (now - g.flash.at) / 450;
     ctx.globalAlpha = 1 - k;
-    ctx.font = 'bold 18px system-ui, sans-serif';
-    ctx.fillStyle = g.flash.kind === 'perfect' ? '#fde047' : g.flash.kind === 'good' ? '#86efac' : '#f87171';
-    ctx.textAlign = 'center';
-    ctx.fillText(g.flash.text, cx, cy - r - 30 - 10 * k);
-    ctx.textAlign = 'left';
+    text(g.flash.text, cx, g.phrases.length ? cy + 48 : 30 + 6 * k, 'bold 16px system-ui, sans-serif',
+      { perfect: '#fde047', good: '#86efac', miss: '#f87171' }[g.flash.kind], 'center');
     ctx.globalAlpha = 1;
   }
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';                                           // barre de temps
-  ctx.fillRect(cx - r - 4, h - 8, w - cx + r - 6, 4);
-  ctx.fillStyle = accent;
-  ctx.fillRect(cx - r - 4, h - 8, (w - cx + r - 6) * g.progress(now), 4);
 }

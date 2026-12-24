@@ -23,6 +23,14 @@ export const ATTACK_VOICE = [
   ['shield', 1.1, 1], ['bow', 0.95, 1], ['ballista', 1, 1], ['hooves', 0.85, 1.1], ['blade', 0.95, 1],     // 39-43 empire
   ['bow', 1.08, 1], ['bow', 1.15, 0.9], ['thrust', 1.1, 1], ['hooves', 1, 1], ['wind', 1, 1],             // 44-48 steppes
   null, null,                                                               // 49-50 loup, araignée (monstres)
+  null, null, null, null, null, null, null, null,                           // 51-58 ouvriers : ils ne se battent pas
+  ['bow', 0.9, 0.9],                                                        // 59 archers squelettes
+  ['club', 1.15, 1], ['pistol', 0.9, 0.9], ['cannon', 0.85, 1.1],           // 60-62 marteliers, ingénieurs, canons
+  ['smg', 1.05, 1], ['pistol', 1.1, 0.9], ['musket', 1.1, 1], ['grenade', 0.8, 1], ['blade', 1, 0.9],      // 63-66 escouades modernes, 67
+  ['pistol', 1.2, 0.7], ['arcane', 1.35, 0.7], ['arcane', 0.9, 0.7], ['bow', 1.2, 0.7], ['club', 0.9, 0.8], // 68-72
+  null, null, null, null,                                                   // 73-76 nid, reine araignée, Colosse, Ver
+  null, null, null,                                                         // 77-79 Roi-liche, reliquaire, squelettes relevés
+  null,                                                                     // 80 Dragon de cendre
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

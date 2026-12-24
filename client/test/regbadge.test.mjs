@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MoraleTrend, cardData, moraleColor, trendArrows, trendLevel } from '../src/regbadge.js';
+import { MoraleTrend, cardData, gaugeView, moraleColor, trendArrows, trendLevel } from '../src/regbadge.js';
 
 test('trendLevel : 1 flèche pour la régénération, 2 pour les pertes, 3 pour une débâcle', () => {
   assert.equal(trendLevel(0), 0);
@@ -58,4 +58,15 @@ test('cardData : effectif, moral borné, couleur et flèches', () => {
   assert.equal(d.arrows, '▼');
   assert.equal(d.dir, 'down');
   assert.equal(moraleColor(20), '#ef4444');
+});
+
+test("gaugeView : des cases qui se remplissent l'une après l'autre", () => {
+  const def = { name: 'Enracinement', unit: 's', at: [5, 12, 22], colors: ['#111', '#222', '#333'], labels: ['rien', 'a', 'b', 'c'] };
+  const view = (v) => { const { cran, fill } = gaugeView(v, def); return { cran, fill }; };
+  assert.deepEqual(view(0), { cran: 0, fill: [0, 0, 0] });
+  assert.deepEqual(view(8.5), { cran: 1, fill: [1, 0.5, 0] });
+  assert.deepEqual(view(22), { cran: 3, fill: [1, 1, 1] });
+  assert.equal(gaugeView(12, def).tip, 'Enracinement 12 s : b');
+  assert.equal(gaugeView(undefined, def), null);          // pas de jauge
+  assert.equal(gaugeView(3, undefined), null);
 });

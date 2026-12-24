@@ -38,3 +38,12 @@ test('mini-carte -> monde, centrage et rectangle de vue', () => {
   assert.equal((y0 + y1) / 2, 1600);
   assert.equal(x1 - x0, 2000);                                      // 1000 px d'écran au zoom 0,5
 });
+
+import { panDelta } from '../src/camera.js';
+test('panDelta : verrouillé = mouvement relatif, curseur ignoré', () => {
+  assert.deepEqual(panDelta({ movementX: 7, movementY: -3, clientX: 500, clientY: 500 }, { x: 0, y: 0 }, true), { dx: 7, dy: -3 });
+  assert.deepEqual(panDelta({ clientX: 500 }, { x: 0, y: 0 }, true), { dx: 0, dy: 0 });
+});
+test('panDelta : repli = différence des positions', () => {
+  assert.deepEqual(panDelta({ clientX: 110, clientY: 95 }, { x: 100, y: 100 }, false), { dx: 10, dy: -5 });
+});

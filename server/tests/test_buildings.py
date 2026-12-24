@@ -8,11 +8,14 @@ import pytest
 
 from app import sim
 from app.content import buildings as bld
+from app.content import workers as wk
 from app.content.buildings import BARRACKS, BUILD_HP_START, BUILD_R, BUILDINGS, PALISADE, TOWER
+from app.content.scores import TOWER_SRC
 from app.models import ConstructMsg, client_msg
 
 DT = 1.0 / sim.TICK_RATE
 CASERNE = BUILDINGS[BARRACKS]
+MELEE, RANGE = 0, 1                 # modèles de caserne du Royaume (content/halls.py)
 
 
 @pytest.fixture
@@ -25,11 +28,11 @@ def world():
 def _spot(w, owner=0, dist=650.0):
     """Un point libre du secteur du commandant, à `dist` px du QG (cherché autour de l'angle de son secteur)."""
     base = w.map.angle((owner + 0.5) / sim.OWNERS)
-    for da in np.linspace(0, 0.6, 25):
+    for da in np.linspace(0, 1.0, 41):
         for sgn in (1, -1):
             ang = base + sgn * da
             x, y = w.bx + math.cos(ang) * dist, w.by + math.sin(ang) * dist
-            if w.can_build(owner, BARRACKS, x, y, sim.KNIGHT) is None:
+            if w.can_build(owner, BARRACKS, x, y, MELEE) is None:
                 return x, y
     raise AssertionError("aucun point libre")
 
@@ -39,66 +42,96 @@ def _run(w, secs):
         w.step(DT)
 
 
+def _crew(w, owner=0, n=1):
+    """n ouvriers de ce commandant, libres (ils ne rapportent pas d'or : les comptes restent simples)."""
+    crew = [w._new_worker(owner) for _ in range(n)]
+    assert w.order_workers(owner, crew, "stop") == n
+    return crew
+
+
+def _until(w, cond, limit=60.0):
+    for _ in range(int(limit * sim.TICK_RATE)):
+        if cond():
+            return
+        w.step(DT)
+    raise AssertionError("condition jamais remplie")
+
+
 def test_content_is_valid():
     assert bld.validate() == []
-    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade", "workshop"]
+    assert [b["id"] for b in bld.info()] == ["barracks", "tower", "palisade", "workshop", "barricade"]
 
 
-def test_each_commander_starts_with_a_finished_barracks_per_starting_type(world):
-    w = world
+def _sites(w, owner=0):
+    """Casernes de ce commandant, chantiers compris."""
+    return np.flatnonzero((w.b_type == BARRACKS) & (w.b_owner == owner)).tolist()
+
+
+def test_prebuilt_barracks_train_the_whole_roster(world):
+    w = world                                                      # (PREBUILT=1 : réglage des tests)
     for o in range(sim.OWNERS):
-        kinds = set(sim.FACTIONS[w.faction[o]]["start"])
-        for k in kinds:
+        assert len(_sites(w, o)) == 2
+        for k in sim.FACTIONS[w.faction[o]]["roster"]:
             b = w.barracks_of(o, k)
             assert b >= 0 and w.b_prog[b] == 1.0 and w.b_hp[b] == CASERNE.hp
-        assert w.barracks_of(o, sim.KNIGHT, done=False) < 0          # la cavalerie n'est pas dans l'armée de départ
 
 
 def test_no_barracks_no_recruit(world):
     w = world
     w.gold[0] = 5000
-    assert not w.recruit(0, sim.KNIGHT)
+    assert not w.recruit(0, sim.AXE)                               # troupe d'une autre faction
     assert w.recruit(0, sim.SWORD)
+    w._free_building(w.barracks_of(0, sim.MAGE))
+    assert not w.recruit(0, sim.MAGE) and not w.recruit(0, sim.ARCHER) and w.recruit(0, sim.SWORD)
 
 
 def test_placement_rules(world):
     w = world
-    assert w.can_build(0, BARRACKS, w.bx + 100, w.by, sim.KNIGHT) == "trop près du château"
-    assert w.can_build(0, BARRACKS, w.bx + BUILD_R + 300, w.by, sim.KNIGHT) == "trop loin du QG et de vos bâtiments"
-    assert w.can_build(0, BARRACKS, *_spot(w), sim.SWORD) == "vous avez déjà une caserne de ce type"
-    assert w.can_build(0, BARRACKS, *_spot(w), sim.AXE) == "type d'unité étranger à votre faction"
+    assert w.can_build(0, BARRACKS, w.bx + 100, w.by, MELEE) == "trop près du château"
+    assert w.can_build(0, BARRACKS, w.bx + BUILD_R + 300, w.by, MELEE) == "trop loin du QG et de vos bâtiments"
+    assert w.barracks_of(0, sim.SWORD) >= 0
+    assert w.can_build(0, BARRACKS, *_spot(w), MELEE) is None      # plusieurs casernes du même modèle : permis
+    assert w.can_build(0, BARRACKS, *_spot(w), 2) == "caserne étrangère à votre faction"
+    assert w.can_build(0, BARRACKS, *_spot(w)) == "caserne étrangère à votre faction"      # sans modèle
     ox, oy, ow, oh = w.map.obstacles[0]
-    assert w.can_build(0, BARRACKS, ox + ow / 2, oy + oh / 2, sim.KNIGHT) in ("sur un obstacle",
-                                                                             "trop loin du QG et de vos bâtiments")
+    assert w.can_build(0, BARRACKS, ox + ow / 2, oy + oh / 2, MELEE) in ("sur un obstacle",
+                                                                        "trop loin du QG et de vos bâtiments")
     b = w.barracks_of(0, sim.SWORD)
-    assert w.can_build(0, BARRACKS, w.b_x[b] + 20, w.b_y[b], sim.KNIGHT) is not None
+    assert w.can_build(0, BARRACKS, w.b_x[b] + 20, w.b_y[b], MELEE) is not None
     dx, dy, _ = w.dep[0]
-    assert w.can_build(0, BARRACKS, dx, dy, sim.KNIGHT) is not None
-    assert w.can_build(0, BARRACKS, *_spot(w), sim.KNIGHT) is None
+    assert w.can_build(0, BARRACKS, dx, dy, MELEE) is not None
+    assert w.can_build(0, BARRACKS, *_spot(w), RANGE) is None
 
 
 def test_site_is_paid_as_it_rises_and_stops_without_gold(world):
     w = world
+    for old in _sites(w):
+        w._free_building(old)
     x, y = _spot(w)
     w.gold[0] = 1000.0
-    assert w.construct(0, BARRACKS, x, y, sim.KNIGHT)
-    b = w.barracks_of(0, sim.KNIGHT, done=False)
-    assert b >= 0 and w.barracks_of(0, sim.KNIGHT) < 0
+    crew = _crew(w)
+    assert w.construct(0, BARRACKS, x, y, MELEE, crew)
+    (b,) = _sites(w)
+    assert w.barracks_of(0, sim.SPEAR) < 0
     assert w.b_hp[b] == pytest.approx(CASERNE.hp * BUILD_HP_START)
-    assert w.recruit(0, sim.KNIGHT)                                # commandé pendant le chantier...
     paid0 = float(w.gold[0])
+    _run(w, 0.5)
+    assert w.b_prog[b] == 0.0 and w.gold[0] == paid0               # rien de payé tant que l'ouvrier est en chemin
+    _until(w, lambda: w.w_task[crew[0]] == wk.BUILDING)
     _run(w, CASERNE.build_time / 2)
     assert w.b_prog[b] == pytest.approx(0.5, abs=0.01)
     assert paid0 - w.gold[0] == pytest.approx(CASERNE.cost / 2, abs=2.0)
-    assert w.mustering[0, sim.KNIGHT] < 0                          # ... il attend la fin du chantier
+    assert not w.recruit(0, sim.SPEAR)                             # pas de recrue avant la fin du chantier
     w.gold[0] = 0.0                                                # plus d'or : le chantier s'arrête
     _run(w, 2.0)
-    assert w.b_prog[b] == pytest.approx(0.5, abs=0.01) and w.b_stall[b]
+    assert w.b_prog[b] == pytest.approx(0.5, abs=0.01) and w.b_stall[b] == 1
     w.gold[0] = 1000.0
     _run(w, CASERNE.build_time / 2 + 0.5)
     assert w.b_prog[b] == 1.0 and not w.b_stall[b] and w.b_hp[b] == pytest.approx(CASERNE.hp)
-    assert w.barracks_of(0, sim.KNIGHT) == b
-    r = w.mustering[0, sim.KNIGHT]
+    assert w.barracks_of(0, sim.SPEAR) == b and w.b_tier[b] == 1
+    assert w.recruit(0, sim.SPEAR) and not w.recruit(0, sim.SWORD)  # niveau 1 : les lanciers seulement
+    w.step(DT)
+    r = w.b_reg[b]
     assert r >= 0 and tuple(w.reg_door[r]) == (pytest.approx(x), pytest.approx(y))   # les recrues sortent de sa porte
 
 
@@ -113,29 +146,32 @@ def test_monsters_destroy_a_building_and_its_type_can_no_longer_be_recruited(wor
     assert w.b_hp[b] < hp0
     w.b_hp[b] = 1.0
     _run(w, 0.5)
-    assert w.barracks_of(0, sim.SWORD, done=False) < 0
-    assert any("détruite" in msg["text"] for o, msg in w.private_out if o == 0 and msg["t"] == "notice")
+    assert b not in _sites(w)
+    notices = [msg["text"] for o, msg in w.private_out if o == 0 and msg["t"] == "notice"]
+    assert any("Bâtiment détruit : Caserne" in t for t in notices)
     w.gold[0] = 5000
     assert not w.recruit(0, sim.SWORD)
 
 
-def test_ai_rebuilds_a_lost_barracks(world):
-    w = world
+def test_ai_rebuilds_a_lost_barracks():
+    w = sim.World(sim.Settings(monsters=0, workers=4))
     b = w.barracks_of(1, sim.SWORD)
-    w.b_type[b] = -1                                               # caserne perdue
+    w._free_building(b)                                            # caserne perdue
     w.gold[1] = 2000
     _run(w, 1.0)
-    nb = w.barracks_of(1, sim.SWORD, done=False)
-    assert nb >= 0 and w.b_prog[nb] > 0
+    assert len(_sites(w, 1)) == 2 and w.barracks_of(1, sim.SPEAR) < 0
+    _until(w, lambda: w.barracks_of(1, sim.SPEAR) >= 0)            # ses ouvriers la bâtissent jusqu'au bout
 
 
 def test_buildings_state_and_message():
     w = sim.World(sim.Settings(monsters=0))
     st = w.buildings_state()
-    assert st["t"] == "buildings" and len(st["b"]) == sum(len(set(sim.FACTIONS[f]["start"])) for f in w.faction)
+    assert st["t"] == "buildings" and len(st["b"]) == 2 * sim.OWNERS
     row = st["b"][0]
     assert row[1] == BARRACKS and row[5] == 100 and row[6] == 100 and row[8] == 0
-    assert isinstance(client_msg.validate_python({"t": "construct", "b": 0, "x": 10, "y": 20, "kind": 8}), ConstructMsg)
+    assert row[7] == MELEE and row[10:] == [3, -1]                 # modèle, niveau, pas d'amélioration en cours
+    msg = {"t": "construct", "u": [7], "b": 0, "x": 10, "y": 20, "kind": 1}
+    assert isinstance(client_msg.validate_python(msg), ConstructMsg)
     info = w.static_info()
     assert info["buildings"][0]["id"] == "barracks" and info["build_r"] == BUILD_R
 
@@ -173,7 +209,7 @@ def test_tower_shoots_the_nearest_monster_in_reach_and_earns_its_loot(world):
     _run_pinned(w, TOUR.period * 3, [near, far])
     assert w.kills == 1                                            # le rat à portée est tué (sa place est reprise)
     assert w.alive[far] and w.team[far] == 1 and w.hp[far] == hp0  # jamais touché hors de portée
-    assert w.gold[0] > gold0 and w.owner_kills[0] == 1             # butin à son commandant
+    assert w.gold[0] > gold0 and round(w.scores.kills[0, TOWER_SRC]) == 1             # butin à son commandant
 
 
 def test_tower_shots_are_visible_and_rate_limited(world):
@@ -213,12 +249,13 @@ def test_tower_limit_per_commander(world):
 
 
 def test_rich_ai_builds_towers():
-    w = sim.World(sim.Settings(monsters=0))
-    for o in range(sim.OWNERS):
-        w.gold[o] = 20_000.0
-    _run(w, 30.0)
+    w = sim.World(sim.Settings(monsters=0, workers=6))
+    w.vacant, w.guards[:] = [[] for _ in range(sim.OWNERS)], sim.AI_GUARDS   # réserves et garde du QG déjà là
+    w.gold[:] = 20_000.0
+    _run(w, 60.0)
     n = [int(((w.b_type == TOWER) & (w.b_owner == o)).sum()) for o in range(sim.OWNERS)]
     assert n == [sim.AI_TOWERS] * sim.OWNERS
+    assert (w.b_prog[w.b_type == TOWER] >= 1.0).all()              # et ses ouvriers les ont finies
 
 
 # ------------------------------------------------------------------------------------------ palissades (étape C3)
@@ -230,12 +267,15 @@ def _wall(w, owner=0, dist=760.0, half=320.0, done=True):
     cx, cy = _spot(w, owner, dist)
     ux, uy = (cx - w.bx) / math.hypot(cx - w.bx, cy - w.by), (cy - w.by) / math.hypot(cx - w.bx, cy - w.by)
     w.gold[owner] = 1e6
-    n = w.construct_wall(owner, PALISADE, cx + uy * half, cy - ux * half, cx - uy * half, cy + ux * half)
+    crew = _crew(w, owner, 1 if done else 20)
+    n = w.construct_wall(owner, PALISADE, cx + uy * half, cy - ux * half, cx - uy * half, cy + ux * half, crew)
+    assert n > 0
     segs = np.flatnonzero((w.b_type == PALISADE) & (w.b_owner == owner))
     if done:
         w.b_prog[segs] = 1.0
         w.b_hp[segs] = PAL.hp
         w.b_version += 1
+        w.alive[crew] = False                                      # (pas de proie qui attire les monstres du test)
     return n, segs, (cx, cy), (ux, uy)
 
 
@@ -249,10 +289,10 @@ def test_wall_is_cut_into_touching_segments(world):
     assert np.allclose(gaps, 2 * PAL.radius)                       # jointifs
     assert np.allclose(w.b_ang[segs], w.b_ang[segs[0]])
     gold0 = float(w.gold[0])
-    _run(w, PAL.build_time + 0.2)
-    assert (w.b_prog[segs] >= 1.0).all()
+    _until(w, lambda: (w.b_prog[segs] >= 1.0).all())
     assert gold0 - w.gold[0] == pytest.approx(PAL.cost * n, rel=0.01)   # payé au fil du chantier
-    assert w.construct_wall(0, PALISADE, 40, w.h - 40, 400, w.h - 40) == 0   # loin du QG : refusé
+    crew = w.workers_of(0).tolist()
+    assert w.construct_wall(0, PALISADE, 40, w.h - 40, 400, w.h - 40, crew) == 0   # loin du QG : refusé
 
 
 def test_finished_wall_stops_ground_monsters_but_not_fliers(world):
@@ -293,5 +333,49 @@ def test_wall_raises_the_flow_cost_and_stops_blocking_once_destroyed(world):
 
 
 def test_construct_message_accepts_a_wall():
-    m = client_msg.validate_python({"t": "construct", "b": PALISADE, "x": 10, "y": 20, "x2": 300, "y2": 40})
+    m = client_msg.validate_python({"t": "construct", "u": [7], "b": PALISADE, "x": 10, "y": 20, "x2": 300, "y2": 40})
     assert isinstance(m, ConstructMsg) and m.x2 == 300 and m.y2 == 40
+
+
+def test_destroyed_barracks_refunds_its_queue(world):
+    w = world
+    w.gold[0] = 1000
+    assert w.recruit(0, sim.SWORD) and w.recruit(0, sim.SWORD)
+    gold = float(w.gold[0])
+    b = w.barracks_of(0, sim.SWORD)
+    w.b_hp[b] = 0.0
+    w._hit_buildings(np.array([], dtype=np.int64), np.array([], dtype=np.int64), DT)
+    assert w.queued(0) == 0
+    assert w.gold[0] == pytest.approx(gold + 2 * sim.REG_COST[sim.SWORD])
+
+
+def test_cancel_recruit_refunds_one_and_shrinks_the_queue(world):
+    w = world
+    w.gold[0] = 1000
+    assert w.recruit(0, sim.SWORD) and w.recruit(0, sim.SWORD)
+    gold = float(w.gold[0])
+    b = w.barracks_of(0, sim.SWORD)
+    assert w.cancel_recruit(0, b, 0)
+    assert w.b_queue[b] == [sim.SWORD]
+    assert w.gold[0] == pytest.approx(gold + sim.REG_COST[sim.SWORD])
+    assert not w.cancel_recruit(0, b, 5) and not w.cancel_recruit(0, b, -1)   # rien à annuler
+
+
+def test_recruit_always_appears_even_if_its_spot_is_taken(world):
+    w = world
+    w.gold[0] = 1000
+    slot = w._slot(0, sim.SWORD)
+    mx, my, face = sim._muster(0, slot, w.map)
+    r0 = w._new_regiment(0, sim.SWORD, mx, my, face)               # un régiment qui reste planté sur la place d'armes
+    assert r0 >= 0
+    assert w.recruit(0, sim.SWORD)
+    _run(w, 0.5)
+    assert w.queued(0) == 0                                        # la recrue est sortie, sans attendre
+    r = w.b_reg[w.barracks_of(0, sim.SWORD)]
+    assert r >= 0 and r != r0
+    assert math.hypot(w.reg_cx[r] - w.reg_cx[r0], w.reg_cy[r] - w.reg_cy[r0]) >= sim.MUSTER_CLEAR
+
+
+def test_cancel_recruit_message():
+    m = client_msg.validate_python({"t": "cancel_recruit", "b": 3, "i": 0})
+    assert (m.b, m.i) == (3, 0)

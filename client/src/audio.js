@@ -13,6 +13,7 @@
 //   compte plus que les monstres ; explosions sourdes à l'impact des grenades, obus et carreaux de baliste.
 
 import { pickAttack } from './attackvoices.js';
+import { hz } from './heroes/taikomusic.js';
 
 const STORE_KEY = 'commandants:sound';
 const ATTACK_VOLUME = 0.2;  // signatures d'attaque : un peu sous la mêlée de fond (0,22), à régler en jouant
@@ -35,7 +36,11 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['b
   ['beast', 1.6], ['beast', 1.5], ['beast', 0.9], ['ogre', 0.8], ['human', 0.7],     // 34-38 : morts-vivants
   ['human', 1], ['human', 1.05], ['human', 0.9], ['beast', 0.8], ['human', 0.9],     // 39-43 : empire
   ['human', 1.1], ['beast', 1.0], ['human', 1.2], ['beast', 0.9], ['human', 1.15],    // 44-48 : steppes
-  ['beast', 1.05], ['slime', 1.6]];                                                     // 49-50 : loup, araignée   // 19-28 : elfes, armée moderne ; 8-11 : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
+  ['beast', 1.05], ['slime', 1.6],                                                     // 49-50 : loup, araignée
+  ...Array(8).fill(['human', 1]), ['beast', 1.6],
+  ['human', 0.82], ['human', 0.88], ['ogre', 0.8],
+  ...Array(9).fill(['human', 1]), ['ogre', 1.05], ['slime', 0.5], ['slime', 0.55]];                                  // 51-58 : ouvriers ; 59 : archers squelettes
+// DEATH_VOICE, dans l'ordre des types : 8-11 cavalier, nains ; 12 héros ; 13-18 bestiaire ; 19-28 elfes, armée moderne : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 
 // Sons d'ÉVÉNEMENT (gamefx.js CUES) : une recette par nom, jouée par Sound.cue. Chaque recette reçoit le moteur `s`, la
@@ -43,6 +48,19 @@ const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 // sans aigu strident (passe-bas sur ce qui gratte) : un même type d'événement a toujours le même son (cohérence).
 const notes = (s, d, t, freqs, step, len, vol, type = 'triangle', attack = 0.02) =>
   freqs.forEach((f, i) => s.tone(d, t + i * step, f, f, len, vol, type, attack));
+/**
+ * Crépitement de feu pendant `len` s : braises qui claquent à des instants irréguliers (un rythme régulier sonne comme un
+ * hochet), de hauteur et de force variées, de plus en plus rares, sur un souffle de flammes très doux.
+ */
+export function crackle(s, d, t, len, vol) {
+  s.noiseBurst(s.lowpass(d, 700), t, len, 'lowpass', 420, vol * 0.5);
+  for (let at = 0; at < len - 0.05; at += 0.012 + Math.random() * (0.04 + 0.09 * at / len)) {
+    const snap = Math.random() < 0.2;                       // une braise sur cinq claque plus fort et plus grave
+    const fade = 1 - 0.6 * at / len;
+    s.noiseBurst(d, t + at, snap ? 0.035 : 0.012 + Math.random() * 0.014, 'bandpass',
+      snap ? 900 + Math.random() * 600 : 1500 + Math.random() * 1900, vol * fade * (snap ? 2.2 : 0.7 + Math.random()));
+  }
+}
 export const CUE_RECIPES = {
   shield(s, d, t) {              // bouclier frappé + reflet
     s.tone(d, t, 620, 600, 0.45, 0.22, 'triangle', 0.002);
@@ -148,6 +166,54 @@ export const CUE_RECIPES = {
     s.tone(d, t, 110, 88, 0.9, 0.15, 'sine', 0.2);
     s.tone(d, t, 330, 300, 0.9, 0.04, 'triangle', 0.2);
   },
+  // Drake (content/heroes/drake.py)
+  roar(s, d, t) {                // rugissement : deux voix graves qui raclent puis retombent, souffle
+    const lp = s.lowpass(d, 750);
+    s.tone(lp, t, 95, 62, 1.1, 0.4, 'sawtooth', 0.09);
+    s.tone(lp, t, 143, 88, 1.0, 0.25, 'sawtooth', 0.12);
+    s.noiseBurst(s.lowpass(d, 900), t + 0.05, 0.9, 'bandpass', 420, 0.7);
+  },
+  fireball(s, d, t) {            // boule de feu : la flamme s'allume d'un coup, souffle, puis le feu crépite
+    const f = s.noiseBurst(d, t, 0.8, 'lowpass', 1500, 1);
+    f.frequency.exponentialRampToValueAtTime(350, t + 0.5);
+    s.tone(d, t, 150, 50, 0.4, 0.5, 'sine', 0.006);
+    crackle(s, d, t + 0.2, 1.45, 0.9);
+  },
+  wings(s, d, t) {               // trois battements d'ailes
+    for (let i = 0; i < 3; i++) s.noiseBurst(d, t + i * 0.24, 0.17, 'lowpass', 380, 0.9);
+  },
+  meteor(s, d, t) {              // explosion : claquement, déflagration qui s'assombrit, grave qui tombe ; puis le feu crépite
+    const p = jitter(0.15);                                 // 50 météorites : jamais deux fois exactement la même
+    s.noiseBurst(d, t, 0.06, 'bandpass', 1500 * p, 1.3);
+    const f = s.noiseBurst(d, t, 0.95, 'lowpass', 2200 * p, 1.1);
+    f.frequency.exponentialRampToValueAtTime(260, t + 0.6);
+    s.tone(d, t, 150 * p, 34, 0.8, 1, 'sine', 0.002);
+    s.tone(d, t, 260 * p, 70, 0.2, 0.3, 'triangle', 0.002);  // médium : l'impact s'entend aussi sur de petits haut-parleurs
+    crackle(s, d, t + 0.3, 1.2, 0.8);
+  },
+  // Boutefeu (content/heroes/boutefeu.py)
+  fuse(s, d, t) {                // bois posé, puis mèche qui grésille
+    s.tone(d, t, 180, 110, 0.08, 0.4, 'sine', 0.003);
+    for (let i = 0; i < 9; i++) s.noiseBurst(d, t + 0.08 + i * 0.06, 0.04, 'bandpass', 2600, 0.25);
+  },
+  keg(s, d, t) {                 // explosion sèche : claquement, grave, éclats de bois
+    s.noiseBurst(s.lowpass(d, 1600), t, 0.28, 'lowpass', 1200, 0.9);
+    s.tone(d, t, 120, 38, 0.35, 0.7, 'sine', 0.002);
+    for (let i = 0; i < 4; i++) s.noiseBurst(d, t + 0.18 + i * 0.07, 0.03, 'bandpass', 1500, 0.25);
+  },
+  tumble(s, d, t) {              // tonneau qui roule
+    for (let i = 0; i < 7; i++) s.tone(d, t + i * 0.12, 105 - i * 4, 70, 0.09, 0.4, 'triangle', 0.005);
+    s.noiseBurst(d, t, 0.85, 'lowpass', 320, 0.6);
+  },
+  freeze(s, d, t) {              // verre brisé et cristaux
+    s.noiseBurst(d, t, 0.1, 'highpass', 3000, 0.4);
+    [1900, 2500, 1500, 2100].forEach((f, i) => s.tone(d, t + i * 0.05, f, f * 0.9, 0.25, 0.08, 'sine', 0.003));
+  },
+  boom(s, d, t) {                // Grand Tonnerre : très grave et long, puis grondement
+    s.tone(d, t, 90, 22, 1.4, 1, 'sine', 0.002);
+    s.noiseBurst(s.lowpass(d, 1200), t, 0.5, 'lowpass', 900, 1);
+    s.noiseBurst(s.lowpass(d, 350), t + 0.2, 1.5, 'lowpass', 260, 0.9);
+  },
 };
 // Gain de chaque son d'événement, mesuré (OfflineAudioContext, 17/12) pour que tous sortent à un niveau comparable :
 // ~0,04-0,07 RMS pour les sons courants, ~0,1 pour les gros événements (boss, défaite) ; les sons d'attaque font ~0,085.
@@ -155,6 +221,7 @@ const CUE_GAIN = { coins: 4, regen: 3.5, gallop: 5, build: 4, chime: 3, levelup:
   blink: 2, whoosh: 3, horn: 2, shield: 2, raise: 2, card: 1.5, soul: 1.8 };
 const CUE_GAP = 0.12;      // s : un même son d'événement au plus toutes les 0,12 s (une salve de lancers = un son)
 const MAX_VOICES = 10;     // effets simultanés au maximum
+const CUE_VOICES = 6;      // places en plus pour les sons d'événement : la mêlée ne fait pas taire une pluie de météorites
 const MELEE_MAX_RATE = 3;  // sons de mêlée par seconde au plus
 const VOICE_LIFE = 1800;   // ms : durée max d'un effet, après quoi on le débranche
 
@@ -170,6 +237,7 @@ class Sound {
     this.voices = 0;
     this.next = { arrow: 0, spell: 0, death: 0, clash: 0, boom: 0 };
     this.nextCue = {};
+    this.songs = new Set();                          // musiques du Taiko en cours
     this.attackState = { next: 0, last: {} };       // voir pickAttack (attackvoices.js)
     this.onChange = () => {};
   }
@@ -260,9 +328,9 @@ class Sound {
   }
 
   // ------------------------------------------------------------ briques
-  /** Sortie d'un effet (volume, panoramique -1..1), ou null si trop de sons jouent déjà. */
-  out(vol, pan = 0) {
-    if (!this.ready || this.voices >= MAX_VOICES) return null;
+  /** Sortie d'un effet (volume, panoramique -1..1), ou null si trop de sons jouent déjà (`extra` = places en plus). */
+  out(vol, pan = 0, extra = 0) {
+    if (!this.ready || this.voices >= MAX_VOICES + extra) return null;
     const g = this.ctx.createGain();
     g.gain.value = vol;
     this.voices += 1;
@@ -543,7 +611,7 @@ class Sound {
 
   /** Coup de tambour du Taiko (étape H6) : `kind` 0 = don (grave), 1 = ka (bord, sec) ; `grade` 'perfect' | 'good' |
    * 'miss' | null (touche sans effet : silence). Joué tout de suite, pas de panoramique ni de distance. */
-  drum(kind, grade) {
+  drum(kind, grade, midi = null) {
     if (!grade || !this.ready) return;
     const t = this.ctx.currentTime;
     const dest = this.out(grade === 'miss' ? 0.18 : 0.5, 0);
@@ -557,6 +625,47 @@ class Sound {
       this.noiseBurst(dest, t, 0.09, 'highpass', 2500, 0.6);
     }
     if (grade === 'perfect') this.tone(dest, t, 1500, 1500, 0.14, 0.12, 'sine', 0.002);   // petit « ting » du parfait
+    if (midi !== null) {                                       // la note de MÉLODIE de la partition : on joue le morceau
+      const f = hz(midi);
+      this.tone(dest, t, f, f, 0.45, grade === 'perfect' ? 0.42 : 0.3, 'triangle', 0.004);
+      this.tone(dest, t, f * 2, f * 2, 0.25, 0.1, 'sine', 0.004);
+    }
+  }
+
+  /** Musique du Taiko : `events` = taikomusic.backing, la première note tombe dans `delay` s. Tout est programmé d'un coup sur
+   * l'horloge audio (donc sans dérive). Une phrase enchaînée s'ajoute à celle qui finit ; `taikoStop` coupe tout. */
+  taikoSong(events, delay) {
+    if (!this.ready) return;
+    const bus = this.ctx.createGain();
+    bus.gain.value = 0.5;
+    bus.connect(this.sfxBus);
+    this.songs.add(bus);
+    const t0 = this.ctx.currentTime + delay;
+    for (const e of events) {
+      const t = t0 + e.t;
+      if (t < this.ctx.currentTime) continue;
+      const g = e.gain ?? 1;
+      if (e.kind === 'tick') this.tone(bus, t, e.accent ? 1700 : 1100, e.accent ? 1700 : 1100, 0.06, 0.35, 'square', 0.001);
+      else if (e.kind === 'kick') { this.tone(bus, t, 130, 45, 0.22, e.accent ? 0.85 : 0.6, 'sine', 0.002); }
+      else if (e.kind === 'snare') { this.noiseBurst(bus, t, 0.12, 'highpass', 1800, 0.45 * g); this.tone(bus, t, 220, 160, 0.08, 0.2 * g, 'triangle', 0.001); }
+      else if (e.kind === 'crash') { this.noiseBurst(bus, t, 1.2, 'highpass', 4000, 0.5); this.tone(bus, t, 90, 30, 0.7, 0.9, 'sine', 0.003); }
+      else if (e.kind === 'hat') this.noiseBurst(bus, t, 0.04, 'highpass', 7000, e.accent ? 0.22 : 0.13);
+      else if (e.kind === 'bass') this.tone(this.lowpass(bus, 600), t, hz(e.midi), hz(e.midi), e.len, 0.55, 'triangle', 0.01);
+      else if (e.kind === 'pad') {
+        const lp = this.lowpass(bus, 1400);
+        for (const m of e.midis) this.tone(lp, t, hz(m), hz(m), e.len, 0.07, 'sawtooth', 0.08);
+      }
+    }
+    const last = events.length ? events[events.length - 1].t : 0;
+    setTimeout(() => { if (this.songs.delete(bus)) bus.disconnect(); }, (delay + last + 3) * 1000);
+  }
+
+  taikoStop() {
+    for (const bus of this.songs) {
+      bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      setTimeout(() => bus.disconnect(), 400);
+    }
+    this.songs.clear();
   }
 
   /**
@@ -569,7 +678,7 @@ class Sound {
     const t = this.ctx.currentTime;
     if (t < (this.nextCue[name] ?? 0)) return;
     this.nextCue[name] = t + CUE_GAP;
-    const dest = this.out(Math.min(2.5, 0.55 * loud * (CUE_GAIN[name] ?? 1)) * (0.35 + 0.65 * near), pan);
+    const dest = this.out(Math.min(2.5, 0.55 * loud * (CUE_GAIN[name] ?? 1)) * (0.35 + 0.65 * near), pan, CUE_VOICES);
     if (dest) recipe(this, dest, t);
   }
 
@@ -651,6 +760,19 @@ class Sound {
     lp.connect(dest);
     this.tone(lp, t, 196, 185, 0.35, 0.4, 'sawtooth', 0.04);
     this.tone(lp, t + 0.35, 185, 110, 0.7, 0.4, 'sawtooth', 0.02);
+  }
+
+  /** Alerte « on m'attaque » : deux bips ; grave (bâtiment ou mine détruits, QG touché) = trois bips plus bas. */
+  alert(loud) {
+    const dest = this.out(0.55);
+    if (!dest) return;
+    const t = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    lp.connect(dest);
+    const f = loud ? 330 : 520;
+    for (let i = 0; i < (loud ? 3 : 2); i++) this.tone(lp, t + i * 0.16, f, f * 0.96, 0.11, 0.3, 'square', 0.004);
   }
 
   /** Vague repoussée : deux notes montantes. */

@@ -60,7 +60,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   carte de flux ~4,9 ms toutes les 10 pas. Monstres arrivés au QG : 54 / 38 / 38 -> **5 / 12 / 5**. Ce sont presque
   tous des CHAUVES-SOURIS (volants : seuls archers et mages les touchent), qui passent quand le centre s'effondre
   vers 80-90 s sous une horde de 2 000 monstres réalimentée sans pause. ~2 500 or gagnés par minute (4 commandants).
-- MINES (étape 1c-bis, 10/12) : 6 gisements (`DEPOSITS` dans sim.py : x, y, or/s) : 2 à l'abri derrière le QG
+- MINES (étape 1c-bis, 10/12 ; REMPLACÉES le 22/12 par les OUVRIERS, voir plus bas) : 6 gisements (`DEPOSITS` dans sim.py : x, y, or/s) : 2 à l'abri derrière le QG
   (+1,5/s), 2 sur les flancs (+3/s), 2 dans le no man's land (+5/s). Mine = 250 or, 2 000 PV, revenu continu à son
   propriétaire ; la carte de flux la vise (comme le QG et les soldats) et les monstres à portée l'attaquent ;
   détruite = plus de revenu, gisement libre. Message `{"t":"build","dep"}` ; état commun `{"t":"mines","mines":
@@ -102,7 +102,10 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   vagues (à jouer), le coût par pas avec ~3 000 monstres, la jouabilité humaine à 4 000 monstres.
   CHARGE (13/12, `CAP` 4 096 -> 8 192, `MONSTERS` 2 000 -> 4 000 en ligne ; `Settings` reste à 2 000 pour les tests) : banc horde sans fin, PC
   calme : 4 000 monstres = 4 557 unités, 11 ms/pas (p95 18), 100 Ko/s compressé par client ; 6 000 = 6 155 unités, 13 ms (p95 20), 135 Ko/s.
-  Affichage navigateur au-delà de 2 900 unités non mesuré.
+  Affichage navigateur au-delà de 2 900 unités : mesuré le 21/12 SANS GPU (Chromium sans écran, rendu logiciel, serveur et navigateur sur la
+  même machine partagée) : serveur seul (bench) 4 000 monstres = 4 515 unités, 8,2 ms/pas (p95 15), 97 Ko/s compressé ; 6 000 = 5 955 unités, 9,5 ms/pas, 132 Ko/s.
+  Coût JavaScript par image (mise à jour + envoi du rendu) à 1 280 x 800 : 720 unités 8-9 ms (p95 11-14) -> ~4 700 unités 12-14 ms (p95 18-19, un pic à 45).
+  Budget 16,7 ms à 60 i/s : tient en moyenne, pas en p95 sur cette machine ; images/s réelles AVEC GPU toujours non mesurées.
 - PARAMÈTRES DE PARTIE (15/12/2026) : réglés au salon (volet « Paramètres de partie » sous le choix de carte, `client/src/params.js`,
   réglages rapides Détendu / Normal / Difficile) ; message `{"t":"params","values":{…}}` -> `World.set_params` (salon, joueur assis,
   bornes `PARAM_LIMITS`, relance la partie), valeurs et bornes dans `hello.params`. Champs de `Settings` : `monster_hp`, `monster_dps`,
@@ -156,7 +159,7 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   connexion ; `?map=carrefour` choisi au salon). Diag IA graine 1 : classique vague 6 -> 11 ; Grand carrefour : vague 4
   (percée d'orcs, plus aucune chauve-souris).
 - ÉCONOMIE ET CÔTÉS (17/12, nuit) : diag = les flancs ne rachetaient pas faute d'or (pas un bug de décision : ~60 or/min,
-  et l'IA ne bâtit une mine que si rien n'est vacant, et jamais au-delà de 900 px). REVENU DE BASE `BASE_INCOME` 2 or/s
+  et l'IA ne bâtit une mine que si rien n'est vacant, et jamais au-delà de 900 px). REVENU DE BASE `BASE_INCOME` 2 or/s (0,5 depuis le 22/12)
   à chaque commandant pendant pause et vagues (x `ai_gold` pour une IA ; 0 dans les tests, conftest). CÔTÉ PRINCIPAL :
   chaque vague tire une arrivée (`next_focus`, jamais la même deux fois de suite, `focus_rng` à part pour ne rien
   changer aux autres tirages) d'où sortent `WAVE_FOCUS` 65 % des bouffées ; `game.focus` = {spawn, x, y, dir} annoncé
@@ -179,28 +182,22 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   Vu dans le navigateur (Carrefour, zoom 0,4 à 3) : les 18 effets posés à la main, la zone de visée, rats / loups /
   araignées dans la mêlée (loups et araignées affichés en changeant le type côté client : les vraies vagues 3-4 pas vues).
 
-- IDENTITÉS DE FACTION (17/12/2026, nuit ; docs/UNITES.md § 4 bis ; tests `tests/test_identities.py`) : champs `UnitDef.rage`,
-  `kite`, `flank`, `discipline` (tableaux `RAGE`, `KITE`, `FLANK_MULT`, `DISCIPLINE`), règles dans sim.py (constantes `RAGE_*`,
-  `KITE_*`, `FLANK_ANGLE`, `DISCIPLINE_*`). `_morale_factor()` = multiplicateur du moral PERDU (morts, flanc, panique) : ORCS
-  (rage) x 0,5 au-dessus de 35 % du moral max, x 2 en dessous, + 2 de moral par monstre tué (`_rage_kills`, partagé comme
-  l'or) ; EMPIRE (discipline) x (1 - 0,2 n) et régénération x (1 + 0,5 n), n = voisins alliés alignés (`_update_discipline`,
-  tous les `AI_EVERY` pas). STEPPES : tir parthe des archers à cheval (`_update_kite` : arrêtés, ils reculent sans se
-  retourner quand un monstre au sol est à < 110 px, jusqu'à 320 px de la position ordonnée ; l'IA ne les ramène à leur poste
-  qu'après 4 s sans recul) ; flancs (`_flank_bonus` : x 1,5 contre un monstre frappé à > 60° de sa face, selon `self.face`
-  des monstres). TORTUE = 5e formation (`TESTUDO` = 4, `FORM_TAKEN`, `FORM_SHOT_FRONT`, `FORM_SHOT_BACK`, `_guard_mult` sur
-  les coups des monstres ; disposition = la ligne) pour légionnaires et prétoriens (`TESTUDO_FORMS`) ; formation sur 3 bits
-  (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche physique G. Cartes de faction du salon
-  (`FACTION_HINT`) décrivent les identités. Pas fait : IA qui passe en tortue, prêtres soigneurs, retour visuel de la rage.
+- TORTUE ET IDENTITÉS (17/12/2026 ; tests `tests/test_identities.py`) : les premières identités (rage, tir parthe, flancs, alignement) sont remplacées
+  par les règles du 23/12 (`content/factions/<faction>.py`, paragraphes plus bas) ; `_morale_factor()` = `f_morale` seul. Reste d'alors : TORTUE = 5e
+  formation (`TESTUDO` = 4, `FORM_TAKEN`, `FORM_SHOT_FRONT`, `FORM_SHOT_BACK`, `_guard_mult` sur les coups des monstres ; disposition = la ligne) pour
+  légionnaires et prétoriens (`TESTUDO_FORMS`) ; formation sur 3 bits (3-5) dans l'octet d'état ; client : bouton « Tortue », action `formation5` = touche
+  physique G. Pas fait : IA qui passe en tortue.
 
-- CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
-  l'instant la CASERNE seule, une par type d'unité : `per_kind`) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
+- CONSTRUCTION C1 (17/12/2026, docs/PLAN.md § 5 ; depuis le 22/12 seuls les OUVRIERS bâtissent, plus de caserne d'office, plusieurs
+  casernes par type : voir plus bas) : `content/buildings.py` (`BuildingDef` : coût, durée, PV, rayon ; pour
+  l'instant la CASERNE seule, remplacé le 23/12 par des modèles à niveaux : voir CASERNES À NIVEAUX) ; constantes `BUILD_R` 900 (rayon autour du QG), `BUILD_NEAR`
   350 (autour d'un de ses bâtiments terminés), `BUILD_GAP`, `MAX_BUILDINGS` 96. sim.py : tableaux `b_type` (-1 = libre),
   `b_owner`, `b_kind`, `b_x`, `b_y`, `b_hp`, `b_prog`, `b_stall` ; `can_build` (raison du refus, en français), `construct`
   (message `{"t":"construct","b","x","y","kind"}`), `_update_buildings` (or prélevé au fil du chantier : arrêté faute d'or,
   PV qui montent avec l'avancement depuis 10 %), monstres libres qui frappent un bâtiment à portée (`_building_targets`,
   `_hit_buildings`, comme les mines), état commun `buildings_state` toutes les 0,5 s. Casernes de l'ARMÉE DE DÉPART bâties
   d'office à l'anneau d'avant ; recruter / compléter exige la caserne du type (une recrue attend la fin du chantier :
-  `me.waiting`) ; IA : `_ai_barracks` rebâtit ce qui lui manque. `hello` : `buildings`, `build_r`, `build_near`, `build_gap`,
+  `me.waiting`, devenu `me.barracks` le 22/12) ; IA : `_ai_barracks` rebâtit ce qui lui manque. `hello` : `buildings`, `build_r`, `build_near`, `build_gap`,
   `musters` (remplace `barracks`). Client : `src/buildings.js` (pur, testé : `placeProblem` = jumeau approché de
   `can_build`), `decor.buildingSprite` ; clic sur le château = liste « Construire » (types sans caserne), fantôme vert / rouge
   + bulle (raison du refus) + cercles de la zone constructible, clic = poser, clic droit / Échap = annuler ; barres
@@ -233,10 +230,185 @@ Prochaine étape conseillée : **4** (contenu : races, bestiaire) ou **5** (robu
   [commandant, type], `res_bld`, `res_tower`, `res_mine` lues dans `step` (dégâts, zone, tours, bâtiments frappés, mines) ;
   à 1 tant qu'aucune recherche n'est faite. Message `{"t":"research","r"}`, `me.research` {cur, prog %, stall, done, shop},
   `hello.research`. IA : `_ai_research` (atelier derrière le QG dès `AI_WORKSHOP_AT`, recherches dès `AI_RESEARCH_AT` dans
-  l'ordre `AI_RESEARCH`). Client : `src/research.js` (pur, testé), liste « Recherches » dans la boîte du château (défilante),
+  l'ordre `AI_RESEARCH`). Client : `src/research.js` (pur, testé), liste « Recherches » (depuis le 22/12 : en choisissant l'atelier),
   atelier = bâtisse de `Barracks.png` + marteau. Tests `tests/test_research.py`, `client/test/research.test.mjs`. Vérifié dans
   le navigateur (Grand carrefour, 1280 x 800) : atelier posé puis terminé, Maçonnerie lancée, avancée et finie (message du
   fil), prérequis grisés, arrêt faute d'or affiché. PAS vu : l'effet des recherches ressenti en partie, l'abandon par le bouton.
+
+- ALERTES (21/12/2026, client seul) : `src/alerts.js` (pur, testé : `test/alerts.test.mjs`) détecte « on m'attaque » par DIFFÉRENCES entre deux
+  états (aucun message serveur) : régiment qui perd des soldats, bâtiment (palissades exclues) qui perd >= 3 % de PV ou disparaît,
+  mine touchée / perdue, QG touché. Limitées : 10 s par catégorie et par coin de 700 px (graves : 3 s). Effets : cercle rouge qui
+  s'étend sur la mini-carte 3,5 s (`minimap.draw(..., pings)`), bip (`Sound.alert`, 2 bips ; grave = 3 plus bas), ligne « ⚠ … » dans
+  le fil, touche Retour arrière (`alertJump`, réglable) = la caméra va sur la dernière alerte. Vu dans le navigateur (vraie horde :
+  « ⚠ Lanciers attaqués », touche) ; PAS écouté par un humain, cercle de la mini-carte non regardé de près.
+
+- ORDRES CLASSIQUES (21/12/2026) : `World.order_stop(owner, regs, hold)` (message `{"t":"stop","regs","hold"}`) : « Arrêter » =
+  le régiment s'immobilise sur place (marche et file abandonnées), « Tenir position » (`reg_hold`) = en plus, plus de recul
+  parthe (`_update_kite`) jusqu'au prochain ordre. FILE D'ORDRES : `{"t":"line",…,"queue":true}` (Maj + clic droit, mini-carte
+  comprise) -> `order_line(..., queue=True)` : un régiment en marche garde son objectif et le nouveau va dans `reg_queue`
+  (`MAX_QUEUE` 8 ; pris par `_march` à l'arrivée) ; un régiment arrêté obéit tout de suite ; un ordre sans Maj vide la file.
+  Client : boutons « Arrêter » / « Tenir » dans l'en-tête « Ordres » (`#halts`), touches Maj+S / Maj+H (actions `orderStop`,
+  `orderHold`). Tests `tests/test_orders.py`. PAS vu dans le navigateur ; PAS fait : aperçu (fantômes) des ordres en file.
+
+- ATTAQUES DE ZONE DES BOSS (21/12/2026, docs/PLAN.md § 7 V2) : `content/bossattacks.py` (pur) = `BossAttack` (forme circle / ring /
+  line / cone, délai `warn` >= 2,5 s, dégâts = part des PV max des soldats touchés, +3 % par vague, plafond 90 %, cadence, portée de
+  déclenchement) et `ATTACKS` par type de boss ; `World._update_bosses` : un boss vivant avec un soldat à portée annonce l'attaque
+  (message commun `{"t":"aoe"}` par `emit_fx`), forme FIGÉE à l'annonce, dégâts `warn` s plus tard via `aoe_dmg` (ajoutés avant les
+  armures). Client : `src/bossaoe.js` (pur) + `drawBossAoes`. Mère-Gelée : Éclaboussure ; Seigneur de guerre : Ruée (ligne,
+  `dash=True` : à la chute le boss FONCE sur toute la ligne à `DASH_SPEED` 1 100 px/s, `_boss_dashes`, arrêté par un obstacle ou le
+  bord de la carte), Onde de choc (anneau, centre sûr : la mêlée au contact du boss ne craint rien),
+  Marque du chef (`chase` : cercle qui SUIT un régiment à 200 px/s ; message `aoe.mark`, positions dans `game.marks`, le client les
+  lisse : `bossaoe.setMarks` / `glide`). MESURE D'ESQUIVE : `python -m tools.bossdodge [--wave N] [--kinds sword,knight,warden]`
+  (un régiment seul contre une attaque, mêlée du boss coupée : perte si on reste / si on lance sa défense / si on esquive
+  tout de suite ou après 1 s de réaction ; pour la marque : un voisin collé, le marqué s'en éloigne ou non). Réglages issus
+  de cette mesure (régiment d'épéistes 48 x 144 px marchant à 45 px/s, cavaliers 73, gardiens 29) : Éclaboussure rayon 120 /
+  5 s, Ruée largeur 100 / 4 s, Onde 140-320 / 4,5 s, Marque rayon 160 / 5 s ; dégâts x (1 + 0,015 par vague). Vague 18 : on
+  reste = 44-56 % des PV perdus, esquive à 1 s de réaction = 0-8 % (épéistes, cavaliers), gardiens (lents) = à encaisser
+  (défense : 15-20 %) ; marque : le marqué perd 50 % (vague 18) ou 66 % (vague 45) quoi qu'il fasse, son voisin 0 % s'il
+  l'éloigne. Pas encore : nouveaux boss, mini-boss ; équilibrage JAMAIS joué en vraie partie.
+- NIVEAU DE COMPTE (21/12/2026, docs/PLAN.md § 7) : `app/progression.py` (pur) : chaque vague tenue rapporte `10 + 3n + n²/4` XP de
+  compte (CRESCENDO : plus on va loin, plus ça rapporte), partie gagnée +25 % ; niveau = `80 x (n-1)^1,7` XP, 100 niveaux.
+  Colonne `xp` (migration au démarrage), profil `level / xp / xp_level / xp_next`, `gain` à la fin de la partie ; client : barre
+  d'XP dans le panneau de compte, ligne « Compte : +N XP » dans le fil. RIEN n'est encore verrouillé par le niveau (héros et
+  factions à inventer d'abord). Prévu : parties jusqu'à la vague 100, mini-boss toutes les 3 vagues, boss toutes les 9, boss
+  final, attaques de boss avec indicateurs de zone (PLAN § 7).
+
+- PLATEAUX ET POURSUITE (22/12/2026) : `plateaus` dans le JSON d'une carte (`maps.Plateau` : rectangle + rampes, multiples de `CLIFF`
+  64 px) ; falaises = murs de `World.blocked` (`MapDef.walls`), grilles `cliff` / `ramp` / `high`. En haut (`_on_high`, une rampe ne
+  compte pas) : portée des tireurs et tours x `HIGH_REACH` 1,25, tirs d'en bas x `HIGH_COVER` 0,7. POURSUITE : un monstre touché est
+  « en colère » 40 s (`_anger`, `m_angry`, `m_high` = le tireur est en hauteur) et descend une carte des distances à pied
+  (`_chase_steer`, `_chase_map`, toutes les 10 pas, jusqu'à `CHASE_R` 2 400 px) : vers les tireurs EN HAUTEUR d'abord, même si une
+  autre ligne est plus proche ; palissades = `CHASE_WALL` (elles ne protègent pas). `AGGRO_R` 240 -> 360. Soldats : `_around_cliffs`
+  (places rabattues au bord, traînards guidés par la rampe, bloc ralenti `STRAGGLE_SLOW`), `_march` glisse le long des falaises,
+  ordre sur une falaise = au bord, en haut (`_off_cliff`, jumeau `plateau.js offCliff`). Client : `src/plateau.js` (pur, testé), falaises
+  et escaliers de PunyWorld x 4 (`decor.js`), mini-carte, ⛰ sur la carte d'un régiment en hauteur, outil Plateau (P) de l'éditeur (une
+  rampe par côté). 4 plateaux sur `grand-carrefour`. Correctifs au passage : portée du Cracheur (160) enfin respectée, plantage quand un
+  boss meurt avant sa 1re attaque. Tests `tests/test_plateaus.py`, `client/test/plateau.test.mjs`. Mesures : 8,4 ms/pas (p95 10,2) à 4 000
+  monstres ; 60 orcs au vrai réglage contre 30 archers sur un plateau : il en reste 6 / 0 / 0 / 15 selon le plateau. Vu dans le navigateur :
+  montée, horde qui prend la rampe et déloge les archers en vague 1. Équilibre à jouer.
+- L'IA SUR LES PLATEAUX (22/12/2026) : `_plateau_posts` choisit dans le secteur de chaque commandant IA le plateau d'où ses
+  tireurs (type `guard` de la faction) couvrent le plus de route de la horde (< `AI_HIGH_RANGE` du QG, au moins `AI_HIGH_MIN` px),
+  et y met une GARNISON (rang de poste `POST_HIGH`) : tireurs au bord + mêlée en haut de la rampe, À LA PLACE de la réserve. Elle ne
+  bouche pas les brèches ; perdue, elle n'est rachetée qu'à la vague suivante (`_ai_garrison`). Orcs et steppes (portée < 190) : jamais
+  sur Grand carrefour, la route est trop loin. `AI_HIGH=0` la coupe (comparaisons). Jamais de survivants reformés ni de
+  mêlée au poste des tireurs ; plateau sans rampe accessible = réserve habituelle ; calcul gardé en mémoire par carte. Mesures aux
+  réglages du jeu, 15 graines avec / sans : durée tenue 633 / 570 s, 10 meilleures et 5 moins bonnes, mais une seule partie (1 453 s
+  contre 725) fait l'essentiel de l'écart = à peu près NEUTRE ; garnison EN PLUS de la réserve : moins bon. Vu dans le
+  navigateur : archers en poste, gardiens en marche. Double-clic (`doubleClicker`, selection.js) : un 3e clic rapide n'annule plus la
+  sélection élargie (cause de l'échec de l'e2e, étape 5).
+
+- OUVRIERS (22/12/2026, docs/PLAN.md § 8) : UNE unité par faction (types 51-58, `WORKER_KINDS`, rôle "worker"), à la fois récolteur et
+  bâtisseur ; règles et réglages dans `content/workers.py`, `World._update_workers`. Dans la simulation : `team == 2`, `reg == -1`, tableaux
+  `w_*` ; pas un soldat (ni ligne, ni collision, ni densité), mais une proie pour la horde (aggro, carte de flux). Anim 3 = porte de l'or.
+  RÉCOLTE : gisements (`deposits` : [x, y, or/s pour `ORE_TEAM` 4 ouvriers]) communs, inépuisables, `MINE_SLOTS` 8 à la fois ; la charge est
+  calculée d'après le trajet, l'or n'est crédité qu'AU QG (tué en route = perdu). 4 gisements à l'abri par carte, les autres plus loin et plus riches.
+  Maj + clic droit sur un gisement ou le sol = après les chantiers prévus ; reprendre un tronçon = reprendre toute la palissade.
+  Départ : `START_WORKERS` 5 par commandant, déjà à la récolte (~2,5 or/s) ; `BASE_INCOME` 2 -> 0,5. Former : 50 or, 12 s, 16 au plus (`train`).
+  CHANTIER : `construct(owner, b, x, y, kind, workers, queue)` exige des ouvriers ; il ne monte que si l'un d'eux y travaille ; `order_workers(…, "stop")`
+  = PAUSE (avancement gardé, `b_stall` 0 avance / 1 plus d'or / 2 personne) ; à n ouvriers : vitesse x (n + 2) / 3 ; `scrap` = abandonner, 75 % rendus ;
+  fini, l'ouvrier retourne à son gisement. Maj = chantiers à la suite ; une palissade se partage entre les bâtisseurs.
+  CASERNES : aucune au départ (`PREBUILT=1` dans les tests), autant qu'on veut par type, une FILE CHACUNE (`b_queue[b]`, `b_reg[b]`) : deux casernes = deux
+  régiments à la fois. Tout régiment sort en `REG_TIME` 30 s, quel que soit son effectif.
+  Messages : `work {do: mine|build|move|stop, u, id|x,y, queue}`, `train {n}`, `scrap {b}`, `construct {…, u, queue}`, `recruit {kind, b?}`, `cancel_recruit {b, i}` ;
+  `me.workers`, `me.train`, `me.barracks` ; plus de message `mines` ni `build`. IA : `_ai_workers`, `_ai_barracks` (un chantier à la fois).
+  Client : `src/workers.js` (pur, testé) ; `crew` = ouvriers choisis (jamais avec des régiments ; dans un rectangle, l'armée passe d'abord) ; clic droit =
+  gisement / chantier / sol ; N = ouvrier sans travail suivant ; panneau de droite selon la sélection (`updateContext` : construction, bâtiment, château,
+  gisement, ordres). Sprites : `tools/build_workers.py`. Tests : `tests/test_workers.py`, `test_map_ore.py`, `client/test/workers.test.mjs`, e2e.
+
+- CASERNES À NIVEAUX (23/12/2026, docs/PLAN.md § 9) : `content/halls.py` : 16 MODÈLES de caserne (2 par faction, `HallDef.tiers` = unité débloquée à
+  T1, T2, T3 ; numéro = position = ligne de `Halls.png`, ne jamais le changer). Le bâtiment reste `BARRACKS` (rayon 56) ; `b_hall[b]` = modèle (remplace
+  `b_kind`), `b_tier[b]`, `b_up[b]` = s d'amélioration écoulées (-1 = aucune). `sim.HALL_OF[type]` = (modèle, niveau) ; `barracks_of(owner, type)` = caserne
+  terminée du bon niveau. `upgrade` / `cancel_upgrade` (`TIER_COST` 200 / 350 or, `TIER_TIME` 30 / 45 s) : payée d'un coup, rendue si annulée ou détruite, sans
+  ouvrier ; la caserne ne commence plus de régiment pendant ce temps (celui qui sort finit) ; niveau propre à CHAQUE caserne. Messages :
+  `{"t":"upgrade","b","cancel"?}`, `construct.kind` = MODÈLE, `buildings` : 8e valeur = modèle, 11e = niveau, 12e = amélioration % ; `me.barracks` =
+  [bâtiment, modèle, file de types, reste à sortir, bloquée, type qui sort] ; `hello.halls`, `hello.tiers`. IA : `_ai_kind` (remplaçant débloqué de la même
+  catégorie en attendant ; `reg_want` garde le type d'origine du poste, racheté à la mort du remplaçant), `_ai_todo` (postes pas encore servis), `_ai_barracks`
+  (bâtit puis améliore ce que son armée demande, jamais la caserne dont une brèche a besoin). Banc IA : même ordre qu'avant (défaite aux vagues 2-4). Tests : casernes au niveau maximal (`PREBUILT=1`) ; `tests/test_halls.py`.
+  Client : `recruit.js`, `bldpanel.js` (`troops` : toutes les troupes montrées d'avance, grisées ; `upgrade`), `renderTroops`. Sprites : `tools/build_halls.py`
+  + `tools/halls_<faction>.py` -> `Halls.png` / `HallsAlt.png` (cases de 72 px, dessinées x 2, `decor.js`). « Serrez les rangs » SUPPRIMÉ : une compétence par
+  type, aucune pour un mixte (peut-être un jour le sort principal d'UNE troupe). Les unités de chaque faction restent à revoir (changer un `tiers` suffit).
+
+- RÉVISION DES FACTIONS (23/12/2026) : plan validé avec l'utilisateur dans **docs/FACTIONS.md** (une boucle de jeu par
+  faction ; une fiche validée AVANT de coder chaque faction ; pilote = nains ; sept autres fiches PROPOSÉES dans
+  docs/FICHES_FACTIONS.md, validées le 23/12). Étape 1 faite : toute faction touche les
+  volants dès le niveau 1 d'une caserne (`halls.validate`) ; type 59 « Archers squelettes » (Crypte T1, nécromanciens T2,
+  goules T3, garde IA des morts-vivants) ; `ROSTER_MAX` 6.
+- SOCLE DES FACTIONS (23/12/2026 ; mode d'emploi : docs/FACTIONS.md § « Le socle » ; tests `tests/test_faction_rules.py`) : TIR EN MARCHE : un tireur dont
+  le régiment marche fait x 0,5 dégâts et tire deux fois moins souvent (`UnitDef.march_fire` ; 1 = steppes, mitrailleurs légers ; 0 = armes lourdes ;
+  `World._fire_factor`) ; héros et recul parthe inchangés. JAUGES : `content/gauges.py` (seuils, couleurs, multiplicateurs par cran), `reg_gauge` / `reg_cran`,
+  `game.gauges` = {régiment: [valeur, numéro de jauge]}. RÈGLES : une classe par faction dans `content/factions/` (`FactionRules` : `update`, `kills`,
+  `ability`, `ai_aim`, `ai`, `state`…), `World.rules`, facteurs `f_*` par régiment remis à 1 à chaque pas. Types 63-72 réservés (ébauches, images
+  provisoires). Une nouvelle règle de faction va LÀ, pas dans sim.py.
+- NAINS (23/12/2026, étape 2 ; fiche docs/FACTIONS.md ; tests `tests/test_dwarves.py`) : ENRACINEMENT (jauge `root` de gauges.py, `reg_gauge` = s
+  sans marcher, `reg_cran` 0-3, `content/factions/nains.py`) : reçus x 0,75, puis dégâts x 1,25 et portée x 1,15, puis moral perdu x 0,5.
+  Types 60 Marteliers, 61 Ingénieurs, 62 Canons (`UnitDef.root_min`, `min_reach`, `spread` = écart entre pièces). COMPÉTENCES
+  INSTANTANÉES (`TroopAbility.instant` : `spend` dépense les crans, `zone`, `cone`, `salvo`, `wall`, `knock`, `slow`) dans
+  `_instant_ability` ; ne coûtent rien si personne n'est touché ; `range` > 0 = visée (message `ability` + `x`, `y`, le régiment prêt le plus
+  proche répond). Barricade = bâtiment 4 (`BuildingDef.life` 45 s, jamais bâti par un ouvrier, `WALLS`). Messages : `game.gauges`,
+  `hello.gauges`, `hello.spreads`. Client : `gaugeView` (regbadge.js ; trois cases sur l'étiquette et la carte), `aimAbil` / `drawAbilityAim`,
+  `abilityShape` (gamefx.js, zone touchée au sol), `gapOf` / `setSpreads` (formations.js). Sprites : `tools/build_dwarves.py`. Vu dans Chromium (partie locale, orcs posés à la main) : jauge,
+  barricade, coup de tonnerre, onde de choc, canons. PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- STEPPES (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 5 ; `content/factions/steppes.py`, tests `tests/test_steppes.py`) : ÉLAN (jauge `momentum`,
+  0-100, suit le déplacement RÉEL : pleine en 6 s, vide en 8 s d'arrêt) : 0 = reçus x 1,25 ; 50 = reçus x 0,7 ; 100 = dégâts x 1,35. Tir parthe et
+  flancs ont quitté sim.py pour cette règle ; TOUS les tireurs steppes reculent. HARCELER (message `harass {regs,x,y}`, `World.order_harass`,
+  Maj+G) : anneau de points praticables, cap choisi parmi 24 (`_steer`), demi-tour si l'anneau est coupé ; tout autre ordre l'annule (crochet
+  `ordered`). Compétences : flèches barbelées, tir et fuite, FUITE FEINTE (appât 10 s, un monstre bloqué renonce), charge du khan (dépense l'élan,
+  x 1 à x 3), bourrasque, lasso (type 71). Crochets neufs de `FactionRules` : `ordered`, `aim_monsters`, `steer_monsters`, `strike`. Messages :
+  `game.harass / baited / barbed`, `hello.harass`. Client : `src/factions/steppes.js` (pur, testé), `drawSteppes`, `drawHarass`. IA : ses tireurs
+  harcèlent la tête de la horde (4 steppes, graines 1 / 2 : 297 / 350 s -> 638 / 786 s). Sprites montés : `tools/build_steppes.py` (4 planches
+  branchées, `rider` dans atlas.js). Vu dans Chromium (monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. À régler : Harceler ne perd
+  personne contre la mêlée au sol (contre : cracheurs) ; mêlée à l'arrêt faible.
+- HORDE ORQUE (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 6 ; tests `tests/test_orcs.py`, `client/test/orcs.test.mjs`) : FUREUR (jauge `fury`,
+  `content/factions/orcs.py`) REMPLACE la rage : +1,5/s au combat (frapper, même de loin, ou être frappé), +1 par tué partagé comme l'or, 4/s au plus ;
+  après 5 s de calme -5/s. Paliers 0 / 25 / 60 / 100 : dégâts x 0,85 / 1,1 / 1,35 / 1,7, vitesse x 1 / 1,05 / 1,15 / 1,25, moral perdu x 1,2 / 1 / 0,5 / 0,25.
+  Type 72 Tambours (Hutte T2, chamans en T3) : à < 300 px la fureur baisse 3 fois moins vite. Compétences `rule="orcs"` : Cri de guerre (+25 à < 200 px),
+  Hurlement (vitesse, fureur gardée 15 s), Fracas (x 1 à x 3 selon le palier, ne dépense rien), Roulement (montée x 2, 6 s), Saignée (visée : -15 % PV,
+  + 1 palier ; `target_at`, jumeau `targetAt`). Réutilisable : crochet `FactionRules.fight(atk, struck)`, `World.ai_lead` (régiment mené par sa règle : ni
+  brèche ni retour), `SUPPORT_KINDS` (jamais remplaçant). IA : loups en sortie une fois par vague, tambours en réserve entre les lignes. Client :
+  `src/factions/orcs.js` (teinte, vapeur, battement), `game.fury` (1 tambour, 2 hurlement, 3 roulement = cadre de la jauge), `abilityShape` `ring`.
+  Mesures : 0 -> 100 en ~28 s (brutes, vraie vague), IA seule 359 s tenues contre 314 (4 graines), règle ~0,09 ms/pas. Sprite `tools/build_drummer.py`
+  branché (type client KINDS[70]). Vu dans Chromium (fureur et monstres posés à la main) ; PAS vu : vraie partie ; PAS écouté : sons. Un régiment seul et à froid est faible.
+- MORTS-VIVANTS (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 7 ; `content/factions/undead.py`, tests `tests/test_undead.py`,
+  `client/test/undead.test.mjs`) : ÉCONOMIE DES CADAVRES : tout ce qui meurt au sol (sauf volants, boss, héros) laisse un corps 30 s dans UN stock
+  commun (`CORPSE_MAX` 800 places, `left` = 0 : libre) ; `spend` = chaque corps ne sert qu'une fois. Remplace la relève du 17/12 (retirée de sim.py).
+  RELÈVE : nécromanciens seuls, 3 corps / 3 s, complètent un régiment de SQUELETTES entamé à < 420 px (50 % PV). COMPÉTENCES : Explosion (visée,
+  70 par corps, 5 au plus par monstre ; les nouveaux morts attendent le lancer suivant), Festin, Mur d'os (10 corps, `BARRICADE`), Armure d'os (8 corps,
+  absorbe 2 000 : crochet `FactionRules.hurt`), Sacrifice (10 squelettes -> 10 corps). IA : garde `AI_KEEP` 15 corps. Messages : privé `corpses`
+  (différences ; liste entière toutes les 5 s), `game.bodies` (corps à portée), `game.bone` (% d'armure), `hello.corpse`. Client : `factions/undead.js`,
+  cercles vert pâle (`drawCorpseRings`), « ☠ n » sur la carte, `boneWallSprite` (decor.js). Parties IA : vagues 6 / 4 / 6 (Royaume 6 / 5 / 5,
+  nains 8 / 8 / 8, sans compétences 3 / 3 / 3). Vu dans Chromium (monstres posés à la main). PAS vu : vraie partie jouée ; PAS écouté : sons ; valeurs =
+  premiers jets (Revenants faibles en duel).
+- ELFES (23/12/2026 ; fiche docs/FICHES_FACTIONS.md § 4 ; tests `tests/test_elfes.py`, `client/test/elfes.test.mjs`) : MARQUE par monstre (`World.mark_t`,
+  8 s, sans cumul, remise à zéro quand le numéro resservira ; `content/factions/elfes.py`) : elfes x 0,85 contre un non-marqué, alliés x 1,1 contre un
+  marqué, Sentinelles x 1,5, charge des cerfs x 2. Les flèches des Veilleurs marquent ; EUX visent d'abord un monstre PAS marqué (mesuré : 25-35 marques
+  tenues contre 0-7), les autres tireurs elfes un marqué. Compétences (`rule="elfes"`) : Désigner (visée), Tir de précision, Détonation (consomme les
+  marques à 260 px), Danse des lames, Charge fantôme (`reg_pass`), Sève. Type 70 Gardiens de l'arbre (Salle des lames T3, soin ; l'IA n'en sort pas).
+  Crochets NEUFS de `FactionRules` : `aim` (cibles des tireurs), `zone`, `shots` (dégâts selon la cible : `strike`, commun avec les steppes). Messages :
+  `game.marked` (numéros en écarts, < 1 Ko/s ; absent = aucune marque), `{"t":"elf","heal"}`, `hello.elves`. Client : `src/factions/elfes.js` (pur),
+  `drawElves` dans main.js. Sprite : `tools/build_treewarden.py`, `KINDS[71]`. Vu dans Chromium (orcs posés à la main) : marques, 6 compétences, Gardiens.
+  Ligne avec Sentinelles ou Arcanistes plus forte que le Royaume au banc (Royaume sans compétences), partie IA à peu près neutre : à rééquilibrer.
+  PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- ARMÉE MODERNE (23/12/2026 ; fiche 1 de docs/FICHES_FACTIONS.md ; tests `tests/test_moderne.py`, `client/test/moderne.test.mjs`) : ESCOUADES à composition
+  fixe (`content/squads.py` : `SQUADS`, `men_of(type)` ; le type PORTEUR = `reg_kind`, prix, effectif, compétence ; pas un mixte) : Fusiliers 64, Assaut 25,
+  Appui 26, Tireurs d'élite 65, Mortiers 66, Chars 28 ; membres 27 grenadier, 63 sergent ; 24 pistolier retiré. Plafond 14 régiments (`FACTIONS[..]["max_regs"]`,
+  `World.max_regs(owner)`, `hello.max_regs` par faction). MUNITIONS (jauge `ammo`, `factions/moderne.py`) : dépensées en tirant, 0 = muet ; plein en 8 s à
+  l'arrêt à < 300 px du QG ou d'une caserne moderne ; aller-retour `supply {regs, auto?}` (Maj+R, « Auto » d'office), état `game.supply` {régiment: [étape,
+  auto]} ; `reg_away` = l'IA ne le rappelle pas. Sergent vivant : munitions x 0,8, moral perdu x 0,7. `UnitDef.settle` (s d'immobilité avant de tirer), `burst`
+  (tir par coups : crochets `aim_burst`, `burst`, `fire_step` de `FactionRules`), obus de 1,5 s (fx `modern_shell`). Compétences payées en munitions
+  (`TroopAbility.ammo`) : frag, sweep, suppress, headshot, shelling, breakthrough. IA : ravitaillement sous 35 % (80 % en pause), jamais plus d'un tiers absent.
+  Client : `src/factions/moderne.js`, `KINDS[72..74]`. Sprites originaux : `tools/build_modern_tank.py`, `build_modern_squads.py`. Mesures : IA seule encore en
+  jeu vague 8 à 1 200 s (nains pareil, Royaume battu vague 3-4) ; une escouade isolée se débande en 3 à 14 s (duels). Vu dans Chromium (monstres posés à la
+  main). PAS vu : vraie partie jouée ; PAS écouté : sons. Valeurs = premiers jets.
+- EMPIRE ET ROYAUME (23/12/2026 ; fiches docs/FICHES_FACTIONS.md § 2-3 ; tests `tests/test_empire.py`, `test_royaume.py`) : EMPIRE
+  (`factions/empire.py`) : jauge `tension` ; Discours (Crieurs, 68) +20, Répression (Commissaires, 67) +30, risque de révolte tiré à chaque usage
+  (`risk`, affiché AVANT le clic) ; révolte annoncée 3 s, écrasée par une Répression, sinon le régiment passe à l'ennemi : `team` 1, type et stats de
+  SOLDAT, `turned`, bit 7 du type (`impacts.js isRebel / isFoe`), ni or ni XP, 1 PV de QG. Pilums, Trait perforant. Alignement supprimé, cataphractaires retirés.
+  ROYAUME (`factions/royaume.py`) : deux armes différentes côte à côte (64 px) ou l'une derrière l'autre (96 px) se LIENT (2 au plus) : bonus du voisin,
+  moitié de ses compétences, -10 moral s'il tombe ; `game.links / bonds`, `hello.royaume` ; jumeau client `factions/royaume.js linksOf` (aperçu pendant le
+  tracé ; `python -m tests.test_royaume` régénère `client/test/links.json`). Clercs (69), Prière. Départ resserré par paires. Réutilisable : crochets
+  `start / cast / ai_kind`, facteurs `f_flank / f_cool`, `World.aid_reg`, `reg_steady`, `UnitDef.support` ; client `mapText`, `floatTexts`. Sprites :
+  `tools/build_empire.py`, `build_royaume.py`, `KINDS[75..77]`. Mesure IA : Empire ~800 s, Royaume ~730 s (légionnaires 150 PV / 15 dps, balistes au
+  départ). Vu dans Chromium (partie locale, monstres posés à la main). PAS vu : vraie partie jouée ; PAS écouté : sons.
 
 ## Étape 0 = prototype de MESURE
 Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'investir. Résultats (PC de dev, 10/12/2026) :
@@ -290,7 +462,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par-dessus). Client seul (le serveur ne reçoit que des ordres) ; gardés en `sessionStorage` avec le commandant ;
   régiments disparus retirés À CHAQUE IMAGE (les numéros de régiments sont réutilisés). Badges dans le panneau.
 - SÉLECTION MIXTE (étape C4, 12/12/2026) : `client/src/selection.js` (pur, testé : `test/selection.test.mjs`) :
-  sous-groupes par type (héros d'abord quand `hero`, mixtes à la fin), sous-groupe ACTIF (Tab / Maj+Tab, clic sur
+  sous-groupes par type (héros d'abord quand `hero`, mixtes à la fin), sous-groupe ACTIF (Maj+Tab, clic sur
   un portrait ; Maj+clic = retirer, Ctrl+clic = ne garder que lui) ; Ctrl+clic sur la carte = tous mes régiments
   du même type. Carte de commandes : cases Z X C V (actions `ability1..4`, places physiques) dans l'en-tête
   « Ordres », grisées tant qu'aucun type n'a de compétence (H6). Barre du bas : 150 px.
@@ -334,14 +506,14 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
 - COMPÉTENCES DE TROUPE (étape H6, 2e moitié, 17/12/2026) : `content/abilities.py` (`TroopAbility` : recharge, durée, x attaque,
   x dégâts reçus, x vitesse, moral instantané ; `TROOP_ABILITIES` par identifiant de type ; `KIND_ABILITIES` dans units.py).
   Case 1 (touche physique Z) : propre au type (épéistes Rempart, lanciers Piques en avant, archers Salve rapide, mages
-  Surcharge arcanique, cavaliers Galop, gardiens Mur de boucliers, brise-fer Fureur, arquebusiers Tir groupé) ; case 2 (X) :
-  « Serrez les rangs » (+30 moral) pour tous ; un mixte n'a que la case 2. Un seul effet temporaire à la fois par régiment.
+  Surcharge arcanique, cavaliers Galop, gardiens Mur de boucliers, brise-fer Fureur, arquebusiers Tir groupé)  ;
+  plus rien en case 2 depuis le 23/12 (« Serrez les rangs » supprimé), un mixte n'a pas de compétence. Un seul effet temporaire à la fois par régiment.
   `World.use_ability(owner, regs, slot)` (message `{"t":"ability","regs","slot"}`), `_update_abilities` reporte les
   multiplicateurs du régiment sur `u_atk` / `u_taken` / `u_speed` de ses soldats (les héros gardent les leurs) et sur la
   vitesse de marche du bloc ; ne coûte rien sans effet en cours. Recharges dans `me.abil` ({régiment: [4 recharges, effet]}),
   catalogue dans `hello.abilities`. Client : `src/troops.js` (pur, testé), cases cliquables ou touches dans « Ordres » avec
   décompte et surbrillance de l'effet. Vérifié : clic sur Rempart, recharge de 40 s décomptée. L'IA les utilise
-  (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px, « Serrez les rangs » sous 50 % du moral ; banc 5,6 ms/pas).
+  (`_ai_abilities` : case 1 dès >= 8 monstres à < 160 px ; banc 5,6 ms/pas).
   EFFETS VISUELS (12/12) : `client/src/vfx.js` (pur, testé : `test/vfx.test.mjs`) : effets en données (`EFFECTS` : ring,
   burst, buff, beam ; étincelles à graine déterministe), `spawn` / `primitives` / `prune`, dessinés dans `drawSpells` (main.js) ;
   déclenchés par le message `fx` (burst) et par une nouvelle entrée de `game.buffs` (buff). Ajouter un effet = une entrée.
@@ -358,11 +530,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `public/vfx/pfx-*.png` + entrées `pfx/*` fusionnées dans index.json (`build_vfx.py` les garde), `blend: "normal"` (vraies
   couleurs, fumée). Dessinés VUS DE CÔTÉ : garder ceux qui montent ou ont un anneau en ellipse. Branchés : sorts smite, rally,
   taiko_morale, gambler_ultimate ; impacts grenade (27), obus (28), cracheur (15). 8 effets = 2,8 Mo, ~25 Mo de mémoire vidéo.
-  RELÈVE DES MORTS (17/12) : `_keep_corpses` / `_raise_dead` (sim.py, constantes `RAISE_*`, `CORPSE_*`) : un mort-vivant de
-  rang (`RAISABLE`) tombé à < `RAISE_R` 420 px d'un régiment de nécromanciens en ligne du même commandant revient dans SON
-  régiment, à 50 % de PV, là où il est tombé (3 par régiment de nécromanciens / 3 s, cadavre gardé 12 s) ; message commun
-  `{"t":"raise","pts":[[x,y]…]}` -> effet `pfx/raise` (summon-rise repeint en vert, fondu de sortie). Tests
-  `tests/test_raise.py` ; vu en vraie partie (relèves au front, cercles verts) ; coût négligeable (5,5 ms/pas avec ou sans).
+  RELÈVE DES MORTS (17/12) : remplacée le 23/12 par l'économie des cadavres (voir MORTS-VIVANTS).
   EFFETS D'ÉVÉNEMENTS (17/12, 2e lot) : 29 effets pfx (~46 Mo de mémoire vidéo). `client/src/gamefx.js` (pur, testé : `test/gamefx.test.mjs`
   vérifie que chaque animation existe dans index.json et chaque son a sa recette) = animation + taille + SON par événement : compétence de
   troupe (message fx `ability` diffusé par `World.use_ability`, avec atk / taken / speed / morale -> famille arcanes `pfx/arcane`, attaque
@@ -373,12 +541,10 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `pfx/power`, cartes Pièce / Étoile = petit éclat sur le héros. SONS : `audio.js CUE_RECIPES` (25 recettes synthétisées, `Sound.cue(nom,
   pan, près, fort)`, une même recette au plus toutes les 0,12 s, gains `CUE_GAIN` mesurés hors ligne : ~0,04-0,1 RMS). PAS écouté par un
   humain : volumes et timbres à régler en jouant.
-  RETOUCHES (17/12) : dé du Gambler -> `pfx/heal` (4-6) ou explosion (1-3) quand il s'arrête ; Bond (renommé TÉLÉPORTATION) -> `pfx/blink_out` au
+  RETOUCHES (17/12) : Bond (renommé TÉLÉPORTATION) -> `pfx/blink_out` au
   départ + `pfx/blink_in` à l'arrivée (l'ancienne planche Foundry montrait un petit bonhomme étranger) ; `vfx.fxAnim(msg)`
   choisit l'effet au sol d'un message `fx` (null = rien : `QUIET_SPELLS` dont la mécanique envoie ses propres effets, ou
-  r = 0). TAROT : la pioche ne marque plus rien au sol ; une carte de zone (Épée, Coupe, Soleil : `PLACED`) se POSE au point
-  visé (`CARD_RANGE` 650 px) grâce au crochet `HeroMechanic.aim(sp)` -> `Hero.target_of` (cible effective dans `me.hero.spells`,
-  utilisée par `World.cast`) ; le lanceur ne voit plus la carte en double (seulement la grande, au milieu). Vérifié dans le navigateur (effets lancés à la main, zoom 1,2) ; PAS vu en vraie partie.
+  r = 0). Crochet `HeroMechanic.aim(sp)` -> `Hero.target_of` = cible effective d'un sort (dans `me.hero.spells`, utilisée par `World.cast`).
   Halo : `game.buffs` ({régiment: [x attaque, x dégâts reçus, x vitesse]}, public) ; contour pulsant autour de l'emprise,
   `buffColor` dans troops.js (rouge attaque, bleu défense, jaune vitesse). Pas fait : sorts de zone ciblés pour les troupes, valeurs à régler en jouant.
 - HÉROS (étape H2, 12/12/2026) : chaque commandant (joueur ou IA) a UN héros = un RÉGIMENT D'UN SEUL HOMME de type
@@ -403,23 +569,17 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `tests/test_hero.py`, `client/test/hero.test.mjs`. Banc `--waves 20 --seconds 600`, avant / après alternés : 7,09 / 6,93 puis
   6,21 / 5,92 ms par pas (pas de surcoût mesurable) ; vague 6 atteinte dans les deux cas, QG intact.
 - SPRITES DES HÉROS (12/12/2026) : le serveur envoie toujours le type 12 ; le client choisit l'image selon le héros du commandant
-  (`heroSprite(heroPicks[owner])` dans atlas.js) : Socle = Arthax (bleu repeint), Taiko = Okomo (orange repeint, lignes gauche /
+  (`heroSprite(heroPicks[owner])` dans atlas.js) : Paladin = Arthax + écu (bleu repeint), Taiko = Okomo (orange repeint, lignes gauche /
   droite inversées par rapport à Arthax : `rowMap`), Gambler = Zhinja (6 x 9 cases, écharpe rouge repeinte). Types client 19 / 20
   = `ALIAS` vers `KINDS[13]` / `KINDS[14]`. Vérifié : planche composée et orientations (test de pixels + rendu de l'atlas) ;
   PAS vérifié en partie (le volet du navigateur bridait l'affichage : 1 image/s).
-- ANIMATIONS DU GAMBLER ET TAMBOUR CENTRÉ (12/12/2026) : le serveur tire le résultat tout de suite mais n'APPLIQUE l'effet qu'au bout de
-  `ROLL_TIME` = 3 s (`GamblerMechanic._later` / `pending`, `delay` = 0 dans les tests ; `busy` : pas de 2e dé / carte pendant le
-  lancer, sort remboursé) ; le tarot ne révèle la carte (`mech.card`) qu'à la fin. `fx` `gambler_roll` (`roll`, `faces`, `foe`, `foe_owner`,
-  `dur`), `gambler_draw` (carte piochée, face cachée pour les autres), `gambler_card` (carte jouée, `card`). Client : `heroes/gamblerfx.js`
-  (pose pure testée + dessin canvas) sur le canvas plein écran `#gfx` : petit lancer au-dessus du héros pour tous, GRAND lancer au milieu
-  de l'écran du lanceur (et de l'adversaire d'un duel : deux dés, « Vous gagnez ! »). Taiko : le tambour est TRANSLUCIDE, la cible au centre
-  de l'écran de jeu (CSS `#taiko`), notes qui arrivent de la droite. Vérifié : tests, rendu statique des dés / cartes / tambour dans le
-  navigateur ; PAS vérifié en partie (volet bridé à 1 image/s) : placement réel, durée ressentie, tambour au centre.
+- TAMBOUR CENTRÉ (12/12/2026) : le tambour du Taiko est TRANSLUCIDE, la cible au centre de l'écran de jeu (CSS `#taiko`), notes qui arrivent
+  de la droite.
 - HÉROS : STATS, XP, NIVEAUX (étape H3, 12/12/2026) : `app/content/stats.py` (pur, testé : `tests/test_stats.py`) :
   `Stat` (liste ouverte : PV, régén., attaque, armure, résist. magique, portée, vitesse d'attaque / de déplacement,
   critiques, mana, recharge, vol de vie, aura), `Stats` (niveau 1 + croissance par niveau), `Modifiers` (`add(source,
   stat, flat, mult)`, `remove(source)`) ; valeur finale = `(base(niveau) + bonus fixes) x multiplicateurs`, calculée
-  dans `Modifiers.apply` seulement. `app/content/heroes.py` : héros « socle » (PV 900 +60, attaque 30 +2,5, armure 10
+  dans `Modifiers.apply` seulement. `app/content/heroes.py` : héros « socle » (PV 900 +60, attaque 30 +2,5, armure 25
   +1,5, régén. 2 +0,3 PV/s, vitesse 95) et courbe `XP_LEVELS` (21 niveaux, XP cumulée, 10 880 au niveau 21).
   `app/hero.py` : `Hero` (un objet par commandant, recréé à chaque partie) : niveau, XP, points de talent (+1 par
   niveau ; dépense en H5), modificateurs, stats résolues. Dans `sim.py` (chemin vectorisé intact) : multiplicateurs PAR
@@ -435,13 +595,27 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   à la fin de la vague 16, mais le CENTRE (commandants 1-2) y est vers la vague 8-9 et les flancs vers 13-18
   (pression inégale, voir docs/HEROES_DESIGN.md § 7).
 - SORTS DU HÉROS (étape H4, 11/12/2026) : `content/spells.py` = `SpellDef` (cible none/point, mana, recharge, rayon,
-  portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash`. Héros « socle » : Tourbillon, Cri de ralliement,
-  Téléportation (ex-Bond), Frappe céleste (niv. 6, délai 1 s). `World.cast(owner, slot, x, y)` valide (vie, niveau, recharge, mana, portée,
-  case praticable) ; les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus
-  rapporte or + XP au lanceur (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition.
-  Message `cast {slot,x,y}` ; réponse diffusée `fx` (effet visuel). Héros IA : tourbillon si entouré, cri si un régiment
-  flanche, frappe sur un gros groupe. Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée
-  (clic = lancer, clic droit / Échap = annuler, même touche = lancer sous la souris).
+  portée, délai, niveau requis) + briques `Damage` / `Rally` / `Dash` / `Play` (un sort de `Play` est joué par la mécanique du héros).
+  `World.cast(owner, slot, x, y, reg, to)` valide (vie, niveau, recharge, mana, portée, case praticable) ; `reg` = régiment désigné, `to` = fin d'un
+  tracé. Les dégâts passent par `spell_dmg` au pas suivant ; un monstre tué par un sort sans soldat dessus rapporte or + XP au lanceur
+  (`_spell_kills`). Mana : stat MANA / MANA_REGEN, + soin près du QG, plein à la réapparition. Messages : `cast {slot, x, y, reg?, x2?, y2?}` ;
+  réponse diffusée `fx` (effet visuel). Client : `spells.js` (pur), barre flottante, touches physiques Q W E R, visée (clic = lancer,
+  clic droit / Échap = annuler, même touche = lancer sous la souris). L'ancien héros de base (Tourbillon, Cri, Téléportation, Frappe céleste) ne vit
+  plus que dans `tests/classic_hero.py`, pour tester les briques génériques.
+- PALADIN (24/12/2026, REMPLACE le héros de base, id `socle` conservé ; fiche docs/heroes/FICHES_REWORK.md § 2 ; `heroes/paladin.py`, tests
+  `tests/test_paladin.py`, `client/test/paladin.test.mjs`) : héros par défaut et héros des IA. FERVEUR (0-100) : monte avec les dégâts encaissés, 2 fois plus
+  vite pour ceux pris à la place d'un allié, redescend après 8 s de calme ; à 50, le prochain sort (sauf l'ultime) la dépense et part BÉNI ;
+  `hero_input {op:1, on:0}` = la garder (bouton, touche `keepFervor` = Maj+Q physique). Sorts : `paladin_bash` (cône, recul, PROVOCATION 4 s),
+  `paladin_oath` (Serment sur un régiment allié, `cast.reg` : 40 % de ses dégâts vont au Paladin, réduits par son armure), `paladin_wall` (Mur de lumière tracé
+  au glisser : monstres au sol arrêtés, soldats et tirs passent), `paladin_stand` (niv. 6 : 8 s immobile et immortel, régiments à < 260 px protégés, puis explosion
+  qui repousse, +25 % PV, Ferveur pleine). Sauve un régiment chancelant à 240 px (160 pour les autres). Réutilisable dans sim.py : `taunt_units`,
+  `light_walls` (barrières), `mend_units` / `mend_reg`, `troop_regs` ; crochets neufs de `HeroMechanic` : `on_loss` (modifie les dégâts du pas, si `guards`),
+  `on_factors`, `thorns`, `rescue_r`, `ai_back`, `ai_cast` (réflexes propres du héros IA). Client : `heroes/paladinfx.js` (pur ; `wallLine` = jumeau de
+  `wall_line`, vecteurs `client/test/wall.json`), cible du Serment = `biteTarget`. Sprite : Arthax + écu (`tools/build_paladin.py`).
+  Mesures (héros mené par l'IA) : 2 régiments contre 70 monstres renouvelés, le premier cède en 32 s sans héros, ~42 s avec lui au niveau 6, ~49 s au 12 (ancien
+  héros : 34 / 40 s) ; seul contre une horde ~1 100 / 1 850 dégâts/s aux niveaux 6 / 16 (ancien : 1 819 / 3 168) ; 4 IA Royaume, Grand carrefour, 6 graines : 385 s tenues
+  contre 360 (354 à 415 contre 341 à 372), pas de surcoût mesurable par pas. Vu dans Chromium (partie locale, orcs posés à la main) : salon, 4 sorts, Ferveur gardée ou bénie.
+  PAS vu : vraie partie jouée ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets.
 - CARTES EN DONNÉES (11/12/2026) : un JSON par carte dans `server/app/maps/` (format et méthode : `maps/README.md`),
   chargé et validé par `content/maps.py` (`MapDef` : QG, obstacles, gisements, arrivées de la horde `spawns`, secteurs
   `facing/arc/ellipse/fan`). Toute la géométrie de sim.py (ligne de départ, casernes, place d'armes, réserves, garde,
@@ -504,6 +678,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   vent (`skew`), lueurs, papillons, lucioles, lapins et cerfs qui fuient les troupes, oiseaux, ombres de nuages SOUS les unités ;
   menu : « Décor animé » (`localStorage['commandants.scenery']`). Sprites originaux : `tools/build_nature.py` (Pillow) ->
   `public/sprites/Nature.png` + `src/nature.json`. Ajouter une plante = un dessin + son nom dans `plant`.
+  PLATEAUX : falaises et escaliers restent dans `decor.js` (couche `plateauLayer`, herbe des tuiles retirée : `bareCliffs`) ; le sol
+  peint est plus clair en haut, rien ne pousse sur falaises et rampes, aucun grand élément en haut. NUIT : lucioles et lueurs
+  renforcées, pas de papillons ni d'oiseaux (`darkness`). Un nid cache les arbres qu'il recouvre.
   Mesuré (navigateur sans carte graphique) : `Nature.update` 0,3 à 0,7 ms médian par image, p95 2 ms ; images/s sur un vrai PC : PAS mesurées.
 - GRANDES CARTES ET CHEMINS DE LA HORDE (12/12/2026) : champ `size` [l, h] (multiples de 160, 2 400 x 1 600 à
   16 000 x 16 000) ; sim.py dimensionne ses grilles par monde (`self.w, self.h, self.cols…`) et envoie `pos_scale`
@@ -531,13 +708,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   vague 5 battu, 10,8 ms/pas (PC non calme, 1 479 unités en moyenne). PAS vérifié : l'aspect à l'écran, les vagues 10+ (boss
   plus gros), l'équilibre à 20 vagues (partie IA complète à relancer), valeurs de PV / zone / soin à régler en jouant.
 - ÉTAPE H5 TALENTS (11/12/2026) : `content/talents.py` (`TalentNode` : branche, niveau requis, rangs, prérequis
-  déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Héros socle :
-  3 branches (Guerrier, Chef, Arcanes), 36 rangs pour 20 points. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
+  déclarés avant ; effets `StatBonus` via le résolveur, `SpellBonus` qui modifie un sort ; `validate`). Paladin :
+  3 branches (Bouclier, Serment, Lumière), 18 talents dont ~8 changent une règle. `Hero.learn/can_learn/auto_learn`, `Hero.spells` =
   sorts EFFECTIFS (à utiliser à la place de `defn.spells`). `World.learn_talent` (message `talent`), héros IA : achat
   automatique (`HeroDef.ai_talents`, un identifiant par rang). Arbre dans `hello.talents[<héros>]`, rangs dans
   `me.hero.talents`. Client : `src/talents.js` (pur), panneau ouvert par T ou le bouton « Talents » de la barre de sorts.
 - ÉTAPE H6 MÉCANIQUE ENFICHABLE + HÉROS TAIKO (12/12/2026) : `content/heroes/` est un PAQUET (un fichier par héros :
-  `socle.py`, `taiko.py` ; `base.py` = `HeroDef`, courbe d'XP ; `__init__.py` = registre `HEROES`, `DEFAULT_HERO`).
+  `paladin.py`, `taiko.py`… ; `base.py` = `HeroDef`, courbe d'XP ; `__init__.py` = registre `HEROES`, `DEFAULT_HERO`).
   `content/mechanics.py` = classe `HeroMechanic` (crochets `on_cast(world, owner, sp, play, level)`, `on_input`,
   `on_tick`, `on_death`, `state_for_client` -> `me.hero.mech`), branchée par `HeroDef.mechanic` ; brique de sort
   `Play(mode, power)` (spells.py) qui l'appelle ; `SpellBonus.damage` = + puissance du mode. Services du monde pour
@@ -546,35 +723,278 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`World.set_hero` : salon ou pause avant la vague 1 ; `hero_pick` gardé par `restart()` ; siège libéré au salon =
   retour au socle ; les IA gardent le socle), `players.heroes`, `hello.heroes` (nom, rôle, description, sorts) et
   `hello.talents` pour tout le registre. Message générique `{"t":"hero_input","data":{…entiers…}}` (`World.hero_input`).
-  TAIKO (`heroes/taiko.py`, docs/heroes/idees.md) : chaque sort est un MODE de mini-jeu de rythme (18 s, touches J =
-  don / K = ka réglables, actions `taiko1`/`taiko2`) : « Roulement de guerre » (1 projectile par 2 points de jeu sur le
-  monstre le plus proche < 520 px), « Tambour des marchands » (or), « Chant de cadence » (moral des régiments à
-  < 320 px), « Grand Taiko » (niveau 6, 14 s, partition 2x plus dense : les 3 effets x1,5 + onde de choc de 450 px si
-  >= 90 % de parfaits). Un parfait vaut 1,5 ; la série multiplie jusqu'à x2 (40 notes). Partition = `taiko_chart(graine,
-  durée, case, densité)`, refaite à l'identique par `client/src/heroes/taiko.js` (vecteurs de test communs). Le CLIENT
-  juge (parfait +-50 ms, bon +-130 ms) et envoie `{sid, n, p, c}` toutes les ~450 ms ; le SERVEUR plafonne (jamais plus
-  de notes que la partition n'en a déjà à jouer, parfaites <= notes, série <= notes) et applique. Valeurs de BASE
-  (premiers jets à régler en jouant) : tir 40 +3/niveau, or 1,0 +0,02/niveau par point, moral 0,5 +0,01/niveau.
-  Arbre de talents : Percussion / Marchand / Chef de guerre (18 nœuds). Pas fait : mélodies débloquées par talents,
-  XP donnée par le mini-jeu, animation du héros qui tambourine, IA qui joue du tambour (l'IA reste sur le socle).
-- ÉTAPE G GAMBLER (12/12/2026, `heroes/gambler.py`, autorité SERVEUR) : `Market` (3 monnaies fictives Orcoin / Gobelium /
-  Draconex, marche aléatoire à régimes calme / hausse / baisse / folie + sauts de 10 à 35 %, pas de 0,5 s, graine de la
-  partie, frais 2 %) ; achat / vente par `hero_input {op 1|2, k, q}` (q = or dépensé, ou % détenu) ; le marché tourne même
-  héros mort. Sorts : dé (1-3 blesse, 4-6 soigne les soldats de TOUS les commandants autour, jamais mortel), tarot (1er
-  lancer pioche une carte, 2e la joue : Épée, Coupe, Pièce, Étoile, Soleil), duel de dés (sort « point » : clic sur le héros
-  d'un autre commandant, mise 100 or +15/niveau, une IA accepte, un humain a 15 s pour répondre), ultime niveau 6 « Quitte
-  ou double » (d12 contre le monstre aux PV les plus hauts à < 650 px ; écart x 10 % de ses PV max ; 12 le tue ; double 12 :
-  héros mort aussi). Nouveaux services du monde (sim.py) : `gold_of`, `spend_gold`, `troops_zone`, `strongest_monster`,
-  `hit_unit`, `unit_max_hp`, `hero_unit`, `notify` et `ask` / `answer_prompt` (messages privés `private_out` vidés par
-  main.py : `notice`, `prompt` ; réponse client `{"t":"prompt_answer","id","ok"}`). `on_cast` reçoit maintenant (x, y). Client :
-  `heroes/gambler.js` (panneau « Marchés » dépliable, courbes), notices dans le fil, boîte de demande. Vérifié : marché, achat,
-  dé, tarot dans le navigateur ; PAS vérifié : boîte de duel entre deux humains, visuel de l'ultime. Valeurs à régler en jouant.
+  TAIKO : refait le 24/12, voir le paragraphe TAIKO.
+- TAIKO (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md § 3 ; `heroes/taiko.py`, tests `tests/test_taiko.py`, `client/test/taiko.test.mjs`) : chaque
+  sort est une PHRASE de 4 notes (2,5 s, 96 bpm, J / K), toujours la même ; chaque note juste agit TOUT DE SUITE ; une phrase lancée pendant une autre
+  s'enchaîne sur la mesure d'après (une en cours + une annoncée au plus, `refuses`). TRANSE 0-4 : + 1 par phrase à 3/4 de notes justes, - 1 ratée ou silence
+  (10 s, puis 5 s), 0 à la mort ; + 20 % par cran. Sorts : `taiko_shot` (onde droit devant), `taiko_gold` (zone de butin : l'or des monstres qui y MEURENT
+  augmente, `World.loot_zones`, `_mark_loot`, plafonné), `taiko_morale` (moral, puis `f_atk` / `f_speed` 8 s), `taiko_ultimate` = SOLO LIBRE (niv. 6 : 12 battements à
+  120 bpm sans notes imposées, J blesse, K soutient, crescendo 0-12 ; puis 2 s à marteler, explosion selon les frappes). Le CLIENT juge (parfait +-50 ms, bon
+  +-130), le SERVEUR n'accepte que le possible (chaque note une fois, autour de son heure ; roulement plafonné). Messages : privé `{"t":"drum", sid, mode, bpm,
+  beats, notes, lead, ticks, roll, cap}` (mode null = tout s'arrête), réponse `hero_input {sid, i, q}` / `{sid, b, k}` / `{sid, m}` / `{sid, r}` ; fx `taiko_play / wave /
+  loot / song / beat / blast`. Réutilisable : `World.lift_regs`, `charge_regs`. Client : `heroes/taiko.js` (jugement, voie de notes), `taikomusic.js` (un instrument de
+  plus par cran de Transe), `taikofx.js` (dessins, `BasileLayer`) ; Réglages : décalage du son (casque Bluetooth, on tape sur 10 bips), rythme facile
+  (`localStorage['commandants.taiko']`). Mesure (héros seul, dégâts/s niveau 6 / 16) : robot parfait 1 722 / 3 023, moyen 1 051 / 1 808 (avant, parfait : 1 858 /
+  1 957). Vu dans Chromium (partie locale, robot qui joue, monstres posés à la main) : phrases, enchaînement, solo, roulement, réglages. PAS vu : vraie partie
+  jouée, main humaine au clavier ; PAS écouté : musique ; valeurs = premiers jets. L'IA ne le joue pas.
+- GAMBLER (REFAIT le 24/12/2026, fiche docs/heroes/FICHES_REWORK.md ; `heroes/gambler.py`, autorité SERVEUR ; tests `tests/test_gambler.py`,
+  `client/test/gambler.test.mjs`, `gamblerfx.test.mjs`) : savoir s'arrêter. JETONS (0-10 : 2 par malchance, 1 par 15 tués). DÉ `gambler_dice` (visé) : roule
+  1 s, reste POSÉ `DOUBLE_TIME` 2 s, puis explose ; rappuyer (`hero_input {op:3}`) = doubler (mêmes dégâts x 2, 2 fois au plus, 1-2 = tout est perdu, recharge
+  doublée). Il ne blesse plus les troupes ; 6 = soin. CARTES : `gambler_draw` (main de 3, publique) puis `gambler_play` abat TOUTE la main : paire x 2,5, brelan
+  x 5 (`combos`, jumeau client). ULTIME : d12 contre le plus gros monstre, 2 jetons = + 2, seul un DOUBLE 12 tue le héros. MARCHÉ : aucune
+  tendance affichée (la flèche = les 10 dernières s), RUMEURS vraies 2 fois sur 3 (verdict envoyé après coup seulement), or placé plafonné (300 + 25 par
+  niveau), frais 1 % ; simulé : au hasard ~0, à l'écoute ~+88 or/min (~+18 %). DUEL = bouton du marché (`op:4, k: commandant, q: mise`), mises BLOQUÉES
+  pendant le lancer (`World.refund_gold`). Messages `fx` : `gambler_die` {stage}, `gambler_hand`, `gambler_roll`. Réutilisable : `World.regs_in_zone`,
+  `troops_zone(owner, x, y, r, part)` (soin, compté dans les scores), services `gold_of`, `spend_gold`, `strongest_monster`, `hit_unit`, `notify`, `ask` /
+  `answer_prompt` (messages privés `notice` / `prompt`). Client : `DiceTable` (gamblerfx.js, dés au sol), main et jetons au-dessus de la barre de sorts, la touche
+  du dé devient « DOUBLER ». Mesure (héros seul, dégâts/s niveau 6 / 16) : ~1 500 / 3 000 sans doubler, ~2 200 / 3 000 en doublant
+  (avant 181 / 341). Vu dans Chromium (partie locale, dés et cartes choisis, monstres posés à la main). PAS vu : vraie partie jouée, duel entre deux
+  humains ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets. L'IA ne le joue pas.
+- HÉROS DRAKE (22/12/2026, `heroes/drake.py`, tests `tests/test_drake.py`) : dragon qui VOLE (`HeroDef.flies` -> `reg_fly`, `u_fly`) :
+  trajet droit au-dessus des obstacles, ne bouche pas la ligne ; les soldats alliés sous lui s'écartent (`_ruffle`, `RUFFLE_*`). Sorts :
+  `drake_fire` (couloir : dégâts puis sol en feu 5 s), `drake_roar` (attaque et vitesse x 0,5 pendant 5 s ; talent `cri_embrase` = brûlure),
+  `drake_soar` (en l'air = intouchable, 420 px/s, fracas + recul, sauf boss), `drake_ultimate` (niv. 6 : 3 s immobile et muet, puis 50
+  météorites en 15 s ; mort pendant le souffle = annulé ; talent `lave`). Les messages `fx` de la mécanique sont `drake_trail / cry / flight /
+  land / breath / meteor` (identifiants distincts de ceux des sorts, que `cast` diffuse aussi). États NEUFS par unité dans sim.py,
+  réutilisables : `slow` / `slow_t`, `burn_*`, `kb_*` (recul), `u_air`, `u_mute` ; services `slow_units`, `ignite_units`, `knock_units`,
+  `hold_hero`, `carry_hero`… Client : planche À PART (pas dans l'atlas, déjà à 3 776 px) `Drake.png` / `DrakeAlt.png` dessinée par
+  `tools/build_drake.py` ; `heroes/drakefx.js` (pur, testé : poses, trajet de l'envol, flammes, météorites, marques), dessin dans main.js
+  (`placeDrake`, `drawDrake`). Vérifié dans Chromium (partie locale, monstres posés à la main) : salon, 4 sorts, mort, survol des troupes et
+  d'une forêt, sélection. PAS vu : vraie partie jouée ; PAS écouté : sons `roar`, `fireball`, `wings`, `meteor` ; valeurs = premiers
+  jets. L'IA ne le joue pas.
+  ENDURANCE DE VOL : `WING_TIME` 8 s au-dessus des cases `World.perch` (obstacles + endroits que la horde à pied n'atteint pas, comme
+  derrière les longs murs du Grand carrefour), remonte de `WING_REST` 1 s/s ailleurs, pleine à la mort ; vide = il plane jusqu'au terrain libre
+  le plus proche (`_tire`, `nearest_ground`, après son souffle s'il crache), ordre en cours oublié, `notice` au joueur. L'Envol n'en consomme
+  pas en l'air. `me.hero.mech` : `wing`, `wing_max`, `wing_rate` ; barre cyan sous la barre de vie de MON Drake (`wings` dans drakefx.js),
+  cachée quand elle est pleine, orange clignotante sous 30 %.
+  SONS DU FEU (22/12) : `crackle` (audio.js, braises irrégulières) à la fin de `meteor` (refait : claquement + déflagration + grave) et de
+  `fireball` (aussi Basile et Helior) ; `CUE_VOICES` = 6 places de plus pour les sons d'événement (la mêlée en faisait sauter) ; son et
+  clignotement de la météorite calés sur l'image (`DRAKE_DELAY`). Mesurés hors ligne, PAS écoutés par un humain.
+- HÉROS BOUTEFEU (22/12/2026, `heroes/boutefeu.py`, tests `tests/test_boutefeu.py`) : artificier ORIGINAL (nom, dessin et explosifs du projet).
+  Sorts : `boutefeu_keg` (baril à ses pieds, mèche 2,2 s, explosion en CROIX dont les bras s'arrêtent aux rochers, réaction en chaîne ; 1 baril
+  à la fois, + 1 par rang de `ceinture` / `charrette`, 5 au plus), `boutefeu_roll` (roulade toujours sur toute la portée, dégâts + recul, arrêtée
+  par le terrain), `boutefeu_frost` (gel 3 s ; boss ralenti x 0,5), `boutefeu_ultimate` (niv. 6, mèche 3,5 s, dégâts x 0,4 au bord). Messages `fx` :
+  `boutefeu_drop / blast / rush / flask / ice / charge / boom`. Aucun explosif ne blesse les soldats ; ils sautent même si le héros est mort.
+  Nouveau et réutilisable : crochet `HeroMechanic.refuses(sp)` (un seul sort refusé, avant de payer), services `World.freeze_units`,
+  `clear_run`, tableaux `ice_t` / `slow_m` (`slow` = valeur effective, 0 si gelé). Client : `Boutefeu.png` dans l'atlas (type client 103),
+  `BoutefeuBits.png` à part (roulade, barils, fiole, charge, glace), dessinés par `tools/build_boutefeu.py` ; `heroes/boutefeufx.js` (pur, testé),
+  `drawBoutefeu` et `drawShapes` dans main.js. Cadavre d'un héros = image du héros choisi (avant : toujours Arthax). Vérifié dans Chromium
+  (partie locale, monstres posés à la main) : salon, 4 sorts, mort. PAS vu : vraie partie jouée ; PAS écouté : sons `fuse`, `keg`, `tumble`,
+  `freeze`, `boom` ; valeurs = premiers jets. L'IA ne le joue pas. Banc 60 s : 4,6-5,1 ms/pas (4,9-5,9 avant).
+- HÉROS BASILE L'HERBORISTE (22/12/2026, `heroes/basile.py`, tests `tests/test_basile.py`) : demandé comme « Mario », réalisé en personnage
+  ORIGINAL (ni nom, ni apparence, ni objets de Nintendo). Sorts : `basile_ember` (graine : explosion de zone + 2 rebonds, talent `ricochet` =
+  rebonds ; un rebond hors carte est perdu), `basile_frost` (cône, `freeze_units` ; talents taille / durée ; pas de dégâts), `basile_giant` (10 s : PV max
+  et actuels x 2, puis rendus en proportion ; zones x 1,6, dégâts x 1,3), `basile_prism` (niv. 6, halo : dégâts au contact toutes les 0,5 s, 15 s ou
+  RÉSERVE `HALO_BUDGET` 12 000 + 1 200/niveau, comptée en PV vraiment retirés ; INVULNÉRABLE tant qu'il brille : `u_safe`, `World.shield_hero`). Messages `fx` : `basile_seed / burst /
+  frost_cone / grow / halo / halo_end`. Services ajoutés à sim.py : `monsters_in_cone`, `refresh_hero(owner, hp_mult)`, `hit_units` avec un montant
+  par unité ; `freeze_units` (commun avec Boutefeu) renvoie les gelés ; un gelé n'attaque ni soldat, ni mine, ni bâtiment et le mur des soldats ne
+  l'éjecte plus ; `_spawn_monsters` remet à zéro gel / ralenti / brûlure / recul (un nouveau monstre en héritait). Client :
+  `heroes/basilefx.js` (pur, testé) + `basilelayer.js` ; `aimFar` = sort de direction ; blocs de glace = `Frozen` de boutefeufx.js.
+  CORRIGÉ pour TOUS les héros : le clic gauche ne lançait pas le premier sort ciblé (`if (aiming)` avec le numéro 0). Mesure (héros seul, vrais PV) :
+  le halo dure 3 à 9 s dans une grosse mêlée, 15 s contre rats / gobelins ; 80 à 150 tués, jamais 400. L'IA ne le joue pas ; valeurs = premiers jets.
+- JOUR ET NUIT, HÉLIOR ET DRACULA (22/12/2026, tests `tests/test_daytime.py`, `test_tide.py`, `client/test/dayclock.test.mjs`, `tide.test.mjs`) :
+  `content/daytime.py` (pur) : heure `t` 0-1 (0 aube, 0,25 midi, 0,5 crépuscule, 0,75 minuit), 2 vagues de jour puis 2 de nuit, la pause appartient à
+  la vague SUIVANTE ; `World._update_day` (après `_update_waves`) : compte à rebours, puis part des monstres éliminés, sans jamais reculer ;
+  `game.day` ; horde sans fin = 0. Client : `src/dayclock.js` (horloge à miniature sous la barre du haut, à droite du compteur de vague ;
+  lumière : `nightVeil` multiplie le terrain + même teinte sur les calques d'unités `DAYLIT` ; effets, zones de boss et repères gardent leurs couleurs),
+  annonce dans le fil. La nuit ne change AUCUNE règle sauf la puissance de ces deux héros.
+  Héros `heroes/helior.py` (« Excanor » à l'écran depuis le 23/12, id `helior` ; ORIGINAL, à la place d'Escanor qui est protégé) et `dracula.py`, base commune `tide.py` (`tide(t, night)`, `STRONG`, `WEAK`,
+  `PEAK`) : la puissance multiplie attaque, sorts, armure (au carré), un peu la vitesse. Messages `fx` `helior_* / dracula_*`, formes dans
+  `heroes/tidefx.js` (dessin : `BasileLayer`), sprites `tools/build_tide.py`, types client 105 / 106. Réutilisable : `HeroMechanic.public_state()`
+  -> `game.heroes[o]` ; vol de vie des héros (`Stat.LIFESTEAL` -> `u_leech`), `World.heal_hero`. Corrigé pour tous : un héros en l'air
+  (Envol du Drake, brume) n'est plus blessé par les zones de boss. Atlas : 4 096 px de large, 5 grandes planches par ligne. Mesures :
+  docs/heroes/idees.md. Vu dans Chromium (partie locale, monstres posés à la main) : salon, 8 sorts de jour et de nuit, horloge, crépuscule.
+  PAS vu : vraie partie jouée ; PAS écouté : sons (recettes existantes) ; valeurs = premiers jets. L'IA ne les joue pas.
+- EXCANOR ET DRACULA REVUS (23/12/2026 ; `tests/test_tide.py`, `client/test/tide.test.mjs`, `bite.test.mjs`) : le nom affiché = 2e argument du
+  `HeroDef(…)`. EXCANOR : hache (planche en cases de 32 px, corps au milieu : l'arme déborde), coups de base EN ARC toutes les 1,6 s joués
+  par la mécanique (`HeroMechanic.own_blows` -> `u_atk` 0, fx `helior_swing`), Soleil captif qui brûle sur son passage, Fendoir solaire
+  (`helior_slam`, direction, fx `helior_cleave` ; taille x `grow(power)`, jumeau `sizeFor`), mirage du Rayonnement (`TideFx.heat` fait onduler les
+  sprites). DRACULA : nuée + 3 talents débloquants (recul, ralenti, saignement), `dracula_mist` = chauve-souris 3 s (`mechanic.flying`, `u_air` : ni
+  visé ni touché ; retour `dracula_rise` = recul + vulnérables), Morsure aussi sur un régiment ALLIÉ (`cast.reg`, crochet `pick` qui
+  vérifie la cible avant de payer), ultime 15 s SANS puissance de minuit. Services : `weaken_units` (`vuln_t`), `strike_units`,
+  `ally_in_reach`, `bleed_reg`, `replan_hero`. Client : `heroes/bite.js` (pur) choisit UNE cible, la même pour le surlignage et pour le clic ;
+  `TideMarks` (ralenti, saignement, vulnérable sur les monstres). LUMIÈRE : couleurs d'origine toute la journée, jaune clair seulement au lever et
+  au coucher (`dayclock.js warmth`). PAS vu : vraie partie jouée ; PAS écouté : sons ; valeurs = premiers jets.
+- VAMPIRES ET NUÉE TRIPLE (23/12/2026 ; `tests/test_vampires.py`, `client/test/tide.test.mjs`) : un monstre qui meurt sous les coups, sorts ou
+  saignements de DRACULA (pas de ses tours ni de ses vampires) a 10 % de chances (`VAMP_CHANCE`, tirages à part `vamp_rng`) de se relever en VAMPIRE :
+  équipe `VAMPIRE` = 3 dans `team`, `v_owner` / `v_t` / `v_goal`, naissance en FIN de pas (`v_born`), 10 s, incontrôlable, se rue sur le monstre le
+  plus proche, traverse les lignes alliées ; les monstres l'attaquent. Dégâts x 4, résistance x 2 (`VAMP_ATK`, `VAMP_TOUGH` : à x 1, 5 vampires ne
+  tuaient que 0,2 monstre). Ses victimes paient or et XP à Dracula ; il ne compte ni dans la vague, ni comme cible. Réutilisable : crochet
+  `HeroMechanic.on_kills` (si `counts_kills`), `World.raise_vampires`, `_credit`. Protocole : bit 7 du TYPE d'une unité (`KIND_VAMPIRE`,
+  `protocol.js VAMPIRE` / `KIND_MASK`) : `state.kind` le garde, donc `MONSTER_KINDS` exclut les vampires ; MASQUER avant d'indexer un tableau.
+  NUÉE : tous les 3 lancers, 3 vagues (0,45 s d'écart) qui soignent 10, 20 puis 30 % des PV pris ; compteur sur la case (`swarmPips`).
+  PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - `client/` : PixiJS 8 + Vite. `src/protocol.js` (décodage + lecture différée de 200 ms et interpolation),
   `src/decor.js` (décor bâti MiniWorld), `src/nature.js` (sol et nature), `src/audio.js` (sons synthétisés, touche M), `src/atlas.js` (atlas composé au chargement depuis `public/sprites/`, packs CC0 Puny Characters et MiniWorld de
   Shade, voir `public/sprites/CREDITS.md` ; 8 directions, pas de rotation ; couleur du commandant repeinte), `src/main.js` (rendu, caméra, mesures),
   `bench.html` + `src/bench.js` (banc PixiJS / Phaser). `test/` : tests Node du protocole.
 - Le serveur fait AUTORITÉ ; le client affiche (aucun calcul de jeu côté client).
 
+- HAUT D'ÉCRAN, ANNONCE DES VAGUES, BESTIAIRE (22/12/2026) : plaque au centre en haut (`client/src/wavehud.js`, pur, testé) : numéro de vague,
+  ennemis restants (`game.left`) et barre, ou compte à rebours ; barres des boss dessous ; QG à gauche. Le bandeau central ne sert plus
+  qu'au salon et à la fin ; les cases d'ordres vides ne sont plus dessinées.
+  COMPOSITION PAR ARRIVÉE : `World._draw_roster(vague)` tire PENDANT LA PAUSE combien de monstres de chaque type sortent de chaque arrivée
+  (`next_base`, `next_queue` = (type, arrivée) des spéciaux) et `_release` lâche exactement cela (avant : tirage bouffée par bouffée, donc
+  impossible à annoncer) ; `game.incoming` = [{spawn, x, y, dir, main, n: [[type, nombre]…]}] pendant la pause seulement, `game.next[1]` =
+  total, spéciaux compris. Client : une vignette (miniatures + nombres) par arrivée, posée dessus ou au bord de l'écran avec une flèche
+  (`placeBoxes` : sans recouvrement, évite la plaque et la barre de sorts), rouge = attaque principale, clic = y aller.
+  BESTIAIRE : `content/bestiary.py` -> `hello.bestiary` (stats RÉGLÉES de la partie), `client/src/bestiary.js` (pur, testé : particularités
+  tirées de la fiche, un conseil par monstre dans `TIPS`) ; touche I (action `bestiary`), bouton du haut, menu. Un monstre jamais rencontré
+  = silhouette et « ??? » (caché à l'écran seulement : la fiche est dans `hello`). Rencontré = vivant sur le champ de bataille
+  (`game.present`) pendant qu'on tient un commandant. Compte : colonne `bestiary` (liste JSON d'identifiants), écrite par le SERVEUR
+  (`record_bestiary` dans main.py, seulement aux découvertes) ; invité : `localStorage['commandants.bestiary']`, adopté par un compte neuf
+  (`PUT /api/bestiary`). Ajouter un monstre = son `UnitDef` + un conseil dans `TIPS`. Tests : `tests/test_roster.py`,
+  `client/test/wavehud.test.mjs`, `bestiary.test.mjs`. Vérifié dans Chromium (partie locale, vagues 1, 6 et 10 forcées) : compteur, vignettes,
+  découvertes, compte relu depuis un autre navigateur. PAS vu : partie jouée en entier.
+- COOPÉRATION S1 (23/12/2026, docs/PLAN.md § 10 ; tests `tests/test_rooms.py`, `client/test/rooms.test.mjs`, `teamping.test.mjs`) :
+  SALONS : `app/rooms.py` (pur) = `Room` (monde, connexions, sièges, comptes) et `Rooms` ; salon PUBLIC (code '') permanent,
+  les autres via `POST /api/rooms {name, public}` (code de 5 signes), listés par `GET /api/rooms` s'ils sont publics ;
+  `/ws?room=CODE` (inconnu = fermeture 4004), page `/?room=CODE` ; une boucle 20 Hz PAR salon (`main.game_loop(room)`), salon
+  vide supprimé après 180 s ; `MAX_ROOMS` 3 (un seul processus : mesuré dans la session cloud, début de vague 1 : 1 salon 9 ms
+  par tour, 2 = 18,5 ms, 4 = 38 ms, p95 62 ms > budget 50 ; PAS mesuré sur le VPS ni en fin de partie ; ~14 Mo et 155 ms de
+  création par monde). Les salons sont perdus au redéploiement. `main.world` = monde du salon public.
+  DON D'OR : `{"t":"give","to","amount"}` -> `World.give_gold` (vers un joueur ou une IA, pendant la partie) ; bouton « Don d'or ».
+  PINGS : `{"t":"ping","x","y","kind": here|help|attack|defend}`, rediffusé au salon (`ping`, avec `owner`), 4 au plus par 3 s
+  et par commandant ; client : Alt + clic gauche / droit (carte, mini-carte), touches L P O Maj+O, Retour arrière = y aller.
+  Un invité sans pseudo porte le nom de sa couleur. Vérifié dans Chromium (deux joueurs en salon privé) ; PAS joué entre
+  humains ; sons non écoutés ; Alt + clic peut être pris par le bureau sous Linux (les touches marchent).
+
+- MENU EN DEUX ÉCRANS (23/12/2026 ; remplace la fenêtre à ascenseur, « Rejoindre la partie », `renderLobby` / `buildFactions` d'avant ; tests
+  `client/test/lobby.test.mjs`, `codex.test.mjs`, `server/tests/test_rooms.py`, `test_sheets.py`, e2e étape 1) : `#menu[data-screen]` = `games` (cartes des
+  parties, créer, code), `lobby` (préparer), `pause` (Échap en jeu), `settings` ; `lobby.js screenFor` (pur) décide. PRÉPARATION : 1 la COULEUR = la
+  place autour du QG (carte cliquable + 4 cases ; `join.owner`, refus si prise = `you.owner` null ; en changer au salon = `{"t":"seat","owner"}` ->
+  `World.move_commander`, qui emporte faction, héros, compte et jeton de siège) ; 2 deux cases, personnage et faction ; 3 carte et difficulté. Cliquer une case
+  ouvre `#picker` (`openPicker`, UN volet à la fois : vignettes, fiche, bouton « Choisir » qui valide). Bataille déjà lancée : on choisit une place
+  libre et on reprend son armée. FICHES : textes dans `client/src/codex.js` (style, forces, faiblesses, une note par troupe), chiffres du serveur
+  (`content/sheets.py` -> `hello.troops`, `hello.heroes[].stats / kit`). Changer une faction, une troupe ou un héros = corriger `codex.js` puis
+  `python -m tests.test_sheets` (régénère `client/test/codex.json`). `GET /api/maps/<id>/view` = carte en petit (`map_view`) ; `drawTerrain` (minimap.js) la
+  dessine. `setHtml` n'écrit que si le HTML change (les clics aboutissent) ; l'état du menu est déclaré AVANT `connect()`. Vu dans Chromium
+  (1 280 x 800 et 1 440 x 810, deux joueurs) ; PAS vu : petit écran, téléphone.
+- RÉGIMENT CHANCELANT (23/12/2026, docs/PLAN.md § 10 S3.1 ; tests `tests/test_waver.py`, `client/test/waver.test.mjs`) : à moral 0 un régiment ne se
+  débande plus tout de suite : `WAVER_TIME` 6 s (`reg_waver`) où il recule vers le QG (dégâts donnés x 0,5, reçus x 0,5, ordre de marche en attente). SAUVÉ par
+  un héros quelconque à < 160 px, 10 de moral rendu, ou un régiment solide devant lui (< 170 px) : moral 35 et SURSAUT de 8 s (x 1,25 / x 0,7) ; un
+  seul sauvetage par 45 s (`reg_saved`), sinon déroute directe. La panique ne part qu'à la vraie déroute. Héros IA : il y court (`AI_RESCUE_R` 600 px).
+  `WAVER_TIME=0` = ancienne règle (les tests, conftest). Messages : `game.waver` {régiment: s}, `{"t":"waver","stage":start|saved,"how","by"}`,
+  `hello.waver`. `waver_saves` = sauvetages par commandant (pour le futur tableau de fin). Client : `src/waver.js` (pur), cercle orange + « CHANCELLE n ».
+  Mesure IA seule, tout Royaume, 5 graines, durée tenue : sans la règle ~705 s, avec ~600 s (500 à 900 selon la graine : écart non
+  concluant) ; premier jet sans repli protégé ni sursaut ~525 s : il mourait sur place au lieu de se reformer. Vu dans Chromium (moral forcé). PAS vu : vraie partie.
+- SURVIVANTS (24/12/2026, docs/PLAN.md § 10 S3.3-S3.4 ; tests `tests/test_survivors.py`, `client/test/survivors.test.mjs`) : ils ATTENDENT au château, rien ne
+  part sans ordre (un retour automatique au front, essayé le même jour, est retiré : l'utilisateur ne veut pas de soldats envoyés mourir un par un). COMPLÉTER :
+  `World.refill(owner, regs)` (message `refill {regs}`) : régiment choisi, à < `REFILL_R` 500 px du château, aucun ennemi à < `ENGAGED_R` 300 px, gratuit ; s'il
+  s'éloigne ou qu'un ennemi arrive, le reste rentre au dépôt. FORMER un neuf : `form(owner, kind)` (message `form {kind?}`) : un type = pur (ou escouade), 255 = mixte,
+  absent = au mieux (IA). `reg_free` = `reg_todo` gratuit : rayé, il retourne au dépôt, jamais en or. Un mixte FORMÉ avec >= 60 % d'un type (`MIXED_CORE`,
+  `reg_core`, `me.cores`) garde sa compétence ; `World.reg_loose` = les autres. États privés : `me.refill` {régiment: [combien, empêchement, niveau après]},
+  `me.form` {why, opts}. Client : `src/survivors.js` (pur) ; bouton « Compléter +n » à côté des compétences (grisé : la raison est écrite), cercle vert du château,
+  « ✚ n survivants » sur la carte ; « Former un régiment… » ouvre la fiche du château (une carte par régiment possible).
+- EXPÉRIENCE DES RÉGIMENTS (24/12/2026, remplace les « vétérans » du plan ; `content/veterans.py`, tests `tests/test_veterans.py`) : une valeur par régiment
+  (`reg_xp`, `reg_lvl` 1 à 5, paliers 80 / 220 / 480 / 900) : XP des monstres tués, partagée comme l'or, + 10 + 5 x vague pour une vague tenue avec l'ennemi à
+  < 300 px (`reg_met`, troupes de soutien comprises). Par niveau : dégâts +4 %, reçus -3 %, moral perdu -5 % (facteurs `f_*`). Chaque nouveau venu DILUE (`join_xp` :
+  survivants, renforts payés, squelettes relevés) ; débandade = perdue ; pertes seules = gardée : fuir ne rapporte jamais rien. Pas les héros. Messages :
+  `game.levels` {régiment: [niveau, %]}, privé `level`, `hello.levels`. Client : galons dorés sur l'étiquette, « N3 » et barre violette sur la carte.
+  Mesure IA seule, tout Royaume, 5 graines (paliers 100 à 1 500) : ~721 s tenues, niveau 3 au plus. PAS vu : vraie partie jouée ; valeurs = premiers jets.
+- AUGMENTATIONS (24/12/2026, docs/PLAN.md § 10 S5 ; `content/augments.py`, tests `tests/test_augments.py`, `client/test/augments.test.mjs`) : après les vagues
+  3, 6, 9… 18, la pause s'ouvre sur un choix : 1 carte personnelle parmi 3 (une par famille : armée, économie, héros ; définitive) puis un VOTE des joueurs
+  pour 1 carte commune parmi 3 (égalité = sort). Pause portée à `DRAFT_PAUSE` 40 s, ramenée à la normale dès que tous ont fini ; sans réponse, tirage au sort ;
+  les IA choisissent au hasard et ne votent pas. Acquises pour la partie, jamais deux fois la même, jamais une carte inutile (`_useful`). `AUGMENTS` = catalogue
+  (18 personnelles, 8 communes) ; `Draft` = `World.aug` : choix et effets (tables `res_*`, facteurs `f_*`, petites fonctions lues par sim.py). AUCUNE carte
+  n'améliore les survivants d'une déroute. Prix : lire `World.reg_cost` et `World.building_cost(type)`, plus `REG_COST` ni `.cost`. `AUGMENTS=0` les coupe.
+  Messages : `augment {id, team?}`, `game.augs` {own, team, vote?}, `me.augs` {offer, mods}, fx `augment` / `breath`, `hello.augments`. Client : `src/augments.js`
+  (pur) ; panneau réductible (Échap, pastille), bouton « Cartes » ; `applyMods` corrige les prix et temps affichés. Ajouter une carte = une ligne du
+  catalogue + son effet dans `Draft` + `CARD_ICON`. Mesure IA seule, tout Royaume, 4 graines : ~977 s tenues contre ~876 sans
+  (642 -> 938, 1124 -> 1041, 773 -> 946, 965 -> 983). Vu dans Chromium (deux joueurs, fin de vague forcée). PAS vu : vraie partie jouée ; valeurs = premiers jets.
+- NIDS DE MONSTRES (24/12/2026, docs/PLAN.md § 10 S4 ; `content/nests.py`, tests `tests/test_nests.py`, `client/test/nests.test.mjs`) : un nid naît après
+  les vagues 2, 5, 8… à 1 200-2 100 px du QG, à l'écart de la route de la horde et des bâtiments (`Nests.sites`). Il ajoute 4, 7 puis 10 % de la vague (couvée
+  lâchée par lui, comptée dans la vague), puis ÉCLOT au début de la vague naissance + 4 : reine araignée (type 74, mini-boss, meurt en 10 araignées). RASÉ : or
+  (150 + 15 par vague) et XP pour CHAQUE commandant, le reste de la couvée est perdu. Le nid (type 73) est un monstre immobile sans attaque : armes, sorts et
+  tours le touchent sans règle spéciale ; `World._horde()` = monstres de la vague SANS nids ni gardes (à utiliser pour compter). GARDES (`Nests.guard`,
+  `steer`) : sortent à < 330 px, ou à < 900 px dans les 6 s après un coup reçu ; rejoignent la horde quand le nid disparaît. Les IA n'y vont PAS. Ordre :
+  `raid {regs, nest}` -> `World.order_raid` / `Nests.raid_spots` (mêlée au contact, tireurs à 0,75 de portée). Messages : `game.nests`, `{"t":"nest","stage":
+  born|razed|hatch}`. `NESTS=0` les coupe (tests, conftest). Client : `src/nests.js` (pur), `drawNests` / `nestMessage` dans main.js, sprite `Nest.png`
+  (`tools/build_nest.py`, 3 âges), vignette au bord de l'écran, œuf violet sur la mini-carte, clic droit (carte ou mini-carte) = attaquer.
+  Mesures sans la horde (3 graines, vrais PV) : épéistes + archers rasent un nid jeune en ~50-60 s (10-20 % de pertes) ; né vague 8 : trois régiments
+  ~60 s (22 %) ; un régiment d'épéistes seul échoue. IA seule, tout Royaume, 4 graines (nids jamais rasés) :
+  960, 522, 1 500+, 737 s tenues contre 938, 1 041, 946, 983 sans nids : même ordre, très dispersé ; coût par pas inchangé.
+  Vu dans Chromium (partie locale, fin de vague et régiments posés à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs =
+  premiers jets. Pas fait : corruption au sol.
+- RELIQUES (24/12/2026, docs/PLAN.md § 10 S6 ; `content/relics.py`, tests `tests/test_relics.py`, `client/test/relics.test.mjs`) : objets pour les HÉROS,
+  distincts des cartes d'augmentation parce qu'ils se ramassent et se PASSENT. Un boss (types `IS_BOSS`, pas la reine araignée) en lâche 2 où il meurt, un nid rasé 1 fois
+  sur 2 une ; 12 reliques, chacune une seule fois par partie. Le héros d'un JOUEUR la prend en passant dessus (`PICK_R` 45 px, `SLOTS` 2) ; il la POSE où il
+  veut (`relic {id}` ; il doit s'éloigner pour la reprendre) ou la DONNE au château (`relic {id, to}`, < 500 px, à un joueur ou une IA). Une IA n'en ramasse
+  jamais, un héros mort garde les siennes. `Relics` = `World.relics` : `step` (ramassage, auras toutes les 0,5 s), `factors`, `cast`, `kills`, `blade` ; statistiques =
+  `Relic.stats` par `Modifiers`. Messages : `game.relics` {own, ground}, `{"t":"relic","stage": drop|pick|put|give}`, `hello.relics / relic_slots`. Client :
+  `src/relics.js` (pur), `drawRelics` / `renderRelic` dans main.js : deux cases à droite des talents, fiche au clic (raison écrite si grisé, « Envoyer mon
+  héros la chercher »), losange doré sur la mini-carte, vignette au bord, porteurs dans « Cartes ». Ajouter une relique = une ligne du catalogue + son effet + une icône
+  `relic_<id>`. Vu dans Chromium (partie locale, boss tué à la main) ; PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers
+  jets. Pas fait : étiquettes de combos (S2 en attente).
+- BOSS TIRÉS AU SORT ET COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md étape 1 ; tests `tests/test_colossus.py`, `client/test/colossus.test.mjs`) :
+  `draw_bosses` tire les boss de la partie (`World.boss_waves` ; vague 5 : Mère-Gelée ou Colosse ; `BOSS_DRAW=0` = l'ancienne liste, tests).
+  `settings_from_env` donne une graine au hasard à chaque salon (`SEED` pour la fixer). VICTOIRE : la dernière vague n'est gagnée qu'une fois ses
+  boss morts (`_final_boss_alive`, plus de délai) ; arrivé au château, un boss final reste et le frappe toutes les 4 s (`_besiege`). Un boss encore
+  vivant continue ses attaques pendant la pause. COLOSSE (type 75) : `BossBody` (bossattacks.py) = dégâts x 0,5 de face, x 1,75 dans le dos (120°),
+  rotation 0,5 rad/s, bâtiments x 3, marche x 2,2 sans soldat à < 900 px. `BossAttack.stuck` (coincé 5 s après le Poing), `count` (3 cercles sur 3 régiments).
+  D'où vient le coup : `_boss_side` (régiment, héros, tour) ; compétences de troupe et vampires = neutre. Message `aoe` : `u`, `stuck`, `n` ;
+  `game.final` = types à tuer pour gagner. Client : `src/colossus.js` (pur : gestes tirés de `aoe`, ruines, arc du dos), planche à part
+  `Colossus.png` (`tools/build_colossus.py`, 8 directions x 9 poses), rochers (`boulders`), annonce pendant la pause sous le compteur
+  (`bossNotice`, un conseil par boss dans `HINTS`, silhouette tant qu'il n'est pas rencontré). Nouveau boss = `UnitDef` + `ATTACKS` + `BODIES` + `HINTS` + `TIPS`.
+  Esquive (bossdodge, vague 5) : poing 48 % des PV si on reste, 7 % si on s'écarte après 1 s ; éboulement 27-38 % contre 0-2 %.
+  Mesure IA seule (tout Royaume, monstres 1,5 / 1,2, 2 graines) : Colosse et Mère-Gelée tiennent ~250 s sur le terrain, même vague atteinte à la même heure.
+  Vu dans Chromium (partie locale, Colosse posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- VER DES SABLES (24/12/2026, docs/FICHES_BOSS.md étape 2 ; type 76, `content/sandworm.py`, tests `tests/test_sandworm.py`,
+  `client/test/sandworm.test.mjs`) : tirage : vague 10 = Seigneur de guerre ou Ver, vague 15 = les deux boss pas encore sortis. `World.worms` = cycle under / rise / out.
+  SOUS TERRE = équipe `UNDER` (4) dans `team` : rien ne le vise ni ne le blesse, sans règle spéciale ; `World._foes()` = tous les monstres vivants, lui compris
+  (à utiliser pour COMPTER) ; animation 3 = bosse de terre côté client. Il file vers le plus gros régiment de tireurs qui n'est ni sur un plateau, ni sous un
+  bâtiment (`Worms.solid`, palissades exclues), annonce l'Émergence (`BossAttack.burrow` : hors de `ROTATION`), reste 14 s dehors (`BossBody.march` 0 = `ROOTED`,
+  ne marche jamais), crache deux jets, replonge. Sous 30 % de PV il reste tant qu'un soldat est à < 600 px ; plus aucun régiment : il va au château.
+  `World.announce_aoe` = annonce commune des attaques de boss ; `game.bosses` : 3e valeur 1 = sous terre. Client : `src/sandworm.js` (pur : gestes, trou refermé, mottes,
+  acide), textes sous lui (« Il sort ici dans n s », « Il replonge dans n s »), anneau sable sur la mini-carte. Planche `Sandworm.png` (`tools/build_sandworm.py`).
+  Esquive (`tools.bossdodge --boss sandworm --wave 10`) : Émergence 57 % si on reste, 0 % si on s'écarte après 1 s (arquebusiers, lents : 19 %) ; jet 43 % contre 1 à 10 %.
+  Vu dans Chromium (partie locale, ver posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- ROI-LICHE (24/12/2026, docs/FICHES_BOSS.md étape 3 ; type 77, `content/lich.py`, tests `tests/test_lich.py`, `client/test/lich.test.mjs`) : vague 15 = lui
+  seul une fois sur deux (4 reliques), sinon les deux boss pas encore sortis. `World.liches` : 3 RELIQUAIRES (type 78, 8 000 PV, 10 gardes) naissent avec lui et
+  meurent avec lui ; il reçoit x 0,4 / 0,6 / 0,8 / 1 dégâts selon le nombre debout (`SHIELD`, reposé à chaque pas dans `u_taken`, `vuln` d'un sort gardée à part).
+  Réutilisable : `Nests.camps()` = tous les objectifs à raser (nids + reliquaires : gardes, contact, `raid`), `Nests.camp / guards_for / anger / release`,
+  tableau `CAMPS` (types immobiles sans attaque : à tester au lieu de `NEST`). LEVER LES MORTS toutes les 12 s : 15 corps à < 380 px pris dans le stock des
+  morts-vivants (`rules["undead"]`, actif aussi tant qu'un Roi-liche vit) ; squelettes relevés (type 79) sans corps. Fauche (anneau 130-300) et Marque de mort
+  dans bossattacks.py. Messages : `game.lich` [{u, taken, raise, bodies, r, shrines}], `{"t":"lich","stage": arrive|broken|fade|raise}`. Client : `src/lich.js`
+  (pur), `drawLiches` / `raidable` dans main.js (fil d'âme, clic droit, vignettes, cristal vert sur la mini-carte), planches `Lich.png`, `Phylactery.png`
+  (`tools/build_lich.py`, moteur 3D de `build_colossus.py`). Esquive (vague 15) : Fauche 54 % si on reste, 5 % (épéistes) après 1 s, arquebusiers 22 %, gardiens
+  44 % (au contact : 0 %) ; Marque 48 %, voisin 0 % si on s'éloigne. Reliquaire brisé sans la horde : cavaliers ~30 s, archers ~58 s, épéistes + archers ~45 s,
+  épéistes seuls ~125 s. Vu dans Chromium (partie locale, roi posé à la main). PAS vu : vraie partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets.
+- DRAGON DE CENDRE (24/12/2026, docs/FICHES_BOSS.md étape 4 ; type 80, `content/dragon.py`, tests `tests/test_dragon.py`, `client/test/ashdragon.test.mjs`) :
+  boss final, SEUL boss de la vague 20. `World.dragons` = cycle come / air (20 s) / land / ground (25 s, reçoit x 1,3) ; EN VOL : `u_air` + `u_fly`, la mêlée ne le vise
+  pas (`low` dans `step`), tireurs, tours et sorts oui ; animation 3. Traînée de feu le long du rang visé (30 % des PV, puis sol en feu 8 s, 2,5 %/s) ; au sol Souffle
+  (cône 28°, devant) et Coup de queue (derrière, recul). Sous 50 % de PV : FUREUR (vols de 14 s, deux traînées croisées). Sans régiment : à pied au château.
+  `BossAttack.script` = attaque hors de `ROTATION`, lancée par sa règle (« en vol » / « au sol » au bestiaire), `knock` = recul à la chute ; `World.hold_taken` = dégâts
+  reçus d'un boss (commun avec le Roi-liche). Messages : `game.dragon` [{u, phase, left, fury}], `{"t":"dragon","stage": arrive|fury|leg|fire|land|up}`. RÈGLE
+  testée : portée d'un boss <= sa taille (`BossBody.size`) + la plus courte portée de mêlée, sinon il mord sans qu'on puisse le toucher (`size` Ver et Liche -> 36).
+  Client : `src/ashdragon.js` (pur : hauteur, trajets `leg` rejoués avec 0,2 s de retard, flammes), `placeAshDragon` / `drawDragons` dans main.js (ombre au sol),
+  planche `AshDragon.png` (208 px, `tools/build_dragon.py`). Esquive (vague 20, on reste / 1 s de réaction) : Traînée 30-40 / 0 % ; Souffle épéistes 54 / 3 %, arquebusiers
+  14 %, gardiens 32 % ; Queue épéistes 43 / 8 %, arquebusiers 15 %, gardiens 28 %. Vu dans Chromium (partie locale, dragon posé à la main). PAS vu : vraie partie jouée ;
+  sons (existants) PAS écoutés ; valeurs = premiers jets.
+- SCORES ET JOURNAL (24/12/2026 ; `content/scores.py`, `app/journal.py`, tests `tests/test_scores.py`, `client/test/scoreboard.test.mjs`) :
+  `World.scores` = tableaux [commandant, source] (type de soldat, héros = coups + sorts + vampires, ou tours `TOWER_SRC`) : tués, dégâts, encaissés,
+  soins, morts. Dégâts = PV vraiment retirés ; un tué se partage selon les dégâts du pas de sa mort (l'or garde sa propre règle, `_share_gold`).
+  Test de conservation : somme attribuée = PV perdus par les monstres. NOUVEAU DÉGÂT = le déclarer : `hit_units / hit_unit(…, src=type)` (sans `src` : le
+  régiment dont la compétence est en cours, `hit_src`, sinon le héros) ; écrire dans `spell_dmg` à la main = appeler `_blame`. NOUVEAU SOIN =
+  `scores.healed`, ou `reg_healer` avec `reg_regen`. Rien n'est compté après la fin. Message commun `scores` 1 fois/s (~0,5 Ko compressé, ~0,1 ms/pas).
+  Client : `src/scoreboard.js` (pur) ; TAB MAINTENU = panneau, bouton « Scores » = épinglé, ouvert tout seul en fin de partie (distinctions, « Retour au
+  salon ») ; clic sur un commandant = ses troupes, titres = tri. Sous-groupe suivant : Maj+Tab (Tab avant), sens inverse sans touche. JOURNAL : un JSON
+  par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
+  lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
+  Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
+- MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
+  (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
+  (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée
+  (`{"t":"ammo"}` -> `World.order_ammo` : 10 caisses, 250 or, 15 s) ; `_fill` sert dans l'ordre d'arrivée (`turn`), sans condition de tir ; réserve vide : on repart
+  dès 30 munitions. IA : commande sous 6 caisses si >= 600 or. État privé `me.crates` {n, cap, eta} (null : autre faction), `hello.supply.loads / delivery`. Client :
+  `crateView` (factions/moderne.js), compteur `#crates` à côté de l'or. Vu dans Chromium (compteur, livraison, mise en place). PAS vu : vraie partie jouée.
+- RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
+  secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
+  les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN
+  (`client/src/mouselock.js`) : en plein écran, menu fermé, Pointer Lock + curseur dessiné ; chaque événement de souris est rejoué sous ce curseur (survol = classe `.vhover`,
+  infobulles, molette) : `setPointerCapture` échoue sous verrou, le mettre dans un `try`. Clic droit : menu du navigateur coupé partout sauf champs de texte. GAMBLER :
+  l'effet écrit sur les cartes vient du serveur (`card_text`, même calcul que le sort). `python -m tools.balance` = une partie IA -> JSON, `--report` = bilan par troupe.
+  Vu dans Chromium (un seul écran, déplacements de souris simulés). PAS vu : deux vrais écrans, vraie partie jouée ; effet de l'entraide sur la durée tenue : mesure en cours.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot
@@ -598,7 +1018,7 @@ VISIBLES (u16 + 6 o par tir : tireur, point visé en px ; seuls les deltas en co
 bougé de plus de ±127 (bond du héros) est renvoyée en entier dans le delta avec le bit 7 des flags (`FLAG_JUMP`) : le client
 la place d'un coup sans la compter morte (avant : elle glissait ~2 s). Toute modification se fait ENSEMBLE dans
 `sim.py`, `protocol.js`, `tests/test_sim.py` (classe Client) et `client/test/protocol.test.mjs`.
-Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?}` (réponse
+Client -> serveur (JSON, validé par `app/models.py`) : `{"t":"join","name","seat"?,"auth"?,"faction"?,"hero"?,"owner"?}` (réponse
 `{"t":"you","owner","seat"}` + `players` à tous, avec `away` = joueurs déconnectés au siège réservé et `factions` =
 faction de chaque commandant), `{"t":"faction","faction"}` (changer de faction au salon : la partie pas encore commencée
 est relancée avec l'armée de départ de cette faction), `{"t":"recruit","kind"}` (un type de SA faction),
@@ -614,7 +1034,7 @@ Factions (étape 4a, 11/12/2026) : `sim.FACTIONS` (casernes, armée de départ, 
 0-3 Royaume, 4-7 monstres (numéros inchangés), 8 cavalier, 9 gardien, 10 brise-fer, 11 arquebusier, 12 héros
 (H2 : format binaire INCHANGÉ ; héros mort = régiment à l'état 2 avec 0 vivant ; PV et compte à rebours dans le
 JSON `game.heroes`) ; `hello` envoie `costs` par type (13), `factions` (casernes de chaque faction), `roster_max` (5 casernes par commandant) ;
-`me.depot` / `me.mustering` ont une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
+`me.depot` a une case par type. Particularités par type : `KIND_CHARGE`, `MORALE_TAKEN`,
 `BONUS[attaquant, cible]` (contres). Le serveur réel mélange les factions des IA (`FACTIONS=royaume,nains,…`) ;
 `Settings()` reste « tout Royaume » pour les tests. Sprites des nouvelles troupes : MiniWorld (cases de 16 px,
 4 directions, voir `atlas.js`).
@@ -628,6 +1048,8 @@ cd server
 .venv\Scripts\python.exe -m pytest -q          :: OBLIGATOIRE avant de conclure une modification serveur
 .venv\Scripts\ruff.exe check .
 .venv\Scripts\python.exe -m tools.bench --seconds 120 [--monsters 3000]
+
+cd e2e             :: test de bout en bout (vrai serveur + vrai client + Chromium) : npm ci, npx playwright install chromium, npm test
 
 cd client
 npm run dev        :: http://localhost:5174 (bench : /bench.html?engine=pixi&n=5000)

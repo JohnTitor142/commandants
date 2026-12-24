@@ -8,6 +8,7 @@ test('chaque type serveur a une entrée ; chaque troupe (et le héros) a sa sign
   assert.equal(ATTACK_VOICE.length, KIND_NAMES.length);
   for (let k = 0; k < KIND_NAMES.length; k++) {
     const v = ATTACK_VOICE[k];
+    if (k >= 51 && k <= 58) { assert.equal(v, null, `${k} : un ouvrier ne se bat pas`); continue; }
     if (MONSTER_KINDS.has(k)) {
       if (k !== 15) assert.equal(v, null, `${k} ${KIND_NAMES[k]} : monstre de mêlée, pas de signature`);
       continue;

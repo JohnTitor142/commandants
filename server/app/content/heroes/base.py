@@ -29,6 +29,7 @@ class HeroDef:
     desc: str = ""                        # une phrase pour la carte du salon
     role: str = ""                        # « Polyvalent », « Dégâts »… (affichage)
     mechanic: type[HeroMechanic] | None = None   # mécanique spéciale (content/mechanics.py), None = aucune
+    flies: bool = False                   # vole : passe au-dessus du terrain et des troupes (en les bousculant)
 
 
 # XP CUMULÉE nécessaire pour atteindre chaque niveau (XP_LEVELS[n - 1] = niveau n ; le niveau 1 = 0). Calibrée le

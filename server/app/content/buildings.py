@@ -1,14 +1,15 @@
 """Bâtiments des commandants (étape C1, 17/12/2026 ; plan : docs/PLAN.md § 5) : données PURES.
 
 Un commandant bâtit dans un RAYON autour du QG (BUILD_R), ou près d'un de ses bâtiments terminés (BUILD_NEAR) ; jamais
-sur un obstacle, un chemin de la horde, un gisement, la place d'armes ni un autre bâtiment. Le chantier prend l'or AU
-FIL de la construction (cost / build_time par seconde) : sans or, il s'arrête, et reprend dès qu'il y en a. Ses PV
-montent avec l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée (comme les
-mines).
+sur un obstacle, un chemin de la horde, un gisement, la place d'armes ni un autre bâtiment. Il faut un OUVRIER
+(content/workers.py) : le chantier n'avance que si quelqu'un y travaille, plus vite à plusieurs, et prend l'or AU FIL
+de la construction (`cost` au total) : sans or, il s'arrête, et reprend dès qu'il y en a. Ses PV montent avec
+l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée.
 
 Types (le numéro = la position dans BUILDINGS : il circule dans les messages, ne jamais le changer) :
-- CASERNE : permet de recruter UN type d'unité de sa faction (`kind`), une seule par type et par commandant ; les
-  recrues sortent de sa porte. Chaque commandant commence avec une caserne terminée par type de son armée de départ.
+- CASERNE : d'un MODÈLE de sa faction (`hall`, content/halls.py) ; forme plusieurs types d'unités, débloqués en
+  l'améliorant (T1, T2, T3), un régiment à la fois, un soldat après l'autre par sa porte. Elle a sa propre file ; en
+  bâtir plusieurs = plusieurs régiments en même temps. Aucune au départ.
 - TOUR (étape C2) : tire seule sur le monstre le plus proche à portée (volants compris), toutes les `period` s ;
   au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
 - PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
@@ -16,6 +17,8 @@ Types (le numéro = la position dans BUILDINGS : il circule dans les messages, n
   cherche une ouverture). Les soldats la traversent (pas encore de portes).
 - ATELIER (étape C4) : un seul par commandant ; terminé, il ouvre les RECHERCHES (content/research.py), une à la fois,
   payées au fil de l'avancement comme un chantier.
+- BARRICADE (nains, 23/12/2026) : posée d'un coup par la compétence des ingénieurs (jamais par un ouvrier), même
+  devant la horde ; même effet qu'une palissade, mais elle s'use et disparaît au bout de `life` s.
 """
 from __future__ import annotations
 
@@ -34,23 +37,24 @@ class BuildingDef:
     id: str              # identifiant stable (messages, client)
     name: str            # nom affiché
     cost: float          # or au total, prélevé au fil du chantier
-    build_time: float    # s de chantier (avec assez d'or)
+    build_time: float    # s de chantier pour UN ouvrier (avec assez d'or)
     hp: float            # PV une fois terminé
     radius: float        # px : emprise (cercle) ; un monstre le frappe à radius + sa portée
     desc: str = ""
-    per_kind: bool = False   # caserne : se bâtit pour un type d'unité de sa faction
+    hall: bool = False       # caserne : se bâtit selon un modèle de sa faction (content/halls.py)
     limit: int = 0           # au plus tant par commandant (0 = sans limite propre)
     reach: float = 0.0       # px : portée de tir depuis le centre (0 = ne tire pas)
     damage: float = 0.0      # dégâts d'un tir
     period: float = 0.0      # s entre deux tirs
     wall: bool = False       # palissade : arrête les monstres au sol, se pose en tronçons jointifs
     research: bool = False   # atelier : ouvre les recherches
+    life: float = 0.0        # s avant de s'effondrer (0 = durable) ; posé par une compétence, pas par un ouvrier
     fem: bool = True         # nom féminin (« Votre tour est détruite. »)
 
 
 BUILDINGS: tuple[BuildingDef, ...] = (
-    BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 30.0,
-                "Permet de recruter un type d'unité ; les recrues sortent de sa porte.", per_kind=True),
+    BuildingDef("barracks", "Caserne", 150.0, 20.0, 1500.0, 56.0,
+                "Forme un régiment à la fois. L'améliorer débloque de nouvelles troupes.", hall=True),
     # Premier jet (17/12) : ~55 dégâts/s, un peu plus loin que les archers (200) ; une compagnie d'archers fait ~210.
     BuildingDef("tower", "Tour", 300.0, 25.0, 1500.0, 24.0,
                 "Tire seule sur le monstre le plus proche (volants compris), plus loin que les archers.",
@@ -63,19 +67,24 @@ BUILDINGS: tuple[BuildingDef, ...] = (
     BuildingDef("workshop", "Atelier", 400.0, 40.0, 2000.0, 30.0,
                 "Ouvre les recherches (forge, armures, maçonnerie…), une à la fois, payées au fil de l'avancement.",
                 limit=1, research=True, fem=False),
+    BuildingDef("barricade", "Barricade", 0.0, 1.0, 900.0, 16.0,
+                "Posée par les ingénieurs nains : arrête les monstres au sol, puis s'effondre.", wall=True, life=45.0),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
 TOWER = BUILDING_INDEX["tower"]
 PALISADE = BUILDING_INDEX["palisade"]
 WORKSHOP = BUILDING_INDEX["workshop"]
+BARRICADE = BUILDING_INDEX["barricade"]
+WALLS = tuple(i for i, b in enumerate(BUILDINGS) if b.wall)      # palissade et barricade : même emprise (radius 16)
 
 
 def info() -> list[dict]:
     """Catalogue envoyé au client (message hello)."""
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
-             "desc": b.desc, "per_kind": b.per_kind, "limit": b.limit, "reach": b.reach,
-             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research}
+             "desc": b.desc, "hall": b.hall, "limit": b.limit, "reach": b.reach,
+             "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research,
+             "life": b.life}
             for b in BUILDINGS]
 
 

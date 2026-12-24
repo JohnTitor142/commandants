@@ -22,7 +22,14 @@ class JoinMsg(_Msg):
     seat: Token | None = None
     auth: Token | None = None        # jeton de connexion d'un compte (étape 3b) : la partie compte pour son profil
     faction: Faction | None = None   # faction voulue (étape 4a) : un commandant libre de cette faction de préférence
+    owner: Annotated[int, Field(ge=0, le=3)] | None = None    # couleur voulue ; prise = refus (pas une autre)
     hero: HeroId | None = None       # héros voulu (étape H6) ; inconnu = ignoré par sim.World.claim_commander
+
+
+class SeatMsg(_Msg):
+    """Changer de couleur au salon (place autour du QG) : une place libre."""
+    t: Literal["seat"]
+    owner: Annotated[int, Field(ge=0, le=3)]
 
 
 class LineMsg(_Msg):
@@ -33,12 +40,50 @@ class LineMsg(_Msg):
     ay: Coord
     bx: Coord
     by: Coord
+    queue: bool = False              # Maj + clic droit : à la suite des ordres en cours au lieu de les remplacer
+
+
+class StopMsg(_Msg):
+    """Ordres d'arrêt : `stop` = s'immobiliser sur place, `hold` = tenir position (ne plus reculer de soi-même)."""
+    t: Literal["stop"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    hold: bool = False
+
+
+class RelicMsg(_Msg):
+    """Relique portée par mon héros (content/relics.py) : la poser à ses pieds, ou, au château, la donner (`to`)."""
+    t: Literal["relic"]
+    id: Annotated[str, Field(min_length=1, max_length=24)]
+    to: Annotated[int, Field(ge=0, le=3)] | None = None
+
+
+class RaidMsg(_Msg):
+    """Attaquer un nid (content/nests.py) : chaque régiment se poste à sa portée, face à lui."""
+    t: Literal["raid"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    nest: Annotated[int, Field(ge=0, le=65535)]
+
+
+class HarassMsg(_Msg):
+    """« Harceler » (tireurs montés des steppes) : tourner autour de ce point jusqu'au prochain ordre."""
+    t: Literal["harass"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    x: Coord
+    y: Coord
 
 
 class RecruitMsg(_Msg):
     """Commander un régiment à sa caserne : un type d'unité de sa faction (vérifié par sim.World.recruit)."""
     t: Literal["recruit"]
     kind: Annotated[int, Field(ge=0, le=255)]  # World.recruit vérifie qu'il est dans les casernes de sa faction
+    b: Annotated[int, Field(ge=-1, le=1023)] = -1     # caserne précise ; -1 = la moins chargée de ce type
+
+
+class CancelRecruitMsg(_Msg):
+    """Annuler le régiment n° `i` de la file de la caserne `b` (clic droit) : remboursé."""
+    t: Literal["cancel_recruit"]
+    b: Annotated[int, Field(ge=0, le=1023)]
+    i: Annotated[int, Field(ge=0, le=15)]
 
 
 class AbilityMsg(_Msg):
@@ -46,6 +91,8 @@ class AbilityMsg(_Msg):
     t: Literal["ability"]
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
     slot: Annotated[int, Field(ge=0, le=3)]
+    x: Annotated[int, Field(ge=0, le=20000)] | None = None       # point visé (barricade des ingénieurs)
+    y: Annotated[int, Field(ge=0, le=20000)] | None = None
 
 
 class FormationMsg(_Msg):
@@ -57,20 +104,64 @@ class FormationMsg(_Msg):
 
 
 class FormMsg(_Msg):
-    """Reformer un régiment avec les survivants du dépôt."""
+    """Former un régiment neuf avec les survivants du dépôt : d'un type donné (255 = mixte), ou au mieux."""
     t: Literal["form"]
+    kind: Annotated[int, Field(ge=0, le=255)] | None = None
 
 
-class BuildMsg(_Msg):
-    """Construire une mine sur un gisement (numéro dans la liste `deposits` du message hello)."""
-    t: Literal["build"]
-    dep: Annotated[int, Field(ge=0, le=63)]
+class RefillMsg(_Msg):
+    """Compléter les régiments choisis avec les survivants de leur type (gratuit, près du château)."""
+    t: Literal["refill"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+
+
+class AugmentMsg(_Msg):
+    """Prendre une carte proposée, ou voter pour une carte commune (content/augments.py)."""
+    t: Literal["augment"]
+    id: Annotated[str, Field(min_length=1, max_length=24)]
+    team: bool = False
+
+
+Workers = Annotated[list[Annotated[int, Field(ge=0, le=65535)]], Field(min_length=1, max_length=64)]
+
+
+class WorkMsg(_Msg):
+    """Ordre à des ouvriers (numéros d'unités `u`) : récolter au gisement `id`, bâtir ou reprendre le chantier `id`,
+    aller en (x, y), ou tout arrêter (un chantier est mis en pause). Vérifié par sim.World.order_workers."""
+    t: Literal["work"]
+    do: Literal["mine", "build", "move", "stop"]
+    u: Workers
+    id: Annotated[int, Field(ge=-1, le=1023)] = -1
+    x: Annotated[float, Field(ge=0, le=20000)] = 0.0
+    y: Annotated[float, Field(ge=0, le=20000)] = 0.0
+    queue: bool = False              # Maj : après les chantiers déjà prévus
+
+
+class TrainMsg(_Msg):
+    """Former un ouvrier au QG (n = 1) ou annuler le dernier commandé (n = -1)."""
+    t: Literal["train"]
+    n: Literal[1, -1] = 1
+
+
+class ScrapMsg(_Msg):
+    """Abandonner un chantier (une partie de l'or dépensé est rendue)."""
+    t: Literal["scrap"]
+    b: Annotated[int, Field(ge=0, le=1023)]
+
+
+class UpgradeMsg(_Msg):
+    """Améliorer la caserne `b` (T1 -> T2 -> T3), ou annuler l'amélioration en cours (`cancel`, remboursée)."""
+    t: Literal["upgrade"]
+    b: Annotated[int, Field(ge=0, le=1023)]
+    cancel: bool = False
 
 
 class ConstructMsg(_Msg):
-    """Poser un chantier (étape C1) : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ; `kind` = type
-    d'unité d'une caserne. Le placement est vérifié par sim.World.can_build."""
+    """Faire poser un chantier par les ouvriers `u` : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ;
+    `kind` = modèle d'une caserne (numéro dans hello.halls). Le placement est vérifié par sim.World.can_build."""
     t: Literal["construct"]
+    u: Workers
+    queue: bool = False              # Maj : après les chantiers déjà prévus
     b: Annotated[int, Field(ge=0, le=15)]
     x: Annotated[float, Field(ge=0, le=20000)]
     y: Annotated[float, Field(ge=0, le=20000)]
@@ -90,6 +181,39 @@ class ReinforceMsg(_Msg):
     """Compléter les régiments choisis avec des recrues de leur caserne (payant)."""
     t: Literal["reinforce"]
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+
+
+class GiveMsg(_Msg):
+    """Don d'or à un autre commandant (joueur ou IA)."""
+    t: Literal["give"]
+    to: Annotated[int, Field(ge=0, le=3)]
+    amount: Annotated[int, Field(ge=1, le=100_000)]
+
+
+class PingMsg(_Msg):
+    """Signal aux alliés : un point de la carte et une intention."""
+    t: Literal["ping"]
+    x: Annotated[float, Field(ge=0, le=100_000)]
+    y: Annotated[float, Field(ge=0, le=100_000)]
+    kind: Literal["here", "help", "attack", "defend"] = "here"
+
+
+class RoomRequest(_Msg):
+    """Corps de POST /api/rooms."""
+    name: Annotated[str, Field(max_length=32)] = ""
+    public: bool = False
+
+
+class SupplyMsg(_Msg):
+    """Armée moderne : envoyer ces escouades se ravitailler, ou (`auto` donné) régler leur départ automatique à sec."""
+    t: Literal["supply"]
+    regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
+    auto: bool | None = None
+
+
+class AmmoMsg(_Msg):
+    """Armée moderne : commander une livraison de caisses de munitions (payée en or)."""
+    t: Literal["ammo"]
 
 
 class AuthMsg(_Msg):
@@ -117,7 +241,7 @@ class HeroMsg(_Msg):
 
 class HeroInputMsg(_Msg):
     """Entrée propre à la mécanique du héros (étape H6) : un petit dictionnaire d'entiers, relayé tel quel à la
-    mécanique, qui le valide et le plafonne (content/mechanics.py). Ex. Taiko : {"sid": 1, "n": 4, "p": 3, "c": 9}."""
+    mécanique, qui le valide et le plafonne (content/mechanics.py). Ex. Taiko : {"sid": 1, "i": 2, "q": 2}."""
     t: Literal["hero_input"]
     data: Annotated[dict[Annotated[str, Field(min_length=1, max_length=8, pattern=r"^[a-z]+$")],
                          Annotated[int, Field(ge=0, le=100000, strict=True)]], Field(max_length=8)]
@@ -150,11 +274,15 @@ class ParamsMsg(_Msg):
 
 
 class CastMsg(_Msg):
-    """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par sim.World.cast."""
+    """Lancer le sort `slot` (0 à 3) de son héros ; x, y = point visé (sorts ciblés). Vérifié par
+    sim.World.cast."""
     t: Literal["cast"]
     slot: Annotated[int, Field(ge=0, le=3)]
     x: Coord | None = None
     y: Coord | None = None
+    x2: Coord | None = None                                      # fin du tracé (Mur de lumière du Paladin)
+    y2: Coord | None = None
+    reg: Annotated[int, Field(ge=0, le=255)] | None = None       # régiment allié visé (Morsure de Dracula, Serment)
 
 
 class TalentMsg(_Msg):
@@ -180,8 +308,14 @@ class Keybinds(_Msg):
     keybinds: Annotated[dict[ActionId, Annotated[list[Combo], Field(max_length=2)]], Field(max_length=64)]
 
 
-AnyMsg = (JoinMsg | LineMsg | AbilityMsg | FormationMsg | RecruitMsg | FormMsg | BuildMsg | ConstructMsg | ReinforceMsg
-          | AuthMsg | ResearchMsg
-          | LeaveMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg | TalentMsg | HeroMsg
-          | HeroInputMsg | PromptAnswerMsg)
+class Bestiary(_Msg):
+    """Corps de PUT /api/bestiary : monstres rencontrés en invité (les identifiants inconnus sont ignorés)."""
+    seen: Annotated[list[Annotated[str, Field(min_length=1, max_length=32)]], Field(max_length=64)]
+
+
+AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
+          | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
+          | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg
+          | CastMsg
+          | MapMsg | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

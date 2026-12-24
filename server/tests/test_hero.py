@@ -96,7 +96,8 @@ def test_the_hero_does_not_count_in_the_regiment_cap():
     assert w._used_regs(0) == 6
     accepted = [w.recruit(0, 0) for _ in range(5)]
     assert accepted == [True, True, True, True, False]          # 6 + 4 = 10 = MAX_REGS_PER_OWNER (héros en plus)
-    w.queue[0].clear()
+    assert w.queued(0) == 4
+    w.b_queue.clear()
     new = [w._new_regiment(0, 0, 900, 900 + 60 * k, 0.0) for k in range(5)]
     assert all(r >= 0 for r in new[:4]) and new[4] == -1
     used = (w.reg_state != REG_EMPTY) & (w.reg_owner == 0)
@@ -234,7 +235,7 @@ def test_an_ai_hero_follows_behind_its_lines_and_goes_home_to_heal():
     mx, my = w.reg_cx[front].mean(), w.reg_cy[front].mean()
     d_mid = math.hypot(mx - BASE_X, my - BASE_Y)
     d_hero = math.hypot(w.x[u] - BASE_X, w.y[u] - BASE_Y)
-    assert d_mid - 160 < d_hero < d_mid - 80                     # ~120 px derrière le milieu, côté QG
+    assert d_mid - 110 < d_hero < d_mid - 40                     # ~70 px derrière le milieu, côté QG
     w.hp[u] = 0.6 * TOP                                          # entamé mais pas sous la moitié : il reste
     run(w, 1)
     assert not w.hero_flee[2]
@@ -394,10 +395,10 @@ def test_levelling_up_raises_max_hp_and_current_hp_by_the_same_amount():
 def test_a_level_10_hero_takes_less_and_deals_more_than_a_level_1_hero():
     taken1, dealt1 = fight(1)
     taken10, dealt10 = fight(10)
-    assert taken10 < taken1 * 0.9                                # armure 10 -> 23,5
+    assert taken10 < taken1 * 0.92                               # armure 25 -> 38,5
     assert dealt10 > dealt1 * 1.6                                # 30 -> 52,5 dps
     # (marge de 10 % : la phase du balancement des monstres dépend de leur numéro d'unité)
-    assert taken1 == pytest.approx(6 * KIND_STATS[ORC, DPS] * 2 * 100 / 110 - 2 * 2.0, rel=0.1)
+    assert taken1 == pytest.approx(6 * KIND_STATS[ORC, DPS] * 2 * 100 / 125 - 2 * 2.0, rel=0.1)
 
 
 def test_hero_stats_reach_the_simulation_arrays_and_others_stay_at_1():
@@ -407,7 +408,7 @@ def test_hero_stats_reach_the_simulation_arrays_and_others_stay_at_1():
     st = w.heroes[1].stats
     assert w.u_atk[u] == pytest.approx(st[Stat.ATTACK] / 30)
     assert w.u_taken[u] == pytest.approx(100 / (100 + st[Stat.ARMOR]))
-    assert st[Stat.ARMOR] == 40 + 18                             # l'IA a pris « Cuir épais » 3 fois
+    assert st[Stat.ARMOR] == 55 + 3 * 6 + 4  # IA : « Plates épaisses » 3 fois, « Représailles »
     others = np.flatnonzero(w.alive & (w.kind != HERO))
     assert (w.u_atk[others] == 1).all() and (w.u_taken[others] == 1).all() and (w.u_speed[others] == 1).all()
     # Un modificateur de vitesse (talent, sort : plus tard) passe par le même chemin
@@ -443,7 +444,7 @@ def test_player_state_carries_the_private_hero_detail():
     assert me["level"] == 4 and me["points"] == 3 and me["xp"] == pytest.approx(XP_LEVELS[3] + 7)
     assert me["xp_level"] == XP_LEVELS[3] and me["xp_next"] == XP_LEVELS[4]
     assert me["stats"]["hp"] == 900 + 3 * 60 and me["stats"]["attack"] == 30 + 3 * 2.5
-    assert me["stats"]["armor"] == 14.5 and me["stats"]["hp_regen"] == pytest.approx(2.9)
+    assert me["stats"]["armor"] == 29.5 and me["stats"]["hp_regen"] == pytest.approx(2.9)
     assert me["stats"]["move_speed"] == 95 and me["stats"]["mana"] == 200 + 3 * 10        # mana : étape H4
     w.grant_xp(0, 1e9)
     top = w.player_state(0)["hero"]

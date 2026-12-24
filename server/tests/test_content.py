@@ -17,14 +17,23 @@ def test_kind_numbers_are_frozen():
     picked = [ids[k] for k in (sim.SWORD, sim.RAT, sim.BAT, sim.KNIGHT, sim.GUN)]
     assert picked == ["sword", "rat", "bat", "knight", "gun"]
     assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT, sim.SHAMAN, sim.TROLL, sim.SPITTER,
-                                   sim.MOTHER, sim.JELLY, sim.WARLORD, sim.WARG, sim.SPIDER)
+                                   sim.MOTHER, sim.JELLY, sim.WARLORD, sim.WARG, sim.SPIDER, sim.NEST, sim.nst.QUEEN,
+                                   sim.COLOSSUS, sim.WORM, sim.LICH, sim.PHYLACTERY, sim.RISEN, sim.DRAGON)
     assert ids[12:19] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
     assert ids[19:] == ["sentinel", "blade", "watcher", "arcanist", "stag", "pistol", "smg", "hmg", "grenadier", "tank",
                         "grunt", "wolf", "javelin", "ogre", "warshaman",
                         "skeleton", "bonespear", "ghoul", "revenant", "necromancer",
                         "legionary", "auxiliary", "ballista", "cataphract", "praetorian",
                         "hunter", "horsearcher", "lightlancer", "kheshig", "windshaman",
-                        "warg", "spider"]                     # bêtes sauvages (17/12)
+                        "warg", "spider",                     # bêtes sauvages (17/12)
+                        "peasant", "miner", "gatherer", "sapper", "peon", "thrall", "fabri", "nomad",   # ouvriers
+                        "bonearcher",
+                        "hammer", "engineer", "cannon",       # nains (23/12)
+                        "sergeant", "rifleman", "sniper", "mortar", "commissar", "crier", "cleric", "treewarden",
+                        "lasso", "drummer",                    # réservés aux sept fiches (23/12)
+                        "nest", "queen",                      # nids (24/12)
+                        "colossus", "sandworm", "lich", "phylactery", "risen", "dragon"]   # nouveaux boss (24/12)
+    assert tuple(range(51, 59)) == units.WORKER_KINDS
 
 
 def test_tables_match_the_values_before_the_refactor():
@@ -57,13 +66,15 @@ def test_tables_match_the_values_before_the_refactor():
     bonus[sim.SPEAR, sim.ORC], bonus[sim.GUN, sim.ORC], bonus[sim.AXE, sim.ORC] = 1.5, 2.0, 1.3
     bonus[sim.SENTINEL, sim.BAT], bonus[sim.TANK, sim.ORC] = 1.5, 1.5            # elfes et armée moderne (15/12)
     bonus[sim.BONESPEAR, sim.ORC] = 1.4                                         # morts-vivants (15/12)
+    for rebel in (sim.LEGIONARY, sim.AUXILIARY, sim.BALLISTA):                    # prétoriens contre révoltés (23/12)
+        bonus[sim.PRAETORIAN, rebel] = 1.5
     assert np.array_equal(sim.BONUS, bonus)
 
 
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
     assert units.HERO_KIND == sim.HERO == 12
-    assert sim.NK == 51                     # puis le bestiaire, les factions et les bêtes sauvages
+    assert sim.NK == 81                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0

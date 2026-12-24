@@ -4,10 +4,21 @@
 
 export const MIXED = 255;
 
-/** Compétences à afficher pour un sous-groupe : celles du type ; un régiment mixte n'a que « Serrez les rangs » (case 2). */
+/** Compétences à afficher pour un sous-groupe : celles du type (mixte : du type qui y domine, voir mixedCore). */
 export function defsFor(abilities, kind) {
-  if (kind === MIXED) return abilities?.[0]?.[1] ? [null, abilities[0][1]] : [];
   return abilities?.[kind] ?? [];
+}
+
+/** Régiments mixtes choisis (`ids`) : un type y domine-t-il (`cores` = { régiment: type }, me.cores) ? Renvoie ce type et
+ * les régiments qui l'ont (ses compétences ne partent que d'eux), celui du plus grand nombre d'abord ; null sinon. */
+export function mixedCore(ids, cores) {
+  const by = new Map();
+  for (const id of ids) {
+    const k = cores?.[id];
+    if (k !== undefined) by.set(k, [...(by.get(k) ?? []), id]);
+  }
+  const best = [...by].sort((a, b) => b[1].length - a[1].length)[0];
+  return best ? { kind: best[0], ids: best[1] } : null;
 }
 
 /** Etat d'une case pour les régiments `ids` : { ready: nombre prêts, total, cd: plus petite recharge restante (s),

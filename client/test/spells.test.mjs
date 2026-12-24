@@ -5,9 +5,9 @@ import { blocker, castMessage, cdLeft, clampToRange } from '../src/spells.js';
 import { ACTIONS, conflicts, resolve } from '../src/keybinds.js';
 
 const hero = { level: 3, mana: 50, spells: [
-  { id: 'whirl', target: 'none', mana: 30, cd: 6, cd_left: 0, level: 1 },
-  { id: 'leap', target: 'point', mana: 40, cd: 12, cd_left: 4, level: 1 },
-  { id: 'smite', target: 'point', mana: 100, cd: 60, cd_left: 0, level: 6 },
+  { id: 'paladin_stand', target: 'none', mana: 30, cd: 6, cd_left: 0, level: 1 },
+  { id: 'paladin_wall', target: 'point', mana: 40, cd: 12, cd_left: 4, level: 1 },
+  { id: 'paladin_bash', target: 'point', mana: 100, cd: 60, cd_left: 0, level: 6 },
   { id: 'rally', target: 'none', mana: 60, cd: 20, cd_left: 0, level: 1 },
 ] };
 

@@ -46,6 +46,10 @@ class Seats:
         if seat is not None:
             seat.left_at = now
 
+    def move(self, token: str, owner: int) -> None:
+        """Le joueur change de commandant (au salon) : même jeton, autre place."""
+        self.by_token[token].owner = owner
+
     def drop(self, token: str) -> None:
         """Le joueur quitte la partie : son siège disparaît (pas de délai de grâce)."""
         self.by_token.pop(token, None)

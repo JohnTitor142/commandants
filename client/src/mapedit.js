@@ -1,6 +1,8 @@
 // Éditeur de cartes : logique PURE (testée par test/mapedit.test.mjs). Une carte est l'objet JSON des fichiers
 // server/app/maps/*.json (format : server/app/maps/README.md) ; l'éditeur la modifie puis le serveur la vérifie.
 
+import { cleanPlateau } from './plateau.js';
+
 export const W = 4800;               // taille par défaut (carte sans champ "size")
 export const H = 3200;
 export const SIZE_STEP = 160;        // limites de la taille : server/app/content/maps.py
@@ -11,6 +13,8 @@ export const PATH_W = 240;           // largeur par défaut du couloir d'un chem
 export const PATH_SNAP = 800;        // un chemin « part » d'une arrivée si son 1er point est à moins de cela
 export const GRID = 20;              // pas de la grille d'accroche (px du terrain)
 export const BASE_R = 180;           // rayon du QG (sim.py)
+export const HOME_ORE = 440;         // px : distance au QG des gisements d'une nouvelle carte (un de chaque côté)
+export const HOME_DEPOSIT_R = 700;   // px : il faut un gisement à l'abri, plus près du QG que cela (content/workers.py)
 
 export function snap(v, g = GRID) {
   return Math.round(v / g) * g;
@@ -18,14 +22,16 @@ export function snap(v, g = GRID) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** Carte de départ : QG au centre, une arrivée de la horde de chaque côté, secteurs tout autour. */
+/** Carte de départ : QG au centre, 4 gisements à l'abri et une arrivée de la horde de chaque côté, secteurs
+ *  tout autour. */
 export function emptyMap(w = W, h = H) {
   const cx = w / 2, cy = h / 2;
   return {
     name: 'Nouvelle carte', desc: '', size: [w, h],
-    base: [cx, cy], obstacles: [], deposits: [[cx - 400, cy - 400, 1.5], [cx + 400, cy + 400, 1.5]],
+    base: [cx, cy], obstacles: [],
+    deposits: [[cx, cy - HOME_ORE, 2], [cx + HOME_ORE, cy, 2], [cx, cy + HOME_ORE, 2], [cx - HOME_ORE, cy, 2]],
     spawns: [[cx, 60, 360, 40], [w - 60, cy, 40, 360], [cx, h - 60, 360, 40], [60, cy, 40, 360]],
-    paths: [],
+    paths: [], plateaus: [],
     sectors: { facing: 45, arc: 360, ellipse: false, fan: 1.0 },
   };
 }
@@ -109,16 +115,22 @@ export function hitTest(map, x, y, tol = 60) {
     const [ox, oy, ow, oh] = map.obstacles[i];
     if (x >= ox && x < ox + ow && y >= oy && y < oy + oh) return { kind: 'obstacle', i };
   }
+  const plateaus = map.plateaus ?? [];
+  for (let i = plateaus.length - 1; i >= 0; i--) {
+    const [ox, oy, ow, oh] = plateaus[i].rect;
+    if (x >= ox && x < ox + ow && y >= oy && y < oy + oh) return { kind: 'plateau', i };
+  }
   return null;
 }
 
-const LISTS = { spawn: 'spawns', deposit: 'deposits', obstacle: 'obstacles' };
+const LISTS = { spawn: 'spawns', deposit: 'deposits', obstacle: 'obstacles', plateau: 'plateaus' };
 
 /** Position (coin haut-gauche pour un obstacle, 1er point pour un chemin, centre sinon) de l'élément `sel`. */
 export function itemPos(map, sel) {
   if (sel.kind === 'base') return [map.base[0], map.base[1]];
   if (sel.kind === 'pathpt') return [...map.paths[sel.i].points[sel.j]];
   if (sel.kind === 'path') return [...map.paths[sel.i].points[0]];
+  if (sel.kind === 'plateau') return map.plateaus[sel.i].rect.slice(0, 2);
   const row = map[LISTS[sel.kind]][sel.i];
   return [row[0], row[1]];
 }
@@ -135,6 +147,9 @@ export function placeItem(map, sel, x, y) {
     const pts = m.paths[sel.i].points;
     const dx = clamp(snap(x), 0, W) - pts[0][0], dy = clamp(snap(y), 0, H) - pts[0][1];
     m.paths[sel.i].points = pts.map(([px, py]) => [clamp(px + dx, 0, W), clamp(py + dy, 0, H)]);
+  } else if (sel.kind === 'plateau') {             // grille de 64 px (falaises)
+    const p = m.plateaus[sel.i];
+    m.plateaus[sel.i] = cleanPlateau({ ...p, rect: [x, y, p.rect[2], p.rect[3]] }, W, H);
   } else if (sel.kind === 'obstacle') {
     const r = m.obstacles[sel.i];
     r[0] = clamp(snap(x), 0, W - r[2]);
@@ -174,10 +189,11 @@ export function sectorEdges(sectors) {
 export function toJSON(map) {
   const rows = (list) => (list.length ? `[\n    ${list.map((r) => JSON.stringify(r)).join(',\n    ')}\n  ]` : '[]');
   const paths = map.paths?.length ? `  "paths": ${rows(map.paths)},\n` : '';
+  const plateaus = map.plateaus?.length ? `  "plateaus": ${rows(map.plateaus)},\n` : '';
   return `{\n  "name": ${JSON.stringify(map.name)},\n  "desc": ${JSON.stringify(map.desc)},\n`
     + `  "size": ${JSON.stringify(dims(map))},\n`
     + `  "base": ${JSON.stringify(map.base)},\n  "obstacles": ${rows(map.obstacles)},\n`
-    + `  "deposits": ${rows(map.deposits)},\n  "spawns": ${rows(map.spawns)},\n${paths}`
+    + `  "deposits": ${rows(map.deposits)},\n  "spawns": ${rows(map.spawns)},\n${paths}${plateaus}`
     + `  "sectors": ${JSON.stringify(map.sectors)}\n}\n`;
 }
 
@@ -193,7 +209,7 @@ export function fromJSON(text) {
   const base = emptyMap();
   return {
     ...base, ...data, obstacles: data.obstacles ?? [], deposits: data.deposits ?? [], spawns: data.spawns ?? [],
-    size: data.size ?? [W, H], paths: data.paths ?? [],
+    size: data.size ?? [W, H], paths: data.paths ?? [], plateaus: data.plateaus ?? [],
     sectors: { ...base.sectors, ...(data.sectors ?? {}) },
   };
 }

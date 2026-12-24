@@ -6,9 +6,10 @@
 import { authToken, mountAccount } from './account.js';
 import { OWNER_COLORS } from './atlas.js';
 import {
-  BASE_R, dims, emptyMap, fromJSON, hitTest, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts, placeItem,
-  removeItem, resizeMap, sectorEdges, snap, toJSON,
+  BASE_R, dims, emptyMap, fromJSON, hitTest, HOME_DEPOSIT_R, itemPos, mapId, normRect, PATH_W, pathPoint, pathStarts,
+  placeItem, removeItem, resizeMap, sectorEdges, snap, toJSON,
 } from './mapedit.js';
+import { cleanPlateau, CLIFF, middleRamp, newPlateau, rampRect, SIDE_NAMES, SIDES } from './plateau.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -19,9 +20,10 @@ const TOOLS = [
   { id: 'move', key: 'KeyV', label: 'Déplacer (V)', hint: 'Glisser un élément pour le déplacer ; clic droit : supprimer ; Suppr : supprimer la sélection ; Ctrl+Z : annuler.' },
   { id: 'base', key: 'KeyQ', label: 'QG (Q)', hint: 'Cliquer pour placer le QG (un seul).' },
   { id: 'obstacle', key: 'KeyO', label: 'Obstacle (O)', hint: 'Glisser pour tracer une forêt ou un rocher (rectangle infranchissable).' },
-  { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or (valeur réglable une fois sélectionné)." },
+  { id: 'plateau', key: 'KeyP', label: 'Plateau (P)', hint: 'Glisser pour tracer un plateau (terrain en hauteur, 320 px de côté au moins) : falaises infranchissables tout autour, on n’y monte que par ses rampes (réglables une fois sélectionné). Les tireurs postés en haut tirent plus loin.' },
+  { id: 'deposit', key: 'KeyG', label: 'Gisement (G)', hint: "Cliquer pour poser un gisement d'or, commun à tous les commandants et inépuisable (richesse réglable une fois sélectionné). En mettre au moins 3 ou 4 près du QG, à la même distance : tous les ouvriers y commencent." },
   { id: 'spawn', key: 'KeyA', label: 'Arrivée horde (A)', hint: 'Cliquer pour poser un point d’arrivée de la horde (au bord, loin du QG).' },
-  { id: 'path', key: 'KeyC', label: 'Chemin horde (C)', hint: 'Facultatif. Cliquer point par point, de l’arrivée vers le QG (le 1er point se colle à l’arrivée) ; double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Les monstres suivent le couloir (largeur réglable une fois sélectionné) et ne le quittent que pour attaquer un soldat ou une mine tout proche.' },
+  { id: 'path', key: 'KeyC', label: 'Chemin horde (C)', hint: 'Facultatif. Cliquer point par point, de l’arrivée vers le QG (le 1er point se colle à l’arrivée) ; double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Les monstres suivent le couloir (largeur réglable une fois sélectionné) et ne le quittent que pour attaquer un soldat ou un ouvrier tout proche.' },
 ];
 
 let map = emptyMap();
@@ -36,7 +38,7 @@ let checkSeq = 0;
 let canSave = false;
 let localSave = false;
 let catalogMaps = [];                  // cartes du serveur (id, nom, builtin = carte du jeu, non remplaçable en ligne)
-let lastGold = 3;
+let lastGold = 2.5;
 let lastWidth = PATH_W;                // largeur du dernier chemin réglé (reprise pour le suivant)
 let trace = null;                      // chemin en cours de tracé : liste de points
 let mouse = [0, 0];                    // position de la souris (terrain), pour l'aperçu du tracé
@@ -133,6 +135,16 @@ function renderProps() {
     const [x, y, w, h] = map.obstacles[sel.i];
     el.innerHTML = `<b>Obstacle ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
       + `${num('w', 'largeur', w)}${num('h', 'hauteur', h)}</div>`;
+  } else if (sel.kind === 'plateau') {
+    const p = map.plateaus[sel.i];
+    const [x, y, w, h] = p.rect;
+    el.innerHTML = `<b>Plateau ${sel.i}</b><div class="grid">${num('x', 'x', x, CLIFF)}${num('y', 'y', y, CLIFF)}`
+      + `${num('w', 'largeur', w, CLIFF)}${num('h', 'hauteur', h, CLIFF)}</div>`
+      + SIDES.map((s) => {
+        const r = p.ramps.find((q) => q.side === s);
+        return `<label><input type="checkbox" data-f="ramp-${s}" ${r ? 'checked' : ''} /> rampe ${SIDE_NAMES[s]}</label>`
+          + (r ? `<div class="grid">${num(`at-${s}`, 'position', r.at, CLIFF)}${num(`rw-${s}`, 'largeur', r.width, CLIFF)}</div>` : '');
+      }).join('');
   } else if (sel.kind === 'path') {
     const p = map.paths[sel.i];
     const from = map.spawns.findIndex((_, k) => pathStarts(map, k).includes(sel.i));
@@ -147,7 +159,9 @@ function renderProps() {
   } else if (sel.kind === 'deposit') {
     const [x, y, g] = map.deposits[sel.i];
     el.innerHTML = `<b>Gisement ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}</div>`
-      + `${num('g', 'or par seconde (1,5 près du QG, 3 au milieu, 5 loin)', g, 0.5)}`;
+      + `${num('g', 'or par seconde pour 4 ouvriers', g, 0.5)}`
+      + '<p class="small">Trajet compris, 8 ouvriers au plus piochent en même temps. Près du QG = sûr ; loin = risqué, '
+      + 'donc plus riche : 2 près du QG, puis 2,5, 3,5, 4,5 et 6 au plus loin.</p>';
   } else {
     const [x, y, dx, dy] = map.spawns[sel.i];
     el.innerHTML = `<b>Arrivée de la horde ${sel.i}</b><div class="grid">${num('x', 'x', x)}${num('y', 'y', y)}`
@@ -159,9 +173,21 @@ function renderProps() {
 
 $('props').addEventListener('change', (e) => {
   const f = e.target.dataset.f;
-  const v = Number(e.target.value);
+  const v = e.target.type === 'checkbox' ? 0 : Number(e.target.value);
   if (!f || !sel || !Number.isFinite(v)) return;
   const m = structuredClone(map);
+  if (sel.kind === 'plateau') {
+    const p = m.plateaus[sel.i];
+    const [what, side] = f.split('-');
+    const ramp = p.ramps.find((r) => r.side === side);
+    if (what === 'ramp') p.ramps = e.target.checked ? [...p.ramps, middleRamp(p, side)] : p.ramps.filter((r) => r.side !== side);
+    else if (what === 'at') ramp.at = v;
+    else if (what === 'rw') ramp.width = v;
+    else p.rect[{ x: 0, y: 1, w: 2, h: 3 }[f]] = v;
+    m.plateaus[sel.i] = cleanPlateau(p, ...dims(m));
+    commit(m);
+    return;
+  }
   if (f === 'pw') {
     m.paths[sel.i].width = Math.min(1600, Math.max(40, Math.round(v)));
     lastWidth = m.paths[sel.i].width;
@@ -269,7 +295,7 @@ canvas.addEventListener('pointerdown', (e) => {
     commit(placeItem(map, { kind: 'base', i: 0 }, x, y));
     sel = { kind: 'base', i: 0 };
     changed();
-  } else if (tool === 'obstacle') {
+  } else if (tool === 'obstacle' || tool === 'plateau') {
     drag = { kind: 'rect', x0: x, y0: y, x1: x, y1: y };
   } else if (tool === 'deposit') {
     const m = structuredClone(map);
@@ -311,6 +337,15 @@ canvas.addEventListener('pointerup', () => {
   if (d.kind === 'move' && d.moved) {
     undo.push(d.start);
     changed();
+  } else if (d.kind === 'rect' && tool === 'plateau') {
+    if (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) >= CLIFF) {
+      const m = structuredClone(map);
+      m.plateaus = [...(m.plateaus ?? []), newPlateau(d.x0, d.y0, d.x1, d.y1, map.base, ...dims(map))];
+      sel = { kind: 'plateau', i: m.plateaus.length - 1 };
+      commit(m);
+    } else {
+      draw();
+    }
   } else if (d.kind === 'rect') {
     const r = normRect(d.x0, d.y0, d.x1, d.y1, ...dims(map));
     if (r[2] >= 20 && r[3] >= 20) {
@@ -395,11 +430,13 @@ function draw() {
     ctx.fillStyle = alpha(OWNER_COLORS[o], 0.13);
     ctx.fill();
   }
-  // Distances minimales : obstacles à 400 px du QG, arrivées à 1 000 px
+  // Distances : obstacles à 400 px du QG au moins, gisements « à l'abri » à moins de 700 px, arrivées à 1 000 px
   ctx.setLineDash([12 * px, 10 * px]);
   ctx.lineWidth = 1.5 * px;
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   circle(bx, by, 400, false, true);
+  ctx.strokeStyle = 'rgba(250,204,21,0.4)';
+  circle(bx, by, HOME_DEPOSIT_R, false, true);
   ctx.strokeStyle = 'rgba(248,113,113,0.45)';
   circle(bx, by, 1000, false, true);
   ctx.setLineDash([]);
@@ -411,6 +448,21 @@ function draw() {
     ctx.strokeStyle = isSel('obstacle', i) ? '#fde047' : '#0e180c';
     ctx.lineWidth = (isSel('obstacle', i) ? 3 : 1.5) * px;
     ctx.strokeRect(x, y, w, h);
+  });
+
+  // Plateaux : falaises sombres, haut clair, rampes beiges
+  (map.plateaus ?? []).forEach((p, i) => {
+    const [x, y, w, h] = p.rect;
+    ctx.fillStyle = '#4b4a3a';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#6f8f4a';
+    ctx.fillRect(x + CLIFF, y + CLIFF, w - 2 * CLIFF, h - 2 * CLIFF);
+    ctx.fillStyle = '#c2b280';
+    for (const r of p.ramps) ctx.fillRect(...rampRect(p, r));
+    ctx.strokeStyle = isSel('plateau', i) ? '#fde047' : '#24231a';
+    ctx.lineWidth = (isSel('plateau', i) ? 3 : 1.5) * px;
+    ctx.strokeRect(x, y, w, h);
+    label(`plateau ${i}`, x + w / 2, y + h / 2, '#f5f5dc', px);
   });
 
   // Chemins de la horde : couloir (largeur réelle), axe, flèche au bout ; en rouge s'il ne part d'aucune arrivée

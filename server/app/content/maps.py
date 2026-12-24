@@ -13,8 +13,14 @@ de cercle autour du QG (ligne de départ, casernes, place d'armes, réserves, h�
 CHEMINS DE LA HORDE (facultatifs, `paths`) : des lignes brisées tracées à la main, de l'arrivée vers le QG, chacune
 avec la largeur de son couloir. Un monstre sorti d'une arrivée prend un des chemins qui partent à moins de
 PATH_SNAP px d'elle et s'y tient à un écart latéral qui lui est propre ; il ne le quitte que pour attaquer un soldat ou
-une mine tout proche (aggro), puis le reprend. Au bout du chemin, ou sans chemin, il suit la carte fixe vers le QG.
+un ouvrier tout proche (aggro), puis le reprend. Au bout du chemin, ou sans chemin, il suit la carte fixe vers le QG.
 Une carte AVEC chemins ne recalcule plus jamais sa carte de flux en partie : le coût ne dépend plus de sa taille.
+
+PLATEAUX (facultatifs, `plateaus`, 22/12/2026) : terrain en hauteur, un rectangle bordé de FALAISES (bande de CLIFF px,
+infranchissable à pied) percées de RAMPES. Tout est en multiples de CLIFF px. Règles de combat : sim.py (HIGH_*).
+
+GISEMENTS (`deposits` : [x, y, or/s]) : communs à tous les commandants, inépuisables ; l'or/s est ce qu'y gagnent
+ORE_TEAM ouvriers, trajet compris (content/workers.py).
 """
 from __future__ import annotations
 
@@ -23,6 +29,8 @@ import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
+
+from .workers import HOME_DEPOSIT_R, HOME_RING, MINE_SLOTS
 
 W, H = 4800, 3200                 # taille par défaut (carte sans champ "size")
 SIZE_STEP = 160                   # largeur et hauteur : multiples de 160 px (les grilles de sim.py tombent juste)
@@ -35,6 +43,62 @@ TEST_MAP = "classique"            # l'ancienne carte de base : gardée pour les 
 PATH_SNAP = 800.0                 # px : un chemin « part » d'une arrivée si son 1er point est à moins de cela
 PATH_W_MIN, PATH_W_MAX, PATH_W_DEF = 40, 1600, 240     # px : largeur du couloir d'un chemin
 MAX_PATHS, MAX_PATH_POINTS = 32, 64
+CLIFF = 64                        # px : épaisseur des falaises, et pas de la grille des plateaux. PLUS que toute portée
+                                  # de mêlée (58 px) : personne ne frappe à travers une falaise, sauf les tireurs
+PLATEAU_MIN = 320                 # px : plus petit côté d'un plateau (il reste 192 px à l'intérieur)
+RAMP_MIN = 192                    # px : plus petite largeur d'une rampe (le centre d'un régiment y passe)
+MAX_PLATEAUS, MAX_RAMPS = 24, 8
+HOME_PLACES = 20                  # places de pioche conseillées près du QG : les 5 ouvriers de départ des 4 commandants
+SIDES = ("n", "e", "s", "o")
+
+
+@dataclass(frozen=True)
+class Plateau:
+    """Terrain en hauteur : rectangle (falaises comprises) et rampes (côté, distance au coin haut-gauche, largeur)."""
+    x: int
+    y: int
+    w: int
+    h: int
+    ramps: tuple[tuple[str, int, int], ...]
+
+    @property
+    def rect(self) -> tuple[int, int, int, int]:
+        return self.x, self.y, self.w, self.h
+
+    @property
+    def top(self) -> tuple[int, int, int, int]:
+        """Rectangle du haut (sans les falaises ni les rampes)."""
+        return self.x + CLIFF, self.y + CLIFF, self.w - 2 * CLIFF, self.h - 2 * CLIFF
+
+    def side_len(self, side: str) -> int:
+        return self.w if side in "ns" else self.h
+
+    def ramp_rects(self) -> list[tuple[int, int, int, int]]:
+        out = []
+        for side, at, width in self.ramps:
+            if side in "ns":
+                out.append((self.x + at, self.y if side == "n" else self.y + self.h - CLIFF, width, CLIFF))
+            else:
+                out.append((self.x if side == "o" else self.x + self.w - CLIFF, self.y + at, CLIFF, width))
+        return out
+
+    def cliffs(self) -> list[tuple[int, int, int, int]]:
+        """Rectangles de falaise : les 4 côtés, moins les rampes (les coins sont toujours des falaises)."""
+        out = []
+        for side in SIDES:
+            cur = 0
+            holes = sorted((at, width) for s, at, width in self.ramps if s == side)
+            for at, width in [*holes, (self.side_len(side), 0)]:
+                if at > cur:
+                    if side in "ns":
+                        out.append((self.x + cur, self.y if side == "n" else self.y + self.h - CLIFF, at - cur, CLIFF))
+                    else:
+                        out.append((self.x if side == "o" else self.x + self.w - CLIFF, self.y + cur, CLIFF, at - cur))
+                cur = at + width
+        return out
+
+    def info(self) -> dict:
+        return {"rect": list(self.rect), "ramps": [{"side": s, "at": a, "width": w} for s, a, w in self.ramps]}
 
 
 @dataclass(frozen=True)
@@ -53,6 +117,12 @@ class MapDef:
     size: tuple[int, int] = (W, H)  # px : largeur, hauteur du terrain
     # Chemins de la horde : (points ((x, y), …) de l'arrivée vers le QG, largeur du couloir en px)
     paths: tuple[tuple[tuple[tuple[float, float], ...], float], ...] = ()
+    plateaus: tuple[Plateau, ...] = ()
+
+    @property
+    def walls(self) -> list[tuple[int, int, int, int]]:
+        """Tout ce qui arrête une unité au sol : obstacles et falaises."""
+        return [*self.obstacles, *(c for p in self.plateaus for c in p.cliffs())]
 
     @property
     def w(self) -> int:
@@ -96,7 +166,7 @@ class MapDef:
 
 
 def _num(v, what: str) -> float:
-    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not abs(v) < 1e9:
         raise ValueError(f"{what} : nombre attendu, reçu {v!r}")
     return float(v)
 
@@ -122,6 +192,23 @@ def parse(map_id: str, data: dict) -> MapDef:
         paths.append((tuple((_num(q[0], f"paths[{i}]"), _num(q[1], f"paths[{i}]")) for q in pts),
                       _num(p.get("width", PATH_W_DEF), f"paths[{i}].width")))
 
+    plateaus = []
+    raw = data.get("plateaus", [])
+    if not isinstance(raw, list):
+        raise ValueError("plateaus : liste attendue")
+    for i, p in enumerate(raw):
+        rect, ramps = (p.get("rect"), p.get("ramps", [])) if isinstance(p, dict) else (None, None)
+        if not isinstance(rect, list) or len(rect) != 4 or not isinstance(ramps, list) \
+                or not all(isinstance(r, dict) and r.get("side") in SIDES for r in ramps):
+            raise ValueError(f"plateaus[{i}] : {{\"rect\": [x, y, largeur, hauteur], \"ramps\": [{{\"side\": "
+                             "\"n|e|s|o\", \"at\": …, \"width\": …}]} attendu")
+        nums = [_num(v, f"plateaus[{i}]") for v in rect]
+        rr = [(r["side"], _num(r.get("at"), f"plateaus[{i}].at"),
+               _num(r.get("width", RAMP_MIN), f"plateaus[{i}].width")) for r in ramps]
+        if any(v % CLIFF for v in [*nums, *(v for r in rr for v in r[1:])]):
+            raise ValueError(f"plateau {i} : position, taille et rampes en multiples de {CLIFF} px")
+        plateaus.append(Plateau(*(int(v) for v in nums), tuple((s, int(a), int(w)) for s, a, w in rr)))
+
     sec = data.get("sectors", {})
     b = data.get("base")
     if not isinstance(b, list) or len(b) != 2:
@@ -136,7 +223,8 @@ def parse(map_id: str, data: dict) -> MapDef:
         deposits=tuple(rows("deposits", 3)), spawns=tuple(rows("spawns", 4)),
         facing=math.radians(_num(sec.get("facing", 0), "sectors.facing")),
         arc=math.radians(_num(sec.get("arc", 131.78029288008), "sectors.arc")),
-        ellipse=bool(sec.get("ellipse", False)), fan=_num(sec.get("fan", 1.0), "sectors.fan"), paths=tuple(paths))
+        ellipse=bool(sec.get("ellipse", False)), fan=_num(sec.get("fan", 1.0), "sectors.fan"), paths=tuple(paths),
+        plateaus=tuple(plateaus))
     errors = validate(m)
     if errors:
         raise ValueError(" ; ".join(errors))
@@ -146,6 +234,43 @@ def parse(map_id: str, data: dict) -> MapDef:
 def _inside(x: float, y: float, rect: tuple) -> bool:
     ox, oy, ow, oh = rect
     return ox <= x < ox + ow and oy <= y < oy + oh
+
+
+def _overlap(a: tuple, b: tuple) -> bool:
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _validate_plateaus(m: MapDef) -> list[str]:
+    e = []
+    bx, by = m.base
+    if len(m.plateaus) > MAX_PLATEAUS:
+        return [f"{MAX_PLATEAUS} plateaux au plus"]
+    for i, p in enumerate(m.plateaus):
+        if p.w < PLATEAU_MIN or p.h < PLATEAU_MIN:
+            e.append(f"plateau {i} : au moins {PLATEAU_MIN} x {PLATEAU_MIN} px")
+            continue
+        if p.x < 0 or p.y < 0 or p.x + p.w > m.w or p.y + p.h > m.h:
+            e.append(f"plateau {i} : hors du terrain")
+        if math.hypot(max(p.x - bx, 0, bx - p.x - p.w), max(p.y - by, 0, by - p.y - p.h)) < 400:
+            e.append(f"plateau {i} : trop près du QG (moins de 400 px)")
+        if any(_overlap(p.rect, r) for r in m.obstacles):
+            e.append(f"plateau {i} : chevauche un obstacle")
+        if any(_overlap(p.rect, q.rect) for q in m.plateaus[:i]):
+            e.append(f"plateau {i} : chevauche un autre plateau")
+        if any(_overlap(p.rect, (x - dx, y - 2 * dy, 2 * dx + 1, 4 * dy + 1)) for x, y, dx, dy in m.spawns):
+            e.append(f"plateau {i} : sur une arrivée de la horde")
+        if any(_inside(x, y, c) for x, y, _ in m.deposits for c in [*p.cliffs(), *p.ramp_rects()]):
+            e.append(f"plateau {i} : un gisement est sur sa falaise ou sa rampe")
+        if not 1 <= len(p.ramps) <= MAX_RAMPS:
+            e.append(f"plateau {i} : de 1 à {MAX_RAMPS} rampes (sans rampe, personne n'y monte)")
+        for side in SIDES:
+            last = CLIFF
+            for at, width in sorted((a, w) for s, a, w in p.ramps if s == side):
+                if width < RAMP_MIN or at < last or at + width > p.side_len(side) - CLIFF:
+                    e.append(f"plateau {i} : rampe {side} trop étroite (moins de {RAMP_MIN} px), dans un coin ou sur "
+                             "une autre rampe")
+                last = at + width
+    return e
 
 
 def validate(m: MapDef) -> list[str]:
@@ -195,15 +320,15 @@ def validate(m: MapDef) -> list[str]:
         e.append("sectors.arc : entre 0 et 360 degrés")
     if not 0 <= m.fan <= 1:
         e.append("sectors.fan : entre 0 et 1")
-    return e
+    return e + _validate_plateaus(m)
 
 
-def reachable(m: MapDef, cell: int = 40) -> list[bool]:
-    """Pour chaque arrivée de la horde : un chemin à pied mène-t-il au QG (parcours en largeur sur une grille de
-    `cell` px où les obstacles bloquent) ? Sinon les monstres à pied resteraient coincés."""
+def reachable(m: MapDef, cell: int = 32, points: list[tuple[float, float]] | None = None) -> list[bool]:
+    """Pour chaque arrivée de la horde (ou chaque point de `points`) : un chemin à pied mène-t-il au QG (parcours sur
+    une grille de `cell` px où obstacles et falaises bloquent) ? Sinon les monstres à pied resteraient coincés."""
     gw, gh = m.w // cell, m.h // cell
     blocked = [[False] * gw for _ in range(gh)]
-    for ox, oy, ow, oh in m.obstacles:
+    for ox, oy, ow, oh in m.walls:
         for gy in range(max(int(oy // cell), 0), min(int((oy + oh - 1) // cell) + 1, gh)):
             for gx in range(max(int(ox // cell), 0), min(int((ox + ow - 1) // cell) + 1, gw)):
                 blocked[gy][gx] = True
@@ -217,13 +342,53 @@ def reachable(m: MapDef, cell: int = 40) -> list[bool]:
             if 0 <= ny < gh and 0 <= nx < gw and not seen[ny][nx] and not blocked[ny][nx]:
                 seen[ny][nx] = True
                 todo.append((ny, nx))
-    return [seen[min(int(y // cell), gh - 1)][min(int(x // cell), gw - 1)] for x, y, _, _ in m.spawns]
+    return [seen[min(int(y // cell), gh - 1)][min(int(x // cell), gw - 1)]
+            for x, y in (points if points is not None else [s[:2] for s in m.spawns])]
+
+
+def plateau_warnings(m: MapDef) -> list[str]:
+    """Avertissement : plateau où l'on ne peut pas monter (rampe bouchée par un obstacle, un plateau ou le bord)."""
+    mid = [(p.x + p.w / 2, p.y + p.h / 2) for p in m.plateaus]
+    return [f"plateau {i} : aucune rampe accessible depuis le QG"
+            for i, ok in enumerate(reachable(m, points=mid)) if not ok]
+
+
+def ore_warnings(m: MapDef, walk: list[float], ring: float, cell: int = 32) -> list[str]:
+    """Avertissements (carte jouable quand même) sur les gisements : inaccessible depuis le QG, collé à un obstacle ou
+    au bord, aucun à l'abri du QG, trop peu de places pour les ouvriers de départ (tous y commencent).
+
+    `walk` : distance à pied de chaque gisement au QG (inf = aucun chemin) ; `ring` : distance au centre du gisement où
+    se tiennent les ouvriers qui piochent ; `cell` : case de navigation (un obstacle est calé sur cette grille)."""
+    out = []
+    walls = [(ox // cell * cell, oy // cell * cell, (ox + ow) // cell * cell, (oy + oh) // cell * cell)
+             for ox, oy, ow, oh in m.walls]
+    for i, (x, y, _) in enumerate(m.deposits):
+        if not math.isfinite(walk[i]):
+            out.append(f"gisement {i} : aucun chemin à pied depuis le QG, personne ne pourra le récolter")
+        elif (min(x, y, m.w - x, m.h - y) <= ring
+              or any(x1 > x0 and y1 > y0 and math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) <= ring
+                     for x0, y0, x1, y1 in walls)):
+            out.append(f"gisement {i} : trop près d'un obstacle, d'une falaise ou du bord, des ouvriers n'y auront pas "
+                       "leur place (laisser 64 px)")
+    bx, by = m.base
+    if not any(math.isfinite(d) and math.hypot(x - bx, y - by) <= HOME_DEPOSIT_R
+               for d, (x, y, _) in zip(walk, m.deposits, strict=True)):
+        out.append(f"aucun gisement accessible à moins de {HOME_DEPOSIT_R:.0f} px du QG : les ouvriers de départ "
+                   "seront loin de tout abri")
+    else:                                                        # mêmes gisements que World._home_deposit
+        places = MINE_SLOTS * sum(d <= min(walk) + HOME_RING for d in walk)
+        if places < HOME_PLACES:
+            out.append(f"près du QG, {places} places de pioche seulement pour les ouvriers des 4 commandants "
+                       f"({MINE_SLOTS} par gisement, {HOME_PLACES} conseillées) : ajouter des gisements à la même "
+                       "distance du QG")
+    return out
 
 
 def path_warnings(m: MapDef) -> list[str]:
     """Avertissements (carte jouable quand même) sur les chemins de la horde : chemin qui ne part d'aucune arrivée,
     qui traverse un obstacle, arrivée sans chemin alors que la carte en a."""
     out = []
+    walls = m.walls
     for i, (pts, _) in enumerate(m.paths):
         if not any(i in m.path_starts(s) for s in range(len(m.spawns))):
             out.append(f"chemin {i} : son 1er point est à plus de {PATH_SNAP:.0f} px de toute arrivée : personne ne le "
@@ -233,7 +398,7 @@ def path_warnings(m: MapDef) -> list[str]:
             n = max(2, int(math.hypot(bx - ax, by - ay) // 20) + 2)
             for k in range(n):
                 t = k / (n - 1)
-                if any(_inside(ax + (bx - ax) * t, ay + (by - ay) * t, r) for r in m.obstacles):
+                if any(_inside(ax + (bx - ax) * t, ay + (by - ay) * t, r) for r in walls):
                     crosses = True
         if crosses:
             out.append(f"chemin {i} : traverse un obstacle (les monstres y resteront bloqués)")

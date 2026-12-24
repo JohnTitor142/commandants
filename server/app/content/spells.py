@@ -64,20 +64,6 @@ class SpellDef:
     effects: tuple[Effect, ...] = ()
 
 
-# Les 4 sorts du héros « socle » (touches physiques Q W E R, soit A Z E R en AZERTY)
-SOCLE_SPELLS: tuple[SpellDef, ...] = (
-    SpellDef("whirl", "Tourbillon", "Frappe tous les monstres autour du héros.", "none",
-             mana=30, cooldown=6, radius=90, effects=(Damage(70, 8),)),
-    SpellDef("rally", "Cri de ralliement", "Rend du moral aux régiments alliés proches"
-             " et les fait régénérer pendant 8 s.", "none",
-             mana=50, cooldown=20, radius=260, effects=(Rally(morale=35, heal=0.25),)),
-    SpellDef("leap", "Téléportation", "Disparaît et réapparaît au point visé, frappe à l'arrivée.", "point",
-             mana=40, cooldown=12, radius=70, range=300, effects=(Dash(), Damage(50, 6))),
-    SpellDef("smite", "Frappe céleste", "Après une seconde, la foudre frappe une large zone.", "point",
-             mana=100, cooldown=60, radius=140, range=650, delay=1.0, level=6, effects=(Damage(320, 30),)),
-)
-
-
 def validate(spells: tuple[SpellDef, ...]) -> list[str]:
     """Erreurs de données (liste vide si tout va bien) : vérifiées par les tests."""
     errors = []

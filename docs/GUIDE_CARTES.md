@@ -16,13 +16,18 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
   multiples de 160, de 2 400 x 1 600 à 16 000 x 16 000). Le quadrillage est tous les 400 px, et les coordonnées de la
   souris sont affichées en bas à droite. Sur une grande carte, tracez des **chemins de la horde** (voir plus bas) :
   c'est ce qui la rend fluide côté serveur.
-- **Le QG** est le rond marron. Autour de lui, deux cercles pointillés :
+- **Le QG** est le rond marron. Autour de lui, trois cercles pointillés :
   - le **blanc** (400 px) : aucun obstacle à l'intérieur ;
+  - le **jaune** (700 px) : mettre des gisements à l'intérieur (les ouvriers de tous les commandants y commencent) ;
   - le **rouge** (1 000 px) : aucune arrivée de la horde à l'intérieur.
 - **Les 4 secteurs colorés** : chaque commandant (Bleu, Rouge, Vert, Jaune) défend sa part. Une fois la carte vérifiée,
-  ses régiments de départ (rectangles), ses casernes (carrés) et son héros (rond cerclé de blanc) y sont dessinés.
+  ses régiments de départ (rectangles), ses emplacements de casernes habituels (carrés : ceux de l'IA ; un joueur bâtit où il veut) et son héros (rond cerclé de blanc) y sont dessinés.
 - **Les obstacles** : rectangles vert foncé (forêts, rochers), infranchissables. Ils canalisent la horde.
-- **Les gisements d'or** : ronds jaunes avec l'or par seconde qu'y rapporte une mine.
+- **Les plateaux** : terrain en hauteur bordé de falaises, où l'on ne monte que par les rampes. Les tireurs postés en
+  haut tirent 25 % plus loin et sont moins blessés par les tirs d'en bas ; les monstres touchés font le tour pour monter.
+  Bonne place : à côté d'un chemin de la horde (moins de 250 px), rampe tournée vers le QG.
+- **Les gisements d'or** : ronds jaunes avec l'or par seconde qu'y gagnent **4 ouvriers**, trajet jusqu'au QG compris.
+  Ils sont communs à tous les commandants et ne s'épuisent jamais ; 8 ouvriers au plus y piochent en même temps.
 - **Les arrivées de la horde** : ronds rouges ☠. La zone rouge pâle autour est l'endroit où les monstres
   apparaissent, et le trait pointillé montre leur direction vers le QG (quand aucun chemin ne part de cette arrivée).
 - **Les chemins de la horde** (facultatifs) : bandes beiges de la largeur du couloir, pointillés et flèche vers le
@@ -34,7 +39,8 @@ l'écrire à la main, mais l'**éditeur** est bien plus simple : on dessine à l
 | Déplacer | V | Glisser un élément. Un clic le sélectionne : ses valeurs s'affichent à gauche et se règlent au chiffre près |
 | QG | Q | Cliquer : le QG va à cet endroit (il n'y en a qu'un) |
 | Obstacle | O | Glisser pour tracer un rectangle |
-| Gisement | G | Cliquer. Une fois sélectionné, on règle l'or par seconde |
+| Plateau | P | Glisser pour tracer un terrain en hauteur (320 px de côté au moins) ; ses rampes se règlent dans les propriétés |
+| Gisement | G | Cliquer. Une fois sélectionné, on règle sa richesse (or par seconde pour 4 ouvriers) |
 | Arrivée horde | A | Cliquer. Près d'un bord, la bouffée s'étale le long de ce bord |
 | Chemin horde | C | Cliquer point par point, de l'arrivée vers le QG (le 1er point se colle à l'arrivée la plus proche). Double-clic, Entrée ou clic droit : terminer ; Échap : annuler. Sélectionné : largeur du couloir. Avec Déplacer : glisser un point, ou le couloir pour tout déplacer ; clic droit sur un point : le retirer |
 
@@ -65,22 +71,26 @@ Tout se cale sur une grille de 20 px.
 6. **Tracer les chemins de la horde** (facultatif, conseillé sur une grande carte). Comment la horde s'en sert :
    - chaque monstre sorti d'une arrivée prend un des chemins qui partent d'elle (au hasard s'il y en a plusieurs :
      la horde se partage) et marche dans le couloir à un écart qui lui est propre (la largeur règle l'étalement) ;
-   - il ne quitte le couloir que pour attaquer un soldat ou une mine **à moins de 240 px** (et en vue), puis le
-     reprend ; une mine loin du couloir n'est donc jamais attaquée ;
+   - il ne quitte le couloir que pour attaquer un soldat ou un ouvrier **à moins de 360 px**, ou pour poursuivre un tireur qui l'a touché (il fait le tour s'il le faut), puis le
+     reprend ; un gisement loin du couloir (et le trajet jusqu'au QG) est donc plutôt sûr ;
    - au bout du chemin, il va au QG par le plus court ; arrêtez donc le chemin un peu avant les lignes de défense ;
    - la horde ne contourne plus ce qui la gêne : un chemin qui traverse un obstacle bloque ses monstres
      (avertissement « traverse un obstacle »).
    Sans aucun chemin, la carte garde l'ancienne horde « adaptative », qui vise les soldats où qu'ils soient : bien sur
    une carte de taille normale, trop coûteuse au-delà de ~2 fois la surface habituelle.
-7. **Poser les gisements**. Habitude :
-   - 1,5 or/s près du QG ;
-   - 3 au milieu ;
-   - 5 loin et exposé (risque contre gain).
+7. **Poser les gisements**. Une nouvelle carte en a déjà 4 autour du QG, un de chaque côté, à 440 px. La règle est
+   « risque contre gain » : un ouvrier tué en route perd sa charge. Habitude, en or/s pour 4 ouvriers :
+   - 2 près du QG (à l'abri) : 3 ou 4 gisements **à la même distance**, car les ouvriers des 4 commandants commencent
+     aux plus proches, 8 par gisement ;
+   - 2,5 un peu plus loin, puis 3,5 devant les lignes ;
+   - 4,5 loin, 6 au plus loin et exposé.
+   Laisser 64 px entre un gisement et un obstacle, une falaise ou le bord : les ouvriers piochent tout autour.
 8. **Lire la rubrique « Vérification »** :
    - **✔ vert** : carte jouable ;
    - **✖ rouge** : erreur bloquante (QG trop près d'un bord, obstacle trop près du QG, arrivée dans un obstacle…) ;
    - **⚠ orange** : jouable, mais à corriger (régiment de départ dans un obstacle ou hors du terrain, horde sans
-     chemin).
+     chemin, gisement inaccessible ou trop près d'un obstacle, aucun gisement à moins de 700 px du QG, moins de
+     20 places de pioche près du QG).
 
 Il est aussi possible de partir d'une carte existante : « Ouvrir une carte… » charge Classique ou Carrefour (à
 enregistrer ensuite sous un autre nom : la Classique ne peut pas être remplacée). « Ouvrir un fichier… » recharge un
@@ -116,7 +126,7 @@ JSON téléchargé plus tôt.
   11, 11 ; Classique 5, 14, 16, 2.
 
 ## 7. Le format, pour écrire à la main
-Le détail de chaque champ est dans `server/app/maps/README.md` : `size`, `base`, `obstacles`, `deposits`, `spawns`,
+Le détail de chaque champ est dans `server/app/maps/README.md` : `size`, `base`, `obstacles`, `plateaus`, `deposits`, `spawns`,
 `paths`, `sectors`.
 
 ## Limites actuelles

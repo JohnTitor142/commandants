@@ -4,6 +4,8 @@
 // (arbres, pierres levées, ruines…), dans les forêts et les zones sauvages, loin des chemins, du QG et des gisements.
 // Affichage : nature.js.
 
+import { edgeAt, onHigh } from './plateau.js';
+
 /** Générateur pseudo-aléatoire à graine (mulberry32) : renvoie une fonction -> [0, 1[. */
 export function rng(seed) {
   let a = seed >>> 0;
@@ -112,6 +114,7 @@ export function paintGround(h) {
     }
   }
   const data = new Uint32Array(W * H);
+  const high = !!h.plateaus?.length;
   for (let j = 0, o = 0; j < H; j++) {
     const y = (j + 0.5) * px, gy = Math.floor(y / C), v = y / C - gy;
     for (let i = 0; i < W; i++, o++) {
@@ -123,7 +126,7 @@ export function paintGround(h) {
       const fine = n3(x / 26, y / 26) - 0.5;              // grain qui déchiquette les bords
       const wd = mix(dirt) + fine * 44 + (n3(x / 90 + 9, y / 90) - 0.5) * 50;
       const wf = mix(forest) + fine * 34;
-      let set, lum = mix(light) + fine * 0.22;
+      let set, lum = mix(light) + fine * 0.22 + (high && onHigh(h.plateaus, x, y) ? 0.2 : 0);   // plateau : plus clair
       if (wf < 6) set = pal.floor;
       else if (wd < 0) { set = pal.dirt; lum += Math.min(0.12, -wd / 900) - (wd > -10 ? 0.22 : 0); }
       else if (wd < 9) set = pal.rim;
@@ -155,6 +158,8 @@ export function plant(h) {
   const r = rng(2026);
   const kindN = noise2(21), patchN = noise2(22), denseN = noise2(23);
   const flora = [], tall = [], critters = [];
+  const cliff = (x, y) => edgeAt(h.plateaus, x, y, 14) !== null;                // falaises et rampes : rien n'y pousse
+  const onPlateau = (x, y) => (h.plateaus || []).some((p) => rectDist(p.rect, x, y) < 40);
   const inMap = (x, y, m = 24) => x > m && y > m && x < h.w - m && y < h.h - m;
 
   // 1. Forêts : un arbre par case décalée ; les essences vont par bosquets (bruit lent), rares arbres de féerie
@@ -180,7 +185,7 @@ export function plant(h) {
       const out = 4 + r() * 34;
       const [x, y] = s < ow ? [ox + s, oy - out + 10] : s < ow + oh ? [ox + ow + out, oy + s - ow]
         : s < 2 * ow + oh ? [ox + s - ow - oh, oy + oh + out] : [ox - out, oy + s - 2 * ow - oh];
-      if (!inMap(x, y) || f.dirt(x, y) < 8) continue;
+      if (!inMap(x, y) || f.dirt(x, y) < 8 || cliff(x, y)) continue;
       flora.push({ n: pick(r, ['fern', 'fern', 'bush1', 'bush2', 'bush_berry', 'shroom_red', 'shroom_glow', 'tall1', 'twig']), x, y });
     }
   }
@@ -191,7 +196,7 @@ export function plant(h) {
     for (let cx = 0; cx < h.w; cx += g) {
       const x = cx + r() * g, y = cy + r() * g;
       const roll = r();
-      if (!inMap(x, y) || f.forest(x, y) < 14 || Math.hypot(x - h.base[0], y - h.base[1]) < h.base[2] + 30) continue;
+      if (!inMap(x, y) || f.forest(x, y) < 14 || Math.hypot(x - h.base[0], y - h.base[1]) < h.base[2] + 30 || cliff(x, y)) continue;
       const d = f.dirt(x, y);
       if (d < 22) {
         if (roll < 0.1) flora.push({ n: pick(r, ['pebbles1', 'pebbles2', 'pebbles2']), x, y });
@@ -221,7 +226,7 @@ export function plant(h) {
   }
 
   // 3. Zones sauvages : scènes (bosquet, cercle de pierres, ruines, cristaux, rond de sorcières…)
-  const free = (x, y) => inMap(x, y, 50) && f.dirt(x, y) > 80 && f.forest(x, y) > 40
+  const free = (x, y) => inMap(x, y, 50) && f.dirt(x, y) > 80 && f.forest(x, y) > 40 && !onPlateau(x, y)
     && Math.hypot(x - h.base[0], y - h.base[1]) > (h.build_r ?? 900) + 60;
   const add = (n, x, y) => { if (free(x, y)) tall.push({ n, x, y }); };
   const ring = (n, x, y, count, rad, list = tall) => {
@@ -274,5 +279,5 @@ export function plant(h) {
     }
   }
   const byY = (a, b) => a.y - b.y;
-  return { flora: flora.sort(byY), tall: tall.sort(byY), critters };
+  return { flora: flora.filter((e) => !cliff(e.x, e.y)).sort(byY), tall: tall.sort(byY), critters };
 }

@@ -17,7 +17,8 @@ def db():
 
 def test_register_then_login(db):
     token, profile = db.register("  Jeanne   d'Arc ".replace("'", ""), "orléans1429")
-    assert profile == {"name": "Jeanne dArc", "games": 0, "wins": 0, "best_wave": 0, "kills": 0, "race": "humains"}
+    assert profile == {"name": "Jeanne dArc", "games": 0, "wins": 0, "best_wave": 0, "kills": 0, "race": "humains",
+                       "xp": 0, "level": 1, "xp_level": 0, "xp_next": 80}
     assert db.account_for(token) is not None
     token2, _ = db.login("jeanne darc", "orléans1429")               # pseudo insensible à la casse
     assert token2 != token and db.account_for(token2) == db.account_for(token)
@@ -83,8 +84,8 @@ def test_end_of_game_updates_connected_players_only(monkeypatch):
     db = Accounts(":memory:")
     token, _ = db.register("Clovis", "soissons")
     monkeypatch.setattr(main, "accounts", db)
-    monkeypatch.setattr(main, "account_of", {2: db.account_for(token)})
-    asyncio.run(main.record_result({"won": True, "wave": 20, "kills": {2: 55, 3: 99}}))
+    monkeypatch.setattr(main.home, "account_of", {2: db.account_for(token)})
+    asyncio.run(main.record_result(main.home, {"won": True, "wave": 20, "kills": {2: 55, 3: 99}}))
     assert db.profile(db.account_for(token))["kills"] == 55
 
 

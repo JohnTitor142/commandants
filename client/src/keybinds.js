@@ -23,21 +23,44 @@ export const ACTIONS = [
   { id: 'selectHero', label: 'Choisir mon héros', keys: ['Backquote'] },
   // Sorts du héros (étape H4) : lancés SANS le choisir, sur la rangée physique Q W E R (A Z E R en AZERTY)
   ...[1, 2, 3, 4].map((n) => ({ id: `spell${n}`, label: `Sort ${n} du héros`, keys: [['KeyQ', 'KeyW', 'KeyE', 'KeyR'][n - 1]] })),
+  { id: 'keepFervor', label: 'Paladin : garder / utiliser la Ferveur', keys: ['Shift+KeyQ'] },
   { id: 'talents', label: 'Arbre de talents du héros', keys: ['KeyT'], mnemonic: true },
+  { id: 'scores', label: 'Tableau des scores (maintenir)', keys: ['Tab'] },
+  { id: 'bestiary', label: 'Bestiaire', keys: ['KeyI'], mnemonic: true },
   // Tambour du héros Taiko (étape H6) : deux touches, sur la rangée du milieu (J, K : mêmes places en AZERTY et QWERTY)
-  { id: 'taiko1', label: 'Taiko : disque rouge (don)', keys: ['KeyJ'] },
-  { id: 'taiko2', label: 'Taiko : disque bleu (ka)', keys: ['KeyK'] },
+  { id: 'taiko1', label: 'Taiko : note rouge (attaque pendant le solo)', keys: ['KeyJ'] },
+  { id: 'taiko2', label: 'Taiko : note bleue (soutien pendant le solo)', keys: ['KeyK'] },
   { id: 'sound', label: 'Couper / rétablir le son', keys: ['KeyM'], mnemonic: true },
   { id: 'stats', label: 'Mesures (images/s, réseau)', keys: ['F3'] },
   { id: 'fullscreen', label: 'Plein écran', keys: ['F11'] },
   // Sélection mixte (étape C4) : sous-groupe actif ; compétences du sous-groupe actif sur une grille de PLACES
-  { id: 'nextSub', label: 'Sous-groupe suivant', keys: ['Tab'] },
-  { id: 'prevSub', label: 'Sous-groupe précédent', keys: ['Shift+Tab'] },
+  // (Tab montre les scores, comme dans un MOBA : Maj + Tab fait le tour des sous-groupes, le sens inverse est à lier au besoin)
+  { id: 'nextSub', label: 'Sous-groupe suivant', keys: ['Shift+Tab'] },
+  { id: 'prevSub', label: 'Sous-groupe précédent', keys: [] },
   ...[1, 2, 3, 4].map((n) => ({ id: `ability${n}`, label: `Compétence ${n} du sous-groupe`,
     keys: [['KeyZ', 'KeyX', 'KeyC', 'KeyV'][n - 1]] })),
   // Formations des régiments choisis, sur la rangée du milieu (A S D F G en QWERTY, Q S D F G en AZERTY) : une PLACE
   ...['Ligne', 'Coin', 'Colonne', 'Carré', 'Tortue'].map((label, i) => ({ id: `formation${i + 1}`,
     label: `Formation : ${label}`, keys: [['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'][i]] })),
+  // Ordres classiques (comme StarCraft : S = arrêter, H = tenir) : Maj + S / Maj + H, car S et H plain sont déjà pris
+  { id: 'orderStop', label: 'Ordre : arrêter', keys: ['Shift+KeyS'] },
+  { id: 'orderHold', label: 'Ordre : tenir position', keys: ['Shift+KeyH'] },
+  { id: 'orderHarass', label: 'Ordre : harceler une zone (steppes)', keys: ['Shift+KeyG'] },
+  { id: 'orderSupply', label: 'Ordre : se ravitailler (armée moderne)', keys: ['Shift+KeyR'] },
+  // Alertes : la caméra va sur la dernière attaque subie (Retour arrière, comme Espace dans StarCraft : Espace activerait aussi les boutons)
+  { id: 'alertJump', label: 'Aller à la dernière alerte', keys: ['Backspace'] },
+  // Pings aux alliés, sous la souris (Alt + clic gauche = « Ici », Alt + clic droit = « À l'aide » marchent aussi)
+  { id: 'pingHere', label: 'Ping : ici', keys: ['KeyL'] },
+  { id: 'pingHelp', label: "Ping : à l'aide", keys: ['KeyP'] },
+  { id: 'pingAttack', label: 'Ping : attaquez', keys: ['KeyO'] },
+  { id: 'pingDefend', label: 'Ping : défendez', keys: ['Shift+KeyO'] },
+  // Ouvriers : N = le suivant sans travail (sinon un récolteur). Construction, ouvriers choisis : B = tour, Maj+B =
+  // palissade, Y = atelier, Maj+Y = une caserne du type qui en a le moins (places physiques, comme la grille ZXCV).
+  { id: 'nextWorker', label: 'Ouvrier sans travail suivant', keys: ['KeyN'], mnemonic: true },
+  { id: 'buildTower', label: 'Bâtir : tour', keys: ['KeyB'] },
+  { id: 'buildWall', label: 'Bâtir : palissade', keys: ['Shift+KeyB'] },
+  { id: 'buildWorkshop', label: 'Bâtir : atelier', keys: ['KeyY'] },
+  { id: 'buildBarracks', label: 'Bâtir : prochaine caserne', keys: ['Shift+KeyY'] },
   // Groupes de contrôle (étape C3) : la touche de base ; Ctrl / Maj s'y ajoutent (voir groups.js). group = numéro.
   ...Array.from({ length: 10 }, (_, n) => ({
     id: `group${(n + 1) % 10}`, label: `Groupe ${(n + 1) % 10}`, keys: [`Digit${(n + 1) % 10}`], group: n })),

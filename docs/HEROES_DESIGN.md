@@ -90,7 +90,7 @@ Référence : StarCraft II et Warcraft III (sélection mixte), Age of Empires (u
 - **Sous-groupes.** La sélection peut mélanger héros et régiments de types différents. Elle est découpée en
   sous-groupes par type, triés par priorité (**héros d'abord**, puis les types d'unités). Le **sous-groupe actif**
   (le premier par défaut) détermine la **carte de commandes** affichée : ses compétences, ses boutons.
-- **Changer de sous-groupe** : `Tab` / `Maj+Tab`, ou clic sur son portrait dans la barre de sélection. Ctrl + clic sur
+- **Changer de sous-groupe** : `Maj+Tab`, ou clic sur son portrait dans la barre de sélection. Ctrl + clic sur
   un régiment sélectionne tous ceux du même type. Maj + clic sur un portrait le retire de la sélection.
 - **Ordres communs** (déplacer, attaquer, tracer la ligne) : toujours pour toute la sélection, quel que soit le
   sous-groupe actif.
@@ -114,7 +114,7 @@ Référence : StarCraft II et Warcraft III (sélection mixte), Age of Empires (u
 | Sélectionner le héros | `²` (code `Backquote`) |
 | Groupes de contrôle | Ctrl + chiffre (créer), chiffre (rappeler), double appui (centrer) |
 | Caméra | **flèches** + **bord de l'écran** (vitesse de défilement réglable) + **mini-carte cliquable** ; clic molette glissé et molette (zoom) inchangés |
-| Divers | `Tab` sous-groupe suivant, Ctrl + `A` tout sélectionner, `Échap` annuler |
+| Divers | `Tab` tableau des scores, `Maj+Tab` sous-groupe suivant, Ctrl + `A` tout sélectionner, `Échap` annuler |
 `ZQSD` (caméra actuelle) est libéré. Les **ordres classiques** gardent leurs lettres historiques des RTS (`A`, `S`, `H`,
 `P`, `M`), les compétences de troupe vont donc sur `Z X C V` (4 par type, à revoir si un type en demande plus).
 La mini-carte, prévue à l'étape 5, devient **un prérequis** de ce changement de caméra. **Plein écran** (API

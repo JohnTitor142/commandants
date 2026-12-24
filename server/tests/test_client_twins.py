@@ -11,6 +11,7 @@ import numpy as np
 
 from app import sim
 from app.content.formations import slot_offsets
+from app.content.heroes import paladin
 
 FIXTURES = Path(__file__).resolve().parents[2] / "client" / "test"
 SLOT_CASES = [(0, 10, 40), (0, 10, 37), (1, 8, 40), (1, 6, 15), (2, 10, 40), (3, 10, 40), (3, 10, 23), (0, 5, 3)]
@@ -47,6 +48,19 @@ def plan_vectors() -> list[dict]:
     return out
 
 
+def wall_vectors() -> list[dict]:
+    """Mur de lumière du Paladin : (héros, début, fin du tracé ou None, longueur) -> centre et direction."""
+    cases = [((0, 0), 100, 0, None, 180), ((0, 0), 60, 80, None, 260), ((50, 50), 50, 50, None, 180),
+             ((0, 0), 100, 0, (100, 90), 180), ((0, 0), 100, 0, (100, 12), 180), ((300, 200), 180, 240, (90, 400), 260)]
+    return [{"args": [*pos, x, y, to, size, paladin.WALL_DRAG],
+             "out": [round(v, 4) for v in paladin.wall_line(pos, x, y, to, size)]} for pos, x, y, to, size in cases]
+
+
+def test_wall_vectors_are_the_servers():
+    text = (FIXTURES / "wall.json").read_text(encoding="utf-8")
+    assert json.loads(text) == json.loads(json.dumps(wall_vectors()))
+
+
 def test_slot_vectors_are_the_servers():
     assert json.loads((FIXTURES / "slots.json").read_text(encoding="utf-8")) == slot_vectors()
 
@@ -58,4 +72,5 @@ def test_plan_vectors_are_the_servers():
 if __name__ == "__main__":
     (FIXTURES / "slots.json").write_text(json.dumps(slot_vectors()), encoding="utf-8")
     (FIXTURES / "plan.json").write_text(json.dumps(plan_vectors()), encoding="utf-8")
+    (FIXTURES / "wall.json").write_text(json.dumps(wall_vectors()), encoding="utf-8")
     print("vecteurs régénérés dans", FIXTURES)

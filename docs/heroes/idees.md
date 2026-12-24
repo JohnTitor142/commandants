@@ -12,7 +12,7 @@
 
 ---
 
-## Taiko
+## Taiko (idée de départ ; refait le 24/12/2026, voir FICHES_REWORK.md)
 - **Idée centrale** : un menu dépliable en haut de l'écran fait jouer un jeu de rythme (tambour japonais) ; plus le
   score est bon, plus l'effet est fort.
   - **Rôle** : Polyvalent
@@ -30,6 +30,7 @@
 ---
 
 ## Gambler
+(Idée de départ ; refait le 24/12/2026 : voir FICHES_REWORK.md.)
 - **Idée centrale / fantasme de jeu** : un menu dépliable mise sur des marchés fictifs (cryptos fictifs) et essaie de gagner de l'argent dessus (gambling)
 - **Rôle** : économie, dégât
 - **Mécanique unique** : achat revente en point and click en haut de l'écran, les marchés fluctuent complètement aléatoirement et chaotiquement (on peut avoir des chutes brutales, ou des grosses hausses pendant longtemps
@@ -54,3 +55,68 @@ sort ultime : Demande à toutes ses troupes contrôlables d'ignorer le moral (do
 - **Talents / évolution** : amélioration sur ses sorts (pas encore décidés précisément)
 - **Ambiance** : Imposant, dictatorial, intimidant, grand
 - **Questions / doutes** :
+
+---
+
+## Drake
+- **Idée centrale / fantasme de jeu** : un grand dragon, de l'envergure d'un régiment entier.
+- **Rôle** : dégâts de zone
+- **Mécanique unique** : (laissée vide dans la demande ; réalisé : il VOLE) passe au-dessus des obstacles et des troupes, en
+  les désorganisant un peu.
+- **Sorts**
+  - sort 1, boule de feu : traînée de feu, dégâts sur le moment puis sol enflammé pendant 5 s
+  - sort 2, cri de dragon : ralentit déplacements et attaques des ennemis alentour ; une amélioration les enflamme
+  - sort 3, envol : ignore le terrain, plus rapide, atterrit avec fracas (recul des ennemis, gros dégâts)
+  - sort ultime, artillerie volcanique : crache en l'air pendant 3 s (pas contrôlable), puis des météorites tombent au hasard
+    sur une large zone pendant 15 s
+- **Questions / doutes** : une vraie particularité de gameplay en plus du vol ? (Décidé le 22/12 :
+  endurance de vol limitée au-dessus des obstacles, 8 s, puis il est ramené au terrain libre le plus proche.)
+
+---
+
+## Boutefeu
+- **Idée centrale** : un vieil artificier barbu qui prépare le terrain avec des explosifs à mèche.
+- **Rôle** : dégâts de zone, contrôle
+- **Mécanique unique** : poser à l'avance, prévoir où la horde sera, enchaîner les explosions
+- **Sorts**
+sort 1 : baril de poudre : explose en croix après 2 s ; 1 à la fois, jusqu'à 5 avec les talents ; réaction en chaîne
+sort 2 : boulet humain : se roule en boule et fonce dans une direction en poussant les ennemis
+sort 3 : fiole de givre : gèle les ennemis sur place pendant 3 s
+sort ultime : Grand Tonnerre : une charge énorme qui rase une zone immense
+- **Talents / évolution** : Poudre (nombre et force des barils), Boulet (roulade, résistance), Alchimie (givre, mana)
+- **Ambiance** : lunettes de cuivre, tonnelet sur le dos, bâton à mèche allumée
+
+---
+
+## Excanor (id `helior`) et Dracula (jour et nuit)
+
+Demande : un héros fort le jour et faible la nuit, un autre l'inverse (« Escanor et Dracula »). Dracula est dans le
+domaine public ; Escanor est un personnage protégé : création originale à sa place (d'abord « Hélior », renommé
+Excanor le 23/12). Le nom affiché est le 2e argument du `HeroDef(…)` en bas de `heroes/helior.py` / `dracula.py`.
+
+- **Heure** (`server/app/content/daytime.py`) : 2 vagues de jour, 2 de nuit ; la pause appartient à la vague qui suit.
+- **Puissance** (`heroes/tide.py`) : de 1,15 à 1,75 pendant leur période (maximum entre les deux vagues), de 0,75 à 0,45
+  pendant l'autre : attaque, sorts, armure, un peu la vitesse ; pas les PV. Seul l'ultime d'Excanor (Plein midi) y échappe.
+- **Excanor** (revu le 23/12) : hache à deux tranchants, coups de base LENTS (1,6 s) qui fauchent en arc ; Soleil captif
+  (brûle tout ce qu'il traverse, puis explose), Fendoir solaire (coup ciblé : portée, largeur, dégâts selon l'heure),
+  Rayonnement (aura + moral, air qui tremble), Plein midi.
+- **Dracula** (revu le 23/12) : Nuée de chauves-souris (talents : repousse, ralentit, fait saigner), Envol nocturne (3 s en
+  chauve-souris : franchit tout, ni visé ni touché ; au retour repousse et rend vulnérable, x 1,5 pendant 10 s), Morsure (un monstre,
+  ou un régiment ALLIÉ : 15 % de ses PV contre 35 % des PV manquants de Dracula et +10 / 15 / 20 % de dégâts, 10 s),
+  Nuit sanglante (zone qui draine la vie, 15 s, sans la puissance de minuit).
+- **Mesure** (héros seul, niveau 6, 150 rats / gobelins / orcs aux vrais PV, sans ultime, 3 graines ; tués) : Excanor
+  112-118 à midi, 52-60 à minuit (98-103 et 50-58 avant la hache) ; Dracula 64-90 à minuit, 15-38 à midi (90-97 et 7-47 avant).
+  Dracula faible, revu encore le 23/12 : 10 % de ses victimes se relèvent en **vampires** alliés (10 s, incontrôlables, dégâts x 4 et
+  résistance x 2 par rapport au monstre d'origine) ; tous les 3 lancers, la Nuée part en **trois vagues** (soin 10 / 20 / 30 % des PV
+  pris). Mesure sur 16 graines, avant -> après : minuit 71,6 -> 79,8 tués (PV 91 -> 99 %), midi 23,9 -> 32,8 (mort à 29 -> 33 s).
+
+## Basile l'Herboriste
+- **Idée centrale / fantasme de jeu** : demandé comme « Mario » (fleur de feu, fleur de glace, fleur de géant, étoile arc-en-ciel).
+  Réalisé en personnage ORIGINAL avec les mêmes quatre mécaniques : un vieil herboriste au chapeau de paille.
+- **Rôle** : contrôle / dégâts de zone
+- **Sorts** (`server/app/content/heroes/basile.py`)
+  - sort 1, Graine de braise : explose en zone puis rebondit 2 fois (talents : dégâts, rebonds)
+  - sort 2, Souffle de givre : cône qui immobilise (talents : taille, durée) ; un boss est seulement ralenti
+  - sort 3, Sève de géant : 10 s, PV max et actuels x 2, sorts 1 et 2 bien plus larges, dégâts x 1,3
+  - ultime, Halo prismatique : dégâts au contact, 15 s ou réserve épuisée (12 000 + 1 200 par niveau) ; invulnérable tant qu'il dure (décidé le 22/12)
+- **Questions / doutes** : montant de la réserve

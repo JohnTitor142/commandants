@@ -9,15 +9,23 @@
 <body>
   <div id="game"></div>
 
-  <!-- Barre du haut : ressources, vague, QG, joueurs, menu -->
+  <!-- Barre du haut : ressources et QG à gauche, vague au centre, joueurs et menus à droite -->
   <header id="topbar">
-    <div class="res" title="Or : recruter, construire des mines"><i class="coin"></i><b id="gold">—</b>
+    <div class="res" title="Or : récolté par vos ouvriers, il compte quand il arrive au château"><i class="coin"></i><b id="gold">—</b>
       <small id="income"></small></div>
-    <div id="wave"></div>
+    <div class="res" id="crates" hidden><canvas width="14" height="10"></canvas><b></b><button></button></div>
+    <div class="res" id="hq" title="Points de vie du QG : à 0, la partie est perdue"></div>
+    <div id="wavebox"><div id="wave"></div><div id="dayclock" hidden><canvas></canvas><span></span></div></div>
     <div id="players"></div>
-    <button id="fullscreen-btn" title="Plein écran : la souris reste dans la fenêtre, le défilement au bord est fiable">⛶</button>
+    <div id="allies" hidden><button id="gift-btn" title="Donner de l'or à un allié">Don d'or</button>
+      <div id="gift" hidden></div></div>
+    <button id="scores-btn" title="Tableau des scores : qui tue, encaisse, soigne (Tab maintenu)">Scores</button>
+    <button id="cards-btn" title="Augmentations et reliques de cette partie" hidden>Cartes <b></b></button>
+    <button id="bestiary-btn" title="Bestiaire : les monstres déjà rencontrés">Bestiaire<i hidden></i></button>
+    <button id="fullscreen-btn" title="Plein écran (F11) : la souris reste sur cet écran pendant la partie">⛶</button>
     <button id="menu-btn" title="Menu (Échap)">☰ Menu</button>
   </header>
+  <div id="incoming"></div>
   <div id="feed"></div>
   <div id="banner" hidden></div>
   <div id="stats" hidden></div>
@@ -27,6 +35,13 @@
   <div id="market" class="market" hidden></div>
   <div id="prompt" class="prompt" role="alertdialog" hidden></div>
   <div id="talents" class="talents" hidden></div>
+  <section id="draft" aria-label="Augmentations" hidden><header><h2>Augmentations</h2><span></span><button data-min title="Réduire (Échap) : la bataille reste visible">Réduire</button></header><div class="body"></div></section>
+  <button id="draft-pill" hidden></button>
+  <aside id="cards" hidden></aside>
+  <aside id="relic" aria-label="Relique" hidden></aside>
+
+  <section id="scores" aria-label="Tableau des scores" hidden></section>
+  <div id="bestiary" class="bestiary" role="dialog" aria-label="Bestiaire" hidden></div>
 
   <!-- Barre de commandes du bas : sélection · recrutement · ordres -->
   <footer id="bottombar">
@@ -39,34 +54,83 @@
       <div id="hud">—</div>
     </section>
     <section id="recruit-panel">
-      <h3>Casernes <small id="queue"></small></h3>
+      <h3>Recruter <button id="next-worker" title="Choisir un ouvrier : sans travail d'abord, sinon un récolteur">Ouvriers</button> <small id="queue"></small></h3>
       <div id="recruit"></div>
+      <div class="reform"><button id="form" title="Ouvre la fiche du château : vous y choisissez le régiment à former avec les survivants (gratuit)">Former un régiment…</button>
+        <span class="small" id="depot"></span></div>
     </section>
+    <!-- Panneau de contexte : ordres de l'armée, construction (ouvriers choisis) ou fiche du bâtiment choisi -->
     <section id="actions-panel">
-      <h3><span id="ctx-title">Ordres</span> <span id="forms"></span></h3>
-      <div id="abil"></div>
-      <div id="actions"></div>
+      <h3><span id="ctx-title">Ordres</span> <span id="forms"></span><span id="halts"></span></h3>
+      <div class="orders-row"><div id="abil"></div><button id="refill" hidden></button></div>
+      <div id="hint" class="small">Choisissez un ouvrier pour bâtir ou récolter, un régiment pour lui donner des ordres, un bâtiment ou le château pour sa fiche.</div>
+      <div id="build-list" class="build-grid" hidden></div>
+      <div id="actions" hidden></div>
+      <div id="research-list" class="build-grid research" hidden></div>
     </section>
   </footer>
 
   <!-- Menu principal (au lancement) et menu en jeu (Échap) -->
-  <div id="menu">
-    <div class="menu-box">
+  <!-- Menu (23/12/2026) : quatre écrans (data-screen sur #menu) : parties, préparation, pause (en jeu), réglages ; et un
+       volet de choix (#picker) par-dessus : personnage, faction, carte ou difficulté, un seul à la fois. -->
+  <div id="menu" data-screen="games">
+    <header class="menu-top">
       <h1>COMMANDANTS</h1>
-      <p class="tagline">Tenez la base commune face aux hordes, 20 vagues durant.</p>
-      <div id="menu-game" class="menu-game"></div>
-      <div id="lobby" class="lobby" hidden></div>
-      <div id="mapchoice" class="mapchoice" hidden></div>
-      <details id="paramchoice" class="paramchoice" hidden></details>
-      <div id="factions" class="factions" role="radiogroup" aria-label="Faction"></div>
-      <div id="heroes" class="heroes" role="radiogroup" aria-label="Héros" hidden></div>
-      <div class="menu-actions">
-        <button id="play" class="primary">Rejoindre la partie</button>
-        <button id="start" class="primary" hidden>Commencer la partie</button>
-        <button id="resume" class="primary" hidden>Reprendre</button>
-        <button id="stop" class="danger" hidden>Arrêter la partie</button>
-        <button id="leave" hidden>Quitter la partie</button>
+      <ol class="crumbs"><li data-for="games"><b>1</b> Choisir une partie</li><li data-for="lobby"><b>2</b> Préparer son armée</li></ol>
+      <nav><button id="menu-account" title="Compte, son, caméra, raccourcis"></button><button id="menu-bestiary">Bestiaire</button><button id="menu-settings">Réglages</button></nav>
+    </header>
+
+    <main class="screen" data-screen="games">
+      <h2>Quelle partie voulez-vous rejoindre ?</h2>
+      <p class="lead">Jusqu'à quatre commandants défendent ensemble la même base ; l'ordinateur tient les places vides.</p>
+      <p id="room-error" role="alert"></p>
+      <div class="games">
+        <div id="room-list"></div>
+        <section class="game-side">
+          <form id="create-form" class="panel">
+            <h3>Créer une partie</h3>
+            <input id="room-name" maxlength="32" placeholder="Nom de la partie" aria-label="Nom de la partie">
+            <label class="opt"><input type="radio" name="vis" id="room-private" checked><span><b>Privée</b><small>On entre avec votre lien ou le code</small></span></label>
+            <label class="opt"><input type="radio" name="vis" id="room-public"><span><b>Ouverte à tous</b><small>Elle apparaît dans cette liste</small></span></label>
+            <button id="room-create" class="primary">Créer la partie</button>
+          </form>
+          <form id="code-form" class="panel">
+            <h3>On vous a invité ?</h3>
+            <div class="row"><input id="room-code" maxlength="80" placeholder="Code ou lien" aria-label="Code ou lien de la partie">
+              <button id="room-go">Rejoindre</button></div>
+          </form>
+        </section>
       </div>
+    </main>
+
+    <main class="screen" data-screen="lobby">
+      <div class="lobby-head"><button id="back-games">← Changer de partie</button><h2 id="lobby-title"></h2><span id="lobby-state"></span>
+        <span id="room-current" hidden><span></span> <button id="room-copy">Copier le lien</button></span></div>
+      <div class="lobby-cols">
+        <section class="panel seat-panel">
+          <h3><b>1</b> Votre couleur, donc votre place autour du QG</h3>
+          <div id="seatmap"><canvas width="760" height="760"></canvas><div id="seatmarks"></div></div>
+          <div id="seats" role="radiogroup" aria-label="Couleur"></div>
+        </section>
+        <section class="choice-panel">
+          <div class="panel"><h3><b>2</b> Votre armée</h3>
+            <div class="two"><button id="box-hero" class="box" data-pick="hero"></button><button id="box-faction" class="box" data-pick="faction"></button></div></div>
+          <div class="panel"><h3><b>3</b> La bataille</h3>
+            <div class="two small-boxes"><button id="box-map" class="box" data-pick="map"></button><button id="box-params" class="box" data-pick="params"></button></div></div>
+          <div class="go"><p id="go-hint"></p><button id="look">Voir la carte</button><button id="start" class="primary big">Commencer la partie</button></div>
+        </section>
+      </div>
+    </main>
+
+    <main class="screen" data-screen="pause">
+      <div class="panel pause"><h2>Partie en cours</h2><p id="pause-info"></p>
+        <button id="resume" class="primary big">Reprendre</button>
+        <button id="stop" class="danger">Arrêter la partie pour tous</button>
+        <button id="leave">Quitter la partie</button></div>
+    </main>
+
+    <main class="screen" data-screen="settings">
+      <div class="lobby-head"><button id="settings-back">← Retour</button><h2>Réglages</h2></div>
       <div class="menu-cols">
         <section>
           <h2>Compte</h2>
@@ -81,7 +145,12 @@
           <h2 class="sub">Caméra</h2>
           <label class="check"><input type="checkbox" id="edge-on"> Défilement au bord de l'écran</label>
           <label>Vitesse <input type="range" min="10" max="200" step="10" id="edge-speed"><span></span></label>
-          <p class="small">Fiable en plein écran (⛶ en haut) : la souris ne sort plus de la fenêtre.</p>
+          <label class="check"><input type="checkbox" id="mouse-lock"> En plein écran, garder la souris sur cet écran</label>
+          <p class="small">Plein écran : ⛶ en haut, ou F11. Pour en sortir : F11, ou Échap maintenu. Le menu (Échap) libère la souris.</p>
+          <h2 class="sub">Tambour (héros Taiko)</h2>
+          <label class="check"><input type="checkbox" id="taiko-easy"> Rythme facile : plus de marge, mais jamais de « parfait »</label>
+          <div class="lag"><button id="taiko-lag">Régler le décalage du son</button> <span id="taiko-lag-say"></span></div>
+          <p class="small">Utile avec un casque Bluetooth : le son y arrive en retard.</p>
           <h2 class="sub">Décor</h2>
           <label class="check"><input type="checkbox" id="scenery-on"> Décor animé (vent, nuages, animaux)</label>
         </section>
@@ -90,10 +159,13 @@
         Clic gauche : choisir un régiment (Maj : ajouter) · glisser : rectangle<br>
         Clic droit glissé : tracer la ligne de front (sa longueur = la largeur) · clic droit : avancer<br>
         Molette : zoom · clic molette glissé, flèches, bord de l'écran : caméra · Échap : désélectionner, puis menu<br>
+        Pings aux alliés : Alt + clic = « Ici », Alt + clic droit = « À l'aide » (carte ou mini-carte) ; touches réglables
+        sous la souris (ici, à l'aide, attaquez, défendez). « À l'aide » et « Défendez » font venir les alliés joués par l'IA,
+        s'ils ne sont pas attaqués eux-mêmes<br>
         Mini-carte : clic (ou glisser) = y aller · clic droit = y envoyer les régiments choisis<br>
         Groupes : Ctrl + chiffre = créer · chiffre = rappeler (deux fois : y aller) · Maj + chiffre = ajouter à la
         sélection · Ctrl + Maj + chiffre = ajouter au groupe<br>
-        Sélection mixte : Tab / Maj + Tab = sous-groupe actif · clic sur un portrait = l'activer (Maj : le retirer,
+        Tab maintenu = tableau des scores · sélection mixte : Maj + Tab = sous-groupe suivant · clic sur un portrait = l'activer (Maj : le retirer,
         Ctrl : ne garder que lui) · Ctrl + clic sur un régiment = tous ceux du même type<br>
         Héros : ² (touche sous Échap) = le choisir · deux fois = y aller · clic droit = l'envoyer ; mort, il revient
         au QG (compte à rebours dans le panneau) ; près du QG, il se soigne<br>
@@ -105,8 +177,10 @@
         <div id="keybind-list"></div>
         <button id="keybind-reset">Tout réinitialiser</button>
       </details>
-      <p class="small status"><span id="status"></span> · <a href="/bench.html">banc d'essai du rendu</a></p>
-    </div>
+    </main>
+
+    <footer class="menu-foot"><span id="status"></span><span><a href="/editor.html" target="_blank">Éditeur de cartes</a> · <a href="/bench.html">banc d'essai du rendu</a></span></footer>
+    <div id="picker" role="dialog" aria-modal="true" hidden></div>
   </div>
   <script type="module" src="/src/main.js"></script>
   <div id="place-tip" hidden></div>

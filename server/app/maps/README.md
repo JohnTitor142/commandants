@@ -10,7 +10,8 @@ Guide pas à pas : [docs/GUIDE_CARTES.md](../../../docs/GUIDE_CARTES.md).
 
 Page **/editor.html** du jeu (lien « Créer une carte… » dans le salon). On pose le QG, trace les obstacles, pose les
 gisements et les arrivées de la horde à la souris ; le serveur vérifie la carte en direct (erreurs en rouge,
-avertissements en orange : place d'un commandant dans un obstacle, arrivée sans chemin jusqu'au QG) et affiche où se
+avertissements en orange : place d'un commandant dans un obstacle, arrivée sans chemin jusqu'au QG, gisement
+inaccessible, trop peu de gisements près du QG) et affiche où se
 tient chaque commandant (ligne de départ, casernes, héros).
 - « Enregistrer » puis « ▶ Jouer sur cette carte » : la carte est jouable tout de suite (le jeu la choisit au salon).
   En ligne, il faut un compte (connexion dans l'éditeur) : la carte est gardée dans le dossier de données du serveur.
@@ -30,7 +31,7 @@ tient chaque commandant (ligne de départ, casernes, héros).
   "size": [4800, 3200],
   "base": [2400, 1600],
   "obstacles": [[x, y, largeur, hauteur], ...],
-  "deposits": [[x, y, or_par_seconde], ...],
+  "deposits": [[x, y, or_par_seconde_pour_4_ouvriers], ...],
   "spawns": [[x, y, écart_x, écart_y], ...],
   "paths": [{"points": [[x, y], ...], "width": largeur_du_couloir}, ...],
   "sectors": {"facing": 45, "arc": 360, "ellipse": false, "fan": 1.0}
@@ -38,15 +39,26 @@ tient chaque commandant (ligne de départ, casernes, héros).
 ```
 - **base** : centre du QG (à 400 px au moins des bords).
 - **obstacles** : rectangles infranchissables (forêts, rochers) ; ils canalisent la horde. Pas à moins de 400 px du QG.
-- **deposits** : gisements d'or (une mine y rapporte `or_par_seconde`). Habitude : 1,5 près du QG, 3 au milieu,
-  5 loin et exposé.
+- **plateaus** (facultatif, 24 au plus) : terrain en hauteur, `{"rect": [x, y, largeur, hauteur], "ramps": [{"side":
+  "n"|"e"|"s"|"o", "at": décalage, "width": largeur}]}`, tout en multiples de 64 px, 320 px de côté au moins. Une falaise
+  de 64 px fait le tour (infranchissable, même pour frapper) ; une rampe (192 px au moins, `at` compté depuis le coin
+  haut ou gauche, hors des coins) la perce. En haut : portée des tireurs et des tours x 1,25, tirs venus d'en bas x 0,7.
+- **deposits** : gisements d'or, communs à tous les commandants et inépuisables. Des ouvriers y piochent et rapportent
+  l'or au QG ; le 3e nombre est l'or par seconde qu'y gagnent **4 ouvriers**, trajet compris (`ORE_TEAM`,
+  `content/workers.py`). 8 ouvriers au plus piochent en même temps, les autres attendent leur tour.
+  - Près du QG = sûr ; loin = risqué (un ouvrier tué perd sa charge), donc plus riche. Habitude : 2 près du QG, puis
+    2,5, 3,5, 4,5 et 6 au plus loin.
+  - Les ouvriers des 4 commandants commencent aux gisements **les plus proches** du QG (à 100 px à pied près) : en
+    mettre 3 au moins, 4 de préférence, à la même distance (440 px dans les cartes du jeu).
+  - Avertissements de l'éditeur : aucun gisement accessible à moins de 700 px du QG, moins de 20 places de pioche
+    près du QG, gisement sans chemin à pied, gisement collé à un obstacle ou au bord (laisser 64 px).
 - **spawns** : d'où sortent les « bouffées » de la horde (une au hasard à chaque fois) ; les monstres apparaissent
   autour de `(x, y)`, à ± `écart_x` en x et selon une dispersion `écart_y` en y. À 1 000 px au moins du QG, pas dans
   un obstacle. Les volants foncent ensuite droit sur le QG, les autres suivent le chemin le plus court.
 - **paths** (facultatif) : chemins de la horde tracés à la main, de l'arrivée vers le QG (2 à 64 points, largeur du
   couloir 40 à 1 600 px, 240 par défaut ; 32 chemins au plus). Un monstre prend un des chemins dont le 1er point est
-  à moins de 800 px de son arrivée, s'y tient à un écart latéral propre, ne le quitte que pour un soldat ou une mine
-  à moins de 240 px, puis, au bout, va au QG par le plus court. Une carte AVEC chemins ne recalcule plus jamais sa
+  à moins de 800 px de son arrivée, s'y tient à un écart latéral propre, ne le quitte que pour un soldat ou un ouvrier
+  à moins de 360 px (ou pour poursuivre un tireur qui l'a touché), puis, au bout, va au QG par le plus court. Une carte AVEC chemins ne recalcule plus jamais sa
   carte de flux en partie (coût indépendant de la taille) ; sans chemins, la horde vise les soldats où qu'ils soient.
 - **sectors** : où se tient chaque commandant. L'arc autour du QG est coupé en 4 parts égales, une par commandant
   (Bleu, Rouge, Vert, Jaune dans le sens des aiguilles d'une montre) ; ligne de départ, casernes, place d'armes, héros

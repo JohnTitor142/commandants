@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .content.heroes import MAX_LEVEL, SOCLE, XP_LEVELS, HeroDef, level_for
+from .content.heroes import MAX_LEVEL, PALADIN, XP_LEVELS, HeroDef, level_for
 from .content.spells import Damage, Play, Rally, SpellDef
 from .content.stats import Modifiers, Stat, resolve
 from .content.talents import SpellBonus, StatBonus, TalentNode
@@ -37,7 +37,7 @@ def improved(sp: SpellDef, bonuses: list[tuple[SpellBonus, int]]) -> SpellDef:
 
 
 class Hero:
-    def __init__(self, owner: int, defn: HeroDef = SOCLE) -> None:
+    def __init__(self, owner: int, defn: HeroDef = PALADIN) -> None:
         self.owner = owner
         self.defn = defn
         self.level = 1
