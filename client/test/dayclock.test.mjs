@@ -52,3 +52,8 @@ test("l'horloge se dessine à toute heure", () => {
   const ctx = new Proxy({}, { get: (o, k) => o[k] ?? (k === 'createLinearGradient' ? () => ({ addColorStop(_, c) { assert.match(c, /^#[0-9a-f]{6}$/); } }) : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
   for (let t = 0; t < 1; t += 0.01) drawClock(ctx, 72, t);
 });
+
+test('la règle de la nuit est écrite dans l\'infobulle', () => {
+  const tip = dayInfo({ waves: 20, wave: 1, phase: 'wave', day: 0.1 }, { speed: 1.15, gold: 1.25 }).tip;
+  assert.match(tip, /La nuit : monstres \+15 % de vitesse, \+25 % d'or/);
+});

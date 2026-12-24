@@ -425,7 +425,7 @@ reformer vaut peu.
    choisit au château le régiment à former. Jamais de départ automatique vers le front.
 4. (FAIT le 24/12) Un mixte à au moins 60 % d'un type garde la compétence de ce type.
 
-### S4. Nids de monstres — FAIT le 24/12 (réglages et mesures : CLAUDE.md, « NIDS »), sauf la corruption au sol
+### S4. Nids de monstres — FAIT le 24/12 (réglages et mesures : CLAUDE.md, « NIDS ») ; corruption au sol FAITE le même jour (« NUIT, NIDS PAR DEUX »)
 Problème à éviter : des camps en nombre fixe font finir la partie quand ils sont tous détruits.
 - Les nids NAISSENT au fil des vagues (à partir d'une vague, puis toutes les 3 ou 4), hors de la base, annoncés.
 - Un nid MÛRIT en 2 ou 3 vagues : non détruit, il grossit la horde de ce côté, puis fait éclore un mini-boss.
@@ -445,7 +445,7 @@ Un boss lâche 1 à 3 reliques à répartir entre les héros (stats ou effet sp�
 porte des étiquettes (feu, gel, moral, or…) pour que les combos se calculent par étiquette et non paire par paire.
 Commencer par 8 reliques simples. Dépend de V2 (boss) et profite de S2.
 
-### S7. La nuit (proposition)
+### S7. La nuit — FAIT le 24/12 (+15 % de vitesse, +25 % d'or ; CLAUDE.md, « NUIT »)
 Ne pas renforcer PV ni dégâts des monstres la nuit : Excanor, déjà faible la nuit, serait pénalisé deux fois.
 Monstres un peu plus RAPIDES la nuit (+15 %) et butin un peu plus riche (+20 %) : un risque et une récompense pour tous.
 
@@ -453,8 +453,8 @@ Monstres un peu plus RAPIDES la nuit (+15 %) et butin un peu plus riche (+20 %) 
 Un 5e joueur choisit d'où et quoi envoyer, avec un budget par vague. Après S4 (il se servira des nids).
 
 ### S9. Mesurer et accueillir — tableau des scores et journal FAITS le 24/12 (CLAUDE.md, « SCORES ET JOURNAL »)
-Reste : rejeu, tutoriel, et exploiter les journaux pour régler le jeu.
+Pas de tutoriel (refusé par l'utilisateur : trop invasif). Reste : rejeu, et exploiter les journaux pour régler le jeu.
 Tableau de fin de partie (dons, sauvetages, combos, monstres tués), journal des parties humaines (comme `tools.diag`),
-rejeu (graine + ordres, à condition que la simulation soit déterministe), tutoriel.
+rejeu (graine + ordres, à condition que la simulation soit déterministe).
 
 Ordre proposé : S1, S3.1, S2, S5, S4, S6, S7, S8 ; S9 au fil de l'eau (le journal avant de régler quoi que ce soit).

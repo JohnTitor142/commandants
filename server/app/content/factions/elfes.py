@@ -19,7 +19,7 @@ import math
 import numpy as np
 
 from ... import sim
-from ..scores import healed
+from .. import scores as sc
 from ..units import HP, KIND_INDEX, NK, REACH, SHOT_PERIOD
 from .base import FactionRules
 
@@ -146,12 +146,13 @@ class Elfes(FactionRules):
         boost *= out
 
     def zone(self, dmg: np.ndarray, mag: np.ndarray, cell: np.ndarray, power: np.ndarray, mons: np.ndarray,
-             m_cell: np.ndarray, rows: int) -> None:
+             m_cell: np.ndarray, rows: int) -> list[tuple] | None:
         """Corrige les dégâts de zone déjà comptés (`power` par tireur, dans la case `cell` de sa cible)."""
         w = self.w
         elf = ELF[w.kind[mag]]
         if not len(self.ids) and not elf.any():
-            return
+            return None
+        parts, spill = [], []                                # (monstres, cases d'où déborde la zone)
         size = (w.w // sim.SPLASH_CELL + 1) * rows
         marked = w.mark_t[mons] > 0
         if elf.any():
@@ -164,9 +165,19 @@ class Elfes(FactionRules):
                         c, row = mc + ox * rows + oy, mc % rows + oy
                         ok = (c >= 0) & (c < size) & (row >= 0) & (row < rows)
                         dmg[hit[ok]] += SPILL * burst[c[ok]]
+                        spill.append((hit[ok], c[ok]))
+            who = w.reg_owner[w.reg[mag]] * sc.N_SRC + w.kind[mag]
+            for g in np.unique(who[elf]) if spill else ():
+                mine = elf & (who == g)
+                own = np.bincount(cell[mine], weights=power[mine], minlength=size)
+                for prey, c in spill:
+                    on = own[c] > 0
+                    parts.append((prey[on], np.full(on.sum(), g // sc.N_SRC), np.full(on.sum(), g % sc.N_SRC),
+                                  SPILL * own[c[on]]))
         if marked.any() and not elf.all():
             other = np.bincount(cell[~elf], weights=power[~elf], minlength=size)
             dmg[mons[marked]] += (ALLY - 1.0) * other[m_cell[marked]]
+        return parts
 
     def shots(self, men: np.ndarray, target: np.ndarray) -> None:
         if self.on:
@@ -213,7 +224,8 @@ class Elfes(FactionRules):
         w = self.w
         units = units[(w.hp[units] > 0) & (w.hp[units] < w.ks[w.kind[units], HP])]
         who = w.reg[units] if by < 0 else by
-        healed(w, units, part * w.ks[w.kind[units], HP], w.reg_owner[who], w.kind[units] if by < 0 else w.reg_kind[by])
+        sc.healed(w, units, part * w.ks[w.kind[units], HP], w.reg_owner[who],
+                  w.kind[units] if by < 0 else w.reg_kind[by])
         return len(units) > 0
 
     # ------------------------------------------------------------------ compétences

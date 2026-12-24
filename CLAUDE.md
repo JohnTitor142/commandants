@@ -977,6 +977,27 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   par partie finie ou arrêtée (>= 1 vague) dans `DATA_DIR/games` (300 au plus, AUCUN nom de joueur) : relevé cumulé par vague, réglages, cartes, fuites ;
   lisible par `GET /api/games` et `/api/games/<id>`. Pas compté : soins de vol de vie du héros, soldats sacrifiés par une compétence.
   Vu dans Chromium (partie locale accélérée, défaite forcée). PAS vu : vraie partie jouée.
+- PILOTES « BON JOUEUR » (24/12/2026 ; `server/tools/pilots.py`, tests `tests/test_pilots.py`) : une partie entre IA mesure ce que l'IA sait jouer, pas ce qu'un humain
+  tirerait d'une faction : NE PAS équilibrer sur `tools.balance` seul. `python -m tools.pilots --faction X --seed N [--ai]` : siège 0 tenu par le pilote (ou l'IA),
+  trois alliés toujours les mêmes (IA Royaume), entraide active ; `--report` = durée, vague, part des dégâts. Le pilote garde l'IA pour l'économie, les achats, les
+  compétences et le héros ; il range la ligne face à l'attaque annoncée, prête des régiments, retire ceux qui vont casser, fait reculer les tireurs (2 ordres par 0,5 s au
+  plus) + gestes de faction (`special`). Écrits : nains, royaume, elfes, moderne. Règle visée : <= 20 % d'écart avec la moyenne entre factions bien jouées.
+- NUIT, NIDS PAR DEUX ET CORRUPTION, CHÂTEAU QUI SOIGNE, BOUTEFEU (24/12/2026, retours de l'utilisateur ; tests `test_nests.py`, `test_boutefeu.py`,
+  `client/test/creep.test.mjs`) : NUIT (`World.night`) : monstres x 1,15 de vitesse (`NIGHT_SPEED`), or des tués x 1,25 (`NIGHT_GOLD`, par `loot`), ni PV ni dégâts.
+  NIDS : naissances toutes les 2 vagues dès la 2, par 2 puis par 3 dès la 8 (`BIRTHS`, 7 debout au plus) ; chacun est plus petit : 1 400 PV, couvée 3 / 4 / 6 %,
+  butin 100 + 10 par vague, relique 1 fois sur 4. CORRUPTION (`Nests.creep`, `Creep`) : cercle de 90 px qui gagne 1,3 px/s jusqu'à 650 (il atteint alors la route de
+  la horde), x 1,3 de vitesse pour les monstres au sol (`Nests.pace`), se retire à 25 px/s quand le nid disparaît ; `game.creep` [[id, x, y, r]] ; client
+  `src/creep.js` (pur : champ de rayons par pixel, bord irrégulier), une image par tache sous les cadavres. CHÂTEAU : 5 % des PV et du mana max par seconde
+  à < 400 px (avant 2 % à 300, dont 180 de château : passait inaperçu) ; `hello.hero_rest`, cercle vert et « ✚ PV et mana ». BOUTEFEU : départ faible, la branche
+  Poudre fait grandir le baril : bras 80 -> 170 px, mèche 4 -> 1,9 s (talent `meche`), recharge 7 -> 2 s, 1 -> 5 barils ; 30 mana, réserve 180 (+ 3/s) ; fiole 60 px ->
+  120 à 130 ; ULTIME = bombe : 5 s immobile à la poser à ses pieds (bouger annule et rend le mana, `World.hero_marches`), explosion 15 s après, comptes à rebours sur la
+  carte. Vu dans Chromium (partie locale, nids et niveau posés à la main). PAS vu : vraie partie jouée ; sons PAS écoutés ; valeurs = premiers jets.
+  Décidé : PAS de tutoriel (l'utilisateur explique lui-même) ; équilibrage des factions en pause, on attend les retours des joueurs.
+- ARQUEBUSIERS QUI RECHARGENT (24/12/2026 ; tests `tests/test_dwarves.py`) : ils passent aux tirs PAR COUPS (`UnitDef.burst`) : une balle, puis 5 s à recharger
+  (avant : dégâts continus et un tir affiché toutes les 2,2 s) ; 10 -> 7 dps, soit une balle de 35 au lieu de 22 (x 40 / effectif). `World._reload` : sans cible, l'arme se
+  recharge quand même et reste prête, départ étalé sur 0,8 s ; en marche, il recharge deux fois moins vite, balle entière. `UnitDef.own_aim` = la règle de la
+  faction choisit la cible (tireurs d'élite, mortiers), sinon le monstre le plus proche. Duels (120 or) : battaient tout sauf les cracheurs avec <= 2 % de pertes ;
+  maintenant 24 % contre les rats, 50 % contre les trolls. PAS vu dans le navigateur.
 - MORTIERS ET CAISSES DE MUNITIONS (24/12/2026 ; `content/factions/moderne.py`, tests `tests/test_moderne.py`) : mortier : portée 700 -> 560, `settle` 2 -> 5 s
   (pilonnage compris ; `game.setup` {régiment: s} = « en place dans n s »), obus 160 -> 130. Chaque plein puise dans une réserve par commandant
   (`Moderne.crates`, `cap` 20 + 5 par caserne moderne, `LOAD` 1 à 3 caisses par type) : pleine hors des vagues, + 1 / 10 s en vague, livraison payée

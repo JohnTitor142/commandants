@@ -62,6 +62,7 @@ export class Minimap {
     this.info = null;
     this.last = 0;
     this.relics = [];                     // reliques au sol { x, y }
+    this.creep = [];                      // corruption [[id, x, y, rayon]]
     this.nests = [];                      // nids de monstres { x, y, urgent }
     this.shrines = [];                    // reliquaires du Roi-liche { x, y }
     this.worms = [];                      // Ver des sables sous terre, Dragon { x, y, color? }
@@ -95,6 +96,12 @@ export class Minimap {
     const h = canvas.height;
     const k = w / info.w;
     ctx.drawImage(this.bg, 0, 0);
+    ctx.fillStyle = 'rgba(160, 40, 150, 0.7)';
+    for (const [, x, y, r] of this.creep) {
+      ctx.beginPath();
+      ctx.arc(x * k, y * k, r * k, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (state?.synced) {
       // Unités : un pixel chacune, dans une image (rapide) ; les monstres s'accumulent (densité visible)
       const img = ctx.getImageData(0, 0, w, h);

@@ -71,7 +71,8 @@ class UnitDef:
                                # MARCH_FIRE_DEFAULT ; 1 = tire en courant ; 0 = arme lourde, muette en marche)
     settle: float = 0.0        # s d'immobilité avant de pouvoir tirer (fusil-mitrailleur, mortier : content/squads.py)
     burst: bool = False        # tire par COUPS (dps x shot_period toutes les shot_period s) au lieu de dégâts
-                               # continus ; sa cible est choisie par la règle de sa faction (crochet `aim`)
+                               # continus : il RECHARGE entre deux tirs. Cible = le monstre le plus proche
+    own_aim: bool = False      # … sauf si la règle de sa faction la choisit (crochet `aim_burst`)
     spread: float = 1.0        # écart entre soldats du régiment, x SPACING (pièces d'artillerie plus larges)
 
 
@@ -114,8 +115,8 @@ UNITS: tuple[UnitDef, ...] = (
             morale_taken=0.5, size=30, gauge="root"),     # très lent, moral solide
     UnitDef("axe", "Brise-fer", "melee", 62.0, 95.0, 22.0, 55.0, cost=250.0,
             bonus={"orc": 1.3}, gauge="root"),            # hache à deux mains : gros dégâts, peu de défense
-    UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 10.0, 450.0, cost=300.0, shot_period=2.2,
-            bonus={"orc": 2.0}, size=30, gauge="root"),   # longue portée, tir lent, une balle traverse le cuir d'un orc
+    UnitDef("gun", "Arquebusiers", "ranged", 55.0, 70.0, 7.0, 450.0, cost=300.0, shot_period=5.0,
+            burst=True, bonus={"orc": 2.0}, size=30, gauge="root"),   # une balle, puis 5 s à recharger (24/12)
     # 12 : le HÉROS de chaque commandant (étape H2) : régiment d'un seul homme, pas de prix, pas de charge, aucun
     # moral perdu (il ne se débande jamais). Stats du héros « socle » au niveau 1 ; croissance par niveau, armure,
     # régén. : content/heroes.py (étape H3), appliquées par sim.py en multiplicateurs par unité.
@@ -230,9 +231,10 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("rifleman", "Fusiliers", "ranged", 66.0, 37.5, 5.5, 220.0, cost=220.0, shot_period=0.8, size=10,
             gauge="ammo"),
     UnitDef("sniper", "Tireurs d'élite", "ranged", 62.0, 18.0, 12.0, 480.0, cost=380.0, shot_period=3.5, size=6,
-            march_fire=0.0, burst=True, gauge="ammo"),
+            march_fire=0.0, burst=True, own_aim=True, gauge="ammo"),
     UnitDef("mortar", "Mortiers", "ranged", 55.0, 24.0, 6.5, 560.0, cost=450.0, shot_period=4.0, size=8, zone=True,
-            march_fire=0.0, settle=5.0, burst=True, min_reach=250.0, gauge="ammo"),
+            march_fire=0.0, settle=5.0, burst=True, own_aim=True, min_reach=250.0,
+            gauge="ammo"),
     UnitDef("commissar", "Commissaires", "melee", 62.0, 36.0, 4.0, 24.0, cost=300.0, size=8, support=True),
     UnitDef("crier", "Crieurs", "ranged", 60.0, 24.0, 1.6, 120.0, cost=320.0, shot_period=1.5, size=8,
             support=True),
@@ -245,7 +247,7 @@ UNITS: tuple[UnitDef, ...] = (
             gauge="fury"),                             # orcs : 8 joueurs de 150 PV, retiennent la fureur autour d'eux
     # 73-74 : NIDS (24/12/2026, content/nests.py) : le nid est un monstre immobile et sans attaque (son butin va à tous
     # les commandants, hors du partage habituel) ; la reine, mini-boss, en sort s'il n'est pas rasé à temps.
-    UnitDef("nest", "Nid", "monster", 0.0, 2000.0, 0.0, 20.0),
+    UnitDef("nest", "Nid", "monster", 0.0, 1400.0, 0.0, 20.0),
     UnitDef("queen", "Reine araignée", "monster", 48.0, 3500.0, 40.0, 38.0, gold=50.0, base_dmg=25.0, splash=55.0,
             morale_hit=2.5, boss=True, splits_into="spider", split_count=10),
     # 75 : COLOSSE DE PIERRE (24/12/2026, docs/FICHES_BOSS.md) : face, dos et attaques dans content/bossattacks.py
@@ -332,6 +334,7 @@ MIN_REACH = np.array([u.min_reach for u in UNITS])
 KIND_SPREAD = np.array([u.spread for u in UNITS])
 SETTLE = np.array([u.settle for u in UNITS])
 BURST = np.array([u.burst for u in UNITS])
+OWN_AIM = np.array([u.own_aim for u in UNITS])
 
 
 def tuned_stats(monster_hp: float, monster_dps: float, monster_speed: float, troop_speed: float) -> np.ndarray:
@@ -413,7 +416,8 @@ def validate() -> list[str]:
             errors.append(f"{u.id} : jauge inconnue {u.gauge!r}")
         if u.march_fire is not None and (u.role != "ranged" or not 0 <= u.march_fire <= 1):
             errors.append(f"{u.id} : tir en marche invalide")
-        if (u.settle or u.burst) and u.role != "ranged" or u.settle < 0 or (u.burst and not u.shot_period):
+        if (u.settle or u.burst) and u.role != "ranged" or u.settle < 0 or (u.burst and not u.shot_period) \
+                or (u.own_aim and not u.burst):
             errors.append(f"{u.id} : mise en place ou tir par coups invalides")
         if u.root_min and not u.gauge or not 0 <= u.min_reach < u.reach or u.spread < 1.0:
             errors.append(f"{u.id} : enracinement, portée minimale ou écart invalides")

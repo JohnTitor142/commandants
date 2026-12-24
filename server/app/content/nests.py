@@ -1,7 +1,8 @@
 """Nids de monstres (24/12/2026, docs/PLAN.md § 10, S4) : un objectif HORS de la base, à raser pendant qu'une partie de
 l'armée tient la ligne.
 
-Un nid naît après les vagues NEST_FIRST, NEST_FIRST + NEST_EVERY…, loin du QG et à l'écart de la route de la horde. À
+Des nids naissent après les vagues NEST_FIRST, NEST_FIRST + NEST_EVERY…, par deux puis par trois (`births`), loin du
+QG et à l'écart de la route de la horde. À
 chaque vague il MÛRIT d'un cran (1 à NEST_LIFE) et lâche une couvée de plus en plus grosse, en plus de la vague ; au
 début de la vague suivante il ÉCLOT : il disparaît et une reine araignée (mini-boss) marche sur le QG. Rasé avant, il
 rapporte or et XP à TOUS les commandants (ceux qui ont tenu la ligne compris) et le reste de sa couvée est perdu.
@@ -9,7 +10,10 @@ rapporte or et XP à TOUS les commandants (ceux qui ont tenu la ligne compris) e
 Dans la simulation, un nid est un monstre immobile et sans attaque (type `nest`) : armes, sorts et tours le touchent
 sans règle spéciale. Ses GARDES (`guard` : unité -> numéro du nid) restent autour de lui, sortent contre qui s'approche
 ou lui tire dessus, et rejoignent la horde quand il disparaît. Ni lui ni eux ne comptent dans la vague (une vague peut
-finir avec un nid debout). Les commandants IA ne vont pas aux nids : ils tiennent la ligne. Valeurs = premiers jets."""
+finir avec un nid debout). Les commandants IA ne vont pas aux nids : ils tiennent la ligne. Valeurs = premiers jets.
+
+CORRUPTION : le sol pourrit lentement autour de chaque nid (`Creep`), jusqu'à atteindre la route de la horde si on le
+laisse faire ; les monstres au sol y courent (CREEP_SPEED). Nid disparu : elle se retire."""
 from __future__ import annotations
 
 import math
@@ -24,21 +28,35 @@ CAMPS = np.array([u.id in ("nest", "phylactery") for u in UNITS])     # objectif
 SPIDER, ORC, GOBLIN = KIND_INDEX["spider"], KIND_INDEX["orc"], KIND_INDEX["goblin"]
 CELL, REG_ROUT = 32, 1             # mêmes valeurs que sim.py (qui importe ce module ; vérifié par test_nests)
 
-NEST_FIRST, NEST_EVERY = 2, 3      # naissance à la fin des vagues 2, 5, 8…
+NEST_FIRST, NEST_EVERY = 2, 2      # naissances à la fin des vagues 2, 4, 6…
+BIRTHS = ((2, 2), (8, 3))          # (à partir de la vague, nids par naissance)
+NEST_MAX = 7                       # nids debout à la fois
 NEST_LIFE = 3                      # vagues pendant lesquelles il lâche sa couvée ; il éclot au début de la suivante
-BROOD = (0.04, 0.07, 0.10)         # couvée de chaque vague, en part de la taille de base de cette vague
+BROOD = (0.03, 0.04, 0.06)         # couvée de chaque vague, en part de la taille de base de cette vague
 BROOD_EVERY, BROOD_PACKS = 2.0, 12     # s entre deux paquets, nombre de paquets
-GUARDS, GUARDS_WAVE, GUARDS_MORE = 8, 2, 4   # gardes à la naissance, + tant par vague passée ; renforts à chaque cran
+GUARDS, GUARDS_WAVE, GUARDS_MORE = 7, 1, 3   # gardes à la naissance, + tant par vague passée ; renforts à chaque cran
 TOUGH, QUEEN_TOUGH = 0.10, 0.06    # solidité en plus par vague (dégâts reçus divisés d'autant)
 NEST_BODY = 45.0                   # px : rayon du nid (la mêlée le frappe depuis son bord)
 GUARD_RING = (55.0, 125.0)         # px : où se tiennent les gardes
 GUARD_R, GUARD_FAR = 330.0, 900.0  # px autour du nid : ils sortent contre qui s'approche... ou, nid touché, le chassent
 GUARD_MAD = 6.0                    # s : ... pendant tant de temps après chaque coup reçu
-LOOT, LOOT_WAVE = 150.0, 15.0      # or de chaque commandant, + tant par vague
-LOOT_XP, LOOT_XP_WAVE = 60.0, 10.0     # XP de chaque héros
+LOOT, LOOT_WAVE = 100.0, 10.0      # or de chaque commandant, + tant par vague
+LOOT_XP, LOOT_XP_WAVE = 40.0, 6.0     # XP de chaque héros
 CLEAR = 150.0                      # px sans obstacle autour du nid
 ROAD_GAPS = (420.0, 260.0, 120.0)  # px : écart souhaité avec la route de la horde (le premier possible)
 NEAR, FAR = (1200.0, 1500.0), 600.0    # distance au QG : 0,42 x celle des arrivées, dans ces bornes, + 0 à FAR
+CREEP_START, CREEP_MAX = 90.0, 650.0   # px : rayon de la corruption à la naissance, au plus
+CREEP_GROW, CREEP_FADE = 1.3, 25.0     # px/s : elle s'étend, puis se retire une fois le nid disparu
+CREEP_SPEED = 1.3                      # x vitesse des monstres au sol qui la traversent
+
+
+@dataclass
+class Creep:
+    id: int                        # numéro du nid
+    x: float
+    y: float
+    r: float
+    nest: bool = True              # son nid est encore là
 
 
 @dataclass
@@ -59,6 +77,7 @@ class Nests:
     def __init__(self, world) -> None:
         self.w = world
         self.list: list[Nest] = []
+        self.creep: list[Creep] = []
         self.guard = np.full(len(world.alive), -1, dtype=np.int64)
         self.hx, self.hy = np.zeros(len(world.alive)), np.zeros(len(world.alive))
         self.rng = np.random.default_rng(world.s.seed + 4243)
@@ -85,7 +104,7 @@ class Nests:
                 ok &= ~w.perch[i, j] & ~w.high[i, j] & ~w.ramp[i, j]
         built = np.flatnonzero(w.b_type >= 0)
         for px, py, gap in ([(*s, 420.0) for s in spawns] + [(q[0], q[1], 300.0) for q in w.map.deposits]
-                            + [(n.x, n.y, 800.0) for n in self.camps()]
+                            + [(n.x, n.y, 650.0) for n in self.camps()]
                             + [(w.b_x[b], w.b_y[b], 500.0) for b in built]):
             ok &= np.hypot(x - px, y - py) >= gap
         x, y = x[ok], y[ok]
@@ -115,7 +134,12 @@ class Nests:
             n.out = []
             self.guards_for(n, GUARDS_MORE)
         if self.w.s.nests and wave >= NEST_FIRST and (wave - NEST_FIRST) % NEST_EVERY == 0:
-            self.born(wave)
+            for _ in range(min(self.births(wave), NEST_MAX - len(self.list))):
+                self.born(wave)
+
+    @staticmethod
+    def births(wave: int) -> int:
+        return max((n for first, n in BIRTHS if wave >= first), default=0)
 
     def born(self, wave: int, at: tuple[float, float] | None = None) -> Nest | None:
         w = self.w
@@ -129,6 +153,7 @@ class Nests:
             return None
         w.u_taken[n.unit] = 1.0 / (1.0 + TOUGH * wave)
         self.list.append(n)
+        self.creep.append(Creep(n.id, n.x, n.y, CREEP_START))
         self.guards_for(n, GUARDS + GUARDS_WAVE * wave)
         self._fx(n, "born")
         return n
@@ -189,6 +214,9 @@ class Nests:
     def _gone(self, n: Nest) -> None:
         self.list.remove(n)
         self.release(n)
+        for c in self.creep:
+            if c.id == n.id:
+                c.nest = False
 
     def release(self, n: Nest) -> None:
         self.guard[self.guard == n.id] = -1                  # ses gardes rejoignent la horde
@@ -205,6 +233,9 @@ class Nests:
     def step(self, dt: float) -> None:
         """Après les dégâts : nids rasés (butin), colère des gardes, couvées."""
         w = self.w
+        for c in self.creep:
+            c.r = min(CREEP_MAX, c.r + CREEP_GROW * dt) if c.nest else c.r - CREEP_FADE * dt
+        self.creep = [c for c in self.creep if c.r > 0]
         self.t += dt
         drop = self.t >= BROOD_EVERY
         if drop:
@@ -224,6 +255,15 @@ class Nests:
             if drop and n.out:
                 self._send(n, n.out[:n.pack])
                 del n.out[:n.pack]
+
+    def pace(self, x: np.ndarray, y: np.ndarray, fly: np.ndarray) -> np.ndarray | float:
+        """x vitesse de ces monstres : ceux qui marchent sur la corruption courent."""
+        if not self.creep:
+            return 1.0
+        on = np.zeros(len(x), dtype=bool)
+        for c in self.creep:
+            on |= (x - c.x) ** 2 + (y - c.y) ** 2 <= c.r * c.r
+        return np.where(on & ~fly, CREEP_SPEED, 1.0)
 
     def reach(self, melee: np.ndarray, s_target: np.ndarray) -> None:
         """La mêlée sans autre cible frappe un nid depuis son bord (il est bien plus gros qu'un monstre)."""
@@ -277,6 +317,10 @@ class Nests:
     def _fx(self, n: Nest, stage: str, **more) -> None:
         self.w.emit_fx({"t": "nest", "stage": stage, "id": n.id, "x": round(n.x), "y": round(n.y),
                         "dir": self.w._dir_name(n.x, n.y), "hatch": n.born + NEST_LIFE + 1, **more})
+
+    def creep_state(self) -> list[list[int]]:
+        """Taches de corruption : [numéro du nid, x, y, rayon]."""
+        return [[c.id, round(c.x), round(c.y), round(c.r)] for c in self.creep]
 
     def state(self) -> list[dict]:
         """`hatch` : vague au début de laquelle il éclot ; `brood` : ce que le nid ajoute à la vague

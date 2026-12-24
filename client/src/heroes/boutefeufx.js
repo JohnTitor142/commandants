@@ -19,7 +19,7 @@ const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];   // ordre de `arms` : droite, 
 
 /** Messages `fx` envoyés par la mécanique du Boutefeu. */
 export const BOUTEFEU_FX = new Set(['boutefeu_drop', 'boutefeu_blast', 'boutefeu_rush', 'boutefeu_flask', 'boutefeu_ice',
-  'boutefeu_charge', 'boutefeu_boom']);
+  'boutefeu_plant', 'boutefeu_abort', 'boutefeu_charge', 'boutefeu_boom']);
 const PLACED = new Set(['boutefeu_drop', 'boutefeu_flask', 'boutefeu_charge']);
 const ENDS = { boutefeu_blast: 'boutefeu_drop', boutefeu_ice: 'boutefeu_flask', boutefeu_boom: 'boutefeu_charge' };
 
@@ -51,7 +51,12 @@ export class BoutefeuFx {
     if (ENDS[msg.spell]) {               // l'objet posé disparaît quand il saute (parfois avant la fin de sa mèche)
       for (const o of this.list) if (o.spell === ENDS[msg.spell] && o.owner === msg.owner && o.id === msg.id) o.end = f.t0 - o.t0;
     }
-    if (PLACED.has(msg.spell)) f.end = msg.dur + 1;      // (marge : c'est le message d'explosion qui l'enlève)
+    if (msg.spell === 'boutefeu_abort') {                 // pose interrompue
+      this.list = this.list.filter((o) => o.spell !== 'boutefeu_plant' || o.owner !== msg.owner);
+      return f;
+    }
+    if (msg.spell === 'boutefeu_plant') f.end = msg.dur;
+    else if (PLACED.has(msg.spell)) f.end = msg.dur + 1;      // (marge : c'est le message d'explosion qui l'enlève)
     else if (msg.spell === 'boutefeu_rush') f.end = msg.dur;
     else if (msg.spell === 'boutefeu_blast') { f.end = SCORCH; f.sites = crossSites(msg, seed); }
     else if (msg.spell === 'boutefeu_boom') {
@@ -101,13 +106,32 @@ export class BoutefeuFx {
     return out;
   }
 
+  /** Comptes à rebours à écrire sur la carte : bombe en cours de pose, puis posée. */
+  timers(now) {
+    const out = [];
+    for (const f of this.list) {
+      const left = f.t0 + f.dur - now;
+      if (left <= 0 || now < f.t0) continue;
+      if (f.spell === 'boutefeu_plant') out.push({ x: f.x, y: f.y - 70, text: `Pose de la bombe : ${Math.ceil(left)} s`, color: '#fcd34d' });
+      else if (f.spell === 'boutefeu_charge') out.push({ x: f.x, y: f.y - 80, text: `Explosion dans ${Math.ceil(left)} s`, color: left <= 5 ? '#ff7a6b' : '#fcd34d' });
+    }
+    return out;
+  }
+
   /** Formes AU SOL (sous les unités) : zone annoncée, sol noirci, givre. */
   ground(now) {
     const out = [];
     for (const f of this.list) {
       const age = now - f.t0;
       if (age < 0) continue;
-      if (f.spell === 'boutefeu_flask' || f.spell === 'boutefeu_charge') {
+      if (f.spell === 'boutefeu_drop') {                              // croix que fera le baril
+        const k = clamp01(age / f.dur);
+        for (const [dx, dy] of DIRS) for (let d = 24; d <= f.r; d += 18) out.push({ k: 'disc', x: f.x + dx * d, y: f.y + dy * d, r: 4 + 3 * k, color: 0xf97316, a: 0.25 + 0.35 * k });
+      } else if (f.spell === 'boutefeu_plant') {
+        const k = clamp01(age / f.dur);
+        out.push({ k: 'ring', x: f.x, y: f.y, r: f.r, color: 0xfcd34d, a: 0.35, w: 2, fill: 0.04 });
+        out.push({ k: 'ring', x: f.x, y: f.y, r: Math.max(1, 46 * k), color: 0xfcd34d, a: 0.9, w: 4, fill: 0.2 });
+      } else if (f.spell === 'boutefeu_flask' || f.spell === 'boutefeu_charge') {
         const color = f.spell === 'boutefeu_flask' ? 0x7dd3fc : 0xef4444;
         const k = clamp01(age / f.dur);
         out.push({ k: 'ring', x: f.x, y: f.y, r: f.r, color, a: 0.4 + 0.4 * k, w: 3, fill: 0.08 + 0.1 * k });

@@ -57,7 +57,7 @@ from .content.buildings import (
     WALLS,
     WORKSHOP,
 )
-from .content.daytime import clock
+from .content.daytime import NIGHT_GOLD, NIGHT_SPEED, clock, is_night
 from .content.factions import RULES as FACTION_RULES
 from .content.formations import (
     COLUMN,
@@ -120,6 +120,7 @@ from .content.units import (
     MORALE_HIT,
     MORALE_TAKEN,
     NK,
+    OWN_AIM,
     REACH,
     REG_COST,
     ROOT_MIN,
@@ -476,8 +477,8 @@ EJECT_SPEED = 60.0             # px/s : vitesse à laquelle un monstre pris « d
 HERO_REGS = OWNERS * REGS_PER_OWNER   # place du héros du commandant o : HERO_REGS + o
 HERO_RESPAWN_MIN = 15.0        # s : délai de réapparition à la vague 1 (et pendant la pause qui la précède)...
 HERO_RESPAWN_MAX = 60.0        # ... et à la vague 20
-HERO_REGEN = 0.02              # part des PV max regagnée par seconde près du QG
-HERO_REGEN_R = 300.0           # px : rayon de la zone de soin autour du QG
+HERO_REGEN = 0.05              # part des PV max ET du mana max regagnée par seconde près du QG
+HERO_REGEN_R = 400.0           # px : zone de soin autour du QG (le château : 180 ; les lignes sont plus loin)
 HERO_SPAWN_R = BASE_R + 50     # px : il (ré)apparaît à cette distance du QG, au milieu du secteur de son commandant
 HERO_TURN = 12.0               # rad/s : un homme seul pivote presque sur place
 HERO_BEHIND = 40.0             # px : envoyé avec des régiments tracés en ligne, il se place derrière le milieu
@@ -1784,6 +1785,10 @@ class World:
         self.reg_path[r] = []
         self._set_home([r])
 
+    def hero_marches(self, owner: int) -> bool:
+        """Un ordre de marche l'emmène (ou l'attend)."""
+        return bool(self.reg_moving[self.hero_reg[owner]])
+
     def carry_hero(self, owner: int, x: float, y: float, face: float) -> None:
         """Pose le héros en (x, y) sans toucher à ses ordres (vol piloté par sa mécanique)."""
         r, u = int(self.hero_reg[owner]), self.hero_unit(owner)
@@ -1894,7 +1899,7 @@ class World:
     def _mark_loot(self, dead: np.ndarray) -> None:
         """Or de ces monstres tués, augmenté dans les zones de butin : `bonus` pour ceux qui les tuent, et la moitié en
         plus au Taiko, dans la limite de `room`. Avec `prize`, un boss rapporte le double, hors limite."""
-        self.loot[:] = 1.0
+        self.loot[:] = self.night_gold
         for z in self.loot_zones:
             k = dead[np.hypot(self.x[dead] - z["x"], self.y[dead] - z["y"]) <= z["r"]]
             gold = GOLD_BY_KIND[self.kind[k]]
@@ -2942,7 +2947,7 @@ class World:
         need = np.ceil(rr / 128.0).astype(np.int64).clip(1, 6)      # portée > 128 px : plus de cases voisines lues
         for rule in self.rules.values():                  # cibles prioritaires d'une faction (monstres marqués)
             rule.aim(melee, ranged, rr, least, s_target)
-        free = (s_target[ranged] < 0) & ~BURST[kind[ranged]]      # (tireurs par coups : choisis par leur faction)
+        free = (s_target[ranged] < 0) & ~OWN_AIM[kind[ranged]]    # (cible choisie par leur faction)
         for rings in np.unique(need[free]):
             sel = free & (need == rings)
             s_target[ranged[sel]] = _nearest_in_reach(x, y, ranged[sel], rr[sel], mons, 128, self.w, self.h,
@@ -3025,7 +3030,7 @@ class World:
         blow = self.ks[kind[atk], DPS] * boost * dt
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
-            blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt)
+            blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt, fire)
         for b in bodies.tolist():
             on = np.flatnonzero(s_target[atk] == b)
             blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
@@ -3036,6 +3041,7 @@ class World:
             v = int(s_target[u])
             drunk = min(blow[i] * self.u_taken[v], self.hp[v])
             self.heal_hero(int(self.reg_owner[self.reg[u]]), self.u_leech[u] * drunk)
+        self._reload(ranged, s_target, dt)
         self._visible_shots(atk, s_target, dt if fire is None else dt * fire)
         mag = atk[ZONE[kind[atk]] & ~BURST[kind[atk]]]
         if len(mag) and len(mons):
@@ -3065,7 +3071,7 @@ class World:
                         raw[hurt == b] *= side
             parts += by_zone
             for rule in self.rules.values():
-                rule.zone(dmg, mag, cell, zw, mons, mc, rows)
+                parts += rule.zone(dmg, mag, cell, zw, mons, mc, rows) or []
         self._flank_pressure(mons, m_target, dt)
         self._update_bosses(dt)                           # attaques de zone des boss (annonce, puis chute)
         if self.aoe_hit:
@@ -3101,7 +3107,7 @@ class World:
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
         if dead.any():
-            if self.loot_zones:
+            if self.loot_zones or self.night:
                 self._mark_loot(np.flatnonzero(dead & (self.team == 1)))
             self._share_gold(atk, s_target, dead)
             for rule in self.rules.values():
@@ -3110,7 +3116,7 @@ class World:
                 self._spell_kills(spelled, atk, s_target, dead)
             self._vampire_kills(bitten, atk, s_target, dead)
             self._hero_kills(cast, s_target, dead)
-            if self.loot_zones:
+            if self.loot_zones or self.night:
                 self.loot[:] = 1.0
             dead_s = np.flatnonzero(dead & (self.team == 0))
             if len(dead_s):
@@ -3166,7 +3172,9 @@ class World:
             rule.steer_monsters(mons, dx, dy)
         self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
-        spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed()
+        spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed() * self.nests.pace(mx, my, fly)
+        if self.night:
+            spd = spd * NIGHT_SPEED
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
         mt_full = np.full(CAP, -1, dtype=np.int64)
         mt_full[mons0] = m_target
@@ -3847,6 +3855,15 @@ class World:
     def least_reach(self, r: int) -> float:
         return float(MIN_REACH[self.reg_kind[r]])
 
+    @property
+    def night(self) -> bool:
+        """Il fait nuit (une horde sans fin n'a pas d'heure) : monstres NIGHT_SPEED plus rapides, or x NIGHT_GOLD."""
+        return self.s.waves > 0 and is_night(self.day_t)
+
+    @property
+    def night_gold(self) -> float:
+        return NIGHT_GOLD if self.night else 1.0
+
     def _update_day(self) -> None:
         """Fait avancer l'heure (content/daytime.py) : compte à rebours d'une pause, ou part éliminée de la vague (elle
         ne recule jamais, même quand un boss se divise). Figée une fois la partie finie."""
@@ -4016,6 +4033,7 @@ class World:
                 "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
+                "creep": self.nests.creep_state(),
                 "nests": self.nests.state(), "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
@@ -6286,6 +6304,8 @@ class World:
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
                 "refill_r": REFILL_R, "augments": ag.info(), "relics": rl.info(),
+                "night": {"speed": NIGHT_SPEED, "gold": NIGHT_GOLD},
+                "hero_rest": {"r": HERO_REGEN_R, "part": HERO_REGEN},
                 "relic_slots": rl.SLOTS, "levels": vet.info(),
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
                 "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
@@ -6321,10 +6341,14 @@ class World:
                 "paths": [{"points": [[round(x), round(y)] for x, y in pts], "width": wd}
                           for pts, wd in self.map.paths]}
 
-    def _burst_blows(self, u: np.ndarray, s_target: np.ndarray, boost: np.ndarray, dt: float) -> np.ndarray:
+    def _burst_blows(self, u: np.ndarray, s_target: np.ndarray, boost: np.ndarray, dt: float,
+                     fire: np.ndarray | None = None) -> np.ndarray:
         """Dégâts de ce pas des tireurs par coups `u` (UnitDef.burst) : tout le coup au moment du tir, rien entre deux.
-        Même horloge que les tirs visibles (_visible_shots, appelé juste après, la remet à zéro)."""
+        Même horloge que les tirs visibles (_visible_shots, appelé juste après, la remet à zéro). Ralenti
+        (`fire`, tir en marche) : il recharge moins vite, mais chaque balle garde sa force."""
         k, out = self.kind[u], np.zeros(len(u))
+        if fire is not None:
+            boost, dt = boost / np.maximum(fire[u], 1e-9), dt * fire[u]
         now = np.flatnonzero(self.shot_t[u] + dt >= SHOT_PERIOD[k] * (1 + 0.25 * self.wobble[u]))
         if len(now):
             power = self.ks[k[now], DPS] * SHOT_PERIOD[k[now]] * boost[now]
@@ -6332,6 +6356,17 @@ class World:
                 power = rule.burst(u[now], s_target[u[now]], power)
             out[now] = power
         return out
+
+    def _reload(self, ranged: np.ndarray, s_target: np.ndarray, dt: float) -> None:
+        """Un tireur par coups sans cible recharge quand même (moins vite en marche) et garde son arme prête : il tire
+        dès qu'un monstre arrive. Chacun met son temps à épauler (0 à 0,8 s) : un feu roulant, pas une balle de trop."""
+        u = ranged[BURST[self.kind[ranged]] & ~OWN_AIM[self.kind[ranged]]]
+        u = u[s_target[u] < 0]
+        if len(u):
+            k = self.kind[u]
+            ready = SHOT_PERIOD[k] * (1 + 0.25 * self.wobble[u]) - 0.8 * (np.abs(self.wobble[u]) * 7 % 1)
+            slow = np.where(self.reg_moving[self.reg[u]], MARCH_FIRE[k], 1.0)
+            self.shot_t[u] = np.maximum(self.shot_t[u], np.minimum(self.shot_t[u] + dt * slow, ready))
 
     def _visible_shots(self, atk: np.ndarray, s_target: np.ndarray, dt: float | np.ndarray) -> None:
         """Tirs visibles des archers et des mages qui ont une cible (voir SHOT_PERIOD). `dt` : tableau par

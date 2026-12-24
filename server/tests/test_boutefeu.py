@@ -34,6 +34,13 @@ def ready(w: World, level: int = 1) -> None:
     h.cooldowns[:] = [0.0] * len(h.cooldowns)
 
 
+def learnt(h) -> None:
+    """Applique les rangs de talents écrits à la main dans `h.ranks`."""
+    node = h.nodes["sacoche"]
+    h.level, h.points = 21, 1
+    assert h.learn(node.id)
+
+
 def orc(w: World, x: float, y: float, kind: int = ORC) -> int:
     u = w._spawn(1, kind, x, y)
     w.hp[u] = 1e5
@@ -69,7 +76,7 @@ def test_the_keg_blows_up_in_a_cross_after_its_fuse():
     assert w.cast(0, KEG)
     away(w)
     arms = [orc(w, X + dx * (r - 20), Y + dy * (r - 20)) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
-    diag, far = orc(w, X + 90, Y + 90), orc(w, X + r + 60, Y)
+    diag, far = orc(w, X + 60, Y + 60), orc(w, X + r + 60, Y)
     run(w, bf.FUSE - 0.2)
     assert all(lost(w, u) == 0 for u in arms)
     run(w, 0.4)
@@ -116,9 +123,34 @@ def test_rocks_stop_an_arm():
     assert right <= 60 and left == HEROES["boutefeu"].spells[KEG].radius
 
 
+def test_kegs_start_weak_and_grow_with_talents():
+    w = bf_world()
+    h = w.heroes[0]
+    sp = h.spells[KEG]
+    assert (sp.radius, sp.mana, sp.cooldown, h.mechanic.fuse) == (80, 30, 7, bf.FUSE)
+    for t, n in (("grenaille", 3), ("ceinture", 2), ("charrette", 2), (bf.FUSE_TALENT, 3)):
+        h.ranks[t] = n
+    learnt(h)
+    sp = h.spells[KEG]
+    assert (sp.radius, sp.mana, sp.cooldown) == (170, 27, 2)
+    assert h.mechanic.fuse == pytest.approx(1.9) and h.mechanic.kegs_max == 5
+
+
+def test_spamming_runs_out_of_mana():
+    w = bf_world(X + 900, Y)
+    h = w.heroes[0]
+    h.mana = h.mana_max
+    for _ in range(int(90 / DT)):
+        w.cast(0, KEG)
+        w.cast(0, ROLL, X, Y)
+        w.step(DT)
+    assert h.mana < h.spells[KEG].mana + h.spells[ROLL].mana
+
+
 def test_chain_reaction_only_along_the_arms():
     w = bf_world()
-    w.heroes[0].ranks["ceinture"] = 2
+    w.heroes[0].ranks |= {"ceinture": 2, "grenaille": 3}
+    learnt(w.heroes[0])
     for x, y in ((X, Y), (X + 150, Y), (X + 400, Y + 200)):
         put_hero(w, 0, x, y)
         ready(w)
@@ -132,7 +164,7 @@ def test_chain_reaction_only_along_the_arms():
 def test_kegs_survive_their_owner():
     w = bf_world()
     w.cast(0, KEG)
-    u = orc(w, X + 100, Y)
+    u = orc(w, X + 60, Y)
     kill_hero(w, 0)
     run(w, bf.FUSE + 0.2)
     assert lost(w, u) >= bf.KEG_HIT[0] * 0.99
@@ -211,23 +243,55 @@ def test_a_boss_is_only_slowed_and_a_longer_slow_outlives_the_ice():
 
 
 # ---- ultime
-def test_the_thunder_hits_hardest_at_its_centre_and_sets_off_kegs():
+def test_the_bomb_is_planted_then_hits_hardest_at_its_centre_and_sets_off_kegs():
     w = bf_world()
-    assert w.cast(0, ULT, X + 200, Y) is None, "niveau 6"
+    assert w.cast(0, ULT) is None, "niveau 6"
     ready(w, 6)
     r = w.heroes[0].spells[ULT].radius
-    w.cast(0, ULT, X + 200, Y)
+    assert w.cast(0, ULT)
+    h = hero_unit(w, 0)
+    assert w.cast(0, ICE, X + 100, Y) is None and w.u_mute[h], "ni sort ni coup pendant la pose"
+    run(w, bf.PLANT_TIME - 0.2)
+    assert not w.heroes[0].mechanic.bombs
+    run(w, 0.3)
+    assert w.heroes[0].mechanic.plant is None and not w.u_mute[h]
     run(w, bf.BOOM_FUSE - 1.0)
     ready(w, 6)
-    put_hero(w, 0, X + 100, Y + 150)
-    w.cast(0, KEG)
+    put_hero(w, 0, X - 100, Y + 150)
+    assert w.cast(0, KEG)
     away(w)
-    mid, edge, out = orc(w, X + 200, Y), orc(w, X + 200, Y - r + 10), orc(w, X + 200, Y - r - 60)
-    run(w, 0.8)
+    mid, edge, out = orc(w, X, Y), orc(w, X, Y - r + 10), orc(w, X, Y - r - 60)
+    run(w, 0.7)
     assert lost(w, mid) == 0
-    run(w, 0.3)
+    run(w, 0.5)
     full = bf.at(bf.BOOM_HIT, 6)
     assert lost(w, mid) == pytest.approx(full, rel=0.02)
     assert full * bf.BOOM_EDGE * 0.95 < lost(w, edge) < full * 0.5
     assert lost(w, out) == 0
     assert len(fx(w, "boutefeu_boom")) == len(fx(w, "boutefeu_blast")) == 1
+
+
+def test_moving_cancels_the_planting_and_gives_the_mana_back():
+    w = bf_world()
+    ready(w, 6)
+    h = w.heroes[0]
+    h.mana = h.mana_max
+    w.cast(0, ULT)
+    run(w, 2.0)
+    w.order_line(0, [int(w.hero_reg[0])], X + 300, Y, X + 300, Y)
+    run(w, 0.2)
+    assert h.mechanic.plant is None and not h.mechanic.bombs and len(fx(w, "boutefeu_abort")) == 1
+    assert h.mana == h.mana_max and h.cooldowns[ULT] <= bf.PLANT_RETRY
+    run(w, 1.0)
+    assert w.x[hero_unit(w, 0)] > X + 40 and not w.u_mute[hero_unit(w, 0)]
+
+
+def test_dying_while_planting_loses_the_bomb():
+    w = bf_world()
+    ready(w, 6)
+    w.cast(0, ULT)
+    run(w, 1.0)
+    kill_hero(w, 0)
+    run(w, 6.0)
+    m = w.heroes[0].mechanic
+    assert m.plant is None and not m.bombs and w.heroes[0].cooldowns[ULT] > 50
