@@ -2,6 +2,7 @@
 //   clic gauche : choisir un régiment (Maj : ajouter / retirer) · glisser : sélection par rectangle · Ctrl+A : tous
 //   clic droit glissé : tracer le premier rang de la ligne voulue (sa longueur = la largeur)
 //   clic droit : avancer vers ce point · clic molette glissé, flèches, bord de l'écran, mini-carte : caméra · molette : zoom
+import { applyMods, countOwned, draftHtml, draftOpen, ownedHtml, resultHtml, todo } from './augments.js';
 import { PARAMS, PRESETS, formatParam, snap, activePreset, presetValues } from './params.js';
 import { Application, Container, Graphics, Rectangle, RenderTexture, Sprite, Text, Texture } from 'pixi.js';
 import { authToken, mountAccount, saveBestiary, saveKeybinds } from './account.js';
@@ -897,6 +898,8 @@ window.addEventListener('keydown', (e) => {
     if (!bestiaryEl.hidden) { showBestiary(false); return; }
     if ((aiming !== null || aimAbil || aimHarass) && menuEl.hidden) { aiming = null; aimAbil = null; aimHarass = false; return; }
     if (placing && menuEl.hidden) { stopPlacing(); return; }
+    if (!draftEl.hidden && menuEl.hidden) { foldDraft(true); return; }
+    if (!cardsEl.hidden && menuEl.hidden) { cardsEl.hidden = true; return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { menuBack(); }
     else if (selected.size || crew.size || order) { selected.clear(); crew.clear(); order = null; updateEco(); renderSelection(); }
@@ -978,6 +981,14 @@ function applyPendingMap() {
   history.replaceState(null, '', roomUrl(location.origin, ROOM));      // on garde le salon, pas la carte
 }
 // État du menu (le premier message réseau le redessine : il doit exister avant la connexion)
+const draftEl = document.getElementById('draft');
+const pillEl = document.getElementById('draft-pill');
+const cardsEl = document.getElementById('cards');
+const cardsBtn = document.getElementById('cards-btn');
+let draftFolded = false;
+let draftWasOpen = false;
+let draftAt = 0;                                     // ouverture du panneau (les clics trop rapides sont ignorés)
+let draftResult = null;                              // carte commune qui vient d'être acquise : { html, until }
 const htmlOf = new WeakMap();                       // dernier HTML écrit dans chaque élément (setHtml)
 let roomsData = null;
 const mapViews = new Map();
@@ -1015,7 +1026,7 @@ const net = connect({
       applyPendingMap();
     }
     else if (msg.t === 'me') {
-      mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); updateEco(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
+      mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); if (applyMods(info, msg.augs?.mods)) buildEco(); updateEco(); renderDraft(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
       if (taiko.sync(msg.hero?.mech, mineAt)) {              // nouvelle partie : la musique démarre, calée sur la 1re note
         sound.taikoSong(backing(taiko.mode, taiko.bpm, taiko.beats), (taiko.t0 - performance.now()) / 1000);
       } else if (!taiko.active && sound.songBus) sound.taikoStop();
@@ -1036,6 +1047,11 @@ const net = connect({
     else if (msg.t === 'elf') elfFx.heal(msg.heal, performance.now() / 1000);   // soins nés des marques
     else if (msg.t === 'revolt') revoltMessage(msg);
     else if (msg.t === 'waver') waverMessage(msg);
+    else if (msg.t === 'augment') augmentMessage(msg);
+    else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
+      eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
+      floatTexts.push({ text: 'SECOND SOUFFLE', x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
+    }
     else if (msg.t === 'level') {                          // un de mes régiments gagne un niveau
       const r = state?.regById[msg.reg];
       const name = msg.kind === MIXED ? 'Mixtes' : regName(msg.kind);
@@ -2364,6 +2380,7 @@ function updateGame() {
   waveEl.innerHTML = counterHtml(g) + bossBars(g.bosses, KIND_NAMES);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming);
+  renderDraft();
   updateDay(g);
   // Effets en cours des autres Excanor / Dracula, si on arrive au milieu (leur message fx est passé)
   for (const h of g.heroes ?? []) if (h.owner !== me && !h.dead) tideFx.sync(h.owner, { ...h, kind: heroPicks[h.owner] }, performance.now() / 1000);
@@ -2385,6 +2402,70 @@ banner.addEventListener('click', (e) => {
   const a = e.target.closest('[data-session]')?.dataset.session;
   if (a) sessionAction(a);
 });
+
+// --- Augmentations (augments.js) : panneau de choix pendant certaines pauses, liste des cartes acquises
+const cardWho = (o) => ({ name: escape(players[o] || `${OWNER_NAMES[o]} (IA)`), color: OWNER_COLORS[o] });
+function foldDraft(on) {
+  draftFolded = on;
+  if (on) draftResult = null;
+  renderDraft();
+}
+function renderDraft() {
+  const augs = game?.augs;
+  const playing = me !== null && !!augs && !!info?.augments && (game.phase === 'pause' || game.phase === 'wave');
+  const now = performance.now();
+  if (draftResult && now > draftResult.until) draftResult = null;
+  const offer = mine?.augs?.offer ?? [];
+  const open = playing && game.phase === 'pause' && draftOpen(augs, offer);
+  if (open && !draftWasOpen) {
+    draftFolded = false;
+    draftAt = now;
+    draftResult = null;
+    sound.cue('card', 0, 1, 1);
+  }
+  draftWasOpen = open;
+  const show = playing && menuEl.hidden && (open || !!draftResult);
+  draftEl.hidden = !show || draftFolded;
+  pillEl.hidden = !(show && open && draftFolded);
+  const left = `${Math.ceil(game?.timer ?? 0)} s`;
+  if (!pillEl.hidden) {
+    const step = todo(augs, offer, me);
+    pillEl.textContent = `${step === 'pick' ? 'Choisir une augmentation' : step ? 'Voter' : 'Voir le vote'} · ${left}`;
+    pillEl.classList.toggle('todo', !!step);
+  }
+  if (!draftEl.hidden) {
+    draftEl.querySelector('header span').textContent = open ? `${left} · sans réponse, le sort décide` : '';
+    setHtml(draftEl.querySelector('.body'), open ? draftHtml(augs, offer, me, info.augments, cardWho) : draftResult.html);
+  }
+  const n = playing ? countOwned(augs, me) : 0;
+  cardsBtn.hidden = !n;
+  cardsBtn.querySelector('b').textContent = n;
+  if (!n) cardsEl.hidden = true;
+  if (!cardsEl.hidden) setHtml(cardsEl, ownedHtml(augs, me, info.augments, cardWho));
+}
+function augmentMessage(msg) {
+  const c = info?.augments?.[msg.id];
+  if (!c || me === null) return;
+  const team = msg.owner < 0;
+  if (!team && !players[msg.owner]) return;                  // (le choix d'une IA se lit dans « Cartes »)
+  const by = team ? 'Toute l’équipe' : cardWho(msg.owner).name;
+  localFeed.push({ html: `<b style="color:${team ? '#fcd34d' : OWNER_COLORS[msg.owner]}">${by}</b> : ${c.name}`, until: performance.now() + 9000 });
+  renderFeed();
+  if (team) {
+    draftResult = { html: resultHtml(msg, info.augments), until: performance.now() + 5000 };
+    sound.cue('levelup', 0, 1, 0.8);
+  }
+}
+draftEl.addEventListener('click', (e) => {
+  if (e.target.closest('[data-min]')) { foldDraft(true); return; }
+  const b = e.target.closest('[data-pick], [data-vote]');
+  if (!b || performance.now() - draftAt < 700) return;       // le panneau vient d'apparaître sous un clic destiné à la carte
+  const { pick, vote } = b.dataset;
+  if (pick && mine?.augs) mine.augs.offer = [];              // (pas de 2e clic pendant l'aller-retour)
+  net.send({ t: 'augment', id: pick ?? vote, team: !pick });
+});
+pillEl.addEventListener('click', () => foldDraft(false));
+cardsBtn.addEventListener('click', () => { cardsEl.hidden = !cardsEl.hidden; renderDraft(); });
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 // Cartes du panneau de sélection : clic = ne garder que ce régiment, Maj+clic = le retirer, double clic = caméra dessus

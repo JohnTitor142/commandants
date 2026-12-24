@@ -21,6 +21,7 @@ from functools import lru_cache
 import numpy as np
 import tcod.path
 
+from .content import augments as ag
 from .content import buildings as bld
 from .content import veterans as vet
 from .content import workers as wk
@@ -296,6 +297,7 @@ START_GOLD = 300.0             # de quoi bâtir une première caserne et former 
 BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 # Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
+AUGMENTS = os.environ.get("AUGMENTS", "1") == "1"   # 0 : aucune carte (mesures comparées)
 # or d'un monstre tué : GOLD_BY_KIND (content/units.py)
 QUEUE_MAX = 5                  # régiments en attente dans la file d'UNE caserne
 BARRACKS_R = BASE_R + 95       # les casernes forment un anneau (aplati comme la ligne) autour du QG
@@ -507,6 +509,7 @@ class Settings:
     ai_gold: float = AI_GOLD_MULT              # x or gagné par les commandants IA
     ai_hp: float = AI_HP_MULT                  # PV des soldats IA (dégâts reçus / ai_hp)
     workers: int = wk.START_WORKERS            # ouvriers de chaque commandant au départ, déjà à la récolte
+    augments: bool = AUGMENTS                  # choix de cartes entre les vagues (content/augments.py)
     prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
 
@@ -945,6 +948,7 @@ class World:
         self.phase = PHASE_LOBBY if self.s.lobby else PHASE_PAUSE
         self.wave = 0
         self.timer = 0.0 if self.s.lobby else FIRST_PAUSE
+        self.pause_total = FIRST_PAUSE       # durée de la pause en cours (horloge du jour)
         self.empty_t = 0.0               # temps sans aucun joueur assis, pendant une partie
         self.wave_left = 0               # monstres de la vague encore à lâcher
         self.wave_tail = 0.0             # temps écoulé depuis le dernier monstre lâché de la vague
@@ -956,7 +960,7 @@ class World:
         self.focus = -1                   # arrivée principale de la vague en cours (-1 = aucune : horde sans fin)
         self.next_focus = -1              # … et celle de la prochaine vague, annoncée pendant la pause
         self.focus_rng = np.random.default_rng(self.s.seed + 7919)   # tirages à part : le reste ne change pas
-        self.base_hp = BASE_HP
+        self.base_hp = self.base_hp_max = BASE_HP
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
 
@@ -1224,6 +1228,8 @@ class World:
         self.res_cur = np.full(OWNERS, -1, dtype=np.int64)
         self.res_prog = np.zeros(OWNERS)
         self.res_stall = np.zeros(OWNERS, dtype=np.int64)
+        self.reg_cost = REG_COST.astype(np.float64)          # prix d'un régiment par type (augmentation « ligne »)
+        self.aug = ag.Draft(self)
         self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         for o in range(OWNERS if self.s.prebuilt else 0):    # ses casernes, terminées et au niveau maximal
@@ -1323,7 +1329,7 @@ class World:
         self.reg_cd[r], self.reg_buff[r], self.reg_mul[r] = 0.0, 0.0, 1.0
         self.reg_regen[r], self.reg_regen_t[r] = 0.0, 0.0
         self.reg_mixed[r] = self.reg_core[r] = self.reg_free[r] = self.reg_met[r] = False
-        self.reg_xp[r], self.reg_lvl[r] = 0.0, 1
+        self.reg_xp[r], self.reg_lvl[r], self.aug.peak[r] = 0.0, 1, 0
         self.reg_gap[r] = SPACING * KIND_SPREAD[kind]
         self.reg_gauge[r], self.reg_cran[r], self.ai_lead[r] = 0.0, 0, False
         self.reg_steady[r] = self.reg_waver[r] = self.reg_saved[r] = 0.0
@@ -1352,7 +1358,14 @@ class World:
 
     def max_regs(self, owner: int) -> int:
         """Plafond de régiments d'un commandant, héros non compris (plus haut pour les petites escouades modernes)."""
-        return FACTIONS[self.faction[owner]].get("max_regs", MAX_REGS_PER_OWNER)
+        return (FACTIONS[self.faction[owner]].get("max_regs", MAX_REGS_PER_OWNER)
+                + self.aug.extra_regs(owner))
+
+    def roster(self, owner: int) -> tuple[int, ...]:
+        return FACTIONS[self.faction[owner]]["roster"]
+
+    def bosses_ahead(self) -> bool:
+        return any(self.wave < n <= self.s.waves for n in BOSS_WAVES)
 
     def _used_regs(self, owner: int) -> int:
         """Régiments d'un commandant qui comptent dans son plafond (son héros n'y compte pas)."""
@@ -2091,6 +2104,7 @@ class World:
         if (KIND_GAUGE[k] >= 0).any():
             for f, table in GAUGE_MULT.items():
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
+        self.aug.factors()
         self._update_levels()
         self.f_atk[self.reg_waver > 0] *= WAVER_ATK
         self.f_taken[self.reg_waver > 0] *= WAVER_TAKEN
@@ -2225,7 +2239,7 @@ class World:
         self.reg_moving[r] = False
         self.reg_path[r] = []
         self.reg_queue[r] = []
-        self.hero_respawn[owner] = hero_respawn_delay(self.wave)
+        self.hero_respawn[owner] = hero_respawn_delay(self.wave) * self.aug.respawn(owner)
         self.hero_flee[owner] = False
         if (mech := self.heroes[owner].mechanic) is not None:
             mech.on_death(self, owner)
@@ -2729,6 +2743,9 @@ class World:
         m_bld = self._building_targets(mons, (m_target < 0) & ~frozen)
         v_target = self._vampire_targets(vamp, mons)
         cast = self.spell_by.copy()                       # sorts seuls, sans les tours (_hero_kills)
+        big = np.flatnonzero(cast >= 0)
+        if len(big):
+            self.spell_dmg[big] *= self.aug.giants(cast[big], kind[big])
         self._update_towers(mons, dt)                     # tirs des tours (étape C2) : dégâts comptés comme un sort
         for rule in self.rules.values():                  # coups retardés, munitions
             rule.fire_step(s_target, fire, dt)
@@ -2764,6 +2781,9 @@ class World:
             boost[(self.ks[kind[atk], REACH] >= 60) & hi[s_target[atk]] & ~hi[atk]] *= HIGH_COVER
         for rule in self.rules.values():                     # bonus et effets de faction contre la cible (flancs…)
             rule.strike(atk, s_target[atk], boost)
+        big = np.flatnonzero(kind[atk] == HERO)
+        if len(big):
+            boost[big] *= self.aug.giants(self.reg_owner[self.reg[atk[big]]], kind[s_target[atk[big]]])
         blow = self.ks[kind[atk], DPS] * boost * dt
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
@@ -2817,6 +2837,7 @@ class World:
         self.hp -= loss
         if (m_bld >= 0).any():
             self._hit_buildings(m_bld, mons, dt)
+        self.aug.last_breath()
         dead = a & (self.hp <= 0)
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
@@ -2837,6 +2858,7 @@ class World:
                 self.reg_morale -= lost
                 self.reg_loss[:, 0] += lost
             self.kills += int((dead & (self.team == 1)).sum())
+            self.aug.bosses_down(int((dead & (self.team == 1) & IS_BOSS[kind]).sum()))
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
             for u in work[dead[work]]:
@@ -2871,7 +2893,7 @@ class World:
         for rule in self.rules.values():
             rule.steer_monsters(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
-        spd = self.ks[kind[mons], SPEED] * self.slow[mons]
+        spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed()
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
         mt_full = np.full(CAP, -1, dtype=np.int64)
         mt_full[mons0] = m_target
@@ -3337,6 +3359,8 @@ class World:
                 self.reg_saved[r] = WAVER_AGAIN
                 self.reg_morale[r] = min(self.reg_max_morale[r], max(self.reg_morale[r], WAVER_MORALE))
                 self.reg_loss[r] = 0.0
+                if how == 0:
+                    self.aug.rescued(int(r), by)
                 self.aid_reg(int(r), "surge", SURGE_TIME, SURGE_ATK, SURGE_TAKEN)
                 if by >= 0:
                     self.waver_saves[by, how] += 1
@@ -3408,7 +3432,7 @@ class World:
         fighting = getattr(self, "_contact", np.zeros(len(self.reg_state), dtype=bool))
         go = (line & fighting & (self.reg_run >= CHARGE_RUN) & (self.ks[self.reg_kind, REACH] < 60)
               & (FORM_CHARGE[self.reg_form] > 0))         # un carré ne charge pas
-        self.reg_charge[go] = CHARGE_TIME
+        self.reg_charge[go] = CHARGE_TIME + self.aug.charge_time(go)
         self.reg_morale[go] = np.minimum(self.reg_max_morale[go], self.reg_morale[go] + CHARGE_MORALE)
         self.reg_run[go] = 0.0
 
@@ -3428,7 +3452,12 @@ class World:
             return
         if self.phase == PHASE_PAUSE:
             self.timer -= dt
+            if not self.aug.waiting():                     # tout le monde a choisi : la pause redevient normale
+                self.aug.settle()                          # (un joueur a pu partir sans répondre)
+                self.timer = min(self.timer, max(FIRST_PAUSE, WAVE_PAUSE + self.aug.pause_bonus()))
             if self.timer <= 0:
+                self.aug.settle(force=True)
+                self.aug.breath[:] = True
                 self.wave += 1
                 if self.roster_wave != self.wave:              # (vague changée à la main : tests, outils)
                     self._draw_roster(self.wave)
@@ -3451,22 +3480,28 @@ class World:
                     self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
         elif self.wave_left == 0 and not self.wave_queue and (n_mons == 0 or self.wave_tail > WAVE_TIMEOUT):
-            self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave)
+            self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave) * self.aug.xp_mult()[
+                self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
             self.reg_met[:] = False
             if self.wave >= self.s.waves:
                 self.phase, self.timer = PHASE_WON, END_PAUSE
                 self._finish(won=True)
             else:
-                self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE
+                self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE + self.aug.pause_bonus()
                 self._pick_focus()
+                self.aug.wave_end()
+                if self.aug.open_after(self.wave):
+                    self.aug.open()
+                    if self.aug.waiting():
+                        self.timer = max(self.timer, ag.DRAFT_PAUSE)
+                self.pause_total = self.timer
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
     def _update_day(self) -> None:
         """Fait avancer l'heure (content/daytime.py) : compte à rebours d'une pause, ou part éliminée de la vague (elle
         ne recule jamais, même quand un boss se divise). Figée une fois la partie finie."""
         if self.phase == PHASE_PAUSE:
-            total = WAVE_PAUSE if self.wave else FIRST_PAUSE
-            self.day_t = clock(self.wave + 1, 1.0 - self.timer / total, pause=True)
+            self.day_t = clock(self.wave + 1, 1.0 - self.timer / self.pause_total, pause=True)
         elif self.phase == PHASE_WAVE:
             on_field = int(np.count_nonzero(self.alive & (self.team == 1)))       # la bouffée de ce pas comprise
             left = self.wave_left + len(self.wave_queue) + on_field
@@ -3479,7 +3514,7 @@ class World:
         """Tire la composition exacte de la vague `wave` : combien de monstres de chaque type par arrivée. Chaque
         monstre sort de l'arrivée principale (WAVE_FOCUS) ou de n'importe laquelle, comme les bouffées d'avant."""
         n = len(self.map.spawns)
-        _, count, w = wave_plan(wave, self.s.difficulty)
+        _, count, w = wave_plan(wave, self.s.difficulty * self.aug.wave_size())
         kinds = np.floor(w * count).astype(np.int64)
         for i in np.argsort(kinds - w * count, kind="stable")[:count - int(kinds.sum())]:   # plus grands restes
             kinds[i] += 1
@@ -3487,7 +3522,7 @@ class World:
         if self.next_focus >= 0:
             share[self.next_focus] += WAVE_FOCUS
         self.next_base = np.stack([self.focus_rng.multinomial(k, share) for k in kinds], axis=1)
-        special = wave_special(wave, self.s.difficulty)
+        special = wave_special(wave, self.s.difficulty * self.aug.wave_size())
         where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
         self.next_queue = list(zip(special, where, strict=True))
         self.roster_wave = wave
@@ -3602,8 +3637,9 @@ class World:
     def game_state(self) -> dict:
         """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
         n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
-        name, count, _ = wave_plan(n, self.s.difficulty)
-        count += len(wave_special(n, self.s.difficulty))           # le compte annoncé = tous les monstres de la vague
+        size = self.s.difficulty * self.aug.wave_size()
+        name, count, _ = wave_plan(n, size)
+        count += len(wave_special(n, size))           # le compte annoncé = tous les monstres de la vague
         here = np.bincount(self.kind[self.alive & (self.team == 1)], minlength=NK)   # vivants par type
         alive = int(here.sum())
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
@@ -3620,7 +3656,7 @@ class World:
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(), "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
-                "marks": self.marks_state()}
+                "marks": self.marks_state(), "augs": self.aug.state()}
 
 
     def marks_state(self) -> list:
@@ -3915,13 +3951,13 @@ class World:
         n = np.bincount(t2, minlength=CAP)
         share = GOLD_BY_KIND[self.kind[t2]] / n[t2]
         owners = self.reg_owner[self.reg[a2]]
-        share = share * self._gold_mult()[owners]
+        share = share * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
         np.add.at(self.owner_kills, owners, 1.0 / n[t2])
         xp = np.zeros(OWNERS)
         np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] / n[t2])
-        np.add.at(self.reg_xp, self.reg[a2], XP_BY_KIND[self.kind[t2]] / n[t2])
+        np.add.at(self.reg_xp, self.reg[a2], XP_BY_KIND[self.kind[t2]] / n[t2] * self.aug.xp_mult()[owners])
         self.reg_xp[self.reg_hero] = 0.0                     # (un héros a la sienne : hero.py)
         for owner in np.flatnonzero(xp > 0):                  # 4 commandants au plus
             self.grant_xp(int(owner), float(xp[owner]))
@@ -3938,7 +3974,7 @@ class World:
         """Or et XP de ces monstres tués, chacun en entier à son commandant de `owners`."""
         if not len(k):
             return
-        gold = GOLD_BY_KIND[self.kind[k]] * self._gold_mult()[owners]
+        gold = GOLD_BY_KIND[self.kind[k]] * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
         np.add.at(self.owner_kills, owners, 1.0)
@@ -4149,8 +4185,9 @@ class World:
         for b in sites[crew[sites] > 0]:
             d = BUILDINGS[int(self.b_type[b])]
             o = int(self.b_owner[b])
-            step = min(dt / d.build_time * wk.build_rate(int(crew[b])), 1.0 - float(self.b_prog[b]))
-            price = d.cost * step
+            step = min(dt / d.build_time * wk.build_rate(int(crew[b])) * self.aug.build_speed(o),
+                       1.0 - float(self.b_prog[b]))
+            price = self.building_cost(int(self.b_type[b])) * step
             self.b_stall[b] = int(self.gold[o] < price)
             if self.b_stall[b]:
                 continue
@@ -4246,6 +4283,10 @@ class World:
             else:
                 self.boss_dash[b][2] = left - step
 
+    def building_cost(self, btype: int) -> float:
+        d = BUILDINGS[btype]
+        return d.cost * (self.aug.defence_cost() if d.wall or d.damage else 1.0)
+
     def _update_towers(self, mons: np.ndarray, dt: float) -> None:
         """Tours terminées (étape C2) : chacune tire toutes les `period` s sur le monstre vivant le plus proche à sa
         portée (volants compris). Le tir passe par spell_dmg / spell_by : appliqué avec les autres dégâts de ce pas, il
@@ -4275,8 +4316,16 @@ class World:
         fire = d[np.arange(len(towers)), best] <= reach
         if not fire.any():
             return
-        towers, tgt = towers[fire], cand[best[fire]]
-        self._anger(tgt[up[fire]], np.ones(int(up[fire].sum()), dtype=bool))   # tour en hauteur : on vient la chercher
+        twin = self.aug.has("twin")[self.b_owner[towers]] & fire       # tours jumelles : le 2e plus proche aussi
+        shots = [(towers[fire], cand[best[fire]], up[fire])]
+        if twin.any() and len(cand) > 1:
+            d2 = d[twin]
+            d2[np.arange(len(d2)), best[twin]] = np.inf
+            other = np.argmin(d2, axis=1)
+            ok = d2[np.arange(len(d2)), other] <= reach[twin]
+            shots.append((towers[twin][ok], cand[other[ok]], up[twin][ok]))
+        towers, tgt, up = (np.concatenate(v) for v in zip(*shots, strict=True))
+        self._anger(tgt[up], np.ones(int(up.sum()), dtype=bool))   # tour en hauteur : on vient la chercher
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         np.add.at(self.spell_dmg, tgt, dmg)
         self.spell_by[tgt] = self.b_owner[towers]
@@ -4330,6 +4379,7 @@ class World:
                 (self.res_atk if r.stat == "atk" else self.res_taken)[o, RES_GROUPS[r.group]] *= r.mult
             else:
                 {"bld": self.res_bld, "tower": self.res_tower, "mine": self.res_mine}[r.stat][o] *= r.mult
+        self.aug.tables()
         self._res_atk_on = bool((self.res_atk != 1.0).any())     # (rien à multiplier tant qu'aucune n'est faite)
         self._res_taken_on = bool((self.res_taken != 1.0).any())
 
@@ -4514,7 +4564,7 @@ class World:
             self.reg_todo[r], self.reg_free[r] = [], False
             return 0
         self.reg_todo[r] = []
-        gold = n * REG_COST[k] / self.reg_cap[r]
+        gold = n * self.reg_cost[k] / self.reg_cap[r]
         self.gold[self.reg_owner[r]] += gold
         return round(gold)
 
@@ -4522,7 +4572,7 @@ class World:
         """Caserne détruite : sa file, son amélioration en cours et les recrues pas encore sorties sont remboursées ;
         ceux qui sont dehors forment un régiment incomplet. Renvoie l'or rendu."""
         q = self.b_queue.pop(b, [])
-        back = int(sum(REG_COST[k] for k in q) + (TIER_COST[int(self.b_tier[b])] if self.b_up[b] >= 0 else 0))
+        back = int(sum(self.reg_cost[k] for k in q) + (TIER_COST[int(self.b_tier[b])] if self.b_up[b] >= 0 else 0))
         self.gold[self.b_owner[b]] += back
         if self.b_reg[b] >= 0:
             back += self._refund_todo(int(self.b_reg[b]))
@@ -4533,7 +4583,7 @@ class World:
         """Abandonner un chantier : il disparaît, SCRAP_REFUND de l'or déjà dépensé est rendu."""
         if not (0 <= b < MAX_BUILDINGS) or self.b_type[b] < 0 or self.b_owner[b] != owner or self.b_prog[b] >= 1.0:
             return False
-        self.gold[owner] += BUILDINGS[int(self.b_type[b])].cost * float(self.b_prog[b]) * wk.SCRAP_REFUND
+        self.gold[owner] += self.building_cost(int(self.b_type[b])) * float(self.b_prog[b]) * wk.SCRAP_REFUND
         self._free_building(b)
         return True
 
@@ -4638,7 +4688,7 @@ class World:
         ranged = self.ks[k, REACH] >= 60
         ok = [x for x in FACTIONS[self.faction[owner]]["roster"]
               if (self.ks[x, REACH] >= 60) == ranged and x not in SUPPORT_KINDS and self.barracks_of(owner, x) >= 0]
-        return max(ok, key=lambda x: REG_COST[x]) if ok else -1
+        return max(ok, key=lambda x: self.reg_cost[x]) if ok else -1
 
     def _ai_place(self, owner: int, btype: int, hall: int) -> bool:
         """Chantier d'une caserne IA : son emplacement par défaut, sinon un autre de son secteur, sinon plus loin."""
@@ -5019,13 +5069,13 @@ class World:
             missing = self._missing(r)
             k = int(self.reg_kind[r])
             b = self._idle_barracks(owner, k)
-            unit = REG_COST[k] / self.reg_cap[r]
+            unit = self.reg_cost[k] / self.reg_cap[r]
             n = min(len(missing), int(self.gold[owner] // unit))
             if n <= 0 or b < 0:                               # pas de caserne de ce type, ou toutes occupées
                 continue
             self.gold[owner] -= n * unit
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
-            self.reg_interval[r] = self.reg_timer[r] = REG_TIME / self.reg_cap[r]
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.aug.reg_time(owner) / self.reg_cap[r]
             self.reg_todo[r], self.reg_free[r] = missing[:n], False
             self.b_reg[b] = r                                 # la caserne est occupée jusqu'au dernier renfort
             total += n
@@ -5156,9 +5206,9 @@ class World:
         b = int(ok[int(np.argmin(load))])
         q = self.b_queue.setdefault(b, [])
         if (len(q) >= QUEUE_MAX or self._used_regs(owner) + self.queued(owner) >= self.max_regs(owner)
-                or self.gold[owner] < REG_COST[kind]):
+                or self.gold[owner] < self.reg_cost[kind]):
             return False
-        self.gold[owner] -= REG_COST[kind]
+        self.gold[owner] -= self.reg_cost[kind]
         q.append(kind)
         return True
 
@@ -5168,7 +5218,7 @@ class World:
         q = self.b_queue.get(b, [])
         if not (0 <= owner < OWNERS and 0 <= i < len(q)) or self.b_owner[b] != owner:
             return False
-        self.gold[owner] += REG_COST[q.pop(i)]
+        self.gold[owner] += self.reg_cost[q.pop(i)]
         return True
 
     def _free_muster(self, owner: int, slot: int) -> tuple[float, float, float] | None:
@@ -5203,7 +5253,7 @@ class World:
             spot = self._free_muster(owner, self._slot(owner, kind))
             if spot is None:                                 # plus aucune place : recrue remboursée, jamais bloquée
                 q.pop(0)
-                self.gold[owner] += REG_COST[kind]
+                self.gold[owner] += self.reg_cost[kind]
                 self.notify(owner, "Plus de place pour sortir la recrue : remboursée.")
                 continue
             r = self._new_regiment(owner, kind, *spot)
@@ -5211,7 +5261,7 @@ class World:
                 continue                                     # plus de place de régiment : on réessaie au pas suivant
             self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
             self.reg_todo[r] = list(men_of(kind))
-            self.reg_interval[r] = self.reg_timer[r] = REG_TIME / KIND_SIZE[kind]
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.aug.reg_time(owner) / KIND_SIZE[kind]
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
             self.b_reg[b] = r
             q.pop(0)
@@ -5368,7 +5418,8 @@ class World:
                     self.reg_core & (self.reg_owner == owner) & (self.reg_state != REG_EMPTY))},
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
-                "research": self.research_state(owner)}
+                "research": self.research_state(owner),
+                "augs": {"offer": self.aug.offer[owner], "mods": self.aug.mods(owner)}}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
         self.reg_tx[r], self.reg_ty[r] = self._off_cliff(tx, ty)
@@ -5497,7 +5548,7 @@ class World:
             used = self._used_regs(owner)
             guard = FACTIONS[self.faction[owner]]["guard"]
             if (self.guards[owner] < AI_GUARDS and self.barracks_of(owner, guard) >= 0 and used < self.max_regs(owner)
-                    and self.gold[owner] >= AI_RICH + REG_COST[guard]):
+                    and self.gold[owner] >= AI_RICH + self.reg_cost[guard]):
                 self.vacant[owner].insert(0, _guard_post(owner, int(self.guards[owner]), guard, self.map))
                 self.guards[owner] += 1
                 continue
@@ -5755,7 +5806,7 @@ class World:
                 "obstacles": [list(r) for r in self.map.obstacles], "map": self.map.info(), "maps": catalog(),
                 "plateaus": [p.info() for p in self.map.plateaus],
                 "talents": {h.id: [n.info() for n in h.talents] for h in HEROES.values()},
-                "refill_r": REFILL_R, "levels": vet.info(),
+                "refill_r": REFILL_R, "augments": ag.info(), "levels": vet.info(),
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
                 "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,

@@ -54,6 +54,19 @@ export const ICONS = {
     '............', '..ssssss....', '.sssssssss..', '.sssssssss..', '..ssssss....', '.....nn.....',
     '.....nn.....', '.....nn.....', '..kkknnkkk..', '.kkkkkkkkkk.', '...kkkkkk...', '..kkkkkkkk..',
   ],
+  // --- augmentations (content/augments.py)
+  pickaxe: [
+    '............', '..sssss.....', '.swwwwwss...', '......swws..', '.....nn.sws.', '....nn...ws.',
+    '...nn....ws.', '..nn.....ws.', '.nn......s..', 'nn..........', 'n...........', '............',
+  ],
+  chest: [
+    '............', '............', '.nnnnnnnnnn.', 'nyyyyyyyyyyn', 'nnnnnnnnnnnn', 'nnnnnyynnnnn',
+    'yyyyykkyyyyy', 'nnnnnyynnnnn', 'nnnnnnnnnnnn', 'nyyyyyyyyyyn', '.nnnnnnnnnn.', '............',
+  ],
+  nuggets: [
+    '............', '.....yy.....', '....yywy....', '....yyyo....', '.....oo.....', '..yy....yy..',
+    '.yywy..yywy.', '.yyyo..yyyo.', '..oo....oo..', 'nnnnnnnnnnnn', '.nnnnnnnnnn.', '............',
+  ],
   // --- compétences de troupe (content/abilities.py)
   bulwark: SHIELD,
   shield_wall: SWAP(SHIELD, 'b', 'c'),
@@ -333,6 +346,7 @@ export const TINTS = {
   bone_hail: '#334155', sacrifice: '#3f3f46', bone_wall: '#4b3a22', bone_armor: '#1e3a8a', corpse_blast: '#14532d', feast: '#4c0519',
   thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
   frag: '#4b3a22', sweep: '#7c2d12', suppress: '#334155', headshot: '#1f2937', shelling: '#7c2d12', breakthrough: '#854d0e',
+  pickaxe: '#334155', chest: '#14532d', nuggets: '#312e81',
   tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e',

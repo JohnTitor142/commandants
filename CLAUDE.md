@@ -882,6 +882,16 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   survivants, renforts payés, squelettes relevés) ; débandade = perdue ; pertes seules = gardée : fuir ne rapporte jamais rien. Pas les héros. Messages :
   `game.levels` {régiment: [niveau, %]}, privé `level`, `hello.levels`. Client : galons dorés sur l'étiquette, « N3 » et barre violette sur la carte.
   Mesure IA seule, tout Royaume, 5 graines (paliers 100 à 1 500) : ~721 s tenues, niveau 3 au plus. PAS vu : vraie partie jouée ; valeurs = premiers jets.
+- AUGMENTATIONS (24/12/2026, docs/PLAN.md § 10 S5 ; `content/augments.py`, tests `tests/test_augments.py`, `client/test/augments.test.mjs`) : après les vagues
+  3, 6, 9… 18, la pause s'ouvre sur un choix : 1 carte personnelle parmi 3 (une par famille : armée, économie, héros ; définitive) puis un VOTE des joueurs
+  pour 1 carte commune parmi 3 (égalité = sort). Pause portée à `DRAFT_PAUSE` 40 s, ramenée à la normale dès que tous ont fini ; sans réponse, tirage au sort ;
+  les IA choisissent au hasard et ne votent pas. Acquises pour la partie, jamais deux fois la même, jamais une carte inutile (`_useful`). `AUGMENTS` = catalogue
+  (18 personnelles, 8 communes) ; `Draft` = `World.aug` : choix et effets (tables `res_*`, facteurs `f_*`, petites fonctions lues par sim.py). AUCUNE carte
+  n'améliore les survivants d'une déroute. Prix : lire `World.reg_cost` et `World.building_cost(type)`, plus `REG_COST` ni `.cost`. `AUGMENTS=0` les coupe.
+  Messages : `augment {id, team?}`, `game.augs` {own, team, vote?}, `me.augs` {offer, mods}, fx `augment` / `breath`, `hello.augments`. Client : `src/augments.js`
+  (pur) ; panneau réductible (Échap, pastille), bouton « Cartes » ; `applyMods` corrige les prix et temps affichés. Ajouter une carte = une ligne du
+  catalogue + son effet dans `Draft` + `CARD_ICON`. Mesure IA seule, tout Royaume, 4 graines : ~977 s tenues contre ~876 sans
+  (642 -> 938, 1124 -> 1041, 773 -> 946, 965 -> 983). Vu dans Chromium (deux joueurs, fin de vague forcée). PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - LISIBILITÉ (17/12/2026) : plus de rectangle d'emprise autour des régiments ni d'anneau de couleur sous le héros ; un régiment
   choisi = petit anneau blanc sous chaque soldat (`SELECT_STYLE` de halos.js, passe de `drawHalos`), héros choisi = anneau aplati.
   Drapeau, sigle et étiquette suivent la position INTERPOLÉE du régiment (`protocol.js regPose`, `pcx/pcy/pface` gardés du snapshot

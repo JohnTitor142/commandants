@@ -23,6 +23,7 @@ from .content.maps import DEFAULT_MAP, TEST_MAP, catalog, delete_user_map, find,
 from .content.units import UNITS
 from .models import (
     AbilityMsg,
+    AugmentMsg,
     AuthMsg,
     Bestiary,
     CancelRecruitMsg,
@@ -403,6 +404,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, RefillMsg) and owner is not None:
                 world.refill(owner, msg.regs)
                 await ws.send_text(dumps(world.player_state(owner)))
+            elif isinstance(msg, AugmentMsg) and owner is not None:
+                (world.aug.vote if msg.team else world.aug.pick)(owner, msg.id)
+                await ws.send_text(dumps(world.player_state(owner)))
+                game = dumps(world.game_state())
+                await asyncio.gather(*[_send_text(c, game) for c in list(connections)])
     except (WebSocketDisconnect, RuntimeError, KeyError):
         pass
     finally:

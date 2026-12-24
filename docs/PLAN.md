@@ -431,7 +431,8 @@ Problème à éviter : des camps en nombre fixe font finir la partie quand ils s
 - La pause n'est pas rallongée : le raid se fait PENDANT la vague, avec une partie de l'armée. C'est le choix à faire.
 - Plus tard : une corruption au sol autour des nids (façon Zergs) qui accélère les monstres et étouffe les gisements.
 
-### S5. Augmentations (façon roguelike)
+### S5. Augmentations (façon roguelike) — FAIT le 24/12 (cartes et réglages : CLAUDE.md, « AUGMENTATIONS »)
+Réalisé : toutes les 3 vagues plutôt qu'après chaque boss (il n'y en a que 4). Idée d'origine :
 Après chaque boss ou mini-boss : UNE augmentation personnelle (1 parmi 3, pour chaque joueur) puis UNE commune (vote
 entre 3, parfois avec un prix : « +1 gisement, mais les nids mûrissent plus vite »). Données dans un catalogue
 (`content/augments.py`), effets par les multiplicateurs existants. Le jeu ne s'arrête pas : choix pendant la pause,

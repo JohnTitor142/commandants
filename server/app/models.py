@@ -101,6 +101,13 @@ class RefillMsg(_Msg):
     regs: Annotated[list[Annotated[int, Field(ge=0, le=255)]], Field(min_length=1, max_length=64)]
 
 
+class AugmentMsg(_Msg):
+    """Prendre une carte proposée, ou voter pour une carte commune (content/augments.py)."""
+    t: Literal["augment"]
+    id: Annotated[str, Field(min_length=1, max_length=24)]
+    team: bool = False
+
+
 Workers = Annotated[list[Annotated[int, Field(ge=0, le=65535)]], Field(min_length=1, max_length=64)]
 
 
@@ -286,7 +293,7 @@ class Bestiary(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg | FormMsg
-          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | SupplyMsg
-          | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg | ParamsMsg
-          | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
+          | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
+          | SupplyMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg | CastMsg | MapMsg
+          | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])
