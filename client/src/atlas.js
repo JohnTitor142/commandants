@@ -52,7 +52,7 @@ export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55
   1, 1,                                                    // 75-76 : Colosse, Ver des sables (planches à part : colossus.js, sandworm.js)
   1, 1, 1.25,                                              // 77-79 : Roi-liche, reliquaire (planches à part : lich.js), squelettes relevés
   1,                                                       // 80 : Dragon de cendre (planche à part : ashdragon.js)
-  1.7, 1.5, 3.2,                                           // 81-83 : porte-pavois, sanglier, troll des marais (images PROVISOIRES)
+  1.45, 1.6, 2,                                            // 81-83 : porte-pavois, sanglier, troll des marais
 ];   // 60-62 : nains (marteliers, ingénieurs, canons)   // 51-58 : ouvriers, un peu plus petits qu'un soldat   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
 function mountedFrames(dir, anim) {
@@ -75,10 +75,10 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   60: 66, 61: 67, 62: 68,   // nains
   63: 24, 64: 72, 65: 73, 66: 74,   // armée moderne : sergent, fusilier, tireur d'élite, mortier
   67: 75, 68: 76, 69: 77, 70: 71, 71: 69, 72: 70,
-  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 6, 82: 51, 83: 16,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
+  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
-export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0, 81: 0xffc9a0, 82: 0xc98a5a, 83: 0x8fd08a };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
+export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0 };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18, 74, 75, 76, 77, 80]);
 /** Ouvriers (un type par faction, dans l'ordre de sim.FACTIONS) : ils récoltent l'or et bâtissent, sans régiment. */
@@ -147,6 +147,9 @@ const puny = (attack) => ({ cols: 24, rows: 8, dirs: 8, idle: [0, 1], walk: rang
 // la grimace, et la bête bascule sur le côté (`fall`).
 const beast = (src) => ({ src, cols: 12, rows: 8, dirs: 8, idle: [0, 1], walk: range(2, 5), attack: range(6, 9),
   death: [10, 11], fall: true });
+
+// Monstres dessinés par tools/build_bestiary.py : 10 colonnes x 8 lignes. Repos, 4 marche, 3 attaque, 2 chute.
+const mob = (src) => ({ src, cols: 10, rows: 8, dirs: 8, idle: [0], walk: range(1, 4), attack: range(5, 7), death: [8, 9, 9] });
 
 const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
 
@@ -316,6 +319,8 @@ const KINDS = [
       return (anim === DEATH ? [1] : range(1, 4)).map((c) => [r, c]);
     } }),
   mw('RoyalCleric', 'RoyalClericAlt', 5, 8, 5, 4),           // KINDS[77] : type 69, Clercs (tools/build_royaume.py)
+  // KINDS[78..80] : types 81-83, nouveaux monstres (tools/build_bestiary.py)
+  mob('MobPavise'), mob('MobBoar'), mob('MobSwampTroll'),
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -475,14 +480,14 @@ export async function loadTeamSheet(name) {
 }
 
 /** Range les feuilles (`k` = entrée de KINDS) en étagères : leur donne `x` et `y`, renvoie la hauteur de l'atlas. Les
- * grandes planches d'abord, BIG_COLS par ligne ; puis les petites, de la plus haute à la plus basse, chacune dans la
- * première étagère où elle tient (bouts de lignes des grandes compris). */
+ * grandes planches d'abord, BIG_COLS par ligne ; puis les petites, de la plus haute à la plus basse (à hauteur
+ * égale, la plus large d'abord), chacune dans la première place où elle tient (bouts de lignes et dessous compris). */
 export function packSheets(sheets) {
-  const shelves = [];                           // { x (prochaine place libre), y, h }
+  const shelves = [];                           // { x (prochaine place libre), y, h, end (bord droit) }
   let height = 0;
-  const open = (h) => { shelves.push({ x: 0, y: height, h }); height += h; return shelves.at(-1); };
+  const open = (h) => { shelves.push({ x: 0, y: height, h, end: ATLAS_W }); height += h; return shelves.at(-1); };
   const big = sheets.filter((s) => s.k.cols === 24);
-  const small = sheets.filter((s) => s.k.cols !== 24).sort((a, b) => b.k.rows - a.k.rows);
+  const small = sheets.filter((s) => s.k.cols !== 24).sort((a, b) => b.k.rows - a.k.rows || b.k.cols - a.k.cols);
   big.forEach((s, i) => {
     const row = i % BIG_COLS ? shelves.at(-1) : open(256);
     s.x = row.x;
@@ -492,10 +497,11 @@ export function packSheets(sheets) {
   for (const s of small) {
     const w = s.k.cols * CELL;
     const h = s.k.rows * CELL;
-    const row = shelves.find((r) => r.h >= h && r.x + w <= ATLAS_W) || open(h);
+    const row = shelves.find((r) => r.h >= h && r.x + w <= r.end) || open(h);
     s.x = row.x;
     s.y = row.y;
     row.x += w + 4;
+    if (row.h > h) shelves.push({ x: s.x, y: s.y + h, h: row.h - h, end: s.x + w });      // la place restée sous une feuille moins haute
   }
   return height;
 }

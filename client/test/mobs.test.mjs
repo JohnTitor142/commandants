@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOAR, Mobs, PAVISE, SWAMP } from '../src/mobs.js';
-import { KIND_NAMES } from '../src/atlas.js';
+import { atlasSize, deathLength, falls, KIND_NAMES } from '../src/atlas.js';
 
 const ok = (list) => list.every((s) => s.k === 'rect' && [s.x, s.y, s.w, s.h].every(Number.isFinite) && s.a >= 0 && s.a <= 1);
 
 test('numéros de type = ceux du serveur', () => {
+  const srcs = atlasSize().sheets.map((s) => s.k.src);
+  for (const n of ['MobPavise', 'MobBoar', 'MobSwampTroll']) assert.equal(srcs.filter((s) => s === n).length, 1);
+  for (const k of [PAVISE, BOAR, SWAMP]) assert.ok(deathLength(k) === 3 && !falls(k));
   assert.deepEqual([PAVISE, BOAR, SWAMP].map((k) => KIND_NAMES[k]), ['Porte-pavois', 'Sanglier de guerre', 'Troll des marais']);
 });
 
