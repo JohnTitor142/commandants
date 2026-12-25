@@ -76,7 +76,7 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   60: 66, 61: 67, 62: 68,   // nains
   63: 24, 64: 72, 65: 73, 66: 74,   // armée moderne : sergent, fusilier, tireur d'élite, mortier
   67: 75, 68: 76, 69: 77, 70: 71, 71: 69, 72: 70,
-  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80, 84: 5, 85: 51, 86: 78,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
+  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80, 84: 81, 85: 82, 86: 83,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0 };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
@@ -150,7 +150,8 @@ const beast = (src) => ({ src, cols: 12, rows: 8, dirs: 8, idle: [0, 1], walk: r
   death: [10, 11], fall: true });
 
 // Monstres dessinés par tools/build_bestiary.py : 10 colonnes x 8 lignes. Repos, 4 marche, 3 attaque, 2 chute.
-const mob = (src) => ({ src, cols: 10, rows: 8, dirs: 8, idle: [0], walk: range(1, 4), attack: range(5, 7), death: [8, 9, 9] });
+// Une planche `page: 1` va dans la 2e image de l'atlas (la 1re est pleine : 4 096 px) ; `size` = côté de ses cases (32 par défaut).
+const mob = (src, extra = {}) => ({ src, cols: 10, rows: 8, dirs: 8, straight: true, idle: [0], walk: range(1, 4), attack: range(5, 7), death: [8, 9, 9], ...extra });
 
 const DRAGON_ROW = [3, 0, 2, 1];   // direction sur 4 (droite, bas, gauche, haut) -> ligne de la planche
 
@@ -322,6 +323,8 @@ const KINDS = [
   mw('RoyalCleric', 'RoyalClericAlt', 5, 8, 5, 4),           // KINDS[77] : type 69, Clercs (tools/build_royaume.py)
   // KINDS[78..80] : types 81-83, nouveaux monstres (tools/build_bestiary.py)
   mob('MobPavise'), mob('MobBoar'), mob('MobSwampTroll'),
+  // KINDS[81..83] : types 84-86 (même outil), sur la 2e image
+  mob('MobSapper', { page: 1 }), mob('MobProwler', { page: 1 }), mob('MobBallista', { page: 1, size: 48 }),
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.
@@ -338,7 +341,8 @@ const HERO_SPRITES = { taiko: 100, gambler: 101, drake: DRAKE, boutefeu: 103, ba
 /** Type d'image (client) du héros d'un commandant : le serveur envoie 12 pour tous ; `heroId` = identifiant du héros. */
 export function heroSprite(heroId) { return HERO_SPRITES[heroId] ?? HERO; }
 /** Ligne de la planche pour l'orientation d8 du serveur. */
-function dirRow(k, d8) {
+export function dirRow(k, d8) {
+  if (k.straight) return d8;                       // nos planches : une ligne par direction du serveur, dans l'ordre
   if (k.dirs === 8) return (2 - d8) & 7;
   if (k.dirs === 4) return DRAGON_ROW[((d8 + 1) >> 1) & 3];
   return 0;
@@ -483,7 +487,8 @@ export async function loadTeamSheet(name) {
 /** Range les feuilles (`k` = entrée de KINDS) en étagères : leur donne `x` et `y`, renvoie la hauteur de l'atlas. Les
  * grandes planches d'abord, BIG_COLS par ligne ; puis les petites, de la plus haute à la plus basse (à hauteur
  * égale, la plus large d'abord), chacune dans la première place où elle tient (bouts de lignes et dessous compris). */
-export function packSheets(sheets) {
+export function packSheets(all, page = 0) {
+  const sheets = all.filter((s) => (s.k.page ?? 0) === page);
   const shelves = [];                           // { x (prochaine place libre), y, h, end (bord droit) }
   let height = 0;
   const open = (h) => { shelves.push({ x: 0, y: height, h, end: ATLAS_W }); height += h; return shelves.at(-1); };
@@ -496,8 +501,8 @@ export function packSheets(sheets) {
     row.x += 768;
   });
   for (const s of small) {
-    const w = s.k.cols * CELL;
-    const h = s.k.rows * CELL;
+    const w = s.k.cols * (s.k.size ?? CELL);
+    const h = s.k.rows * (s.k.size ?? CELL);
     const row = shelves.find((r) => r.h >= h && r.x + w <= r.end) || open(h);
     s.x = row.x;
     s.y = row.y;
@@ -507,14 +512,14 @@ export function packSheets(sheets) {
   return height;
 }
 
-/** Taille de l'atlas complet, sans charger d'image (test : elle doit rester sous 4 096 px). */
+/** Taille de l'atlas complet (`h2` = hauteur de sa 2e image), sans charger d'image (test : elle doit rester sous 4 096 px). */
 export function atlasSize() {
   const sheets = KINDS.flatMap((k) => Array.from({ length: k.alt || k.tint ? 4 : 1 }, () => ({ k })));
-  return { w: ATLAS_W, h: packSheets(sheets), sheets };
+  return { w: ATLAS_W, h: packSheets(sheets), h2: packSheets(sheets, 1), sheets };
 }
 
 /**
- * Charge les planches et compose l'atlas. Retourne { canvas, frames } ; `frames` = rectangles des images,
+ * Charge les planches et compose l'atlas. Retourne { pages, frames } ; `pages` = ses images (canvas), `frames` = rectangles { page, x, y, w, h },
  * à indexer avec frameIndex().
  */
 export async function buildAtlas() {
@@ -535,23 +540,25 @@ export async function buildAtlas() {
     } else if (k.cell === 16) sheets.push({ kind, owner: 0, k, data: fit(pixels(imgs[k.src])) });
     else sheets.push({ kind, owner: 0, k, img: imgs[k.src] });
   });
-  const height = packSheets(sheets);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_W;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const pages = [0, 1].map((page) => {
+    const canvas = document.createElement('canvas');
+    canvas.height = packSheets(sheets, page);
+    canvas.width = Math.max(...sheets.filter((s) => (s.k.page ?? 0) === page).map((s) => s.x + s.k.cols * (s.k.size ?? CELL)));
+    return canvas;
+  });
   const frames = [];
   base = [];
   for (const s of sheets) {
+    const page = s.k.page ?? 0, w = s.k.size ?? CELL;
+    const ctx = pages[page].getContext('2d');
     if (s.data) ctx.putImageData(s.data, s.x, s.y);
     else ctx.drawImage(s.img, s.x, s.y);
     (base[s.kind] ||= [])[s.owner] = frames.length;
     for (let r = 0; r < s.k.rows; r++) {
-      for (let c = 0; c < s.k.cols; c++) frames.push({ x: s.x + c * CELL, y: s.y + r * CELL, w: CELL, h: CELL });
+      for (let c = 0; c < s.k.cols; c++) frames.push({ page, x: s.x + c * w, y: s.y + r * w, w, h: w });
     }
   }
-  return { canvas, frames };
+  return { pages, frames };
 }
 
 /**

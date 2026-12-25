@@ -59,7 +59,7 @@ export class Raiders {
     const out = [];
     for (let i = 0; i < (lit ? 9 : 2); i++) {
       const k = (t * (lit ? 2.6 : 1.4) + rand(i + id)) % 1;
-      out.push(rect(x + (rand(i * 3 + id) - 0.5) * (lit ? 34 : 10) * k, y - h * 0.86 - (lit ? 20 : 9) * k, lit ? 4 : 3, i % 2 ? HOT : SPARK, 1 - k));
+      out.push(rect(x + (rand(i * 3 + id) - 0.5) * (lit ? 34 : 10) * k, y - h * 0.34 - (lit ? 20 : 9) * k, lit ? 4 : 3, i % 2 ? HOT : SPARK, 1 - k));
     }
     return out;
   }

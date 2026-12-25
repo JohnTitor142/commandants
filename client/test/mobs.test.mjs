@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOAR, Mobs, PAVISE, SWAMP } from '../src/mobs.js';
-import { atlasSize, deathLength, falls, KIND_NAMES } from '../src/atlas.js';
+import { atlasSize, deathLength, dirRow, falls, KIND_NAMES } from '../src/atlas.js';
 
 const ok = (list) => list.every((s) => s.k === 'rect' && [s.x, s.y, s.w, s.h].every(Number.isFinite) && s.a >= 0 && s.a <= 1);
 
@@ -10,6 +10,12 @@ test('numéros de type = ceux du serveur', () => {
   for (const n of ['MobPavise', 'MobBoar', 'MobSwampTroll']) assert.equal(srcs.filter((s) => s === n).length, 1);
   for (const k of [PAVISE, BOAR, SWAMP]) assert.ok(deathLength(k) === 3 && !falls(k));
   assert.deepEqual([PAVISE, BOAR, SWAMP].map((k) => KIND_NAMES[k]), ['Porte-pavois', 'Sanglier de guerre', 'Troll des marais']);
+});
+
+test('orientation : la ligne de la planche est la direction du serveur (0 est, 2 sud, 4 ouest, 6 nord)', () => {
+  const sheets = atlasSize().sheets.map((s) => s.k);
+  for (const k of sheets.filter((k) => k.src.startsWith('Mob'))) assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((d) => dirRow(k, d)), [0, 1, 2, 3, 4, 5, 6, 7], k.src);
+  assert.equal(dirRow(sheets.find((k) => k.src === 'Orc-Grunt'), 2), 0);     // Puny Characters : le sud d'abord
 });
 
 test('sanglier : il gratte, charge, puis reste assommé ; chaque étape s’efface toute seule', () => {

@@ -1041,7 +1041,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   coup, pas pendant 6 s après une brûlure. Ils REMPLACENT des rats et gobelins de même valeur en or (`mobs.counts`, `wave_plan(…, mobs=True)`) ; possibles champions dès la vague 6. `MOBS=0` les
   coupe (tests, conftest). Messages : `{"t":"boar","stage": scratch|rush|spears|stopped|wall}`, `game.mobs` {grow, stun}. Client : `src/mobs.js` (pur). Sprites
   (`tools/build_bestiary.py` -> MobPavise, MobBoar, MobSwampTroll : 32 px, 8 directions x 10 poses : repos, 4 marche, 3 attaque, 2 chute ; `mob()` et `KINDS[78..80]` dans atlas.js).
-  ATLAS PLEIN à ~94 % (4 096 x 4 032) : les prochaines planches de monstres devront aller dans une 2e image.
+  Lignes de ces planches = direction du serveur dans l'ordre (`straight`, corrigé le 25/12 : elles étaient dessinées tournées).
+  ATLAS PLEIN à ~94 % (4 096 x 4 032) : les prochaines planches vont dans la 2e image (`page: 1`).
   Duels (120 or) : le pavois bat les archers, perd contre cavaliers et mages ; le sanglier met 12 s à débander des épéistes, 38 s des lanciers. Coût : ~+0,2 ms/pas. Vu dans Chromium (posés
   à la main). PAS vu : vraie partie jouée, effet sur la difficulté d'une partie entière ; valeurs = premiers jets.
 - MONSTRES CONTRE LES MURAILLES (25/12/2026, docs/FICHES_BESTIAIRE.md étape 2 ; types 84-86, `content/raiders.py`, tests `tests/test_raiders.py`, `client/test/raiders.test.mjs`) : SAPEUR GOBELIN
@@ -1049,9 +1050,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   de dégâts s'il est au pied de l'ouvrage) et blesse aussi la horde ; un homme sur un mur est épargné. RÔDEUR (7, `prowler`) : cherche les TIREURS en ligne, bondit de 160 px par-dessus les rangs
   (toutes les 8 s), jamais par-dessus une muraille ; retombé, il reçoit x 1,5 dégâts 5 s. BALISTE ORQUE (13, `orcballista`) : à 500 px, un carreau toutes les 6 s annoncé 2 s avant (300 à l'ouvrage,
   15 % des PV des hommes dans 50 px) ; les ouvrages d'abord, puis les régiments immobiles ; ni à moins de 150 px, ni avec un soldat à moins de 60 px (elle reste alors sur place). Coupés aussi par
-  `MOBS=0`. Messages : `sapper {stage: fuse|boom}`, `prowl`, `bolt`. Réutilisable dans sim.py : `hit_building`, `_fell_buildings`, `clear_view`. Client : `src/raiders.js` (pur). SPRITES PROVISOIRES
-  (`ALIAS` : gobelin, loup, porte-pavois) : les dessins de `tools/build_bestiary.py` (MobSapper, MobProwler, MobBallista en cases de 48 px) attendent l'accord de l'utilisateur, et une 2e image
-  d'atlas. Duels aux vrais réglages : 10 sapeurs sur un mur sans personne = - 4 800 PV, archers dessus = 0 ; 12 rôdeurs : 14 archers sur 30 perdus s'ils sont seuls, 8 avec des épéistes au contact, 0
+  `MOBS=0`. Messages : `sapper {stage: fuse|boom}`, `prowl`, `bolt`. Réutilisable dans sim.py : `hit_building`, `_fell_buildings`, `clear_view`. Client : `src/raiders.js` (pur). Sprites
+  originaux (`tools/build_bestiary.py` : MobSapper, MobProwler, MobBallista en cases de 48 px) sur une 2e IMAGE d'atlas : `page: 1` et `size` dans `KINDS` (atlas.js), `atlas.pages[f.page]` ;
+  mettre là les prochaines planches, la 1re est pleine. Duels aux vrais réglages : 10 sapeurs sur un mur sans personne = - 4 800 PV, archers dessus = 0 ; 12 rôdeurs : 14 archers sur 30 perdus s'ils sont seuls, 8 avec des épéistes au contact, 0
   sur un mur ; 2 balistes : 29 épéistes immobiles sur 40 perdus en 60 s, 0 cavalier perdu en les chargeant. Vu dans Chromium (posés à la main). PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis

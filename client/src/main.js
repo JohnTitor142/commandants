@@ -118,8 +118,8 @@ document.getElementById('game').appendChild(app.canvas);
 
 // --- Textures : un seul atlas (packs CC0 recolorés), découpé en images ; pixel art = agrandi SANS lissage
 const atlas = await buildAtlas();
-const base = Texture.from(atlas.canvas);
-base.source.scaleMode = 'nearest';
+const atlasPages = atlas.pages.map((c) => Texture.from(c).source);
+for (const s of atlasPages) s.scaleMode = 'nearest';
 const decorTex = await loadDecor();
 const nature = await loadNature();         // sol, flore, arbres, animaux, nuages (décoratif : nature.js)
 const nestImg = await loadImage('Nest');
@@ -171,7 +171,7 @@ const relicLayer = new Container();       // reliques au sol (relics.js)
 const creepLayer = new Container();       // corruption autour des nids (creep.js) : sur le sol, sous tout le reste
 const nestLayer = new Container();        // nids de monstres (nests.js) : au sol, sous les unités
 const vfxSprites = await loadVfxLayer();
-const textures = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
+const textures = atlas.frames.map((f) => new Texture({ source: atlasPages[f.page], frame: new Rectangle(f.x, f.y, f.w, f.h) }));
 
 // Drake : planche à part (cases de 80 px), une par couleur de commandant ; drakeTex[commandant][ligne][colonne]
 const drakeSheets = await loadTeamSheet('Drake');
@@ -228,7 +228,7 @@ const elfAir = new Graphics();
 const nightVeil = new Graphics();
 nightVeil.blendMode = 'multiply';
 nightVeil.visible = false;
-const lamps = new LightLayer(app, base.source, decorTex.halls[0].source.resource);   // ombres, lampes, nuages (lightlayer.js)
+const lamps = new LightLayer(app, atlasPages[0], decorTex.halls[0].source.resource);   // ombres, lampes, nuages (lightlayer.js)
 const air = new AmbienceLayer(app, lamps);  // brume, fumées, braises, halo des sorts (ambiencelayer.js)
 air.haloFrom(vfxSprites.layer, [basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, drakeAir]);
 const dayTime = new DayTime();
@@ -1914,7 +1914,7 @@ function unitIcon(kind, owner = me ?? 0) {
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     // le personnage n'occupe que le centre de sa case : on recadre dessus
-    ctx.drawImage(atlas.canvas, f.x + f.w * 0.22, f.y + f.h * 0.12, f.w * 0.56, f.h * 0.56, 0, 0, 32, 32);
+    ctx.drawImage(atlas.pages[f.page], f.x + f.w * 0.22, f.y + f.h * 0.12, f.w * 0.56, f.h * 0.56, 0, 0, 32, 32);
   } catch { /* pas d'icône */ }
   return c;
 }
@@ -1964,7 +1964,7 @@ function mobSrc(kind, owner = 0) {
     const f = atlas.frames[frameIndex(kind, owner, 2, ANIM.IDLE, 0)];
     src.width = f.w;
     src.height = f.h;
-    g.drawImage(atlas.canvas, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+    g.drawImage(atlas.pages[f.page], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
   }
   const d = g.getImageData(0, 0, src.width, src.height).data;
   let [x0, y0, x1, y1] = [src.width, src.height, 0, 0];

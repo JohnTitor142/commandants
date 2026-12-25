@@ -53,8 +53,8 @@ if (engine === 'pixi') {
   const app = new Application();
   await app.init({ resizeTo: window, background: '#1d2417', antialias: true });
   document.getElementById('game').appendChild(app.canvas);
-  const base = Texture.from(atlas.canvas);
-  const tex = atlas.frames.map((f) => new Texture({ source: base.source, frame: new Rectangle(f.x, f.y, f.w, f.h) }));
+  const pages = atlas.pages.map((c) => Texture.from(c).source);
+  const tex = atlas.frames.map((f) => new Texture({ source: pages[f.page], frame: new Rectangle(f.x, f.y, f.w, f.h) }));
   const sprites = units.map((u) => {
     const s = new Sprite(tex[0]);
     s.anchor.set(0.5);
@@ -79,8 +79,8 @@ if (engine === 'pixi') {
   const Phaser = (await import('phaser')).default;
   class Bench extends Phaser.Scene {
     create() {
-      const tex = this.textures.addCanvas('atlas', atlas.canvas);
-      atlas.frames.forEach((f, i) => tex.add(i, 0, f.x, f.y, f.w, f.h));
+      const tex = this.textures.addCanvas('atlas', atlas.pages[0]);
+      atlas.frames.forEach((f, i) => f.page === 0 && tex.add(i, 0, f.x, f.y, f.w, f.h));
       this.cameras.main.setBackgroundColor('#1d2417');
       this.imgs = units.map((u) => this.add.image(u.x, u.y, 'atlas', 0).setScale(KIND_SCALE[u.k]));
     }

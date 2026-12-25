@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BALLISTA, PROWLER, Raiders, SAPPER } from '../src/raiders.js';
-import { KIND_NAMES } from '../src/atlas.js';
+import { atlasSize, deathLength, falls, KIND_NAMES } from '../src/atlas.js';
 import { MONSTER_KINDS } from '../src/impacts.js';
 
 const fine = (list) => list.every((s) => [s.x, s.y].every(Number.isFinite) && s.a >= 0 && s.a <= 1);
 
 test('numéros de type = ceux du serveur', () => {
   assert.deepEqual([SAPPER, PROWLER, BALLISTA].map((k) => KIND_NAMES[k]), ['Sapeur gobelin', 'Rôdeur', 'Baliste orque']);
-  for (const k of [SAPPER, PROWLER, BALLISTA]) assert.ok(MONSTER_KINDS.has(k));
+  for (const k of [SAPPER, PROWLER, BALLISTA]) assert.ok(MONSTER_KINDS.has(k) && deathLength(k) === 3 && !falls(k));
+  const srcs = atlasSize().sheets.map((s) => s.k.src);
+  for (const n of ['MobSapper', 'MobProwler', 'MobBallista']) assert.equal(srcs.filter((s) => s === n).length, 1);
 });
 
 test('sapeur : la zone du baril ne s’affiche que mèche allumée, et l’explosion l’efface', () => {

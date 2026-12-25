@@ -42,11 +42,11 @@ test('escouades modernes : chaque soldat a sa planche', () => {
 });
 
 test("l'atlas tient dans 4 096 x 4 096 et aucune feuille n'en recouvre une autre", () => {
-  const { w, h, sheets } = atlasSize();
-  assert.ok(w <= 4096 && h <= 4096, `${w} x ${h}`);
-  const rects = sheets.map((s) => [s.x, s.y, s.x + s.k.cols * 32, s.y + s.k.rows * 32]);
+  const { w, h, h2, sheets } = atlasSize();
+  assert.ok(w <= 4096 && h <= 4096 && h2 <= 4096, `${w} x ${h}, ${h2}`);
+  const rects = sheets.map((s) => [s.x, s.y, s.x + s.k.cols * (s.k.size ?? 32), s.y + s.k.rows * (s.k.size ?? 32), s.k.page ?? 0]);
   for (const [i, a] of rects.entries()) {
-    assert.ok(a[2] <= w && a[3] <= h);
-    for (const b of rects.slice(i + 1)) assert.ok(a[0] >= b[2] || b[0] >= a[2] || a[1] >= b[3] || b[1] >= a[3]);
+    assert.ok(a[2] <= w && a[3] <= (a[4] ? h2 : h));
+    for (const b of rects.slice(i + 1)) assert.ok(a[4] !== b[4] || a[0] >= b[2] || b[0] >= a[2] || a[1] >= b[3] || b[1] >= a[3]);
   }
 });
