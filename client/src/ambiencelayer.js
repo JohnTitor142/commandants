@@ -2,7 +2,7 @@
 // `air` = fumées, braises et flammes (un seul lot de particules), `halo` = lueur autour des effets de sorts (réglage).
 // Comme les lumières : sans WebGL, ni brume ni halo ; les fumées marchent partout.
 import { Container, GlProgram, Graphics, Mesh, Particle, ParticleContainer, Rectangle, RenderTexture, Shader, Sprite, Texture } from 'pixi.js';
-import { BOOM_TIME, boomOf, boomPuffs, hurt, mistAt, puffs, smokePixels, VENTS } from './ambience.js';
+import { BOOM_TIME, boomOf, boomPuffs, HAZE_MAX, hurt, MIST_MAX, mistAt, puffs, smokePixels, VENTS } from './ambience.js';
 import { FLAMES, INK, LAMP_K, VERT } from './lightlayer.js';
 import { HALL_AX, HALL_AY, HALL_SCALE } from './decor.js';
 import { rgb } from './lighting.js';
@@ -29,16 +29,16 @@ void main() {
   float n = texture2D(uClouds, p / 2300.0 + uTime * vec2(0.0042, 0.0012)).r * 0.6
     + texture2D(uClouds, p / 900.0 + uTime * vec2(0.0088, -0.0031)).r * 0.4;
   // Les feux du camp la dissipent : le château reste net
-  float m = uMist * smoothstep(0.36, 0.62, n) * smoothstep(uHome.z, uHome.z * 2.4, distance(p, uHome.xy));
+  float m = uMist * smoothstep(0.38, 0.66, n) * smoothstep(uHome.z, uHome.z * 2.4, distance(p, uHome.xy));
   float s = 0.0;
   for (int i = 0; i < 8; i++) {
     vec4 w = uSpots[i];
     if (w.w > 0.0) s = max(s, w.w * (1.0 - smoothstep(0.15, 1.0, distance(p, w.xy) / w.z)));
   }
-  s *= smoothstep(0.34, 0.6, n);
-  float a = min(m * 0.52 + s * 0.55, 0.6);
+  s *= smoothstep(0.35, 0.62, n);
+  float a = max(m * ${MIST_MAX.toFixed(3)}, s * ${HAZE_MAX.toFixed(3)});
   float dither = mod(p.x / 4.0 + p.y / 4.0, 2.0) * 0.5 + mod(p.y / 4.0, 2.0) * 0.25;
-  a = floor(a * 24.0 + dither) / 24.0;
+  a = floor(a * 48.0 + dither) / 48.0;
   vec3 color = mix(vec3(0.87, 0.92, 0.95), vec3(0.62, 0.42, 0.78), s / max(m + s, 0.001));
   vec3 light = uLit + texture2D(uLamps, vUV).rgb * uLampOn;
   gl_FragColor = vec4(min(color * light, 1.0) * a, a);

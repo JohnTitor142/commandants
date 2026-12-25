@@ -13,7 +13,7 @@ const MAX_LIGHTS = 96;
 const FEET = 0.73;                 // pieds d'un soldat dans sa case de 32 px (part de la hauteur)
 const UNIT_ZOOM = 0.22;            // plus loin, un soldat fait 5 px : son ombre ne se verrait pas
 const MIN_CAST = 24;               // px de carte : un brin d'herbe ou un caillou ne projette pas d'ombre
-const CLOUD = 0.17;                // assombrissement au cœur d'un nuage
+const CLOUD = 0.09;                // assombrissement au cœur d'un nuage
 
 export const VERT = `in vec2 aPosition;
 in vec2 aUV;

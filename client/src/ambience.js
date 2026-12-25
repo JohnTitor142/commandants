@@ -6,8 +6,10 @@
 // de 6 bouffées fait donc toujours 6 bouffées, sans liste à tenir ni à nettoyer.
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
-// Brume (0 à 1) selon l'heure : pleine au lever du jour, levée en milieu de matinée, légère la nuit
-const MIST = [[0, 1], [0.05, 0.8], [0.13, 0], [0.45, 0], [0.53, 0.35], [0.8, 0.4], [0.94, 0.85], [1, 1]];
+// Brume (0 à 1) selon l'heure : pleine au lever du jour, vite levée, à peine un voile la nuit (la moitié de la partie)
+const MIST = [[0, 1], [0.04, 0.7], [0.09, 0], [0.47, 0], [0.55, 0.25], [0.9, 0.25], [0.97, 0.85], [1, 1]];
+// Opacité la plus forte de la brume et du voile violet : au-delà de ~0,3 on ne lit plus le terrain (retour du 25/12/2026)
+export const MIST_MAX = 0.24, HAZE_MAX = 0.28;
 export function mistAt(t) {
   const h = ((t % 1) + 1) % 1;
   const i = MIST.findIndex(([x]) => x > h);
