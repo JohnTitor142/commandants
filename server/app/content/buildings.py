@@ -1,7 +1,7 @@
 """Bâtiments des commandants (étape C1, 17/12/2026 ; plan : docs/PLAN.md § 5) : données PURES.
 
 Un commandant bâtit dans un RAYON autour du QG (BUILD_R), ou près d'un de ses bâtiments terminés (BUILD_NEAR) ; jamais
-sur un obstacle, un chemin de la horde, un gisement, la place d'armes ni un autre bâtiment. Il faut un OUVRIER
+sur un obstacle, un gisement, la place d'armes ni un autre bâtiment. Il faut un OUVRIER
 (content/workers.py) : le chantier n'avance que si quelqu'un y travaille, plus vite à plusieurs, et prend l'or AU FIL
 de la construction (`cost` au total) : sans or, il s'arrête, et reprend dès qu'il y en a. Ses PV montent avec
 l'avancement (BUILD_HP_START au début) ; les monstres frappent les bâtiments à leur portée.
@@ -14,11 +14,13 @@ Types (le numéro = la position dans BUILDINGS : il circule dans les messages, n
   au plus `limit` par commandant. Les monstres qu'elle tue rapportent or et XP à son commandant (comme un sort).
 - PALISSADE (étape C3) : se trace au glisser, en TRONÇONS de 2 x radius px (un bâtiment chacun). Terminée, elle arrête
   les monstres AU SOL (les volants passent), qui la longent ou la frappent ; la carte de flux la rend chère (la horde
-  cherche une ouverture). Les soldats la traversent (pas encore de portes).
+  cherche une ouverture). Les soldats se faufilent entre les pieux.
 - ATELIER (étape C4) : un seul par commandant ; terminé, il ouvre les RECHERCHES (content/research.py), une à la fois,
   payées au fil de l'avancement comme un chantier.
 - BARRICADE (nains, 23/12/2026) : posée d'un coup par la compétence des ingénieurs (jamais par un ouvrier), même
   devant la horde ; même effet qu'une palissade, mais elle s'use et disparaît au bout de `life` s.
+- MURAILLE et PORTE (24/12/2026, content/ramparts.py) : une palissade améliorée, une muraille percée (`base` = le type
+  d'avant ; jamais bâties par un ouvrier ; `cost` = prix de l'amélioration d'un tronçon).
 """
 from __future__ import annotations
 
@@ -49,6 +51,7 @@ class BuildingDef:
     wall: bool = False       # palissade : arrête les monstres au sol, se pose en tronçons jointifs
     research: bool = False   # atelier : ouvre les recherches
     life: float = 0.0        # s avant de s'effondrer (0 = durable) ; posé par une compétence, pas par un ouvrier
+    base: str = ""           # s'obtient en améliorant un bâtiment de ce type (muraille, porte)
     fem: bool = True         # nom féminin (« Votre tour est détruite. »)
 
 
@@ -69,6 +72,13 @@ BUILDINGS: tuple[BuildingDef, ...] = (
                 limit=1, research=True, fem=False),
     BuildingDef("barricade", "Barricade", 0.0, 1.0, 900.0, 16.0,
                 "Posée par les ingénieurs nains : arrête les monstres au sol, puis s'effondre.", wall=True, life=45.0),
+    # Premiers jets (24/12) : un orc (~44 dps, x 2,75 au réglage du jeu) perce un tronçon de muraille en ~20 à 55 s
+    BuildingDef("wall", "Muraille", 40.0, 12.0, 2400.0, 16.0,
+                "On y monte par l'intérieur : les tireurs portent plus loin et la mêlée du dehors ne les atteint pas.",
+                limit=200, wall=True, base="palisade"),
+    BuildingDef("gate", "Porte", 30.0, 8.0, 2000.0, 16.0,
+                "S'ouvre pour laisser passer vos troupes, se ferme si personne n'est dans le passage.",
+                limit=200, wall=True, base="wall"),
 )
 BUILDING_INDEX = {b.id: i for i, b in enumerate(BUILDINGS)}
 BARRACKS = BUILDING_INDEX["barracks"]
@@ -76,7 +86,9 @@ TOWER = BUILDING_INDEX["tower"]
 PALISADE = BUILDING_INDEX["palisade"]
 WORKSHOP = BUILDING_INDEX["workshop"]
 BARRICADE = BUILDING_INDEX["barricade"]
-WALLS = tuple(i for i, b in enumerate(BUILDINGS) if b.wall)      # palissade et barricade : même emprise (radius 16)
+WALL = BUILDING_INDEX["wall"]
+GATE = BUILDING_INDEX["gate"]
+WALLS = tuple(i for i, b in enumerate(BUILDINGS) if b.wall)      # tous de même emprise (radius 16)
 
 
 def info() -> list[dict]:
@@ -84,7 +96,7 @@ def info() -> list[dict]:
     return [{"id": b.id, "name": b.name, "cost": b.cost, "time": b.build_time, "hp": b.hp, "r": b.radius,
              "desc": b.desc, "hall": b.hall, "limit": b.limit, "reach": b.reach,
              "dps": round(b.damage / b.period, 1) if b.period else 0, "wall": b.wall, "research": b.research,
-             "life": b.life}
+             "life": b.life, "base": b.base}
             for b in BUILDINGS]
 
 

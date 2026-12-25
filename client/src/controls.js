@@ -5,6 +5,7 @@
 // ligne, coin, colonne, carré) ; les rangs suivants sont derrière.
 import { extent, gapOf, middle, outline } from './formations.js';
 import { offCliff } from './plateau.js';
+import { garrison } from './rampart.js';
 
 /** Contour de l'emprise au sol d'un régiment. Ligne, colonne, carré : [avant-gauche, avant-droit, arrière-droit,
  * arrière-gauche] ; coin : la pointe d'abord. */
@@ -85,7 +86,7 @@ export const HERO_BEHIND = 40;       // px : un héros envoyé avec des régimen
  * régiments EN LIGNE à moi ({ id, cx, cy, face, files, alive, form, hero }) ; `capOf(r)` = effectif complet.
  * Renvoie [{ id, cx, cy, face, files, alive, form, hero }] = position, orientation et largeur à l'arrivée.
  */
-export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, plateaus = []) {
+export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, plateaus = [], walls = []) {
   const out = [];
   const troops = regs.filter((r) => !r.hero);
   let ux = bx - ax;
@@ -134,7 +135,9 @@ export function planLine(regs, ax, ay, bx, by, spacing, capOf = () => 40, platea
       : Math.min(Math.max(roundEven(w / gapOf(r.kind, spacing)) + 1, 4), Math.max(4, capOf(r)));
     const mid = pos + w / 2;
     const [cx, cy] = offCliff(plateaus, ax + ux * mid, ay + uy * mid);   // sur une falaise : au bord, en haut
-    out.push({ ...r, cx, cy, face, files });
+    const post = walls.length && !r.form                                 // sur une muraille : il s'y range, face au dehors
+      ? garrison(walls, cx, cy, length < 30 ? null : face, files, r.alive, gapOf(r.kind, spacing), length < 30 && troops.length === 1) : null;
+    out.push(post ? { ...r, cx: post[0], cy: post[1], face: post[2], files: post[3] } : { ...r, cx, cy, face, files });
     pos += w + LINE_GAP;
   }
   return out;

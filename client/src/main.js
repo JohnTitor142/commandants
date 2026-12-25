@@ -64,7 +64,7 @@ import { boxSelect, footprint, pickRegiment, pickSigil, planLine, sigilAt } from
 import { sound } from './audio.js';
 import { loadNature } from './nature.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
-import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallPreview } from './buildings.js';
+import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallCount, wallPreview } from './buildings.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { normalizeCode, roomFromSearch, roomKey, roomUrl } from './rooms.js';
@@ -76,6 +76,7 @@ import { drawTerrain, Minimap } from './minimap.js';
 import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
 import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.js';
 import { onHigh } from './plateau.js';
+import { gatePart, gatePieces, onWall, OPEN, wallRun, wallSummary } from './rampart.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued, recruitState } from './recruit.js';
@@ -451,11 +452,12 @@ function syncBuildings() {
   const seen = new Set();
   for (const b of buildings) {
     const bone = factions[b.owner] === 'undead';           // sa barricade à lui est un mur d'os
-    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}:${bone}`;
+    const gate = b.type === 6 ? { open: b.gate?.[0] >= OPEN, part: gatePart(buildings, b) } : null;
+    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}:${bone}:${gate ? `${gate.open}${gate.part}` : ''}`;
     let e = bldSprites.get(b.id);
     if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
     if (!e) {
-      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier, bone), key };
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier, bone, gate), key };
       decor.addChild(e.c);
       bldSprites.set(b.id, e);
     }
@@ -547,7 +549,7 @@ function buildHotkey(act) {
       : act === 'buildWorkshop' ? !d.wall && !d.dps : false));
   }
   const d = defs[b];
-  if (!d || (crew.size && (mine?.gold ?? 0) < d.cost) || (d.limit && countOf(buildings, me, b) >= d.limit)) return;
+  if (!d || (crew.size && (mine?.gold ?? 0) < d.cost) || (d.limit && wallCount(info, buildings, me, b) >= d.limit)) return;
   startPlacing(b, kind);
 }
 function stopPlacing() {
@@ -2009,7 +2011,11 @@ function buildEco() {
     if (act === 'untrain') { net.send({ t: 'train', n: -1 }); return; }
     const b = buildings.find((x) => x.id === pickedBld);
     if (!b) return;
-    if (act === 'recruit') net.send({ t: 'recruit', kind: Number(el.dataset.kind), b: b.id });
+    if (act.startsWith('wall-')) {
+      const what = act.slice(5);
+      net.send({ t: 'wall', b: b.id, do: what === 'raise1' ? 'raise' : what, one: what === 'raise1' });
+    }
+    else if (act === 'recruit') net.send({ t: 'recruit', kind: Number(el.dataset.kind), b: b.id });
     else if (act === 'upgrade') {
       // Même bouton pour lancer et annuler : juste après l'avoir lancée, un double-clic ne doit pas l'annuler
       const what = upClicks.click(b, performance.now());
@@ -2125,7 +2131,8 @@ function updateContext() {
   let title = 'Ordres';
   if (ctx === 'work') { title = 'Bâtir'; renderBuildList(); }
   else if (!actionsEl.hidden && box && mine) {
-    const sm = ctx === 'bld' ? bldSummary(pb, def, mine, info, regName) : ctx === 'hq' ? hqSummary() : depSummary();
+    const sm = ctx === 'bld' && def.wall && !def.life && pb.done ? wallSummary(pb, buildings, info, mine.gold)
+      : ctx === 'bld' ? bldSummary(pb, def, mine, info, regName) : ctx === 'hq' ? hqSummary() : depSummary();
     title = sm.title;
     const btn = (bt) => `<button data-act="${bt.act}" ${bt.disabled ? 'disabled' : ''} title="${escape(bt.title)}">${escape(bt.label)}</button>`;
     const html = `${sm.buttons.map(btn).join('')}${(sm.queue ?? []).map((k, i) => `<button class="qi" data-act="cancel" data-i="${i}"
@@ -3363,9 +3370,10 @@ function renderSelection() {
     const core = mine?.cores?.[r.id];
     const name = r.kind === MIXED ? (core === undefined ? 'Mixtes' : `Mixtes, surtout ${KIND_PLURAL[core].toLowerCase()}`) : regName(r.kind);
     const d = cardData(r, regCap(r), moraleTrend.level(r, now));
-    const high = onHigh(info?.plateaus, r.cx, r.cy);
+    const wall = onWall(buildings, r.cx, r.cy);
+    const high = wall || onHigh(info?.plateaus, r.cx, r.cy);
     const st = r.state === REG_STATE.ROUT ? ' rout' : r.state === REG_STATE.REFORM ? ' reform' : '';
-    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
+    const tip = `${name} · ${d.count} / ${regCap(r)} · moral ${d.morale}${d.arrows ? ` ${d.arrows}` : ''}${r.state ? ` · ${STATE_LABEL[r.state]}` : ''}${wall ? ' · SUR UNE MURAILLE : portée de tir +25 %, tirs venus d’en bas x 0,7, hors d’atteinte de la mêlée du dehors' : high ? ' · SUR UN PLATEAU : portée de tir +25 %, tirs venus d’en bas x 0,7, inaccessible sauf par la rampe' : ''}`;
     const gauge = gaugeOf(r);
     const pips = gauge ? `<div class="gauge${gauge.low ? ' low' : ''}">${gauge.fill.map((f, i) => `<i style="background:linear-gradient(90deg,${gauge.colors[i]} ${(100 * f).toFixed(0)}%,#2a2622 0)"></i>`).join('')}</div>` : '';
     const trip = mod.supplyView(game, r.id);
@@ -3680,7 +3688,11 @@ function drawMarks(t, alpha = 1) {
   }
   if (pickedHq && info.base) marks.circle(info.base[0], info.base[1], info.base[2] + 16).stroke({ width: lw * 1.5, color: '#ffffff' });
   const pbld = pickedBld !== null ? buildings.find((x) => x.id === pickedBld) : null;
-  if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
+  if (pbld && info.buildings[pbld.type]?.wall && pbld.done) {       // mur : tout l'ouvrage, ou les tronçons de la porte
+    for (const p of pbld.gate ? gatePieces(buildings, pbld) : wallRun(buildings, pbld)) {
+      marks.circle(p.x, p.y, 20).stroke({ width: lw * (p === pbld ? 1.5 : 1), color: '#ffffff', alpha: p === pbld ? 1 : 0.5 });
+    }
+  } else if (pbld) marks.circle(pbld.x, pbld.y, (info.buildings[pbld.type]?.r ?? 20) + 10).stroke({ width: lw * 1.5, color: '#ffffff' });
   drawBuildings(lw);
   drawDepots(lw);
   drawLinks(alpha, z, t);
@@ -3730,7 +3742,7 @@ function drawMarks(t, alpha = 1) {
   // de son régiment, avec la largeur que le serveur choisira (controls.js planLine = sim.py order_line)
   if (order && !order.nest) {
     const regs = [...selected].map((id) => state.regById[id]).filter((r) => r && r.owner === me && r.state === REG_STATE.LINE && r.alive);
-    const plan = planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus);
+    const plan = planLine(regs, order.ax, order.ay, order.bx, order.by, sp, regCap, info?.plateaus, buildings);
     for (const p of plan) drawGhosts(orders, p, sp, z, 0.6);
     drawLinkPreview(plan, z);
   }

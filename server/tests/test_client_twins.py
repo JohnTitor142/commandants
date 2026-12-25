@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from app import sim
+from app.content.buildings import WALL
 from app.content.formations import slot_offsets
 from app.content.heroes import paladin
 
@@ -56,6 +57,34 @@ def wall_vectors() -> list[dict]:
              "out": [round(v, 4) for v in paladin.wall_line(pos, x, y, to, size)]} for pos, x, y, to, size in cases]
 
 
+def garrison_vectors() -> list[dict]:
+    """Régiment posté sur une muraille : murs (message `buildings`), arguments, résultat."""
+    out = []
+    for deg in (0, 180, 36):
+        w = sim.World(sim.Settings(monsters=0))
+        w.b_type[:] = -1                                     # (sans les casernes d'office des tests)
+        ang = np.radians(deg)
+        for i in range(9):
+            x, y = round(1200 + 32 * i * np.cos(ang)), round(600 + 32 * i * np.sin(ang))
+            b = w._add_building(WALL, 0, x, y, done=True)
+            w.b_ang[b] = ang
+        w.ramparts.refresh()
+        walls = [r for r in w.buildings_state()["b"] if r[1] == WALL]
+        x, y = walls[2][3], walls[2][4]
+        face = float(np.arctan2(-np.cos(ang), np.sin(ang)))
+        for args in ((x + 3, y + 5, None, 10, 40, 16.0, True), (x, y, None, 10, 40, 16.0, False),
+                     (x, y - 4, face, 6, 40, 16.0, False), (x, y, face + 1.2, 6, 40, 16.0, False),
+                     (x, y + 60, None, 6, 40, 16.0, True), (x, y, None, 4, 12, 16.0, True)):
+            got = w.ramparts.garrison(*args)
+            out.append({"walls": walls, "args": list(args), "out": got and [round(float(v), 4) for v in got]})
+    return out
+
+
+def test_garrison_vectors_are_the_servers():
+    assert json.loads((FIXTURES / "garrison.json").read_text(encoding="utf-8")) == json.loads(
+        json.dumps(garrison_vectors()))
+
+
 def test_wall_vectors_are_the_servers():
     text = (FIXTURES / "wall.json").read_text(encoding="utf-8")
     assert json.loads(text) == json.loads(json.dumps(wall_vectors()))
@@ -73,4 +102,5 @@ if __name__ == "__main__":
     (FIXTURES / "slots.json").write_text(json.dumps(slot_vectors()), encoding="utf-8")
     (FIXTURES / "plan.json").write_text(json.dumps(plan_vectors()), encoding="utf-8")
     (FIXTURES / "wall.json").write_text(json.dumps(wall_vectors()), encoding="utf-8")
+    (FIXTURES / "garrison.json").write_text(json.dumps(garrison_vectors()), encoding="utf-8")
     print("vecteurs régénérés dans", FIXTURES)

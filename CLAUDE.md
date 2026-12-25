@@ -1009,6 +1009,19 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   (`{"t":"ammo"}` -> `World.order_ammo` : 10 caisses, 250 or, 15 s) ; `_fill` sert dans l'ordre d'arrivée (`turn`), sans condition de tir ; réserve vide : on repart
   dès 30 munitions. IA : commande sous 6 caisses si >= 600 or. État privé `me.crates` {n, cap, eta} (null : autre faction), `hello.supply.loads / delivery`. Client :
   `crateView` (factions/moderne.js), compteur `#crates` à côté de l'or. Vu dans Chromium (compteur, livraison, mise en place). PAS vu : vraie partie jouée.
+- MURAILLES ET PORTES (25/12/2026 ; `content/ramparts.py`, tests `tests/test_ramparts.py`, `client/test/rampart.test.mjs`) : un JOUEUR bâtit où il veut, chemins de la
+  horde compris (elle détruit ce qui la bloque) ; l'IA les évite toujours (`_ai_can_build`). Palissade -> MURAILLE (type 5 : 40 or le tronçon, 12 s, 2 400 PV, sans
+  ouvrier, tout l'ouvrage ou un seul tronçon) -> PORTE (type 6 : 3 tronçons alignés, 90 or, 8 s, neuve = ouverte, PV partagés). MUR : on y monte par l'INTÉRIEUR seulement (côté
+  château à la construction ; `flip` retourne tout l'ouvrage si personne n'est dessus) ; dessus = hauteur d'un plateau (portée x 1,25, tirs d'en bas x 0,7), et la mêlée du
+  dehors ne touche que le mur (`sheltered`). Il arrête AUSSI les alliés (la palissade, non) : ils font le tour ou passent par une porte ouverte (`_find_walk`) ; sans
+  passage, le régiment d'un joueur attend (`reg_shut`, message), celui d'une IA passe par des échelles (`reg_climb`) ; fuyards, volants et ouvriers ne sont jamais bloqués. PORTE
+  ouverte : la horde s'y engouffre sans la frapper ; elle ne se ferme pas si un soldat, un ouvrier ou un monstre est dans le passage (`busy`). Un ordre donné sur un mur y range le
+  régiment, face au dehors (`garrison`, jumeau client dans `rampart.js`, vecteurs `client/test/garrison.json`). Message `{"t":"wall","b","do": raise|gate|cancel|open|close|flip|
+  raze,"one"?}` ; `buildings` : 13e et 14e valeurs d'un tronçon de porte = état (0 percement, 1 fermée, 2 ouverte, 3 occupée) et 1er tronçon. Client : `src/rampart.js`
+  (pur : fiche, garnison, dessin par colonnes de pixels à tout angle). Vu dans Chromium (partie locale, murs et orcs posés à la main) : archers sur le mur, orcs arrêtés, porte.
+  Un soldat resté dehors contre un mur le longe jusqu'à l'ouverture la plus proche (`Ramparts.skirt`) : nouveau type de mur = le repasser par ce test. Mesure (horde sans fin, 116 tronçons
+  posés à travers les lignes, le pire cas) : 14 ms/pas (p95 19) contre 4,6 sans mur ; mur autour de l'armée : 6,5.
+  PAS vu : vraie partie jouée ; l'IA ne bâtit ni mur ni porte ; valeurs = premiers jets.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

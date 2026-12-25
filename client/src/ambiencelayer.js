@@ -156,7 +156,8 @@ export class AmbienceLayer {
       for (const [kind, cx, cy] of (b.type === 0 && VENTS[`${b.hall}:${Math.max(1, b.tier)}`]) || []) {
         this.vents.push({ kind, x: b.x + (cx - HALL_AX) * HALL_SCALE, y: b.y + (cy - HALL_AY) * HALL_SCALE, seed: b.id * 7 + cx });
       }
-      if (b.type !== 2 && b.type !== 4) this.wound(b.x, b.y, b.hp, b.type === 1 ? 0.45 : 1, b.id);
+      if (![2, 4, 5, 6].includes(b.type))          // (pas les murs)
+        this.wound(b.x, b.y, b.hp, b.type === 1 ? 0.45 : 1, b.id);
     }
   }
 

@@ -16,7 +16,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import numpy as np
 import tcod.path
@@ -27,6 +27,7 @@ from .content import buildings as bld
 from .content import dragon as dr
 from .content import lich as li
 from .content import nests as nst
+from .content import ramparts as rmp
 from .content import relics as rl
 from .content import sandworm as sw
 from .content import scores as sc
@@ -49,7 +50,9 @@ from .content.buildings import (
     BUILD_HP_START,
     BUILD_NEAR,
     BUILD_R,
+    BUILDING_INDEX,
     BUILDINGS,
+    GATE,
     MAX_BUILDINGS,
     PALISADE,
     TOWER,
@@ -583,6 +586,12 @@ def _sample(field_x: np.ndarray, field_y: np.ndarray, x: np.ndarray, y: np.ndarr
     ox = w00 * field_x[i0c, j0c] + w10 * field_x[i1c, j0c] + w01 * field_x[i0c, j1c] + w11 * field_x[i1c, j1c]
     oy = w00 * field_y[i0c, j0c] + w10 * field_y[i1c, j0c] + w01 * field_y[i0c, j1c] + w11 * field_y[i1c, j1c]
     return ox, oy
+
+
+def _far_at(far: np.ndarray, c0: int, r0: int, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Distance à pied lue dans un morceau de carte (son 1er coin : case c0, r0)."""
+    return far[np.clip((x // CELL).astype(np.int64) - c0, 0, far.shape[0] - 1),
+               np.clip((y // CELL).astype(np.int64) - r0, 0, far.shape[1] - 1)]
 
 
 def _flow_field(cost: np.ndarray, sources: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -1172,6 +1181,8 @@ class World:
         self.reg_wait = np.zeros(n_reg)                      # temps passé sans se rapprocher de son but
         self.reg_best = np.full(n_reg, np.inf)               # plus courte distance au but atteinte (progrès)
         self.reg_lag = np.zeros(n_reg, dtype=bool)           # trop de soldats de l'autre côté d'une falaise : ralentit
+        self.reg_shut = np.zeros(n_reg, dtype=bool)          # murailles : aucun passage ouvert, il attend
+        self.reg_climb = np.zeros(n_reg, dtype=bool)         # ... régiment IA : il passe par des échelles
         self.reg_guide: dict[int, tuple] = {}                # régiment -> carte de flux vers son centre (traînards)
         self.reg_ghost = np.zeros(n_reg, dtype=bool)         # coincé : passe à travers (les soldats s'écartent)
         self.reg_pass = np.zeros(n_reg, dtype=bool)          # traverse la mêlée sans s'arrêter (charge fantôme)
@@ -1290,6 +1301,7 @@ class World:
         self.reg_cost = REG_COST.astype(np.float64)          # prix d'un régiment par type (augmentation « ligne »)
         self.aug = ag.Draft(self)
         self.relics = rl.Relics(self)
+        self.ramparts = rmp.Ramparts(self)                   # murailles et portes
         self._research_tables()
         self.wall_occ = np.zeros((self.ocols + 2 * _BR) * (self.orows + 2 * _BR), dtype=bool)
         for o in range(OWNERS if self.s.prebuilt else 0):    # ses casernes, terminées et au niveau maximal
@@ -2222,7 +2234,7 @@ class World:
         k, owner = int(self.reg_kind[r]), int(self.reg_owner[r])
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         reach = self.ks[k, REACH] * float(self.f_reach[r])
-        if self.has_high and self._on_high(np.array([cx]), np.array([cy]))[0]:
+        if self._tall() and self._on_high(np.array([cx]), np.array([cy]))[0]:
             reach *= HIGH_REACH
         mons = self.monsters_near(cx, cy, reach)
         if only is not None:
@@ -2739,7 +2751,8 @@ class World:
                 if (0 <= r < n_reg and self.reg_owner[r] == owner and self.reg_state[r] == REG_LINE
                         and self.reg_moving[r]):
                     held[r] = (float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
-                               int(self.reg_tfiles[r]), list(self.reg_path[r]), float(self.reg_best[r]))
+                               int(self.reg_tfiles[r]), list(self.reg_path[r]), float(self.reg_best[r]),
+                               bool(self.reg_shut[r]), bool(self.reg_climb[r]))
         done = self._order_line(owner, regs, ax, ay, bx, by)
         for r in done:
             self.reg_hold[r] = False
@@ -2747,7 +2760,7 @@ class World:
                 self.reg_queue[r].append((float(self.reg_tx[r]), float(self.reg_ty[r]), float(self.reg_tface[r]),
                                           int(self.reg_tfiles[r])))
                 (self.reg_tx[r], self.reg_ty[r], self.reg_tface[r], self.reg_tfiles[r],
-                 self.reg_path[r], self.reg_best[r]) = held[r]
+                 self.reg_path[r], self.reg_best[r], self.reg_shut[r], self.reg_climb[r]) = held[r]
                 self.reg_moving[r] = True
             else:
                 self.reg_queue[r] = []
@@ -2861,10 +2874,11 @@ class World:
             files = (int(self.reg_files[r]) if length < 30      # clic : on garde sa largeur
                      else int(np.clip(round(wd / self.reg_gap[r]) + 1, 4, max(4, int(self.reg_cap[r])))))
             mid = pos + wd / 2
-            self.reg_tx[r], self.reg_ty[r] = self._off_cliff(float(np.clip(ax + ux * mid, 0, self.w)),
-                                                             float(np.clip(ay + uy * mid, 0, self.h)))
-            self.reg_tface[r] = face
-            self.reg_tfiles[r] = files
+            tx, ty = self._off_cliff(float(np.clip(ax + ux * mid, 0, self.w)), float(np.clip(ay + uy * mid, 0, self.h)))
+            post = self.ramparts.garrison(tx, ty, face if length >= 30 else None, files, int(self.reg_alive[r]),
+                                          float(self.reg_gap[r]), length < 30 and len(ok) == 1) \
+                if self.reg_form[r] == LINE else None        # sur une muraille : il s'y range, face au dehors
+            self.reg_tx[r], self.reg_ty[r], self.reg_tface[r], self.reg_tfiles[r] = post or (tx, ty, face, files)
             self.reg_moving[r] = True
             self._plan_path(r)
             pos += wd + gap
@@ -2887,6 +2901,7 @@ class World:
             if self.empty_t >= EMPTY_RESET:
                 self.restart()
                 return
+        self.ramparts.refresh()
         self._update_spells(dt)
         self._update_abilities(dt)
         self._update_regen(dt)
@@ -2913,8 +2928,10 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
+        if self.ramparts.any:
+            self._wall_shelter(mons, m_target, prey, sold)
         bodies = mons[HAS_BODY[kind[mons]]]               # boss à face et dos (au plus quelques-uns)
-        self._boss_front(bodies, mons, m_target, prey)
+        self._boss_front(bodies, mons, m_target, prey if not self.ramparts.any else prey[~self._on_wall(prey)])
         frozen = (self.ice_t[mons] > 0) | CAMPS[kind[mons]]   # immobilisé : il ne frappe plus rien ni personne
         if self.boss_hold:
             frozen |= np.isin(mons, list(self.boss_hold))
@@ -2938,7 +2955,11 @@ class World:
             s_target[far] = _nearest_in_reach(x, y, far, self.u_reach[far], low, 128, self.w, self.h)
             self.nests.reach(far, s_target)
         rr = self.ks[kind[ranged], REACH]
-        hi = self._on_high(x, y) if self.has_high else None   # par unité : sur un plateau ?
+        if self.ramparts.any:                             # du haut d'un mur, la mêlée n'atteint pas le dehors
+            k = melee[s_target[melee] >= 0]
+            k = k[(self.ks[kind[s_target[k]], FLY] <= 0) & self.ramparts.sheltered(s_target[k], k)]
+            s_target[k] = -1
+        hi = self._on_high(x, y) if self._tall() else None   # par unité : sur un plateau ?
         if hi is not None:
             rr = np.where(hi[ranged], rr * HIGH_REACH, rr)
         if self._f_on:                                    # facteurs de faction : portée, puis dégâts donnés et reçus
@@ -2963,7 +2984,7 @@ class World:
         fire = self._fire_factor(ranged)                  # tir en marche, munitions
         if fire is not None:
             s_target[ranged[fire[ranged] <= 0]] = -1
-        if self.paths_mode or self.has_high:              # tirs reçus : les monstres visés poursuivent leurs tireurs
+        if self.paths_mode or hi is not None:             # tirs reçus : les monstres visés poursuivent leurs tireurs
             sh = ranged[s_target[ranged] >= 0]
             if not self.paths_mode:                       # sans chemins, la carte de flux vise déjà les soldats : seuls
                 sh = sh[hi[sh]]                           # les tirs venus d'un plateau changent leur route
@@ -3156,7 +3177,7 @@ class World:
         fx, fy = _sample(self.fdx, self.fdy, mx, my)
         if self.paths_mode:
             fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold), np.r_[work, vamp])
-        elif self.has_high:
+        elif self._tall():
             fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
@@ -3216,7 +3237,7 @@ class World:
             gy = self.reg_cy[r] + lx * np.sin(f) + ly * np.cos(f)
             sx, sy = x[sold], y[sold]
             guide = None
-            if self.has_high:                              # falaises : place rabattue, traînards guidés par la rampe
+            if self._tall():                               # falaises, murailles : place rabattue, traînards guidés
                 gx, gy, guide = self._around_cliffs(sold, r, rout, sx, sy, gx, gy)
             ddx, ddy = gx - sx, gy - sy
             d = np.hypot(ddx, ddy) + 1e-9
@@ -3342,9 +3363,18 @@ class World:
         ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
         oy0 = np.clip(y[act], 2, self.h - 2)
 
+        ramp = self.ramparts                               # face d'une muraille : infranchissable pour un soldat à pied
+        walker = None
+        if ramp.any:
+            r = np.maximum(self.reg[act], 0)
+            walker = ((self.team[act] == 0) & ~flying & (self.reg_state[r] != REG_ROUT) & ~self.reg_climb[r]
+                      & ~ramp.climb[act] & (ramp.at(ox0, oy0) != rmp.FACE))
+
         def blocked_at(px, py):
             wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
             line = occ[_occ_index(px, py, self.orows)] & ground_mon
+            if walker is not None:
+                line = line | (walker & (ramp.at(px, py) == rmp.FACE))
             return (wall | line) & ~flying
 
         # Qui est déjà « dans le mur » (un soldat a bougé sur lui) en est éjecté à reculons, à l'opposé du flux qui
@@ -3397,6 +3427,7 @@ class World:
             self.gold_earned += inc
         self._update_workers(dt)
         self._update_upgrades(dt)                           # casernes qui changent de niveau
+        self.ramparts.update(dt)                            # palissade -> muraille -> porte
         self._update_buildings(dt)                          # chantiers : or prélevé au fil de la construction
         self._update_research(dt)                           # recherches de l'atelier (étape C4), idem
 
@@ -4158,9 +4189,28 @@ class World:
         return fx, fy
 
     def _on_high(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Quelles positions sont EN HAUT d'un plateau (une rampe ne compte pas) ?"""
-        return self.high[np.clip((x // CELL).astype(np.int64), 0, self.cols - 1),
-                         np.clip((y // CELL).astype(np.int64), 0, self.rows - 1)]
+        """Quelles positions sont EN HAUT d'un plateau (une rampe ne compte pas) ou sur une muraille ?"""
+        up = self.high[np.clip((x // CELL).astype(np.int64), 0, self.cols - 1),
+                       np.clip((y // CELL).astype(np.int64), 0, self.rows - 1)]
+        return up | (self.ramparts.at(x, y) == rmp.TOP) if self.ramparts.any else up
+
+    def _tall(self) -> bool:
+        """Y a-t-il des hauteurs sur le terrain (plateaux de la carte, murailles bâties) ?"""
+        return self.has_high or self.ramparts.any
+
+    def _on_wall(self, u: np.ndarray) -> np.ndarray:
+        return self.ramparts.at(self.x[u], self.y[u]) == rmp.TOP
+
+    def _wall_shelter(self, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray, sold: np.ndarray) -> None:
+        """La mêlée du dehors n'atteint pas les soldats postés sur une muraille : elle cherche une autre proie, sinon
+        elle frappera le mur."""
+        stats = self.ks[self.kind[mons]]
+        k = np.flatnonzero((m_target >= 0) & (stats[:, REACH] < 60) & (stats[:, FLY] <= 0))
+        k = k[self.ramparts.sheltered(mons[k], m_target[k])]
+        if len(k):
+            below = prey[~self._on_wall(prey)]
+            m_target[k] = _nearest_in_reach(self.x, self.y, mons[k], self.ks[self.kind[mons[k]], REACH], below, CELL,
+                                            self.w, self.h)
 
     def _anger(self, m: np.ndarray, high: np.ndarray) -> None:
         """Les monstres `m` poursuivent leurs tireurs pendant CHASE_TIME ; `high` : le tireur est sur un plateau. Un tir
@@ -4248,16 +4298,22 @@ class World:
         for p in self.map.plateaus:
             near |= np.hypot(np.maximum(np.maximum(p.x - self.reg_cx, self.reg_cx - p.x - p.w), 0),
                              np.maximum(np.maximum(p.y - self.reg_cy, self.reg_cy - p.y - p.h), 0)) < 700
-        k = np.flatnonzero(~rout & ~self.u_fly[sold] & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
+        ramp = self.ramparts
+        ramp.climb[:] = False
+        if ramp.any:
+            near |= ramp.near(self.reg_cx, self.reg_cy, 500.0)
+        k = np.flatnonzero(~rout & ~self.u_fly[sold] & ~self.reg_climb[r]
+                           & (near[r] | (np.hypot(gx - sx, gy - sy) > 150)))
         self.reg_lag[:] = False
         if not len(k):
             self.reg_guide.clear()
             return gx, gy, None
-        part = _clear_part(self.cliff, cx[k], cy[k], gx[k], gy[k])
+        part = np.minimum(_clear_part(self.cliff, cx[k], cy[k], gx[k], gy[k]), ramp.part(cx[k], cy[k], gx[k], gy[k]))
         gx, gy = gx.copy(), gy.copy()
         gx[k] = cx[k] + (gx[k] - cx[k]) * part
         gy[k] = cy[k] + (gy[k] - cy[k]) * part
-        lost = k[_clear_part(self.cliff, sx[k], sy[k], gx[k], gy[k]) < 1.0]
+        lost = k[(_clear_part(self.cliff, sx[k], sy[k], gx[k], gy[k]) < 1.0)
+                 | (ramp.part(sx[k], sy[k], gx[k], gy[k]) < 1.0)]
         lost_n = np.bincount(r[lost], minlength=len(self.reg_state))
         self.reg_lag = lost_n > 0.25 * np.maximum(self.reg_alive, 1)
         for q in [q for q in self.reg_guide if not lost_n[q]]:
@@ -4279,16 +4335,40 @@ class World:
                     if a0 < c1 and a1 > c0 and b0 < r1 and b1 > r0:
                         c0, c1 = max(0, min(c0, a0 - 6)), min(self.cols, max(c1, a1 + 6))
                         r0, r1 = max(0, min(r0, b0 - 6)), min(self.rows, max(r1, b1 + 6))
+                ox, oy, cost = float(self.reg_cx[q]), float(self.reg_cy[q]), self.base_cost
+                if ramp.any:                                  # murs du voisinage en entier : la porte peut être loin
+                    wi, wj = np.nonzero(ramp.cells)
+                    for _ in range(2):
+                        by = (wi >= c0) & (wi < c1) & (wj >= r0) & (wj < r1)
+                        if by.any():
+                            c0, r0 = max(0, min(c0, int(wi[by].min()) - 4)), max(0, min(r0, int(wj[by].min()) - 4))
+                            c1 = min(self.cols, max(c1, int(wi[by].max()) + 5))
+                            r1 = min(self.rows, max(r1, int(wj[by].max()) + 5))
+                    ox, oy = ramp.off(ox, oy)
+                    cost = np.where(ramp.cells, 0, cost).astype(np.int8)
                 src = np.zeros((c1 - c0, r1 - r0), dtype=bool)
-                src[min(int(self.reg_cx[q] // CELL), self.cols - 1) - c0,
-                    min(int(self.reg_cy[q] // CELL), self.rows - 1) - r0] = True
-                _, ux, uy = _flow_field(self.base_cost[c0:c1, r0:r1], src)
-                old = self.reg_guide[q] = (self.tick + 10 + q % 10, c0, r0, ux, uy)
-            _, c0, r0, ux, uy = old
+                src[min(max(min(int(ox // CELL), self.cols - 1) - c0, 0), c1 - c0 - 1),
+                    min(max(min(int(oy // CELL), self.rows - 1) - r0, 0), r1 - r0 - 1)] = True
+                far, ux, uy = _flow_field(np.ascontiguousarray(cost[c0:c1, r0:r1]), src)
+                old = self.reg_guide[q] = (self.tick + 10 + q % 10, c0, r0, ux, uy, far)
+            _, c0, r0, ux, uy, far = old
             vx, vy = _sample(ux, uy, sx[i] - c0 * CELL, sy[i] - r0 * CELL)
             n = np.hypot(vx, vy)
             mask[i] = n > 1e-6
             dx[i], dy[i] = vx / np.maximum(n, 1e-6), vy / np.maximum(n, 1e-6)
+            if ramp.any:
+                on = ramp.cells[np.clip((sx[i] // CELL).astype(np.int64), 0, self.cols - 1),
+                                np.clip((sy[i] // CELL).astype(np.int64), 0, self.rows - 1)]
+                if on.any():                                  # contre un mur (ou dessus) : d'abord s'en écarter
+                    seg, _, perp = ramp.side(sx[i[on]], sy[i[on]])
+                    _, _, wx, wy = ramp._axes(np.maximum(seg, 0))
+                    way = np.where(perp > rmp.TOP_OUT + 4, 1.0, -1.0)
+                    dx[i[on]], dy[i[on]], mask[i[on]] = wx * way, wy * way, True
+                h, wx, wy = ramp.skirt(sx[i], sy[i], partial(_far_at, far, c0, r0))
+                dx[i[h]], dy[i[h]], mask[i[h]] = wx, wy, True
+                stuck = i[~mask[i]]                           # aucun passage : un soldat IA prend une échelle
+                if len(stuck) and int(self.reg_owner[q]) not in self.humans:
+                    ramp.climb[sold[stuck]] = True
         return gx, gy, (mask, dx, dy)
 
     def _off_cliff(self, x: float, y: float) -> tuple[float, float]:
@@ -4425,7 +4505,7 @@ class World:
 
     def cancel_upgrade(self, owner: int, b: int) -> bool:
         """Annuler l'amélioration en cours : remboursée en entier, l'avancement est perdu."""
-        if not 0 <= b < MAX_BUILDINGS or self.b_owner[b] != owner or self.b_up[b] < 0:
+        if not 0 <= b < MAX_BUILDINGS or self.b_owner[b] != owner or self.b_up[b] < 0 or self.b_type[b] != BARRACKS:
             return False
         self.gold[owner] += TIER_COST[int(self.b_tier[b])]
         self.b_up[b] = -1.0
@@ -4434,7 +4514,7 @@ class World:
 
     def _update_upgrades(self, dt: float) -> None:
         """Améliorations de casernes en cours (une poignée à la fois : boucle)."""
-        for b in np.flatnonzero(self.b_up >= 0).tolist():
+        for b in np.flatnonzero((self.b_up >= 0) & (self.b_type == BARRACKS)).tolist():
             self.b_up[b] += dt
             t = int(self.b_tier[b])
             if self.b_up[b] < TIER_TIME[t] - 1e-9:
@@ -4453,7 +4533,10 @@ class World:
             return "seuls les ingénieurs nains la posent"
         if d.hall and hall not in FACTIONS[self.faction[owner]]["halls"]:
             return "caserne étrangère à votre faction"
-        if d.limit and int(((self.b_type == btype) & (self.b_owner == owner)).sum()) >= d.limit:
+        if d.base:
+            return f"s'obtient en améliorant une {BUILDINGS[BUILDING_INDEX[d.base]].name.lower()}"
+        same = np.isin(self.b_type, WALLS) & (self.b_life == np.inf) if d.wall else self.b_type == btype
+        if d.limit and int((same & (self.b_owner == owner)).sum()) >= d.limit:
             return f"vous avez déjà {d.limit} bâtiments de ce type"
         if not (self.b_type < 0).any():
             return "plus de place pour un bâtiment"
@@ -4473,12 +4556,6 @@ class World:
                     return "sur une falaise" if self.cliff[int(px // CELL), int(py // CELL)] else "sur un obstacle"
                 if not d.wall and self.ramp[int(px // CELL), int(py // CELL)]:
                     return "sur une rampe"
-        for pts, width in self.map.paths:
-            for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:], strict=True):
-                vx, vy = bx - ax, by - ay
-                t = max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy + 1e-9)))
-                if math.hypot(x - ax - t * vx, y - ay - t * vy) < width / 2 + r:
-                    return "sur un chemin de la horde"
         if len(self.dep) and (np.hypot(self.dep[:, 0] - x, self.dep[:, 1] - y) < DEP_R + r + BUILD_GAP).any():
             return "sur un gisement"
         used = self.b_type >= 0
@@ -4497,6 +4574,18 @@ class World:
                 if math.hypot(mx - x, my - y) < MUSTER_CLEAR + r:
                     return "sur une place d'armes"
         return None
+
+    def _ai_can_build(self, owner: int, btype: int, x: float, y: float, hall: int = -1) -> bool:
+        """can_build pour une IA : jamais sur un chemin de la horde (un joueur, lui, en a le droit)."""
+        if self.can_build(owner, btype, x, y, hall):
+            return False
+        for pts, width in self.map.paths:
+            for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:], strict=True):
+                vx, vy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy + 1e-9)))
+                if math.hypot(x - ax - t * vx, y - ay - t * vy) < width / 2 + BUILDINGS[btype].radius:
+                    return False
+        return True
 
     def construct(self, owner: int, btype: int, x: float, y: float, hall: int = -1, workers: list[int] = (),
                   queue: bool = False) -> bool:
@@ -4847,7 +4936,7 @@ class World:
             for da in (0.0, 0.3, -0.3, 0.6, -0.6):
                 x = self.bx + math.cos(face + da) * dist
                 y = self.by + math.sin(face + da) * dist
-                if self.can_build(owner, TOWER, x, y) is None:
+                if self._ai_can_build(owner, TOWER, x, y):
                     return self._add_building(TOWER, owner, x, y) >= 0
         return False
 
@@ -4943,7 +5032,7 @@ class World:
             for da in (0.5, -0.5, 0.9, -0.9, 0.0):
                 x = self.bx + math.cos(face + math.pi + da) * dist
                 y = self.by + math.sin(face + math.pi + da) * dist
-                if self.can_build(owner, WORKSHOP, x, y) is None:
+                if self._ai_can_build(owner, WORKSHOP, x, y):
                     return self._add_building(WORKSHOP, owner, x, y) >= 0
         return False
 
@@ -4968,9 +5057,11 @@ class World:
         out = np.full(len(mons), -1, dtype=np.int64)
         if not len(mons) or not free.any() or not (self.b_type >= 0).any():
             return out
+        if self.ramparts.any:                                # dans le passage d'une porte ouverte : on s'engouffre
+            free = free & (self.ramparts.at(self.x[mons], self.y[mons]) != rmp.PASS)
         if self._bld_grid_v != self.b_version:
             self._bld_grid_v = self.b_version
-            blds = np.flatnonzero(self.b_type >= 0)
+            blds = np.flatnonzero((self.b_type >= 0) & ~self.ramparts.open)     # (une porte ouverte : on passe)
             self._bld_rad = np.zeros(MAX_BUILDINGS)
             self._bld_rad[blds] = [BUILDINGS[t].radius for t in self.b_type[blds]]
             pad = BLD_GRID_RING
@@ -5013,7 +5104,7 @@ class World:
         if self._wall_v == self.b_version:
             return
         self._wall_v = self.b_version
-        walls = np.flatnonzero(np.isin(self.b_type, WALLS) & (self.b_prog >= 1.0))
+        walls = np.flatnonzero(np.isin(self.b_type, WALLS) & (self.b_prog >= 1.0) & ~self.ramparts.open)
         self.wall_occ[:] = False
         cost, chase = self.base_cost.copy(), self.base_cost.copy()
         if len(walls):
@@ -5038,13 +5129,15 @@ class World:
                * self.res_bld[self.b_owner[m_bld[att]]]           # maçonnerie (C4)
                * SIEGE[self.kind[mons[att]]])                     # démolisseurs (Colosse)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
+        self.ramparts.share()
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, h = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_hall[b])
             what = (f"Bâtiment détruit : {HALLS[h].name} (T{int(self.b_tier[b])})." if h >= 0 else
                     f"Votre {BUILDINGS[t].name.lower()} est détruit{'e' if BUILDINGS[t].fem else ''}.")
             back = self._empty_barracks(int(b))
+            gate = t == GATE and self.ramparts.gate[b] == b      # (une porte : un seul message)
             self._free_building(int(b))
-            if o not in self.humans or BUILDINGS[t].wall:     # (un tronçon de palissade : pas de message)
+            if o not in self.humans or (BUILDINGS[t].wall and not gate):     # (un tronçon de mur : pas de message)
                 continue
             self.notify(o, what + (f" Recrues et amélioration en cours remboursées : {back} or." if back else ""))
 
@@ -5065,7 +5158,8 @@ class World:
         """Caserne détruite : sa file, son amélioration en cours et les recrues pas encore sorties sont remboursées ;
         ceux qui sont dehors forment un régiment incomplet. Renvoie l'or rendu."""
         q = self.b_queue.pop(b, [])
-        back = int(sum(self.reg_cost[k] for k in q) + (TIER_COST[int(self.b_tier[b])] if self.b_up[b] >= 0 else 0))
+        q_up = self.b_type[b] == BARRACKS and self.b_up[b] >= 0
+        back = int(sum(self.reg_cost[k] for k in q) + (TIER_COST[int(self.b_tier[b])] if q_up else 0))
         self.gold[self.b_owner[b]] += back
         if self.b_reg[b] >= 0:
             back += self._refund_todo(int(self.b_reg[b]))
@@ -5082,6 +5176,7 @@ class World:
 
     def _free_building(self, b: int) -> None:
         """La place du bâtiment est libérée ; plus aucun ouvrier ne la garde dans sa liste (elle resservira)."""
+        self.ramparts.gone(b)
         self.b_type[b], self.b_owner[b], self.b_hall[b], self.b_hp[b] = -1, -1, -1, 0.0
         self.b_tier[b], self.b_up[b] = 0, -1.0
         self.b_version += 1
@@ -5093,7 +5188,8 @@ class World:
     def buildings_state(self) -> dict:
         """Bâtiments, communs à tous (JSON, toutes les 0,5 s) : [place, type, commandant, x, y, PV %, avancement %,
         modèle de caserne (-1), chantier arrêté (0 non / 1 faute d'or / 2 en pause, sans ouvrier), orientation en
-        degrés (palissade), niveau de la caserne (0 = autre bâtiment), amélioration en cours % (-1 = aucune)]."""
+        degrés (palissade), niveau de la caserne (0 = autre bâtiment), amélioration en cours % (-1 = aucune)] ; tronçon
+        de porte : + état et 1er tronçon (Ramparts.state)."""
         out = []
         for b in np.flatnonzero(self.b_type >= 0):
             d = BUILDINGS[int(self.b_type[b])]
@@ -5101,7 +5197,8 @@ class World:
                         round(float(self.b_y[b])), int(math.ceil(100 * max(0.0, self.b_hp[b]) / d.hp)),
                         int(100 * self.b_prog[b]), int(self.b_hall[b]), int(self.b_stall[b]),
                         round(math.degrees(float(self.b_ang[b]))), int(self.b_tier[b]),
-                        int(100 * self.b_up[b] / TIER_TIME[int(self.b_tier[b])]) if self.b_up[b] >= 0 else -1])
+                        int(100 * self.b_up[b] / (TIER_TIME[int(self.b_tier[b])] if d.hall else self.ramparts.time(b)))
+                        if self.b_up[b] >= 0 else -1, *self.ramparts.state(b)])
         return {"t": "buildings", "b": out}
 
     def _ai_sort_sites(self, owner: int) -> None:
@@ -5195,7 +5292,7 @@ class World:
         spots += [(self.bx + math.cos(face + s * da) * d, self.by + math.sin(face + s * da) * d)
                   for da in np.arange(0.0, math.pi, 0.2) for s in (1, -1) for d in range(300, 881, 58)]
         for x, y in spots:
-            if self.can_build(owner, btype, x, y, hall) is None:
+            if self._ai_can_build(owner, btype, x, y, hall):
                 return self._add_building(btype, owner, x, y, hall) >= 0
         return False
 
@@ -5263,7 +5360,9 @@ class World:
     def _go(self, u: int, task: int, gx: float, gy: float, near: float) -> bool:
         """L'ouvrier part vers (gx, gy) pour la tâche `task` ; il est arrivé à `near` px. False (il s'arrête) si aucun
         chemin n'y mène."""
-        path = self._find_path(float(self.x[u]), float(self.y[u]), gx, gy)
+        path = self._find_walk(float(self.x[u]), float(self.y[u]), gx, gy) if self.ramparts.any else None
+        if path is None:                                         # (pas de porte ouverte : une échelle)
+            path = self._find_path(float(self.x[u]), float(self.y[u]), gx, gy)
         self.w_wait[u], self.w_best[u], self.w_t[u] = 0.0, np.inf, 0.0
         if path is None:
             self.w_task[u] = wk.IDLE
@@ -6070,16 +6169,41 @@ class World:
         self.reg_wait[r] = 0.0
         self.reg_ghost[r] = False
         self.reg_side[r] = 0.0
+        self.reg_shut[r] = self.reg_climb[r] = False
         if self.reg_fly[r]:                                  # héros volant : tout droit
             return
         sx, sy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
+        if self.ramparts.any:
+            path = self._find_walk(sx, sy, tx, ty)
+            if path is not None:
+                self.reg_path[r] = path
+                return
+            if self.ramparts.crossed(sx, sy, tx, ty) or self._find_path(sx, sy, tx, ty) is not None:
+                o = int(self.reg_owner[r])                   # c'est bien un mur qui ferme la route
+                self.reg_climb[r], self.reg_shut[r] = o not in self.humans, o in self.humans
+                if self.reg_shut[r]:
+                    self.notify(o, "Pas de passage : un mur ou une porte fermée barre la route. Le régiment attend.")
         self.reg_path[r] = self._find_path(sx, sy, tx, ty) or []
 
-    def _find_path(self, sx: float, sy: float, tx: float, ty: float) -> list[tuple[float, float]] | None:
+    def _find_walk(self, sx: float, sy: float, tx: float, ty: float) -> list[tuple[float, float]] | None:
+        """_find_path quand il y a des murailles : par les portes ouvertes ou en faisant le tour ; on monte sur un mur,
+        et on en descend, par l'intérieur."""
+        ramp = self.ramparts
+        clear = not ramp.crossed(sx, sy, tx, ty)
+        a, z = ramp.off(sx, sy), ramp.off(tx, ty)
+        for base, grid in ((self.march_cost, ramp.march), (self.plain_cost, ramp.walk)):
+            if clear and _line_clear(base, sx, sy, tx, ty):
+                return []
+            path = self._find_path(*a, *z, (grid,))
+            if path is not None:
+                return [a] * (a != (sx, sy)) + path + [z] * (z != (tx, ty))
+        return None
+
+    def _find_path(self, sx: float, sy: float, tx: float, ty: float, grids=None) -> list[tuple[float, float]] | None:
         """Points de passage de (sx, sy) à (tx, ty) autour des obstacles (tcod), sans le but lui-même : large d'abord
         (loin des rochers), sinon au plus juste. [] = tout droit, None = aucun chemin."""
-        for grid in (self.march_cost, self.plain_cost):
+        for grid in grids or (self.march_cost, self.plain_cost):
             if _line_clear(grid, sx, sy, tx, ty):
                 return []
             start = (min(max(int(sx // CELL), 0), self.cols - 1), min(max(int(sy // CELL), 0), self.rows - 1))
@@ -6107,6 +6231,8 @@ class World:
         return None
 
     def _march(self, r: int, dt: float, boxes: dict) -> None:
+        if self.reg_shut[r]:                                 # il attend qu'une porte s'ouvre (ramparts.refresh)
+            return
         cx, cy = float(self.reg_cx[r]), float(self.reg_cy[r])
         tx, ty = float(self.reg_tx[r]), float(self.reg_ty[r])
         step = (float(self.reg_speed[r]) * float(self.reg_mul[r, 2]) * float(FORM_SPEED[self.reg_form[r]])
@@ -6183,7 +6309,8 @@ class World:
         for off in offsets:
             h = heading + off
             nx, ny = cx + math.cos(h) * step, cy + math.sin(h) * step
-            if off and self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]:
+            if off and (self.blocked[min(int(nx // CELL), self.cols - 1), min(int(ny // CELL), self.rows - 1)]
+                        or (not self.reg_climb[r] and self.ramparts.crossed(cx, cy, nx, ny))):
                 continue
             nb = _obb(nx, ny, face, files, alive, form, gap)
             if not any(hits(nb, b) for b in others):

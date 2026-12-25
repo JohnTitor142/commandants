@@ -15,7 +15,7 @@ const HALLS = [{ name: 'Caserne', faction: 'royaume', tiers: [1, 0, 8] }, { name
 
 test('message buildings en objets, casernes par modèle', () => {
   const list = parseBuildings(rows);
-  assert.deepEqual(list[1], { id: 3, type: 0, owner: 0, x: 1500, y: 1000, hp: 40, prog: 25, hall: 1, stall: 1, done: false, ang: 0, tier: 0, up: -1 });
+  assert.deepEqual(list[1], { id: 3, type: 0, owner: 0, x: 1500, y: 1000, hp: 40, prog: 25, hall: 1, stall: 1, done: false, ang: 0, tier: 0, up: -1, gate: null });
   assert.deepEqual([list[0].tier, list[0].up], [2, 30]);
   assert.deepEqual(barracksOf(list, 0, 0).map((b) => b.id), [0]);
   assert.deepEqual(barracksOf(list, 0, 1), []);                 // en chantier : pas encore « terminée »
@@ -32,7 +32,7 @@ test('placement : mêmes raisons que le serveur', () => {
   assert.equal(p(1300, 800), 'trop près du château');
   assert.equal(p(2300, 300), 'trop loin du QG et de vos bâtiments');
   assert.equal(p(1820, 1000), null);                          // dans le rayon du QG
-  assert.equal(p(1200, 300), 'sur un chemin de la horde');
+  assert.equal(p(1200, 300), null);                           // sur un chemin de la horde : permis, elle le détruira
   assert.equal(p(1790, 790), 'sur un gisement');
   assert.equal(p(1520, 920), 'sur un autre bâtiment');
   assert.equal(p(910, 790), "sur une place d'armes");
@@ -65,8 +65,8 @@ test('palissade : tronçons jointifs, aperçu des refus', () => {
   assert.equal(list[0].ang, 0);
   const prev = wallPreview(INFO, list, 0, 2, 1400, 500, 1400, 660);
   assert.deepEqual(prev.map((p) => p.why), [null, null, null, null, null]);   // jointifs entre eux : permis
-  const across = wallPreview(INFO, list, 0, 2, 1100, 300, 1300, 300);          // en travers du chemin de la horde
-  assert.ok(across.some((p) => p.why === 'sur un chemin de la horde') && across.some((p) => p.why === null));
+  const across = wallPreview(INFO, list, 0, 2, 1100, 300, 1300, 300);          // en travers du chemin de la horde : permis
+  assert.ok(across.every((p) => p.why === null));
 });
 
 test('boutons de construction : une case par modèle de caserne, autant qu\'on veut ; limites et prix', () => {

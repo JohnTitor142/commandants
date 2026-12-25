@@ -403,7 +403,7 @@ export const TINTS = {
   thunderclap: '#7c2d12', salvo: '#7f1d1d', shockwave: '#155e75', barricade: '#4b3a22', grapeshot: '#7f1d1d',
   frag: '#4b3a22', sweep: '#7c2d12', suppress: '#334155', headshot: '#1f2937', shelling: '#7c2d12', breakthrough: '#854d0e',
   pickaxe: '#334155', chest: '#14532d', nuggets: '#312e81',
-  tower: '#3b4252', palisade: '#4b3a22', workshop: '#6b4423',
+  tower: '#3b4252', wall: '#3b4252', gate: '#4b3a22', palisade: '#4b3a22', workshop: '#6b4423',
   bulwark: '#1e3a8a', shield_wall: '#155e75', pikes: '#7c2d12', volley: '#7c2d12', overload: '#4c1d95',
   gallop: '#854d0e',
   precision: '#14532d', blade_dance: '#155e75', designate: '#14532d', detonation: '#365314', sap: '#14532d', ghost_charge: '#14532d',

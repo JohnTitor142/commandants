@@ -128,7 +128,7 @@ Pas mesuré : la discipline (il faut plusieurs régiments côte à côte : parti
 > par type, chacune avec sa file.
 
 Choix faits (docs/UNITES.md § 6) : on bâtit dans un RAYON autour du QG (ou d'un bâtiment à soi déjà debout), jamais
-sur un obstacle ni sur un chemin de la horde ; bâtiments : CASERNES par type, TOURS de défense, MURS / palissades,
+sur un obstacle (sur un chemin de la horde : permis depuis le 25/12) ; bâtiments : CASERNES par type, TOURS de défense, MURS / palissades,
 ATELIER (recherches) ; le chantier prend l'or AU FIL DE LA CONSTRUCTION (arrêté sans or, reprend dès qu'il y en a) ;
 les casernes préfaites deviennent des BÂTIMENTS DE DÉPART (une caserne gratuite par type de l'armée de départ),
 destructibles comme les mines.
@@ -176,7 +176,8 @@ sa reconstruction (la file attend) ; un chantier a des PV qui montent avec l'ava
   horde cherche une ouverture, sinon force le passage) ; les volants passent ; les SOLDATS la traversent (pas de portes).
   `MAX_BUILDINGS` 96 -> 1 024 ; bâtiments frappés lus dans une grille de 32 px (`_building_targets`, 5 x 5 cases autour du
   monstre) au lieu d'une boucle par bâtiment. Coût mesuré : < 0,05 ms par pas avec 82 tronçons et 2 000 monstres.
-  Pas fait : portes, IA qui bâtit des palissades, sprite tiré d'un pack (pieux dessinés en aplats).
+  **MURAILLES ET PORTES FAITES (25/12)**, et construire sur le chemin de la horde est permis : CLAUDE.md, « MURAILLES ».
+  Pas fait : IA qui bâtit des palissades, sprite tiré d'un pack (pieux dessinés en aplats).
 - **C4 Atelier et recherches** : `content/research.py` (ex. armures +10 % PV d'un type, forge +10 % dégâts, débloquer un
   5e type…), effets par le résolveur de multiplicateurs (`u_atk`, `u_taken`).
   **FAIT (18/12)** : Atelier = 400 or, 40 s, 2 000 PV, un par commandant (`BuildingDef.research`). `content/research.py` :

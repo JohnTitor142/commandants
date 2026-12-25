@@ -156,6 +156,16 @@ class UpgradeMsg(_Msg):
     cancel: bool = False
 
 
+class WallMsg(_Msg):
+    """Murailles et portes (content/ramparts.py) : `raise` = palissade -> muraille (tout l'ouvrage, ou ce seul tronçon
+    si `one`), `gate` = percer une porte, `cancel` = annuler les travaux, `open` / `close`, `flip` = monter par l'autre
+    côté, `raze` = démolir ce tronçon."""
+    t: Literal["wall"]
+    b: Annotated[int, Field(ge=0, le=1023)]
+    do: Literal["raise", "gate", "cancel", "open", "close", "flip", "raze"]
+    one: bool = False
+
+
 class ConstructMsg(_Msg):
     """Faire poser un chantier par les ouvriers `u` : bâtiment `b` (numéro dans hello.buildings) au point (x, y) ;
     `kind` = modèle d'une caserne (numéro dans hello.halls). Le placement est vérifié par sim.World.can_build."""
@@ -314,8 +324,8 @@ class Bestiary(_Msg):
 
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
-          | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | ConstructMsg | ReinforceMsg | RefillMsg | AugmentMsg
-          | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg | SessionMsg
-          | CastMsg
+          | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | WallMsg | ConstructMsg | ReinforceMsg | RefillMsg
+          | AugmentMsg | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg
+          | SessionMsg | CastMsg
           | MapMsg | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

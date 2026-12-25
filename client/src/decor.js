@@ -4,6 +4,7 @@
 // Tout est statique (créé une fois par carte), sauf les bâtiments (buildingSprite, posés par main.js).
 import { Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import { CLIFF, tiles } from './plateau.js';
+import { PX, wallPixels } from './rampart.js';
 import { loadImage, OWNER_COLORS, pixels, recolor } from './atlas.js';
 
 const NAMES = ['Keep', 'Barracks', 'RedBarracks', 'Tower', 'Rocks', 'PunyWorld', 'Halls', 'HallsAlt'];
@@ -171,9 +172,10 @@ export function hallThumb(D, hall, tier, owner) {
 
 /** Sprite d'un bâtiment (étapes C1 à C4) : caserne selon son modèle et son niveau, aux couleurs de son commandant ;
  * tour de garde haute avec un fanion à la couleur du commandant ; palissade ; atelier marqué d'un marteau. Ancré au centre de l'emprise (au sol). */
-export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = false) {
+export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = false, gate = null) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
+  if (type === 5 || type === 6) return rampartSprite(D, type === 5 ? 'wall' : gate.open ? 'open' : 'shut', owner, ang, gate?.part);
   if (type === 4) return bone ? boneWallSprite(owner, ang) : barricadeSprite(owner, ang);
   if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
     const s = new Sprite(D.workshop[owner] ?? D.workshop[0]);
@@ -203,6 +205,24 @@ export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = f
   const s = new Sprite(D.hallCuts.get(key));
   s.anchor.set(HALL_AX / HALL_CELL, HALL_AY / HALL_CELL);
   s.scale.set(HALL_SCALE);
+  c.addChild(s);
+  return c;
+}
+
+/** Tronçon de muraille ou de porte (rampart.js wallPixels) : une texture par orientation, commandant et état, partagée. */
+function rampartSprite(D, kind, owner, ang, part = 1) {
+  const key = `${kind}:${owner}:${Math.round((ang * 180) / Math.PI)}:${part}`;
+  D.ramparts ??= new Map();
+  if (!D.ramparts.has(key)) {
+    const team = [1, 3, 5].map((i) => parseInt((OWNER_COLORS[owner] ?? '#ffffff').slice(i, i + 2), 16));
+    const p = wallPixels(kind, ang, part, team);
+    D.ramparts.set(key, { p, tex: texOf(new ImageData(p.data, p.w, p.h)) });
+  }
+  const { p, tex } = D.ramparts.get(key);
+  const s = new Sprite(tex);
+  s.anchor.set(p.ax / p.w, p.ay / p.h);
+  s.scale.set(PX);
+  const c = new Container();
   c.addChild(s);
   return c;
 }

@@ -1,4 +1,4 @@
-// Panneau d'un bâtiment choisi (HUD) : logique PURE, testée (test/bldpanel.test.mjs).
+// Panneau d'un bâtiment choisi (HUD) : logique PURE, testée (test/bldpanel.test.mjs). Murs et portes : rampart.js.
 
 /** Mon bâtiment sous le point (x, y) du monde (le plus proche dans son rayon), ou null. */
 export function buildingAt(list, owner, x, y, defs, margin = 10) {
