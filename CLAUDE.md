@@ -1025,6 +1025,15 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Un soldat resté dehors contre un mur le longe jusqu'à l'ouverture la plus proche (`Ramparts.skirt`) : nouveau type de mur = le repasser par ce test. Mesure (horde sans fin, 116 tronçons
   posés à travers les lignes, le pire cas) : 14 ms/pas (p95 19) contre 4,6 sans mur ; mur autour de l'armée : 6,5.
   PAS vu : vraie partie jouée ; l'IA ne bâtit ni mur ni porte ; valeurs = premiers jets.
+- CHAMPIONS (25/12/2026 ; `content/champions.py`, tests `tests/test_champions.py`, `client/test/champions.test.mjs`) : mini-boss des vagues 3, 6, 9, 12, 18 (toutes les 3, sauf
+  boss) : 1, puis 2 dès la 9, 3 dès la 18. Monstre connu (gobelin, orc, troll) en plus gros + UN pouvoir (`TRAITS`) : véloce (horde à < 260 px x 1,35 de vitesse), cuirassé (tirs
+  directs et tours x 0,5 ; magie, mêlée et sorts entiers), guérisseur (4 %/s à < 220 px, ni boss ni champion). PV (700 + 130 par vague) et dégâts (24 + 1) x réglages de la partie ; or et XP
+  par `prize` (60 + 10 par vague). PAS un boss : gel, recul, provocation marchent. `World.champions` : `trait[u]` (-1 = ordinaire, remis à -1 par les deux fonctions
+  d'apparition), `max_hp(units)` à lire au lieu de `ks[.., HP]` pour un monstre, `u_atk` compte aussi pour les monstres. Tiré avec la vague (`incoming[].champs`), sort quand un quart est
+  lâché (`due`, compté par `World._waiting`). Messages : `game.champs`, `{"t":"champion","stage": arrive|down}`, `hello.champions`. `CHAMPIONS=0` les coupe (tests, conftest). Client :
+  `src/champions.js` (pur), `drawChampions`. Nouveau pouvoir = une ligne de `TRAITS` + son effet + une entrée de `LOOK`. Mesures (vrais réglages) : contre épéistes + archers, 40 s en vague
+  3, 67 s en vague 9 ; épéistes seuls ~140 s. IA seule, tout Royaume, graines 1 / 2 : 425 / 721 s tenues contre 522 / 543 sans (non concluant). Vu dans Chromium (posés à la main). PAS vu : vraie
+  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (proposé).
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

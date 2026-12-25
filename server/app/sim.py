@@ -24,6 +24,7 @@ import tcod.path
 from .content import aihelp as aih
 from .content import augments as ag
 from .content import buildings as bld
+from .content import champions as chp
 from .content import dragon as dr
 from .content import lich as li
 from .content import nests as nst
@@ -312,6 +313,7 @@ START_GOLD = 300.0             # de quoi bâtir une première caserne et former 
 BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 # Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
+CHAMPIONS = os.environ.get("CHAMPIONS", "1") == "1"      # mini-boss (0 : aucun ; tests, mesures)
 NESTS = os.environ.get("NESTS", "1") == "1"       # 0 : aucun nid de monstres (mesures comparées)
 OWNER_NAMES = ("Bleu", "Rouge", "Vert", "Jaune")   # couleur de chaque commandant
 AI_HELP = os.environ.get("AI_HELP", "1") == "1"   # 0 : les IA ne se prêtent pas de régiments (mesures comparées)
@@ -541,6 +543,7 @@ class Settings:
     augments: bool = AUGMENTS                  # choix de cartes entre les vagues (content/augments.py)
     ai_help: bool = AI_HELP                    # les IA se prêtent des régiments (content/aihelp.py)
     nests: bool = NESTS                        # nids de monstres (content/nests.py)
+    champions: bool = CHAMPIONS                # mini-boss (content/champions.py)
     prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
 
@@ -1228,6 +1231,7 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
+        self.champions = chp.Champions(self)                 # mini-boss : monstres couronnés d'un pouvoir
         self.support = aih.Support(self)                     # entraide des IA : régiments prêtés à un autre secteur
         self.worms = sw.Worms(self)                          # vers des sables : sous terre, dehors
         self.dragons = dr.Dragons(self)                      # Dragons de cendre : vol, traînées, sol en feu
@@ -1963,7 +1967,7 @@ class World:
 
     def unit_max_hp(self, u: int) -> float:
         """PV max de l'unité (de son type ; pour un héros, ceux du type de base)."""
-        return float(self.ks[self.kind[u], HP])
+        return float(self.champions.max_hp(np.array([u]))[0])
 
     def hero_unit(self, owner: int) -> int:
         """Unité du héros vivant de ce commandant, -1 s'il est mort."""
@@ -2615,6 +2619,7 @@ class World:
         self.anim[i] = ANIM_IDLE
         self.m_angry[i] = 0.0
         self.nests.guard[i] = -1
+        self.champions.reset(i)
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -2641,6 +2646,7 @@ class World:
             self.m_seg[free] = -1
         self.m_angry[free] = 0.0
         self.nests.guard[free] = -1
+        self.champions.reset(free)
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
@@ -3012,7 +3018,7 @@ class World:
         # --- 2. Dégâts (continus : dps x dt)
         dmg = np.zeros(CAP)
         hit = mons[m_target >= 0]
-        m_dmg = self.ks[kind[hit], DPS] * self.slow[hit] * dt
+        m_dmg = self.ks[kind[hit], DPS] * self.u_atk[hit] * self.slow[hit] * dt      # u_atk : champions
         if len(hit) and (self.reg_form == TESTUDO).any():
             m_dmg = m_dmg * self._guard_mult(hit, m_target[m_target >= 0])
         if hi is not None:                                # cracheurs tirant d'en bas sur un plateau
@@ -3052,6 +3058,9 @@ class World:
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
             blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt, fire)
+        if self.champions.any:                               # champion cuirassé : tirs directs seulement
+            far = np.flatnonzero((self.ks[kind[atk], REACH] >= 60) & ~ZONE[kind[atk]])
+            blow[far] *= self.champions.armor(s_target[atk[far]])
         for b in bodies.tolist():
             on = np.flatnonzero(s_target[atk] == b)
             blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
@@ -3154,6 +3163,8 @@ class World:
             fallen = np.flatnonzero(dead & (self.team == 1) & IS_BOSS[kind])
             self.aug.bosses_down(len(fallen))
             self.relics.boss_down(fallen)
+            if self.champions.any:
+                self.champions.fallen(dead)
             self.alive[dead] = False
             self._split_dead(np.flatnonzero(dead & (self.team == 1) & (SPLIT_COUNT[kind] > 0)))
             for u in work[dead[work]]:
@@ -3194,6 +3205,7 @@ class World:
         self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed() * self.nests.pace(mx, my, fly)
+        spd = spd * self.champions.pace(mons)
         if self.night:
             spd = spd * NIGHT_SPEED
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -3411,7 +3423,8 @@ class World:
                 self._besiege(siege, dt)
             self.leaks += len(m_in)
             np.add.at(self.leak_kinds, self.kind[m_in], 1)
-            self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[m_in]].sum()))
+            self.base_hp = max(0.0, self.base_hp - float(BASE_DMG[self.kind[m_in]].sum())
+                               - self.champions.toll(m_in))
             self.alive[m_in] = False
             s_in = at_base[self.team[at_base] == 0]
             s_in = s_in[self.reg_state[self.reg[s_in]] == REG_ROUT]
@@ -3472,7 +3485,7 @@ class World:
                 if self.ramparts.any and self.ks[k[i], REACH] <= 60 and self.ks[k[i], FLY] <= 0:
                     j = np.flatnonzero(near)                  # (un mur protège aussi du coup de zone)
                     near[j[self.ramparts.sheltered(np.full(len(j), hit[i]), sold[j])]] = False
-                dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * self.slow[hit[i]] * dt
+                dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * self.u_atk[hit[i]] * self.slow[hit[i]] * dt
         scary = (MORALE_HIT[k] > 0) & (self.team[target] == 0)   # (un ouvrier n'a pas de moral)
         if scary.any():
             r = self.reg[target[scary]]
@@ -3489,16 +3502,18 @@ class World:
         """Chez les monstres : chaque chaman rend HEAL_RATE x PV max par seconde aux monstres à moins de HEAL_R (lui
         compris, jamais un boss). Les soins de plusieurs chamans s'additionnent."""
         shamans = mons[HEAL_RATE[self.kind[mons]] > 0]
-        if not len(shamans):
+        lead = self.champions.with_trait(chp.HEALER)
+        if not len(shamans) + len(lead):
             return
         heal = np.zeros(len(mons))
         mx, my = self.x[mons], self.y[mons]
-        for sh in shamans:                                    # quelques chamans par vague : boucle acceptable
-            near = np.hypot(mx - self.x[sh], my - self.y[sh]) < HEAL_R
-            heal[near] += HEAL_RATE[self.kind[sh]] * dt
-        heal[IS_BOSS[self.kind[mons]] | CAMPS[self.kind[mons]]] = 0.0
+        for sh, rate, r in ([(sh, HEAL_RATE[self.kind[sh]], HEAL_R) for sh in shamans]   # quelques-uns par vague :
+                            + [(u, chp.HEAL, chp.HEAL_R) for u in lead]):                 # boucle acceptable
+            heal[np.hypot(mx - self.x[sh], my - self.y[sh]) < r] += rate * dt
         top = self.ks[self.kind[mons], HP]
-        self.hp[mons] = np.minimum(top, self.hp[mons] + heal * top)
+        k = np.flatnonzero((heal > 0) & ~IS_BOSS[self.kind[mons]] & ~CAMPS[self.kind[mons]]
+                           & (self.champions.trait[mons] < 0))
+        self.hp[mons[k]] = np.minimum(top[k], self.hp[mons[k]] + heal[k] * top[k])
 
     def _split_dead(self, dead: np.ndarray) -> None:
         """Monstres qui viennent de mourir et se divisent (Mère-Gelée) : leurs petits naissent sur place, sur le même
@@ -3840,9 +3855,11 @@ class World:
                 self.phase, self.wave_tail = PHASE_WAVE, 0.0
                 self.focus = self.next_focus
                 self.nests.wave_start(self.wave)
+                self.champions.wave_start()
             return
         if self.wave_left == 0:
             self.wave_tail += dt
+        self.champions.release()
         if (self.wave_left > 0 or self.wave_queue) and self.tick % 10 == 0:
             n = min(self.wave_left, WAVE_BURST, self.s.monsters - n_mons)
             if n > 0:
@@ -3854,7 +3871,7 @@ class World:
                 for si in dict.fromkeys(s for _, s in self.wave_queue[:take]):
                     self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
-        elif (self.wave_left == 0 and not self.wave_queue and not self.nests.pending()
+        elif (self.wave_left == 0 and not self.wave_queue and not self.nests.pending() and not self.champions.due
               and (n_mons == 0 or (self.wave_tail > WAVE_TIMEOUT and not self._final_boss_alive()))):
             self.reg_xp[self.reg_met & (self.reg_state == REG_LINE)] += vet.wave_xp(self.wave) * self.aug.xp_mult()[
                 self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
@@ -3883,6 +3900,10 @@ class World:
         """Tous les monstres vivants, ver sous terre compris (`team == 1` : ceux qu'on peut viser)."""
         return self.alive & ((self.team == 1) | (self.team == UNDER))
 
+    def _waiting(self) -> int:
+        """Monstres de la vague qui n'attendent que de sortir, hors `wave_left` et `wave_queue`."""
+        return self.nests.pending() + len(self.champions.due)
+
     def wave_size(self, wave: int) -> int:
         return wave_plan(wave, self.s.difficulty * self.aug.wave_size())[1]
 
@@ -3904,7 +3925,7 @@ class World:
         if self.phase == PHASE_PAUSE:
             self.day_t = clock(self.wave + 1, 1.0 - self.timer / self.pause_total, pause=True)
         elif self.phase == PHASE_WAVE:
-            on_field = int(np.count_nonzero(self._horde())) + self.nests.pending()   # la bouffée de ce pas comprise
+            on_field = int(np.count_nonzero(self._horde())) + self._waiting()   # la bouffée de ce pas comprise
             left = self.wave_left + len(self.wave_queue) + on_field
             if self.day_wave != self.wave:
                 self.day_wave, self.day_total, self.day_p = self.wave, max(1, left), 0.0
@@ -3926,6 +3947,7 @@ class World:
         special = wave_special(wave, self.s.difficulty * self.aug.wave_size(), self.boss_waves)
         where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
         self.next_queue = list(zip(special, where, strict=True))
+        self.champions.draw(wave, share)
         self.roster_wave = wave
 
     def _release(self, n: int) -> None:
@@ -3957,9 +3979,10 @@ class World:
             for k, s in self.next_queue:
                 n[k] += s == si
             kinds = sorted(np.flatnonzero(n).tolist(), key=lambda k: (not IS_BOSS[k], -n[k]))
-            if kinds:
+            if kinds or any(c[2] == si for c in self.champions.next):
                 out.append({"spawn": si, "x": sx, "y": sy, "dir": self._dir_name(sx, sy),
-                            "main": si == self.next_focus, "n": [[k, int(n[k])] for k in kinds]})
+                            "main": si == self.next_focus, "n": [[k, int(n[k])] for k in kinds],
+                            "champs": [[k, t] for k, t, at in self.champions.next if at == si]})
         return out
 
     def _pick_focus(self) -> None:
@@ -4047,9 +4070,10 @@ class World:
         n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
         size = self.s.difficulty * self.aug.wave_size()
         name, count, _ = wave_plan(n, size)
-        count += self.nests.extra(n) + len(wave_special(n, size, self.boss_waves))   # tous les monstres de la vague
+        # tous les monstres de la vague
+        count += self.nests.extra(n) + self.champions.count + len(wave_special(n, size, self.boss_waves))
         here = np.bincount(self.kind[self._foes()], minlength=NK)   # vivants par type
-        alive = int(self._horde().sum()) + self.nests.pending()
+        alive = int(self._horde().sum()) + self._waiting()
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
@@ -4068,7 +4092,8 @@ class World:
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
                 "creep": self.nests.creep_state(),
-                "nests": self.nests.state(), "lich": self.liches.state(), "dragon": self.dragons.state(),
+                "nests": self.nests.state(), "champs": self.champions.state(),
+                "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
 
@@ -4417,15 +4442,15 @@ class World:
         a2, t2 = atk[k], tgt[k]
         if not len(a2):
             return
-        n = np.bincount(t2, minlength=CAP)
-        share = GOLD_BY_KIND[self.kind[t2]] * self.loot[t2] / n[t2]
+        n, prize = np.bincount(t2, minlength=CAP), self.champions.prize
+        share = GOLD_BY_KIND[self.kind[t2]] * self.loot[t2] * prize[t2] / n[t2]
         owners = self.reg_owner[self.reg[a2]]
         share = share * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, share)
         np.add.at(self.gold_earned, owners, share)
         xp = np.zeros(OWNERS)
-        np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] / n[t2])
-        np.add.at(self.reg_xp, self.reg[a2], XP_BY_KIND[self.kind[t2]] / n[t2] * self.aug.xp_mult()[owners])
+        np.add.at(xp, owners, XP_BY_KIND[self.kind[t2]] * prize[t2] / n[t2])
+        np.add.at(self.reg_xp, self.reg[a2], XP_BY_KIND[self.kind[t2]] * prize[t2] / n[t2] * self.aug.xp_mult()[owners])
         self.reg_xp[self.reg_hero] = 0.0                     # (un héros a la sienne : hero.py)
         for owner in np.flatnonzero(xp > 0):                  # 4 commandants au plus
             self.grant_xp(int(owner), float(xp[owner]))
@@ -4442,11 +4467,12 @@ class World:
         """Or et XP de ces monstres tués, chacun en entier à son commandant de `owners`."""
         if not len(k):
             return
-        gold = GOLD_BY_KIND[self.kind[k]] * self.loot[k] * (self._gold_mult() * self.aug.bounty())[owners]
+        gold = GOLD_BY_KIND[self.kind[k]] * self.loot[k] * self.champions.prize[k]
+        gold = gold * (self._gold_mult() * self.aug.bounty())[owners]
         np.add.at(self.gold, owners, gold)
         np.add.at(self.gold_earned, owners, gold)
         xp = np.zeros(OWNERS)
-        np.add.at(xp, owners, XP_BY_KIND[self.kind[k]])
+        np.add.at(xp, owners, XP_BY_KIND[self.kind[k]] * self.champions.prize[k])
         for owner in np.flatnonzero(xp > 0):
             self.grant_xp(int(owner), float(xp[owner]))
 
@@ -4915,6 +4941,7 @@ class World:
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         for i in np.flatnonzero(HAS_BODY[self.kind[tgt]]).tolist():
             dmg[i] *= self._boss_side(int(tgt[i]), self.b_x[towers[[i]]], self.b_y[towers[[i]]])[0]
+        dmg *= self.champions.armor(tgt)
         np.add.at(self.spell_dmg, tgt, dmg)
         self._tower_hits = (tgt, self.b_owner[towers], dmg)
         self.spell_by[tgt] = self.b_owner[towers]
@@ -5136,7 +5163,7 @@ class World:
     def _hit_buildings(self, m_bld: np.ndarray, mons: np.ndarray, dt: float) -> None:
         """Dégâts des monstres sur les bâtiments ; un bâtiment à 0 PV est détruit (son commandant est prévenu)."""
         att = m_bld >= 0
-        hit = (self.ks[self.kind[mons[att]], DPS] * self.slow[mons[att]] * dt
+        hit = (self.ks[self.kind[mons[att]], DPS] * self.u_atk[mons[att]] * self.slow[mons[att]] * dt
                * self.res_bld[self.b_owner[m_bld[att]]]           # maçonnerie (C4)
                * SIEGE[self.kind[mons[att]]])                     # démolisseurs (Colosse)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
@@ -6444,7 +6471,7 @@ class World:
                 "refill_r": REFILL_R, "augments": ag.info(), "relics": rl.info(),
                 "night": {"speed": NIGHT_SPEED, "gold": NIGHT_GOLD},
                 "hero_rest": {"r": HERO_REGEN_R, "part": HERO_REGEN},
-                "relic_slots": rl.SLOTS, "levels": vet.info(),
+                "relic_slots": rl.SLOTS, "champions": chp.catalog(), "levels": vet.info(),
                 "waver": {"secs": WAVER_TIME, "hero_r": WAVER_HERO_R},
                 "heroes": hero_sheets(), "troops": troop_sheets(self.ks),
                 "tick_rate": TICK_RATE, "snap_every": SNAPSHOT_EVERY, "pos_scale": self.pos_scale, "cap": CAP,

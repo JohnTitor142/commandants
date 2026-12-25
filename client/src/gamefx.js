@@ -140,6 +140,7 @@ export const EVENTS = {
   shrineDown: { anim: 'cdx/shatter', size: 220, cue: 'collapse' },  // brisé, ou éteint à sa mort
   dragonLand: { anim: 'cdx/quake', size: 240, cue: 'slam' },       // Dragon de cendre : il se pose
   dragonUp: { anim: 'cdx/puff', size: 200, cue: 'wings' },         // il s'envole
+  championDown: { anim: 'cdx/rupture', size: 150, cue: 'bossdeath' },   // mini-boss (champions.js)
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },

@@ -18,6 +18,7 @@ os.environ.setdefault("AI_GOLD_MULT", "1.0")
 os.environ.setdefault("AI_HP_MULT", "1.0")
 os.environ.setdefault("WAVER_TIME", "0")         # moral à 0 = débandade immédiate ; régiments chancelants : test_waver
 os.environ.setdefault("NESTS", "0")              # nids (24/12) : les vagues restent au compte près ; test_nests
+os.environ.setdefault("CHAMPIONS", "0")          # mini-boss (25/12) : test_champions
 os.environ.setdefault("AI_HELP", "0")            # entraide des IA : test_aihelp
 os.environ.setdefault("SEED", "1")               # tirages : toujours les mêmes dans les tests
 os.environ.setdefault("BOSS_DRAW", "0")          # boss : toujours ceux de BOSS_WAVES ; tirage : test_colossus

@@ -39,6 +39,7 @@ import {
 } from './atlas.js';
 import { bossBars, bossNotice } from './bosses.js';
 import * as lich from './lich.js';
+import * as champ from './champions.js';
 import * as ash from './ashdragon.js';
 import { CELL as WORM_CELL, COLS as WORM_COLS, FEET as WORM_FEET, Sandworms, SCALE as WORM_SCALE, WORM, wormText } from './sandworm.js';
 import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
@@ -152,6 +153,8 @@ const dragons = new ash.AshDragons();
 const dragonsAt = [];                                      // Dragons affichés à cette image : { id, x, y, alt }
 const ashSprites = [];                                     // ombres, puis dépouilles
 const liches = new lich.Liches();
+const champs = new champ.Champions();
+const champAt = [];                                        // champions affichés à cette image : { c, x, y, h }
 const lichAt = new Map();                                  // Rois-liches affichés à cette image : numéro -> { x, y }
 const shrineSprites = [];                                  // reliquaires, puis débris et dépouilles
 const wormsAt = [];                                         // Vers affichés à cette image : { x, y, ...Sandworms.see }
@@ -191,6 +194,7 @@ const bitTex = (await loadTeamSheet('BoutefeuBits')).map((c) => {
 const bitLayer = new Container();        // explosifs posés (par-dessus la mêlée : il faut les voir)
 const iceLayer = new Container();        // blocs de glace sur les monstres gelés
 const drakeGround = new Graphics();       // Drake : sol brûlé, zone des météorites (sous les unités)
+const [champGround, champAir] = [new Graphics(), new Graphics()];   // champions : anneau et aire ; signe de leur pouvoir
 const [ashGround, ashAir] = [new Graphics(), new Graphics()];     // Dragon de cendre : sol noirci ; flammes et souffle
 const drakeAir = new Graphics();          // … flammes, boule, météorites (au-dessus des troupes, sous le dragon)
 const drakeShadows = [0, 1, 2, 3].map(() => {
@@ -233,7 +237,7 @@ const groundFx = new Graphics();          // effets AU SOL sous les unités : zo
 const corpseRings = new Graphics();       // cadavres utilisables, cerclés de vert pâle (joueur mort-vivant : factions/undead.js)
 const heroLabels = new Container();       // numéro de niveau à côté de la barre de vie de chaque héros
 const regLabels = new Container();        // effectif restant de chaque régiment, sous son drapeau (regbadge.js)
-world.addChild(nature.ground, plateauLayer, ground, creepLayer, corpses, nature.props, decor, nestLayer, nature.shade, nightVeil, lamps.veil, lamps.lit, air.mist, relicLayer, corpseRings, marks, groundFx, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, ashAir, drakeAir, ...drakeShadows, flyLayer, air.air, nature.sky, lamps.glow, halos, fx, vfxSprites.layer, air.halo, orders, regLabels, heroLabels);
+world.addChild(nature.ground, plateauLayer, ground, creepLayer, corpses, nature.props, decor, nestLayer, nature.shade, nightVeil, lamps.veil, lamps.lit, air.mist, relicLayer, corpseRings, marks, groundFx, champGround, ashGround, drakeGround, basileLayer.ground, tideLayer.ground, paladinLayer.ground, taikoLayer.ground, elfGround, dyingLayer, unitsLayer, iceLayer, bitLayer, basileLayer.air, tideLayer.air, paladinLayer.air, taikoLayer.air, elfAir, champAir, ashAir, drakeAir, ...drakeShadows, flyLayer, air.air, nature.sky, lamps.glow, halos, fx, vfxSprites.layer, air.halo, orders, regLabels, heroLabels);
 // Pings des alliés : par-dessus tout ; le texte garde la même taille à l'écran quel que soit le zoom
 const pingGfx = new Graphics();
 const pingLabels = new Container();
@@ -1222,6 +1226,7 @@ const net = connect({
     else if (msg.t === 'nest') nestMessage(msg);
     else if (msg.t === 'lich') lichMessage(msg);
     else if (msg.t === 'dragon') dragonMessage(msg);
+    else if (msg.t === 'champion') championMessage(msg);
     else if (msg.t === 'relic') relicMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
@@ -2293,7 +2298,8 @@ let vignettes = [];           // [{ s, el, w, h }]
 let incomingSig = '';
 function updateIncoming(list = [], g = {}) {
   const nests = g.phase === 'pause' || g.phase === 'wave' ? g.nests ?? [] : [];
-  minimap.worms = [...wormsAt.filter((w) => w.under), ...dragonsAt.map((d) => ({ ...d, color: '#ea580c' }))];
+  minimap.worms = [...wormsAt.filter((w) => w.under), ...dragonsAt.map((d) => ({ ...d, color: '#ea580c' })),
+    ...[...champs.map.values()].map((c) => ({ x: c.x, y: c.y, color: champ.colorOf(c.trait) }))];
   syncCreep(g.creep);
   minimap.creep = g.creep ?? [];
   minimap.nests = nests.map((n) => ({ x: n.x, y: n.y, urgent: urgent(n, g) }));
@@ -2309,7 +2315,7 @@ function updateIncoming(list = [], g = {}) {
     const el = document.createElement('button');
     el.className = `vig${s.main ? ' main' : ''}`;
     el.title = `Par ${s.dir}${s.main ? ' : attaque principale' : ''} · clic : y aller`;
-    el.innerHTML = `${vignetteHtml(s, mobSrc, KIND_NAMES)}<i class="arrow">➤</i>`;
+    el.innerHTML = `${(s.champs ?? []).map(([k, t]) => champ.championChip(k, t, mobSrc, KIND_NAMES, info?.champions)).join('')}${vignetteHtml(s, mobSrc, KIND_NAMES)}<i class="arrow">➤</i>`;
     el.addEventListener('click', () => {
       const [top, bottom] = bars();
       centerOn(cam, s.x, s.y, app.screen.width, app.screen.height, top, bottom);
@@ -2701,6 +2707,32 @@ function nestMessage(msg) {
   if (news.loud) sound.alert(true);
   eventFx(msg.stage === 'born' ? 'nestBorn' : 'nestDown', msg.x, msg.y - 20, { loud: 1.3 });
   if (msg.stage === 'razed') floatTexts.push({ text: `NID RASÉ : +${msg.gold} or`, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
+}
+// --- Champions de la horde (champions.js) : anneau, signe du pouvoir, nom et barre de vie
+function championMessage(msg) {
+  const now = performance.now();
+  champs.hear(msg, state?.tick ?? 0);
+  if (msg.stage === 'arrive') lastAlert = { x: msg.x, y: msg.y };
+  else {
+    eventFx('championDown', msg.x, msg.y, { loud: 1.1 });
+    floatTexts.push({ text: `CHAMPION ABATTU : ${msg.gold} or`, x: msg.x, y: msg.y - 20, color: '#fcd34d', t0: now });
+  }
+  localFeed.push({ html: `<span class="lvl">${escape(champ.championNews(msg, KIND_NAMES, info?.champions))}</span>`, until: now + 9000 });
+  renderFeed();
+  if (msg.stage === 'arrive') sound.alert(true);
+}
+function drawChampions(t, z) {
+  champGround.clear();
+  champAir.clear();
+  for (const { c, x, y, h } of champAt) {
+    drawShapes(champGround, champ.ground(c, x, y, t, info.champions?.[c.trait]?.r));
+    drawShapes(champAir, champ.air(c, x, y, t));
+    const w = Math.max(70, 56 / z);
+    const top = y - h;
+    orders.rect(x - w / 2 - 1.5 / z, top - 1.5 / z, w + 3 / z, 8 / z).fill({ color: 0x111111, alpha: 0.9 });
+    orders.rect(x - w / 2, top, (w * c.hp) / 100, 5 / z).fill(champ.LOOK[c.trait].color);
+    mapText(`${champ.LOOK[c.trait].sign} ${champ.champName(c.kind, c.trait, KIND_NAMES, info.champions)}`, x, top - 5 / z, champ.colorOf(c.trait));
+  }
 }
 // --- Dragon de cendre (ashdragon.js) : au-dessus de tout, son ombre au sol dit où il est vraiment
 function dragonMessage(msg) {
@@ -3116,6 +3148,7 @@ function updateGame() {
   if (!game) return;
   const g = game;
   minimap.focus = g.focus && (g.phase === 'wave' || g.phase === 'pause') ? [g.focus.x, g.focus.y] : null;
+  champs.sync(g.champs, g.tick);
   gameSounds(g);
   startBuffFx(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
@@ -3127,7 +3160,8 @@ function updateGame() {
   // Fil des déroutes (20 dernières secondes) : qui, et pourquoi
   renderFeed();
   waveEl.innerHTML = counterHtml(g) + bossNotice(g, { icon: mobSrc, names: KIND_NAMES,
-    known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) }) + bossBars(g.bosses, KIND_NAMES, g.final, g.lich, g.dragon);
+    known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) })
+    + champ.championNotice(g, { icon: mobSrc, names: KIND_NAMES, traits: info?.champions }) + bossBars(g.bosses, KIND_NAMES, g.final, g.lich, g.dragon);
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming, g);
   renderDraft();
@@ -3706,6 +3740,7 @@ function drawMarks(t, alpha = 1) {
   drawWorms(now / 1000, z);
   drawLiches(now / 1000, z);
   drawDragons(now / 1000, z);
+  drawChampions(now / 1000, z);
   drawRelics(now / 1000, z);
   for (const reg of state.regs) {
     if (reg.alive === 0) continue;
@@ -3880,6 +3915,7 @@ function resetBattlefield() {
   worms.clear();
   liches.clear();
   dragons.clear();
+  champs.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -3974,7 +4010,8 @@ function updateDeaths(t) {
     const s = spritePool.pop() || new Sprite();
     s.anchor.set(0.5, ANCHOR_Y);
     s.position.set(x, y);
-    s.scale.set(KIND_SCALE[g.kind]);
+    const lead = champs.get(g.id, state.tick);
+    s.scale.set(KIND_SCALE[g.kind] * (lead ? champ.scaleOf(g.kind) : 1));
     s.tint = KIND_TINT[g.kind] ?? 0xffffff;
     s.rotation = 0;
     const drake = g.kind === HERO && heroPicks[(g.flags >> 5) & 3] === 'drake';
@@ -4278,6 +4315,7 @@ function frame(ticker) {
   wormsAt.length = 0;
   lichAt.clear();
   dragonsAt.length = 0;
+  champAt.length = 0;
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -4316,13 +4354,15 @@ function frame(ticker) {
       if (rebel || MONSTER_KINDS.has(k)) { fighters++; fightX += s.x; }                 // mêlée des monstres : fond sonore
       else { attackKinds[k]++; attackX += s.x; attackN++; }                    // troupes : signature de leur type
     }
-    s.scale.set(KIND_SCALE[k] * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
-    const own = vamp ? VAMP_TINT : rebel ? REBEL_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || fury.tint(id) || (KIND_TINT[k] ?? 0xffffff);
+    const lead = (champs.map.size || champs.gone.size) && isFoe(kind[id]) ? champs.get(id, state.tick) : null;                    // champion : plus gros, teinté
+    s.scale.set(KIND_SCALE[k] * (lead ? champ.scaleOf(k) : 1) * (k === HERO ? basileFx.scale(owner, t) * tideFx.scale(owner) : 1));
+    const own = vamp ? VAMP_TINT : rebel ? REBEL_TINT : (k === HERO ? basileFx.heroTint(owner, t) : 0) || drakeMarks.tint(id) || tideMarks.tint(id) || fury.tint(id) || (lead && champ.LOOK[lead.trait].tint) || (KIND_TINT[k] ?? 0xffffff);
     const seenAs = hitUntil[id] > t ? HIT_TINT : lamps.on ? lamps.tint(own, s.x, s.y) : own;
     if (s.shown !== seenAs) s.tint = s.shown = seenAs;                 // (changer la teinte d'un Sprite coûte cher : 4 500 fois par image)
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
+    if (lead) champAt.push({ c: lead, x: s.x, y: s.y, h: s.height * (k === 14 ? 0.45 : 0.6) });
     if (rebel) rebelsAt.push(s.x, s.y + 1);
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
     else if (k !== 7 && s.parent !== unitsLayer) unitsLayer.addChild(s);

@@ -312,10 +312,13 @@ Verrouiller des civilisations et des HÉROS derrière des niveaux. L'utilisateur
 (aujourd'hui 3 : Socle, Taiko, Gambler) et y réfléchit : il faudra une liste de héros (idées dans docs/heroes/idees.md)
 avant de choisir les paliers. Aussi des « atouts » de départ à débloquer (nécessaires pour tenir jusqu'à la vague 100).
 
-### V1. Parties jusqu'à la vague 100 — À FAIRE
-Nombre de vagues réglable (aujourd'hui `WAVES` = 20) ; un MINI-BOSS toutes les 3 vagues, un BOSS toutes les 9, un BOSS FINAL
-marquant à la vague 100. Difficulté croissante calibrée pour que la fin exige un haut niveau de compte (atouts). Les
-statistiques des monstres et des boss croissent avec la vague (courbe à définir, mesurée avec `tools.bench` / `tools.diag`).
+### V1. Au-delà de la vague 20 (décidé le 25/12/2026, remplace « 100 vagues »)
+La victoire reste à la vague 20 ; l'écran de fin propose alors « Continuer » (même base, mêmes régiments), pour le record.
+1. **Champions** (mini-boss entre les boss) — FAIT le 25/12 (réglages et mesures : CLAUDE.md, « CHAMPIONS »).
+2. **Bestiaire** : fiches PROPOSÉES, [FICHES_BESTIAIRE.md](FICHES_BESTIAIRE.md).
+3. **« Continuer »** : nombre de monstres plafonné, PV et dégâts qui montent à chaque vague ; un boss toutes les 5 vagues tiré
+   parmi les existants, deux dès la vague 40 ; vague 100 = boss final à inventer. À FAIRE.
+4. **Record** par compte (meilleure vague), au profil et au salon. À FAIRE.
 
 ### V2. Boss à spécialités — SOCLE FAIT (21/12), catalogue à faire
 FAIT : `content/bossattacks.py` (formes circle / ring / line / cone, `BossAttack`, `ATTACKS` par type, `inside`, `aim`,
