@@ -40,6 +40,7 @@ import {
 import { bossBars, bossNotice } from './bosses.js';
 import * as lich from './lich.js';
 import * as champ from './champions.js';
+import { Blocks, ghostAlpha, mist, SPECTRE } from './dark.js';
 import { BOAR, Mobs, SWAMP } from './mobs.js';
 import { PROWLER, Raiders, SAPPER } from './raiders.js';
 import * as ash from './ashdragon.js';
@@ -157,6 +158,8 @@ const ashSprites = [];                                     // ombres, puis dépo
 const liches = new lich.Liches();
 const champs = new champ.Champions();
 const mobs = new Mobs();                                    // sangliers, trolls des marais : leurs états
+const blocks = new Blocks();                               // blocs de chevaliers noirs (dark.js)
+let blocksT = 0;
 const raiders = new Raiders();                             // sapeurs, rôdeurs, balistes (raiders.js)
 const mobAt = [];                                          // … affichés à cette image : [id, type, x, y, hauteur]
 const champAt = [];                                        // champions affichés à cette image : { c, x, y, h }
@@ -2747,7 +2750,10 @@ function drawChampions(t, z) {
   champAir.clear();
   raiders.prune(t, (u) => !state?.alive[u]);
   drawShapes(champAir, raiders.flying(t));
+  drawShapes(champGround, blocks.shapes(t - blocksT));
+  blocksT = t;
   for (const m of mobAt) {
+    if (m[1] === SPECTRE) { drawShapes(champGround, mist(m[0], m[2], m[3], m[4], t)); continue; }
     drawShapes(champAir, mobs.shapes(...m.slice(0, 5), t));
     drawShapes(champAir, raiders.shapes(...m.slice(0, 5), t));
     drawShapes(champGround, raiders.ground(m[0], m[1], m[2], m[5], t));
@@ -3178,6 +3184,7 @@ function updateGame() {
   minimap.focus = g.focus && (g.phase === 'wave' || g.phase === 'pause') ? [g.focus.x, g.focus.y] : null;
   champs.sync(g.champs, g.tick);
   mobs.sync(g.mobs, performance.now() / 1000);
+  blocks.sync(g.blocks);
   gameSounds(g);
   startBuffFx(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
@@ -3946,6 +3953,7 @@ function resetBattlefield() {
   dragons.clear();
   champs.clear();
   mobs.clear();
+  blocks.clear();
   raiders.clear();
   gamblerFx.length = 0;
   dice.clear();
@@ -4392,9 +4400,9 @@ function frame(ticker) {
     const seenAs = hitUntil[id] > t ? HIT_TINT : lamps.on ? lamps.tint(own, s.x, s.y) : own;
     if (s.shown !== seenAs) s.tint = s.shown = seenAs;                 // (changer la teinte d'un Sprite coûte cher : 4 500 fois par image)
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
-    s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
+    s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : k === SPECTRE ? ghostAlpha(id, t, anim === 2) : 1;
     if (vamp) vampires.see(id, t);
-    if ((k === BOAR || k === SWAMP || k === SAPPER || k === PROWLER) && !vamp) mobAt.push([id, k, s.x, s.y, s.height * 0.8, s.y]);
+    if ((k === BOAR || k === SWAMP || k === SAPPER || k === PROWLER || k === SPECTRE) && !vamp) mobAt.push([id, k, s.x, s.y, s.height * 0.8, s.y]);
     if (k === PROWLER) s.y -= raiders.lift(id, t);
     if (lead) champAt.push({ c: lead, x: s.x, y: s.y, h: s.height * (k === 14 ? 0.45 : 0.6) });
     if (rebel) rebelsAt.push(s.x, s.y + 1);

@@ -273,6 +273,9 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("gobsapper", "Sapeur gobelin", "monster", 90.0, 57.0, 0.0, 20.0, gold=6.0, base_dmg=10.0),
     UnitDef("prowler", "Rôdeur", "monster", 85.0, 129.0, 13.0, 24.0, gold=10.0, base_dmg=4.0),
     UnitDef("orcballista", "Baliste orque", "monster", 34.0, 800.0, 4.0, 26.0, gold=45.0, base_dmg=15.0),
+    # 87-88 : spectre (la nuit), chevaliers noirs par blocs de 12 (étape 3, règles dans content/dark.py)
+    UnitDef("spectre", "Spectre", "monster", 60.0, 200.0, 5.0, 26.0, gold=12.0, base_dmg=4.0, morale_hit=0.8),
+    UnitDef("darkknight", "Chevalier noir", "monster", 46.0, 430.0, 11.0, 40.0, gold=22.0, base_dmg=8.0),
 )
 
 NK = len(UNITS)

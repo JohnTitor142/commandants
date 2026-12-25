@@ -1033,7 +1033,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   lâché (`due`, compté par `World._waiting`). Messages : `game.champs`, `{"t":"champion","stage": arrive|down}`, `hello.champions`. `CHAMPIONS=0` les coupe (tests, conftest). Client :
   `src/champions.js` (pur), `drawChampions`. Nouveau pouvoir = une ligne de `TRAITS` + son effet + une entrée de `LOOK`. Mesures (vrais réglages) : contre épéistes + archers, 40 s en vague
   3, 67 s en vague 9 ; épéistes seuls ~140 s. IA seule, tout Royaume, graines 1 / 2 : 425 / 721 s tenues contre 522 / 543 sans (non concluant). Vu dans Chromium (posés à la main). PAS vu : vraie
-  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (étapes 1 et 2 faites, voir plus bas).
+  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (étapes 1 à 3 faites, voir plus bas).
 - MONSTRES À PARTICULARITÉ (25/12/2026, docs/FICHES_BESTIAIRE.md étape 1 ; types 81-83, `content/mobs.py`, tests `tests/test_mobs.py`, `client/test/mobs.test.mjs`) : PORTE-PAVOIS (dès la
   vague 4) : tirs directs et tours x 1/3 de face (± 60°), x 0,5 pour ceux qui le suivent à < 70 px, qui règlent leur pas sur le sien (`behind`, refait tous les 5 pas) ; tirs de ZONE, mêlée et
   sorts passent (`Mobs.cover`). SANGLIER (5) : gratte 1 s, charge droit sur 380 px en bousculant 16 hommes au plus (`aoe_dmg` + `knock_units`), 8 s de repos ; lanciers à pied de face
@@ -1054,6 +1054,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   originaux (`tools/build_bestiary.py` : MobSapper, MobProwler, MobBallista en cases de 48 px) sur une 2e IMAGE d'atlas : `page: 1` et `size` dans `KINDS` (atlas.js), `atlas.pages[f.page]` ;
   mettre là les prochaines planches, la 1re est pleine. Duels aux vrais réglages : 10 sapeurs sur un mur sans personne = - 4 800 PV, archers dessus = 0 ; 12 rôdeurs : 14 archers sur 30 perdus s'ils sont seuls, 8 avec des épéistes au contact, 0
   sur un mur ; 2 balistes : 29 épéistes immobiles sur 40 perdus en 60 s, 0 cavalier perdu en les chargeant. Vu dans Chromium (posés à la main). PAS vu : vraie partie jouée ; valeurs = premiers jets.
+- SPECTRES ET CHEVALIERS NOIRS (25/12/2026, docs/FICHES_BESTIAIRE.md étape 3 ; types 87-88, `content/dark.py`, tests `tests/test_dark.py`, `client/test/dark.test.mjs`) : SPECTRE (dès la vague 8, NUIT
+  seulement : `mobs.NIGHTLY`) : va et vient à travers le régiment le plus proche (< 700 px) sans jamais s'arrêter, son contact ôte du moral (`morale_hit`) ; passe les palissades, pas les murailles ni les
+  murs de lumière ; armes ordinaires et tours x 1/3 (`DULL`), magie, tirs de zone, héros et sorts entiers. CHEVALIER NOIR (12) : blocs de 12 (`mobs.PACK`, même arrivée, jamais coupés à la sortie),
+  6 de front, même pas ; coups directs venus de la face DU BLOC (± 60°) x 0,5 ; il pivote à 0,45 rad/s et ne se retourne pas tant qu'il a un ennemi devant ; à 5 hommes, rompu pour de bon. Possible champion
+  dès la vague 12. `game.blocks` [[x, y, face, nombre]] -> arc d'acier au sol (`client/src/dark.js`). Coupés par `MOBS=0`. Duels aux vrais réglages : 8 spectres débandent un régiment
+  d'épéistes ou d'archers seul, et meurent en ~15 s contre des mages (1 perte) ; un bloc bat épéistes + archers, laisse 13 hommes sur 55 à épéistes + mages, 35 sur 55 à épéistes + cavaliers DE FLANC
+  (cavaliers derrière la ligne : tout est perdu). DESSINS PRÊTS mais pas intégrés (`tools/build_bestiary.py` : MobSpectre, MobDarkKnight ; images provisoires, `ALIAS`), aperçu envoyé à l'utilisateur.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

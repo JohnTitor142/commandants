@@ -14,13 +14,17 @@ import math
 
 import numpy as np
 
+from .daytime import night_wave
 from .formations import SQUARE, TESTUDO
 from .units import FLY, HERO_KIND, IS_BOSS, KIND_INDEX, SPEED, UNITS
 
 PAVISE, BOAR, SWAMP = (KIND_INDEX[k] for k in ("pavise", "boar", "swamp"))
 FIRST = {PAVISE: (4, 6.0, 2.1), BOAR: (5, 6.0, 2.2), SWAMP: (9, 2.0, 1.2),   # vague, nombre, en plus par vague
          KIND_INDEX["gobsapper"]: (6, 4.0, 1.5), KIND_INDEX["prowler"]: (7, 5.0, 1.9),        # (content/raiders.py)
-         KIND_INDEX["orcballista"]: (13, 1.0, 0.6)}
+         KIND_INDEX["orcballista"]: (13, 1.0, 0.6),
+         KIND_INDEX["spectre"]: (8, 5.0, 1.6), KIND_INDEX["darkknight"]: (12, 1.0, 0.34)}    # (content/dark.py)
+NIGHTLY = (KIND_INDEX["spectre"],)                     # seulement dans les vagues de nuit
+PACK = {KIND_INDEX["darkknight"]: 12}                  # comptés par blocs de 12
 VALUE = {k: UNITS[k].gold for k in FIRST}
 
 COVER, FRONT = 1 / 3, math.cos(math.radians(60))       # Pavois : dégâts reçus des tirs venus de face (± 60°)
@@ -43,7 +47,8 @@ REGROW, CALM, SCORCH = 0.04, 2.0, 6.0                  # Troll : part des PV max
 
 def counts(n: int, size: float = 1.0) -> dict[int, int]:
     """Combien de chaque dans la vague n."""
-    return {k: int(round((base + more * (n - first)) * size)) for k, (first, base, more) in FIRST.items() if n >= first}
+    return {k: int(round((base + more * (n - first)) * size)) * PACK.get(k, 1)
+            for k, (first, base, more) in FIRST.items() if n >= first and (k not in NIGHTLY or night_wave(n))}
 
 
 class Mobs:

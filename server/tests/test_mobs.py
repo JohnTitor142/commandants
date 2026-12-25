@@ -188,8 +188,8 @@ def test_a_reused_number_forgets_everything():
 
 def test_a_whole_wave_with_them_runs_and_is_announced():
     w = World(Settings(waves=20, seed=2, mobs=True))
-    w.wave = 13
-    w._draw_roster(14)
+    w.wave = 14
+    w._draw_roster(15)
     seen = {k: n for s in w.incoming_state() for k, n in s["n"] if k in mb.FIRST}
     assert set(seen) == set(mb.FIRST)
     total = w.game_state()["next"][1]

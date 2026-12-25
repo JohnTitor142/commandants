@@ -25,6 +25,7 @@ from .content import aihelp as aih
 from .content import augments as ag
 from .content import buildings as bld
 from .content import champions as chp
+from .content import dark as dk
 from .content import dragon as dr
 from .content import lich as li
 from .content import mobs as mb
@@ -1244,6 +1245,7 @@ class World:
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
         self.raiders = rd.Raiders(self)                     # sapeurs, rôdeurs, balistes
+        self.dark = dk.Dark(self)                           # spectres, chevaliers noirs
         self.mobs = mb.Mobs(self)                           # porte-pavois, sangliers, trolls des marais
         self.champions = chp.Champions(self)                 # mini-boss : monstres couronnés d'un pouvoir
         self.support = aih.Support(self)                     # entraide des IA : régiments prêtés à un autre secteur
@@ -2636,6 +2638,7 @@ class World:
         self.champions.reset(i)
         self.mobs.reset(i)
         self.raiders.reset(i)
+        self.dark.reset(i)
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -2665,6 +2668,7 @@ class World:
         self.champions.reset(free)
         self.mobs.reset(free)
         self.raiders.reset(free)
+        self.dark.reset(free)
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
@@ -2943,6 +2947,7 @@ class World:
         work = np.flatnonzero(a & (self.team == 2))       # ouvriers : des proies, mais ni régiment ni moral
         self.mobs.step(dt, sold)
         self.raiders.step(dt, sold)
+        self.dark.step()
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
@@ -3022,7 +3027,7 @@ class World:
         melee_hit = melee[s_target[melee] >= 0]
         self._contact = np.bincount(self.reg[melee_hit], minlength=len(self.reg_state)) > 0
         # Les monstres qui n'ont personne à leur portée attaquent un bâtiment (C1)
-        m_bld = self._building_targets(mons, (m_target < 0) & ~frozen)
+        m_bld = self._building_targets(mons, (m_target < 0) & ~frozen & ~self.dark.through(mons))
         v_target = self._vampire_targets(vamp, low)
         cast = self.spell_by.copy()                       # sorts seuls, sans les tours (_hero_kills)
         big = np.flatnonzero(cast >= 0)
@@ -3083,6 +3088,8 @@ class World:
             far = np.flatnonzero((self.ks[kind[atk], REACH] >= 60) & ~ZONE[kind[atk]])
             aimed = s_target[atk[far]]
             blow[far] *= self.champions.armor(aimed) * self.mobs.cover(aimed, x[atk[far]], y[atk[far]])
+        if self.dark.any:
+            blow *= self.dark.cover(dk.DULL[kind[atk]], s_target[atk], x[atk], y[atk])
         for b in bodies.tolist():
             on = np.flatnonzero(s_target[atk] == b)
             blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
@@ -3226,13 +3233,16 @@ class World:
         dx = np.where(fly, gx_ - mx, fx)
         dy = np.where(fly, gy_ - my, fy)
         self.raiders.steer(mons, dx, dy)
+        aim = np.full(CAP, -1, dtype=np.int64)            # cible de chacun (calculée avant les morts de ce pas)
+        aim[mons0] = m_target
+        self.dark.steer(mons, dx, dy, aim[mons], dt)
         self.nests.steer(mons, dx, dy, sold)              # les gardes d'un nid ne suivent pas la horde
         for rule in self.rules.values():
             rule.steer_monsters(mons, dx, dy)
         self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed() * self.nests.pace(mx, my, fly)
-        spd = self.mobs.pace(mons, spd * self.champions.pace(mons))
+        spd = self.dark.pace(mons, self.mobs.pace(mons, spd * self.champions.pace(mons)))
         if self.night:
             spd = spd * NIGHT_SPEED
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -3245,11 +3255,13 @@ class World:
         at_bld = mb_full[mons]
         at_bld = np.where(self.b_type[np.maximum(at_bld, 0)] >= 0, at_bld, -1)          # bâtiment encore debout
         fighting |= at_bld >= 0
+        striking = fighting
+        fighting = fighting & ~self.dark.through(mons)    # un spectre frappe sans s'arrêter
         bodies = bodies[self.alive[bodies]]
         turned = self.face[bodies].copy()
         self.vx[mons] = np.where(fighting, 0.0, dx / norm * spd)
         self.vy[mons] = np.where(fighting, 0.0, dy / norm * spd)
-        self.anim[mons] = np.where(fighting, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
+        self.anim[mons] = np.where(striking, ANIM_ATTACK, np.where(self.ice_t[mons] > 0, ANIM_IDLE, ANIM_WALK))
         tx = np.where(at_bld >= 0, self.b_x[np.maximum(at_bld, 0)],
                       np.where(fighting, x[np.maximum(tgt_alive, 0)], mx + dx))
         ty = np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
@@ -3377,6 +3389,14 @@ class World:
         push_x[fly_act] = 0.0                              # chauve-souris reste en vol stationnaire devant la ligne,
         push_y[fly_act] = 0.0                              # hors de portée de tous : la vague ne finit jamais)
 
+        if self.dark.heading:                              # un bloc serré ne se laisse pas disperser
+            ranks = self.dark.block[act] >= 0
+            push_x[ranks] *= dk.STEADY
+            push_y[ranks] *= dk.STEADY
+        ghost = (self.kind[act] == dk.SPECTRE) & (self.team[act] == 1) if self.dark.ghosts else None
+        if ghost is not None:                              # la foule ne pousse pas un spectre
+            push_x[ghost] = push_y[ghost] = 0.0
+
         vx = self.vx[act] + push_x
         vy = self.vy[act] + push_y
         # Gelé (ou nid) : la foule ne le déplace pas (une projection, si)
@@ -3410,6 +3430,12 @@ class World:
             self.raiders.inside[act] = amid
         ground_mon = ((self.team[act] == 1) & ~flying & ~self.mobs.rushing(act) & ~self.raiders.airborne(act)
                       & ~amid)
+        if ghost is not None:                              # murailles et murs de lumière seulement
+            ground_mon &= ~ghost
+            solid = self.ramparts.grid == rmp.FACE if self.ramparts.any else np.zeros_like(self.wall_occ)
+            if self.light_walls:
+                self._light_occ(solid)
+            ghost &= ~solid[_occ_index(np.clip(x[act], 2, self.w - 2), np.clip(y[act], 2, self.h - 2), self.orows)]
         ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
         oy0 = np.clip(y[act], 2, self.h - 2)
 
@@ -3426,6 +3452,8 @@ class World:
             line = occ[k] & ground_mon
             if amid.any():
                 line = line | (self.wall_occ[k] & amid)
+            if ghost is not None:
+                line = line | (solid[k] & ghost)
             if walker is not None:
                 line = line | (walker & (ramp.at(px, py) == rmp.FACE))
             return (wall | line) & ~flying
@@ -3909,6 +3937,7 @@ class World:
             if self.wave_queue:                   # les spéciaux sortent par paquets répartis sur la vague, boss d'abord
                 take = len(self.wave_queue) if self.wave_left == 0 else math.ceil(
                     len(self.wave_queue) * WAVE_BURST / max(self.wave_left, WAVE_BURST))
+                take = dk.Dark.whole(self.wave_queue, take)
                 for si in dict.fromkeys(s for _, s in self.wave_queue[:take]):
                     self._spawn_monsters(0, [k for k, s in self.wave_queue[:take] if s == si], si)
                 del self.wave_queue[:take]
@@ -3986,7 +4015,7 @@ class World:
             share[self.next_focus] += WAVE_FOCUS
         self.next_base = np.stack([self.focus_rng.multinomial(k, share) for k in kinds], axis=1)
         special = wave_special(wave, self.s.difficulty * self.aug.wave_size(), self.boss_waves, self.s.mobs)
-        where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
+        where = dk.Dark.together(special, self.focus_rng.choice(n, size=len(special), p=share).tolist())
         self.next_queue = list(zip(special, where, strict=True))
         self.champions.draw(wave, share)
         self.roster_wave = wave
@@ -4135,6 +4164,7 @@ class World:
                 "marks": self.marks_state(), "augs": self.aug.state(),
                 "creep": self.nests.creep_state(),
                 "nests": self.nests.state(), "champs": self.champions.state(), "mobs": self.mobs.state_for_client(),
+                "blocks": self.dark.state_for_client(),
                 "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
@@ -4286,6 +4316,12 @@ class World:
         if not self.ramparts.any:
             return np.zeros(len(u), dtype=bool)
         return self.ramparts.at(self.x[u], self.y[u]) == rmp.TOP
+
+    def wall_regs(self) -> np.ndarray:
+        """Par régiment : son centre est-il sur une muraille ?"""
+        if not self.ramparts.any:
+            return np.zeros(len(self.reg_cx), dtype=bool)
+        return self.ramparts.at(self.reg_cx, self.reg_cy) == rmp.TOP
 
     def _wall_shelter(self, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray) -> None:
         """La mêlée n'atteint personne par-dessus une muraille (ni en haut, ni derrière) : le monstre cherche
@@ -5000,6 +5036,8 @@ class World:
         for i in np.flatnonzero(HAS_BODY[self.kind[tgt]]).tolist():
             dmg[i] *= self._boss_side(int(tgt[i]), self.b_x[towers[[i]]], self.b_y[towers[[i]]])[0]
         dmg *= self.champions.armor(tgt) * self.mobs.cover(tgt, self.b_x[towers], self.b_y[towers])
+        if self.dark.any:
+            dmg *= self.dark.cover(np.ones(len(tgt), dtype=bool), tgt, self.b_x[towers], self.b_y[towers])
         np.add.at(self.spell_dmg, tgt, dmg)
         self._tower_hits = (tgt, self.b_owner[towers], dmg)
         self.spell_by[tgt] = self.b_owner[towers]

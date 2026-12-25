@@ -17,10 +17,12 @@ import numpy as np
 
 from .units import DPS, GOLD_BY_KIND, HP, IS_BOSS, KIND_INDEX
 
-GOBLIN, ORC, TROLL, PAVISE, BOAR = (KIND_INDEX[k] for k in ("goblin", "orc", "troll", "pavise", "boar"))
+GOBLIN, ORC, TROLL, PAVISE, BOAR, DARK = (KIND_INDEX[k] for k in ("goblin", "orc", "troll", "pavise", "boar",
+                                                                 "darkknight"))
 EVERY = 3                          # vagues
 COUNTS = ((1, 1), (9, 2), (18, 3))  # (à partir de la vague, nombre)
-POOL = ((1, (GOBLIN, ORC)), (6, (ORC, PAVISE, BOAR)), (9, (ORC, TROLL, PAVISE, BOAR)))    # (dès la vague, types)
+POOL = ((1, (GOBLIN, ORC)), (6, (ORC, PAVISE, BOAR)), (9, (ORC, TROLL, PAVISE, BOAR)),
+        (12, (TROLL, PAVISE, BOAR, DARK)))    # (dès la vague, types)
 LIFE, LIFE_WAVE = 700.0, 130.0     # PV (avant le réglage de la partie) : fixe, et en plus par vague
 BLOW, BLOW_WAVE = 24.0, 1.0        # dégâts par seconde, idem
 GOLD, GOLD_WAVE = 60.0, 10.0       # or du tué

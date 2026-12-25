@@ -21,6 +21,10 @@ def is_night(t: float) -> bool:
     return t >= 0.5
 
 
+def night_wave(wave: int) -> bool:
+    return is_night(clock(wave, 0.0, pause=False))
+
+
 def clock(wave: int, progress: float, pause: bool) -> float:
     """Heure pendant la vague `wave` (1, 2, 3…) ou la pause qui la précède ; `progress` de 0 à 1. Toujours dans la
     période de cette vague : la fin de la 2e vague est le soir, pas encore la nuit."""

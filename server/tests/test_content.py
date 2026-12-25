@@ -20,7 +20,7 @@ def test_kind_numbers_are_frozen():
                                    sim.MOTHER, sim.JELLY, sim.WARLORD, sim.WARG, sim.SPIDER, sim.NEST, sim.nst.QUEEN,
                                    sim.COLOSSUS, sim.WORM, sim.LICH, sim.PHYLACTERY, sim.RISEN, sim.DRAGON,
                                    sim.mb.PAVISE, sim.mb.BOAR, sim.mb.SWAMP, sim.rd.SAPPER, sim.rd.PROWLER,
-                                   sim.rd.BALLISTA)
+                                   sim.rd.BALLISTA, sim.dk.SPECTRE, sim.dk.KNIGHT)
     assert ids[12:19] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
     assert ids[19:] == ["sentinel", "blade", "watcher", "arcanist", "stag", "pistol", "smg", "hmg", "grenadier", "tank",
                         "grunt", "wolf", "javelin", "ogre", "warshaman",
@@ -36,7 +36,7 @@ def test_kind_numbers_are_frozen():
                         "nest", "queen",                      # nids (24/12)
                         "colossus", "sandworm", "lich", "phylactery", "risen", "dragon",   # nouveaux boss (24/12)
                         "pavise", "boar", "swamp",            # monstres à particularité (25/12)
-                        "gobsapper", "prowler", "orcballista"]
+                        "gobsapper", "prowler", "orcballista", "spectre", "darkknight"]
     assert tuple(range(51, 59)) == units.WORKER_KINDS
 
 
@@ -79,7 +79,7 @@ def test_tables_match_the_values_before_the_refactor():
 def test_the_hero_kind_is_number_12_with_neutral_counters():
     """Étape H2 : le héros est le type 12 (à la fin du registre), sans prix, sans charge, sans perte de moral."""
     assert units.HERO_KIND == sim.HERO == 12
-    assert sim.NK == 87                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
+    assert sim.NK == 89                     # puis bestiaire, factions, bêtes sauvages, ouvriers, archers squelettes
     assert units.UNITS[12].role == "hero"
     assert sim.KIND_STATS[12].tolist() == [95.0, 900.0, 30.0, 26.0, 0]
     assert sim.REG_COST[12] == 0 and sim.GOLD_BY_KIND[12] == 0 and sim.BASE_DMG[12] == 0

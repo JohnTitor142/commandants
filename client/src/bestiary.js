@@ -39,6 +39,8 @@ const TIPS = {
   gobsapper: 'Il ignore vos soldats et court droit au mur. Abattez-le de loin, au milieu des siens : son baril saute quand même. Un ou deux régiments de tireurs sur le mur suffisent.',
   prowler: 'Il bondit par-dessus vos rangs (160 px, toutes les 8 s) pour égorger vos tireurs. Gardez un régiment de mêlée à côté d’eux, ou postez-les sur une muraille : il ne la franchit pas.',
   orcballista: 'Elle tire de 500 px sur les murs, les tours et les régiments immobiles : écartez-vous du cercle, et envoyez la cavalerie ou un héros la détruire. Au contact, elle ne vaut rien.',
+  spectre: 'Il ne vient que la nuit et traverse vos rangs en les démoralisant. Flèches et lames le touchent à peine : mages, tirs explosifs, héros et sorts. Une muraille l’arrête, une palissade non.',
+  darkknight: 'Ils avancent par blocs de 12, protégés de face. Fixez-les avec une ligne solide et chargez-les de flanc ou de dos ; réduit à 5, un bloc n’a plus de protection.',
   warg: 'Il arrive bien avant le reste de la horde : la ligne doit être en place.',
   spider: 'Elle tombe vite mais mord fort : abattez-la avant le contact.',
   nest: 'Envoyez-y deux ou trois régiments, tireurs compris, pendant que le reste tient la ligne : clic droit dessus.',

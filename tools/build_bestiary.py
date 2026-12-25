@@ -1,6 +1,6 @@
 """Dessine les nouveaux monstres de la horde (création originale du projet, CC0) -> client/public/sprites/Mob*.png :
 porte-pavois (MobPavise), sanglier de guerre (MobBoar), troll des marais (MobSwampTroll), sapeur gobelin (MobSapper),
-rôdeur (MobProwler), baliste orque (MobBallista). Même méthode que le Colosse
+rôdeur (MobProwler), baliste orque (MobBallista), spectre (MobSpectre), chevalier noir (MobDarkKnight). Même méthode que le Colosse
 (build_colossus.py : un petit modèle 3D de volumes convexes rendu en pixel art, donc 8 directions cohérentes).
 
 Cases de 32 px (baliste : 48) ; lignes = direction du serveur (0 est, 2 sud… 7 nord-est) ; colonnes : 0 repos, 1-4 marche, 5-7 attaque,
@@ -36,6 +36,11 @@ RAG = [(46, 32, 44), (66, 46, 60), (90, 64, 78), (116, 86, 96), (142, 110, 114),
 NIGHT = [(14, 12, 24), (24, 20, 38), (36, 32, 56), (52, 48, 78), (74, 70, 104), (102, 98, 132)]
 BONE = [(96, 86, 96), (124, 112, 118), (152, 140, 140), (180, 168, 162), (206, 196, 186), (230, 222, 210)]
 FIRE = [(200, 70, 20), (232, 110, 28), (250, 156, 40), (255, 200, 70), (255, 232, 130), (255, 250, 210)]
+PALE = [(48, 74, 104), (72, 106, 134), (104, 142, 164), (144, 182, 194), (186, 216, 220), (226, 242, 240)]
+SHROUD = [(40, 62, 90), (58, 86, 114), (80, 112, 138), (106, 140, 160), (134, 168, 182), (164, 196, 204)]
+VOID = [(8, 12, 22), (10, 14, 26), (12, 18, 32), (16, 22, 38), (20, 28, 46), (26, 36, 56)]
+STEEL = [(14, 14, 20), (24, 24, 34), (38, 40, 52), (58, 60, 76), (86, 90, 108), (128, 134, 152)]
+CAPE = [(48, 10, 20), (76, 14, 26), (108, 20, 32), (142, 30, 38), (176, 48, 48), (206, 76, 66)]
 _A = np.arange(12) * math.pi / 6
 BARREL = (np.r_[np.c_[np.cos(_A), np.sin(_A), 0.28 * np.ones(12)], np.c_[np.cos(_A), np.sin(_A), -0.28 * np.ones(12)],
                 [[0, 0, 1], [0, 0, -1]]], np.r_[np.ones(24), 1, 1])
@@ -228,6 +233,64 @@ def orcballista(k=None, pull=0.45):
     return out, None
 
 
+def spectre(k=None, grab=0.0):
+    """Suaire en lambeaux sans jambes, capuche creuse, longs bras d'os. grab : bras tendus (1) ou refermés (0,4)."""
+    ph = k * 2 * math.pi if k is not None else 0.6
+    z = 14.0 + 1.2 * math.sin(ph)
+    out = [at((-0.4, 0, z + 2.6), (2.7, 4.6, 2.4), PALE), at((-0.6, 0, z - 0.8), (2.4, 3.2, 3.6), PALE)]
+    for i in range(7):                                     # le suaire : des pans qui pendent, de longueurs inégales
+        a = i * 2 * math.pi / 7 + 0.3
+        w = math.sin(ph + 1.9 * i)
+        top = np.array([-0.6 + 1.7 * math.cos(a), 2.4 * math.sin(a), z - 2.4])
+        low = np.array([-1.8 + 2.8 * math.cos(a) - 0.7 * w, 3.7 * math.sin(a) + 0.7 * w, z - 7.0 - 2.4 * (i % 3) / 2])
+        out += [limb(top, low, 1.35, 140 + i, PALE), limb(low, low + [-2.0, 0.5 * w, -2.0], 0.65, 148 + i, SHROUD)]
+    hx, hz = 1.4 + 1.2 * grab, z + 7.6 - 0.8 * grab
+    out += [at((hx - 1.0, 0, hz + 0.2), (3.1, 3.1, 3.7), PALE), at((hx - 2.6, 0, hz + 3.0), (1.7, 1.3, 1.9), PALE),   # capuche pointue
+            at((hx + 1.5, 0, hz - 0.5), (1.8, 2.2, 2.8), VOID)]                                                      # et rien dedans
+    for s in (1, -1):
+        sh = np.array([0.2, 4.4 * s, z + 3.0])
+        hand = np.array([11.5, 3.6 * s, z + 3.4 + s]) if grab > 0.6 else np.array([8.0, 1.8 * s, z - 0.5]) if grab else \
+            np.array([5.6, 5.4 * s, z - 2.6 + 0.7 * math.sin(ph + s)])
+        el = (sh + hand) / 2 + np.array([-1.0, 1.8 * s, -0.4])
+        out += [limb(sh, el, 1.6, 156 + s, PALE), limb(el, el + [0.2, 0.2 * s, -3.4], 0.8, 170 + s, SHROUD),            # manche déchirée
+                limb(el, hand, 0.75, 158 + s, BONE)]
+        for j in (-1, 0, 1):
+            out.append(limb(hand, hand + [2.3, 1.1 * j, -0.8], 0.42, 161 + j, BONE))
+    return out, (hx + 3.0, 1.1, hz - 0.1)
+
+
+def darkknight(k=None, sword=0.0):
+    """Chevalier en armure noire : heaume cornu, écu, cape rouge, longue épée. sword : 0 dressée, 1 levée, -1 abattue."""
+    ph = k * 2 * math.pi if k is not None else 0.0
+    bob = abs(math.sin(ph)) * 0.8 if k is not None else 0.0
+    out = legs(k, 2.5, 6.5, 1.9, STEEL, STEEL, 2.8)
+    out += [at((0, 0, 11.4 + bob), (3.5, 4.5, 4.4), STEEL), at((0, 0, 7.6 + bob), (3.4, 4.2, 1.8), CAPE),
+            at((-3.6, 0, 9.8 + bob), (1.5, 4.6, 6.6), CAPE), at((-4.6, 0, 5.4 + bob), (1.4, 4.0, 3.4), CAPE)]
+    hz = 18.2 + bob
+    out += [at((0.4, 0, hz), (2.9, 2.9, 3.2), STEEL), at((2.6, 0, hz - 0.4), (1.0, 2.0, 0.7), VOID)]
+    for s in (1, -1):
+        out += [at((0, 4.8 * s, 14.4 + bob), (2.7, 2.4, 2.2), STEEL),
+                limb((0, 2.4 * s, hz + 1.6), (0.6, 4.6 * s, hz + 3.0), 0.8, 160 + s, BONE),
+                limb((0.6, 4.6 * s, hz + 3.0), (1.2, 4.9 * s, hz + 5.6), 0.55, 162 + s, BONE)]
+    # bras d'épée (à droite)
+    if sword > 0:
+        hand, tip = np.array([1.0, 6.4, 19.5]), np.array([-6.5, 6.8, 28.0])
+    elif sword < 0:
+        hand, tip = np.array([6.6, 4.6, 9.0]), np.array([17.5, 3.2, 4.4])
+    else:
+        hand, tip = np.array([4.8, 5.8, 10.4 + bob]), np.array([7.4, 6.4, 22.5 + bob])
+    d = (tip - hand) / np.linalg.norm(tip - hand)
+    out += [limb((0, 5.0, 14 + bob), hand, 1.6, 164, STEEL), limb(hand + d * 1.2, tip, 0.95, 166, IRON),
+            limb(hand - d * 1.6, hand + d * 0.8, 0.8, 167, HIDE), limb(hand + d * 1.0 + [0, -2.0, 0], hand + d * 1.0 + [0, 2.0, 0], 0.7, 168, BONE)]
+    # écu, tenu devant lui à gauche
+    m = turn(2, -0.35) @ turn(1, -0.08)
+    c = np.array([4.6, -4.4, 10.4 + bob])
+    out += [limb((0, -5.0, 14 + bob), c, 1.5, 165, STEEL), (c + m @ [0, 0, 1.2], m, (0.9, 3.5, 3.8), BOX, STEEL),
+            (c + m @ [0, 0, -2.4], m @ turn(0, math.pi / 4), (0.85, 2.5, 2.5), BOX, STEEL),
+            (c + m @ [0.7, 0, 0.8], m, (0.7, 0.8, 3.6), BOX, CAPE), (c + m @ [0.7, 0, 1.8], m, (0.7, 2.6, 0.8), BOX, CAPE)]
+    return out, (3.7, 1.1, hz - 0.3)
+
+
 def wreck(parts, k):
     """La machine se disloque : tout tombe et s'écarte."""
     r = np.random.default_rng(5)
@@ -269,6 +332,8 @@ MODELS = {
     "MobSapper": (sapper, (255, 226, 96), (dict(lit=1.0), dict(lit=0.6), dict(lit=1.0))),
     "MobProwler": (prowler, (255, 72, 72), (dict(jump=1.0), dict(claw=1.0), dict(claw=0.0))),
     "MobBallista": (orcballista, None, (dict(pull=1.0), dict(pull=0.0), dict(pull=0.2))),
+    "MobSpectre": (spectre, (150, 255, 236), (dict(grab=1.0), dict(grab=0.4), dict(grab=1.0))),
+    "MobDarkKnight": (darkknight, (255, 64, 56), (dict(sword=1.0), dict(sword=-1.0), dict(sword=-1.0))),
 }
 PHASE = dict.fromkeys(("MobPavise", "MobBoar", "MobSwampTroll"), 0.125)       # (planches du 25/12, inchangées)
 BIG = {"MobBallista": (48, 32)}                            # taille de case, ligne du sol
