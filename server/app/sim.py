@@ -29,6 +29,7 @@ from .content import dragon as dr
 from .content import lich as li
 from .content import mobs as mb
 from .content import nests as nst
+from .content import raiders as rd
 from .content import ramparts as rmp
 from .content import relics as rl
 from .content import sandworm as sw
@@ -1242,6 +1243,7 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
+        self.raiders = rd.Raiders(self)                     # sapeurs, rôdeurs, balistes
         self.mobs = mb.Mobs(self)                           # porte-pavois, sangliers, trolls des marais
         self.champions = chp.Champions(self)                 # mini-boss : monstres couronnés d'un pouvoir
         self.support = aih.Support(self)                     # entraide des IA : régiments prêtés à un autre secteur
@@ -2633,6 +2635,7 @@ class World:
         self.nests.guard[i] = -1
         self.champions.reset(i)
         self.mobs.reset(i)
+        self.raiders.reset(i)
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -2661,6 +2664,7 @@ class World:
         self.nests.guard[free] = -1
         self.champions.reset(free)
         self.mobs.reset(free)
+        self.raiders.reset(free)
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
@@ -2938,6 +2942,7 @@ class World:
 
         work = np.flatnonzero(a & (self.team == 2))       # ouvriers : des proies, mais ni régiment ni moral
         self.mobs.step(dt, sold)
+        self.raiders.step(dt, sold)
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
@@ -2954,7 +2959,7 @@ class World:
         frozen = (self.ice_t[mons] > 0) | CAMPS[kind[mons]]   # immobilisé : il ne frappe plus rien ni personne
         if self.boss_hold:
             frozen |= np.isin(mons, list(self.boss_hold))
-        frozen |= self.mobs.busy(mons)
+        frozen |= self.mobs.busy(mons) | self.raiders.idle_hands(mons)
         m_target[frozen] = -1
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
@@ -3152,6 +3157,7 @@ class World:
             self._hit_buildings(m_bld, mons, dt)
         self.aug.last_breath()
         dead = a & (self.hp <= 0)
+        self.raiders.fallen(dead, atk, s_target)
         if len(spelled):
             self.spell_dmg[spelled] = 0.0
         if dead.any():
@@ -3198,6 +3204,7 @@ class World:
         if len(spelled):
             self.spell_by[spelled] = -1
             self.spell_src[spelled] = -1
+        self.raiders.burst()                              # barils des sapeurs morts à ce pas
         # --- 3. Mouvement des monstres : carte de flux (au sol) ou ligne droite (volants)
         if self.tick % FLOW_EVERY == 1 and not self.paths_mode:
             self._update_flow(self._lure(sold), work)
@@ -3207,7 +3214,8 @@ class World:
         if self.paths_mode:
             fx, fy = self._path_steer(mons, mx, my, fx, fy, fly, self._lure(sold), np.r_[work, vamp])
         elif self._tall():
-            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick), self._lure(sold))
+            fx, fy = self._chase_steer(mons, mx, my, fx, fy, ~fly & (self.m_angry[mons] > self.tick)
+                                       & ~self.raiders.deaf(mons), self._lure(sold))
         # Chacun oscille lentement autour du flux (phase propre) : la horde s'étale en nappe
         sway = SWAY * self.wobble[mons] * np.sin(self.tick * 0.05 + mons * 1.7)
         cs, sn = np.cos(sway), np.sin(sway)
@@ -3217,6 +3225,7 @@ class World:
             gx_[fly], gy_[fly] = self._flier_goals(mx[fly], my[fly])
         dx = np.where(fly, gx_ - mx, fx)
         dy = np.where(fly, gy_ - my, fy)
+        self.raiders.steer(mons, dx, dy)
         self.nests.steer(mons, dx, dy, sold)              # les gardes d'un nid ne suivent pas la horde
         for rule in self.rules.values():
             rule.steer_monsters(mons, dx, dy)
@@ -3249,6 +3258,7 @@ class World:
         k = mons[self.mobs.busy(mons)]                    # sanglier lancé (ou qui va l'être) : droit devant
         self.face[k] = np.arctan2(self.mobs.uy[k], self.mobs.ux[k])
         self.anim[k] = np.where(self.mobs.rushing(k), ANIM_ATTACK, ANIM_IDLE)
+        self.raiders.pose(mons, ANIM_IDLE, ANIM_ATTACK)
         self._boss_turn(bodies, turned, sold, dt)
         self._move_vampires(vamp, v_target, mons)
 
@@ -3373,7 +3383,7 @@ class World:
         iced = (self.ice_t[act] > 0) | ROOTED[kind[act]]
         if self.boss_hold:
             iced |= np.isin(act, list(self.boss_hold))
-        iced |= self.mobs.held(act)
+        iced |= self.mobs.held(act) | self.raiders.held(act)
         vx[iced] = vy[iced] = 0.0
         thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
         if thrown.any():
@@ -3393,7 +3403,13 @@ class World:
         if self.light_walls:
             self._light_occ(occ)
         self._occ = occ
-        ground_mon = (self.team[act] == 1) & ~flying & ~self.mobs.rushing(act)     # (un sanglier lancé passe les rangs)
+        # (un sanglier lancé et un rôdeur en plein bond passent les rangs ; retombé parmi eux, il s'y faufile)
+        amid = self.raiders.inside[act]
+        if amid.any():
+            amid &= self._occ[_occ_index(np.clip(x[act], 2, self.w - 2), np.clip(y[act], 2, self.h - 2), self.orows)]
+            self.raiders.inside[act] = amid
+        ground_mon = ((self.team[act] == 1) & ~flying & ~self.mobs.rushing(act) & ~self.raiders.airborne(act)
+                      & ~amid)
         ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
         oy0 = np.clip(y[act], 2, self.h - 2)
 
@@ -3406,7 +3422,10 @@ class World:
 
         def blocked_at(px, py):
             wall = self.blocked[(px // CELL).astype(np.int64), (py // CELL).astype(np.int64)]
-            line = occ[_occ_index(px, py, self.orows)] & ground_mon
+            k = _occ_index(px, py, self.orows)
+            line = occ[k] & ground_mon
+            if amid.any():
+                line = line | (self.wall_occ[k] & amid)
             if walker is not None:
                 line = line | (walker & (ramp.at(px, py) == rmp.FACE))
             return (wall | line) & ~flying
@@ -4208,7 +4227,7 @@ class World:
             fx[on] = np.where(done, fx[on], dx / n)
             fy[on] = np.where(done, fy[on], dy / n)
         # Aggro : soldats qui tiennent la ligne (pas les fuyards), puis ouvriers
-        ground = np.flatnonzero(~fly)
+        ground = np.flatnonzero(~fly & ~self.raiders.deaf(mons))
         if len(ground):
             g = mons[ground]
             hold = sold[self.reg_state[self.reg[sold]] != REG_ROUT]
@@ -4248,6 +4267,14 @@ class World:
     def _tall(self) -> bool:
         """Y a-t-il des hauteurs sur le terrain (plateaux de la carte, murailles bâties) ?"""
         return self.has_high or self.ramparts.any
+
+    def clear_view(self, x0: np.ndarray, y0: np.ndarray, x1: np.ndarray, y1: np.ndarray) -> np.ndarray:
+        """Pour chaque trajet : ni rocher, ni falaise ?"""
+        return _clear_part(self.blocked, x0, y0, x1, y1) >= 1.0
+
+    def toward_hq(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Direction à pied vers le château, depuis ces points."""
+        return _sample(self.bdx, self.bdy, x, y)
 
     def solid_at(self, x: float, y: float) -> bool:
         """Rocher, falaise, mur, palissade ou bord de la carte en ce point ?"""
@@ -5198,6 +5225,16 @@ class World:
                * self.res_bld[self.b_owner[m_bld[att]]]           # maçonnerie (C4)
                * SIEGE[self.kind[mons[att]]])                     # démolisseurs (Colosse)
         self.b_hp -= np.bincount(m_bld[att], weights=hit, minlength=MAX_BUILDINGS)
+        self._fell_buildings()
+
+    def hit_building(self, b: int, dmg: float) -> None:
+        """Un coup de `dmg` PV à ce bâtiment (baril de sapeur, carreau de baliste)."""
+        if self.b_type[b] >= 0:
+            self.b_hp[b] -= dmg * self.res_bld[self.b_owner[b]]
+            self._fell_buildings()
+
+    def _fell_buildings(self) -> None:
+        """Bâtiments à 0 PV : détruits, leur commandant est prévenu."""
         self.ramparts.share()
         for b in np.flatnonzero((self.b_type >= 0) & (self.b_hp <= 0)):
             o, t, h = int(self.b_owner[b]), int(self.b_type[b]), int(self.b_hall[b])

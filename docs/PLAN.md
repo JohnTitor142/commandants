@@ -315,7 +315,7 @@ avant de choisir les paliers. Aussi des « atouts » de départ à débloquer (n
 ### V1. Au-delà de la vague 20 (décidé le 25/12/2026, remplace « 100 vagues »)
 La victoire reste à la vague 20 ; l'écran de fin propose alors « Continuer » (même base, mêmes régiments), pour le record.
 1. **Champions** (mini-boss entre les boss) — FAIT le 25/12 (réglages et mesures : CLAUDE.md, « CHAMPIONS »).
-2. **Bestiaire** : fiches validées, [FICHES_BESTIAIRE.md](FICHES_BESTIAIRE.md) ; étape 1 codée (porte-pavois, sanglier, troll des marais).
+2. **Bestiaire** : fiches validées, [FICHES_BESTIAIRE.md](FICHES_BESTIAIRE.md) ; étape 1 codée (porte-pavois, sanglier, troll des marais), étape 2 codée (sapeur, rôdeur, baliste orque ; dessins à intégrer).
 3. **« Continuer »** : nombre de monstres plafonné, PV et dégâts qui montent à chaque vague ; un boss toutes les 5 vagues tiré
    parmi les existants, deux dès la vague 40 ; vague 100 = boss final à inventer. À FAIRE.
 4. **Record** par compte (meilleure vague), au profil et au salon. À FAIRE.

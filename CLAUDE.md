@@ -1033,7 +1033,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   lâché (`due`, compté par `World._waiting`). Messages : `game.champs`, `{"t":"champion","stage": arrive|down}`, `hello.champions`. `CHAMPIONS=0` les coupe (tests, conftest). Client :
   `src/champions.js` (pur), `drawChampions`. Nouveau pouvoir = une ligne de `TRAITS` + son effet + une entrée de `LOOK`. Mesures (vrais réglages) : contre épéistes + archers, 40 s en vague
   3, 67 s en vague 9 ; épéistes seuls ~140 s. IA seule, tout Royaume, graines 1 / 2 : 425 / 721 s tenues contre 522 / 543 sans (non concluant). Vu dans Chromium (posés à la main). PAS vu : vraie
-  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (étape 1 faite, voir plus bas).
+  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (étapes 1 et 2 faites, voir plus bas).
 - MONSTRES À PARTICULARITÉ (25/12/2026, docs/FICHES_BESTIAIRE.md étape 1 ; types 81-83, `content/mobs.py`, tests `tests/test_mobs.py`, `client/test/mobs.test.mjs`) : PORTE-PAVOIS (dès la
   vague 4) : tirs directs et tours x 1/3 de face (± 60°), x 0,5 pour ceux qui le suivent à < 70 px, qui règlent leur pas sur le sien (`behind`, refait tous les 5 pas) ; tirs de ZONE, mêlée et
   sorts passent (`Mobs.cover`). SANGLIER (5) : gratte 1 s, charge droit sur 380 px en bousculant 16 hommes au plus (`aoe_dmg` + `knock_units`), 8 s de repos ; lanciers à pied de face
@@ -1044,6 +1044,15 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   ATLAS PLEIN à ~94 % (4 096 x 4 032) : les prochaines planches de monstres devront aller dans une 2e image.
   Duels (120 or) : le pavois bat les archers, perd contre cavaliers et mages ; le sanglier met 12 s à débander des épéistes, 38 s des lanciers. Coût : ~+0,2 ms/pas. Vu dans Chromium (posés
   à la main). PAS vu : vraie partie jouée, effet sur la difficulté d'une partie entière ; valeurs = premiers jets.
+- MONSTRES CONTRE LES MURAILLES (25/12/2026, docs/FICHES_BESTIAIRE.md étape 2 ; types 84-86, `content/raiders.py`, tests `tests/test_raiders.py`, `client/test/raiders.test.mjs`) : SAPEUR GOBELIN
+  (dès la vague 6, id `gobsapper`) : ignore les soldats, court à l'ouvrage terminé le plus proche (< 900 px, sinon le château), mèche 1,5 s puis - 800 PV ; tué, son baril saute quand même (moitié
+  de dégâts s'il est au pied de l'ouvrage) et blesse aussi la horde ; un homme sur un mur est épargné. RÔDEUR (7, `prowler`) : cherche les TIREURS en ligne, bondit de 160 px par-dessus les rangs
+  (toutes les 8 s), jamais par-dessus une muraille ; retombé, il reçoit x 1,5 dégâts 5 s. BALISTE ORQUE (13, `orcballista`) : à 500 px, un carreau toutes les 6 s annoncé 2 s avant (300 à l'ouvrage,
+  15 % des PV des hommes dans 50 px) ; les ouvrages d'abord, puis les régiments immobiles ; ni à moins de 150 px, ni avec un soldat à moins de 60 px (elle reste alors sur place). Coupés aussi par
+  `MOBS=0`. Messages : `sapper {stage: fuse|boom}`, `prowl`, `bolt`. Réutilisable dans sim.py : `hit_building`, `_fell_buildings`, `clear_view`. Client : `src/raiders.js` (pur). SPRITES PROVISOIRES
+  (`ALIAS` : gobelin, loup, porte-pavois) : les dessins de `tools/build_bestiary.py` (MobSapper, MobProwler, MobBallista en cases de 48 px) attendent l'accord de l'utilisateur, et une 2e image
+  d'atlas. Duels aux vrais réglages : 10 sapeurs sur un mur sans personne = - 4 800 PV, archers dessus = 0 ; 12 rôdeurs : 14 archers sur 30 perdus s'ils sont seuls, 8 avec des épéistes au contact, 0
+  sur un mur ; 2 balistes : 29 épéistes immobiles sur 40 perdus en 60 s, 0 cavalier perdu en les chargeant. Vu dans Chromium (posés à la main). PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

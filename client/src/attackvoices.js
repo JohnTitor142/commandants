@@ -31,6 +31,7 @@ export const ATTACK_VOICE = [
   null, null, null, null,                                                   // 73-76 nid, reine araignée, Colosse, Ver
   null, null, null,                                                         // 77-79 Roi-liche, reliquaire, squelettes relevés
   null, null, null, null,                                                   // 80 Dragon de cendre, 81-83 content/mobs.py
+  null, null, null,                                                         // 84-86 content/raiders.py
 ];
 
 /** Recettes qu'audio.js doit savoir jouer. */

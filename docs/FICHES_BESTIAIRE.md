@@ -1,4 +1,4 @@
-# Fiches des nouveaux monstres (VALIDÉES le 25/12/2026 ; étape 1 faite)
+# Fiches des nouveaux monstres (VALIDÉES le 25/12/2026 ; étapes 1 et 2 codées)
 
 But : des monstres plus costauds et plus intéressants que rats, gobelins et orcs. Tous les chiffres sont des premiers jets.
 

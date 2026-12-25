@@ -18,7 +18,9 @@ from .formations import SQUARE, TESTUDO
 from .units import FLY, HERO_KIND, IS_BOSS, KIND_INDEX, SPEED, UNITS
 
 PAVISE, BOAR, SWAMP = (KIND_INDEX[k] for k in ("pavise", "boar", "swamp"))
-FIRST = {PAVISE: (4, 6.0, 2.1), BOAR: (5, 6.0, 2.2), SWAMP: (9, 2.0, 1.2)}   # vague, nombre, en plus par vague
+FIRST = {PAVISE: (4, 6.0, 2.1), BOAR: (5, 6.0, 2.2), SWAMP: (9, 2.0, 1.2),   # vague, nombre, en plus par vague
+         KIND_INDEX["gobsapper"]: (6, 4.0, 1.5), KIND_INDEX["prowler"]: (7, 5.0, 1.9),        # (content/raiders.py)
+         KIND_INDEX["orcballista"]: (13, 1.0, 0.6)}
 VALUE = {k: UNITS[k].gold for k in FIRST}
 
 COVER, FRONT = 1 / 3, math.cos(math.radians(60))       # Pavois : dégâts reçus des tirs venus de face (± 60°)

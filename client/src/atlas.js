@@ -25,7 +25,7 @@ export const KIND_NAMES = ['Épéiste', 'Lancier', 'Archer', 'Mage', 'Rat', 'Gob
   'Martelier', 'Ingénieur', 'Canon',
   'Sergent', 'Fusilier', "Tireur d'élite", 'Mortier', 'Commissaire', 'Crieur', 'Clerc', "Gardien de l'arbre", 'Lanceur de lasso',
   'Tambour de guerre', 'Nid', 'Reine araignée', 'Colosse de pierre', 'Ver des sables', 'Roi-liche', 'Reliquaire', 'Squelette relevé', 'Dragon de cendre',
-  'Porte-pavois', 'Sanglier de guerre', 'Troll des marais'];
+  'Porte-pavois', 'Sanglier de guerre', 'Troll des marais', 'Sapeur gobelin', 'Rôdeur', 'Baliste orque'];
 export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats', 'Gobelins', 'Orcs', 'Dragonnets',
   'Cavaliers', 'Gardiens', 'Brise-fer', 'Arquebusiers', 'Héros', 'Chamans gobelins', 'Trolls briseurs', 'Cracheurs',
   'Mères-Gelées', 'Gelées mères', 'Seigneurs de guerre', 'Sentinelles', 'Gardes-lames', 'Veilleurs', 'Arcanistes',
@@ -38,7 +38,7 @@ export const KIND_PLURAL = ['Épéistes', 'Lanciers', 'Archers', 'Mages', 'Rats'
   'Marteliers', 'Ingénieurs', 'Canons',
   'Sergents', 'Fusiliers', "Tireurs d'élite", 'Mortiers', 'Commissaires', 'Crieurs', 'Clercs', "Gardiens de l'arbre", 'Lanceurs de lasso',
   'Tambours de guerre', 'Nids', 'Reines araignées', 'Colosses de pierre', 'Vers des sables', 'Rois-liches', 'Reliquaires', 'Squelettes relevés', 'Dragons de cendre',
-  'Porte-pavois', 'Sangliers de guerre', 'Trolls des marais'];
+  'Porte-pavois', 'Sangliers de guerre', 'Trolls des marais', 'Sapeurs gobelins', 'Rôdeurs', 'Balistes orques'];
 export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55, 1.55, 1.5, 3.4,
   1.5, 3.2, 1.5, 8, 1.6, 4.2,
   1.2, 1.2, 1.2, 1.2, 1.15, 1.5, 1.5, 1.5, 1.5, 1.5,
@@ -53,6 +53,7 @@ export const KIND_SCALE = [1.15, 1.15, 1.15, 1.15, 1, 1.05, 1.4, 1.2, 1.05, 1.55
   1, 1, 1.25,                                              // 77-79 : Roi-liche, reliquaire (planches à part : lich.js), squelettes relevés
   1,                                                       // 80 : Dragon de cendre (planche à part : ashdragon.js)
   1.45, 1.6, 2,                                            // 81-83 : porte-pavois, sanglier, troll des marais
+  1.3, 1.5, 1.8,                                           // 84-86 : sapeur, rôdeur, baliste orque
 ];   // 60-62 : nains (marteliers, ingénieurs, canons)   // 51-58 : ouvriers, un peu plus petits qu'un soldat   // 49-50 : loup, araignée (PunyMonsters)   // 34-48   // 29-33 : horde orque   // 19-28 : elfes puis armée moderne (sprites provisoires)   // 13-18 : sprites MiniWorld de 16 px, d'où des échelles plus grandes qu'avant   // le héros (dernier) est ~3 fois plus grand qu'un soldat : repérable de loin
 // Cavalier de 32 px (loup, cerf, cheval) : repos / marche / charge, dans l'ordre bas, droite, gauche, haut
 function mountedFrames(dir, anim) {
@@ -75,7 +76,7 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   60: 66, 61: 67, 62: 68,   // nains
   63: 24, 64: 72, 65: 73, 66: 74,   // armée moderne : sergent, fusilier, tireur d'élite, mortier
   67: 75, 68: 76, 69: 77, 70: 71, 71: 69, 72: 70,
-  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
+  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80, 84: 5, 85: 51, 86: 78,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
 export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0 };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
@@ -100,7 +101,7 @@ export const BLOOD = [RED, RED, RED, RED, RED, DARK, DARK, DARK, RED, RED, RED, 
   RED, RED, RED, RED, RED, BONE, RED, RED,
   BONE,
   RED, RED, '#2a2622',
-  RED, RED, RED, RED, RED, RED, RED, RED, RED, RED, SLIME, SLIME, '#5a564f', '#4a2418', '#2a1c3a', '#2f6b4a', BONE, '#3a2420', DARK, RED, DARK];                                                 // 59 : archers squelettes              // 51-58 : ouvriers (le serf squelette : des os)
+  RED, RED, RED, RED, RED, RED, RED, RED, RED, RED, SLIME, SLIME, '#5a564f', '#4a2418', '#2a1c3a', '#2f6b4a', BONE, '#3a2420', DARK, RED, DARK, DARK, '#1c1830', '#4a3626'];                                                 // 59 : archers squelettes              // 51-58 : ouvriers (le serf squelette : des os)
 /** Sigle du régiment (pastille au-dessus du drapeau, `drawSigil` dans main.js) : chaque type reprend l'une des
  * formes de base 0 épée, 1 lance, 2 arc, 3 étoile (mage), 8 chevrons (cavalerie), 9 bouclier, 10 hache,
  * 11 arquebuse (arme à feu) ; un régiment mixte (255) a le losange. Monstres, héros et ouvriers : sans objet. */
@@ -114,7 +115,7 @@ export const SIGIL = [0, 1, 2, 3, 0, 0, 0, 0, 8, 9, 10, 11, 12, 0, 0, 0, 0, 0, 0
   0, 0, 0, 0, 0, 0, 0, 0,                    // 51-58 : ouvriers (pas de régiment)
   2,
   10, 11, 11,
-  11, 11, 11, 11, 0, 2, 3, 3, 8, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];                                        // 59 : archers squelettes
+  11, 11, 11, 11, 0, 2, 3, 3, 8, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];                                        // 59 : archers squelettes
 export const RANGED = new Set([2, 3, 11, 15, 19, 21, 22, 24, 25, 26, 27, 28, 31, 33, 38, 40, 41, 44, 45, 48, 59, 61, 62, 63, 64, 65, 66, 68, 69, 70, 71, 72]);
 /** Tireurs à arme à feu (coups de feu, fumée) et lanceurs de sorts (traits magiques). */
 export const GUNS = new Set([11, 24, 25, 26, 27, 28, 61, 62, 63, 64, 65, 66, 68]);

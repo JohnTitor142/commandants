@@ -1,8 +1,9 @@
-"""Dessine les nouveaux monstres de la horde (création originale du projet, CC0) -> client/public/sprites/Horde*.png :
-porte-pavois (MobPavise), sanglier de guerre (MobBoar), troll des marais (MobSwampTroll). Même méthode que le Colosse
+"""Dessine les nouveaux monstres de la horde (création originale du projet, CC0) -> client/public/sprites/Mob*.png :
+porte-pavois (MobPavise), sanglier de guerre (MobBoar), troll des marais (MobSwampTroll), sapeur gobelin (MobSapper),
+rôdeur (MobProwler), baliste orque (MobBallista). Même méthode que le Colosse
 (build_colossus.py : un petit modèle 3D de volumes convexes rendu en pixel art, donc 8 directions cohérentes).
 
-Cases de 32 px ; lignes = direction du serveur (0 est, 2 sud… 7 nord-est) ; colonnes : 0 repos, 1-4 marche, 5-7 attaque,
+Cases de 32 px (baliste : 48) ; lignes = direction du serveur (0 est, 2 sud… 7 nord-est) ; colonnes : 0 repos, 1-4 marche, 5-7 attaque,
 8-9 il tombe.
 
     python3 tools/build_bestiary.py [dossier]        (Pillow et numpy)
@@ -29,6 +30,16 @@ MANE = [(18, 14, 18), (30, 24, 28), (44, 36, 38), (62, 52, 52), (84, 72, 68), (1
 TUSK = [(150, 136, 112), (180, 166, 138), (206, 194, 164), (228, 218, 190), (242, 236, 212), (252, 248, 232)]
 BOG = [(24, 44, 46), (36, 64, 60), (52, 88, 76), (74, 114, 92), (102, 142, 110), (136, 172, 132)]
 MOSS = [(38, 56, 20), (58, 82, 26), (84, 112, 32), (116, 144, 42), (152, 176, 58), (190, 206, 86)]
+
+LIME = [(40, 60, 20), (62, 90, 26), (90, 124, 34), (122, 158, 46), (158, 190, 66), (194, 218, 100)]
+RAG = [(46, 32, 44), (66, 46, 60), (90, 64, 78), (116, 86, 96), (142, 110, 114), (170, 138, 136)]
+NIGHT = [(14, 12, 24), (24, 20, 38), (36, 32, 56), (52, 48, 78), (74, 70, 104), (102, 98, 132)]
+BONE = [(96, 86, 96), (124, 112, 118), (152, 140, 140), (180, 168, 162), (206, 196, 186), (230, 222, 210)]
+FIRE = [(200, 70, 20), (232, 110, 28), (250, 156, 40), (255, 200, 70), (255, 232, 130), (255, 250, 210)]
+_A = np.arange(12) * math.pi / 6
+BARREL = (np.r_[np.c_[np.cos(_A), np.sin(_A), 0.28 * np.ones(12)], np.c_[np.cos(_A), np.sin(_A), -0.28 * np.ones(12)],
+                [[0, 0, 1], [0, 0, -1]]], np.r_[np.ones(24), 1, 1])
+WHEEL = (np.r_[np.c_[np.cos(_A), np.zeros(12), np.sin(_A)], [[0, 1, 0], [0, -1, 0]]], np.ones(14))
 
 
 def at(p, e, pal, f=BALL, m=FLAT):
@@ -117,6 +128,117 @@ def troll(k=None, arm=0.0):
     return out, (hx + 2.6, 1.4, hz + 0.9)
 
 
+def sapper(k=None, lit=0.0):
+    """Petit gobelin maigre sous un baril de poudre plus gros que lui. lit : penché en avant, mèche allumée."""
+    ph = k * 2 * math.pi if k is not None else 0.0
+    bob = abs(math.sin(ph)) * 1.0 if k is not None else 0.0
+    out = legs(k, 2.4, 5, 1.6, LIME, HIDE, 3.4)
+    lean = 1.6 + 1.6 * lit
+    out += [at((lean * 0.3, 0, 7.6 + bob), (2.9, 3.4, 3.4), RAG), at((lean * 0.3, 0, 6.0 + bob), (3.1, 3.6, 1.1), HIDE)]
+    hx, hz = lean + 1.6, 11.6 + bob - 1.4 * lit
+    out += [at((hx, 0, hz), (3.0, 3.2, 2.8), LIME), limb((hx + 1.6, 0, hz - 0.3), (hx + 4.6, 0, hz - 1.0), 0.7, 84, LIME)]
+    for s in (1, -1):
+        out.append(limb((hx - 0.4, 2.4 * s, hz + 0.5), (hx - 1.6, 6.4 * s, hz + 2.0), 0.85, 80 + s, LIME))     # oreille
+        out.append(limb((lean, 3.2 * s, 9.4 + bob), (lean - 3.4, 5.0 * s, 13.0 + bob), 1.1, 82 + s, LIME))    # bras
+    tilt = turn(1, 0.30 + 0.35 * lit)                      # le baril, debout sur son dos
+    c = np.array([-3.4 + 1.4 * lit, 0, 14.6 + bob - 0.6 * lit])
+    out.append((c, tilt, (5.0, 5.0, 6.0), BARREL, WOOD))
+    for z in (-3.6, 3.6):
+        out.append((c + tilt @ [0, 0, z], tilt, (5.15, 5.15, 0.75), BARREL, IRON))
+    out.append((c + tilt @ [0, 0, 0], tilt, (5.3, 5.3, 1.3), BARREL, RED))
+    top = c + tilt @ [0, 0, 6]
+    out.append(limb(top, top + [-0.6, 0, 2.2], 0.6, 88, TUSK))                                               # mèche
+    out.append(at(top + [-0.8, 0, 3.0], (1.0, 1.0, 1.0) if not lit else (1.9, 1.9, 1.9), FIRE))
+    return out, (hx + 2.2, 1.4, hz + 0.6)
+
+
+def prowler(k=None, jump=0.0, claw=0.0):
+    """Bête maigre, presque noire, aux bras démesurés. jump : bras tendus devant (bond) ; claw : coup de griffes."""
+    ph = k * 2 * math.pi if k is not None else 0.0
+    sw, bob = (math.sin(ph), abs(math.sin(ph)) * 1.0) if k is not None else (0.0, 0.0)
+    out = []
+    up = 3.0 * jump
+    for s in (1, -1):                                      # jambes repliées, longues pattes arrière
+        st = 3.4 * sw * s - 5.0 * jump
+        hip, knee, foot = np.array([-3.6, 2.6 * s, 7.5 + bob + up]), np.array([-1.0 + st * 0.6 - 2 * jump, 4.0 * s, 5.2 + up]), \
+            np.array([-5.0 + st, 3.4 * s, 1.0 + up + max(0, sw * s) * 1.4])
+        out += [limb(hip, knee, 1.5, 90 + s, NIGHT), limb(knee, foot, 1.1, 92 + s, NIGHT)]
+    z = 10.5 + bob + up
+    out += [at((-2.6, 0, z - 1.0), (3.4, 2.9, 2.6), NIGHT), at((1.6, 0, z + 1.4), (3.8, 3.7, 3.2), NIGHT)]
+    for i in range(4):                                     # échine hérissée
+        out.append(at((2.6 - 2.3 * i, 0, z + 4.4 - 0.8 * i), (1.0, 0.7, 1.7 - 0.2 * i), BONE))
+    hx, hz = 6.2, z + 2.4
+    out += [at((hx, 0, hz), (2.9, 2.2, 2.2), NIGHT), at((hx + 2.8, 0, hz - 0.7), (1.8, 1.3, 1.1), NIGHT),
+            at((hx + 3.0, 0, hz - 1.7), (1.5, 1.2, 0.6), TUSK)]
+    for s in (1, -1):
+        sh = np.array([2.4, 3.6 * s, z + 2.4])
+        if jump:
+            hand = np.array([12.5, 4.6 * s, z + 2.0])
+        elif claw:
+            hand = np.array([10.5, 2.0 * s, 4.0]) if s > 0 else np.array([6.0, 8.0 * s, z + 6.0])
+        else:
+            hand = np.array([6.0 - 4.2 * sw * s, 6.4 * s, 1.6 + max(0, -sw * s) * 1.4])
+        el = (sh + hand) / 2 + np.array([-0.8, 2.6 * s, 1.0 if not jump else 0.0])
+        out += [limb(sh, el, 1.15, 94 + s, NIGHT), limb(el, hand, 1.2, 96 + s, NIGHT)]
+        for j in (-1, 0, 1):
+            out.append(limb(hand, hand + [2.2, 1.0 * j, -0.8 if not jump else 0.3], 0.42, 98 + j, TUSK))
+        out.append(limb((hx - 0.8, 1.4 * s, hz + 1.2), (hx - 3.4, 2.4 * s, hz + 3.2), 0.6, 100 + s, NIGHT))   # oreille
+    return out, (hx + 2.0, 1.1, hz + 0.5)
+
+
+def hauler(x, y, k, side):
+    """Orc qui tire la machine."""
+    ph = (k * 2 * math.pi + side) if k is not None else 0.0
+    sw = math.sin(ph) if k is not None else 0.0
+    out = []
+    for s in (1, -1):
+        out.append(limb((x, y + 1.6 * s, 5), (x + 2.4 * sw * s, y + 1.6 * s, 1.2), 1.5, 110 + s, HIDE))
+        out.append(limb((x, y + 3.2 * s, 10.5), (x - 2.6, y + 2.6 * s, 7.0), 1.2, 112 + s, SKIN))
+    return [*out, at((x, y, 8.6), (3.0, 3.8, 3.8), SKIN), at((x - 0.4, y, 7.0), (2.9, 3.6, 1.4), RED),
+            at((x + 1.0, y, 13.0), (2.4, 2.4, 2.3), SKIN), at((x + 0.6, y, 14.2), (2.7, 2.7, 1.6), IRON)]
+
+
+def orcballista(k=None, pull=0.45):
+    """Grande arbalète sur roues tirée par deux orcs. pull : corde tendue (1) ou relâchée (0)."""
+    out = [*hauler(15.5, 5.4, k, 0.0), *hauler(15.5, -5.4, k, math.pi / 2)]
+    for s in (1, -1):                                      # roues (elles tournent), essieu
+        spin = -(k or 0) * math.pi / 2
+        off = turn(2, 0.03) @ turn(0, 0.03)
+        hub = np.array([-4.0, 8.4 * s, 6.0])
+        out += [(hub, off, (6.2, 0.9, 6.2), WHEEL, WOOD), (hub + [0, 0.5 * s, 0], off, (4.7, 0.9, 4.7), WHEEL, MANE),
+                (hub + [0, 1.1 * s, 0], off @ turn(1, spin), (5.4, 0.5, 0.8), BOX, WOOD),
+                (hub + [0, 1.1 * s, 0], off @ turn(1, spin + math.pi / 2), (5.4, 0.5, 0.8), BOX, WOOD),
+                at(hub + [0, 1.6 * s, 0], (1.4, 0.8, 1.4), IRON)]
+        out.append(limb((-2, 3.0 * s, 6.5), (15, 1.8 * s, 7.6), 0.8, 120 + s, WOOD))                          # brancards
+    m = turn(2, 0.03) @ turn(1, -0.16)                     # affût incliné vers le ciel
+    c = np.array([-3.0, 0, 12.6])
+    def p(x, y, z):
+        return c + m @ np.array([x, y, z], float)
+    out += [(c, m, (12.5, 1.9, 1.5), BOX, WOOD), (p(-9, 0, -1.0), m, (3.0, 2.6, 2.2), BOX, IRON),
+            (p(7.0, 0, 0.6), m, (2.0, 3.6, 2.2), BOX, IRON), (p(-1, 0, -2.6), m, (3.0, 3.4, 2.4), BOX, WOOD)]
+    back = 7.0 - 12.0 * pull
+    for s in (1, -1):                                      # bras de l'arc, corde
+        tip = p(4.6 - 4.6 * pull, 15.5 * s, 1.4)
+        out += [limb(p(7.4, 3 * s, 1.0), p(8.8 - 1.6 * pull, 9.4 * s, 1.3), 1.7, 124 + s, RED),
+                limb(p(8.8 - 1.6 * pull, 9.4 * s, 1.3), tip, 1.4, 126 + s, RED), at(tip, (1.3, 1.3, 1.6), TUSK),
+                limb(tip, p(back, 0, 2.0), 0.4, 128 + s, TUSK)]
+    if pull > 0.1:                                         # carreau à pointe de fer
+        out += [limb(p(back, 0, 2.4), p(13.0, 0, 2.4), 0.8, 130, WOOD), at(p(14.4, 0, 2.4), (2.6, 1.3, 1.3), IRON)]
+    out += [limb(p(-10, 0, 1), p(-10, 0, 8.5), 0.5, 134, WOOD), (p(-11.6, 0.1, 7.0), m, (1.8, 0.4, 1.7), BOX, RED)]   # fanion
+    return out, None
+
+
+def wreck(parts, k):
+    """La machine se disloque : tout tombe et s'écarte."""
+    r = np.random.default_rng(5)
+    out = []
+    for c, m, e, f, p in parts:
+        a, d = r.uniform(0, 2 * math.pi), 5.0 * k * r.uniform(0.4, 1)
+        out.append((np.array([c[0] * (1 - 0.15 * k) + math.cos(a) * d, c[1] + math.sin(a) * d,
+                              max(1.0, c[2] * (1 - 0.8 * k))]), m @ turn(0, r.uniform(-0.8, 0.8) * k), e, f, p))
+    return out
+
+
 def fall(parts, k):
     """Il bascule sur le côté et s'affaisse."""
     m = turn(0, 1.35 * k)
@@ -125,8 +247,8 @@ def fall(parts, k):
             for c, r, e, f, p in parts]
 
 
-def render(parts, d8, eye, color):
-    bc.CELL, bc.GROUND = CELL, GROUND
+def render(parts, d8, eye, color, cell=CELL, ground=GROUND):
+    bc.CELL, bc.GROUND = cell, ground
     pic = bc.render(parts, d8)
     if eye is not None:
         a = d8 * math.pi / 4
@@ -135,7 +257,7 @@ def render(parts, d8, eye, color):
             wx, wy = x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
             if wy < -1.0 or (d8 in (0, 4) and wy < 0):
                 continue                                                           # de dos, ou caché par la tête
-            px, py = int(wx + CELL / 2), int(bc.TILT * wy - bc.UP * z + GROUND)
+            px, py = int(wx + cell / 2), int(bc.TILT * wy - bc.UP * z + ground)
             pic[py, px] = (*color, 255)
     return pic
 
@@ -144,18 +266,25 @@ MODELS = {
     "MobPavise": (pavise, (255, 214, 64), (dict(hit=0.0), dict(hit=1.0), dict(hit=0.5))),
     "MobBoar": (boar, (255, 84, 48), (dict(low=1.0), dict(low=0.2), dict(low=0.6))),
     "MobSwampTroll": (troll, (255, 226, 96), (dict(arm=-1.0), dict(arm=1.0), dict(arm=0.5))),
+    "MobSapper": (sapper, (255, 226, 96), (dict(lit=1.0), dict(lit=0.6), dict(lit=1.0))),
+    "MobProwler": (prowler, (255, 72, 72), (dict(jump=1.0), dict(claw=1.0), dict(claw=0.0))),
+    "MobBallista": (orcballista, None, (dict(pull=1.0), dict(pull=0.0), dict(pull=0.2))),
 }
+PHASE = dict.fromkeys(("MobPavise", "MobBoar", "MobSwampTroll"), 0.125)       # (planches du 25/12, inchangées)
+BIG = {"MobBallista": (48, 32)}                            # taille de case, ligne du sol
 
 
 def sheet(name):
     model, color, blows = MODELS[name]
-    poses = [model(), *(model(k / 4 + 0.125) for k in range(4)), *(model(**b) for b in blows)]
+    poses = [model(), *(model(k / 4 + PHASE.get(name, 0.0)) for k in range(4)), *(model(**b) for b in blows)]
     idle = model()[0]
-    poses += [(fall(idle, 0.55), None), (fall(idle, 1.0), None)]
-    out = np.zeros((8 * CELL, COLS * CELL, 4), np.uint8)
+    cell, ground = BIG.get(name, (CELL, GROUND))
+    down = wreck if name in BIG else fall
+    poses += [(down(idle, 0.55), None), (down(idle, 1.0), None)]
+    out = np.zeros((8 * cell, COLS * cell, 4), np.uint8)
     for c, (parts, eye) in enumerate(poses):
         for d in range(8):
-            out[d * CELL:(d + 1) * CELL, c * CELL:(c + 1) * CELL] = render(parts, d, eye, color)
+            out[d * cell:(d + 1) * cell, c * cell:(c + 1) * cell] = render(parts, d, eye, color, cell, ground)
     return Image.fromarray(out)
 
 

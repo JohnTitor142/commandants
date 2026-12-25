@@ -269,6 +269,10 @@ UNITS: tuple[UnitDef, ...] = (
     UnitDef("boar", "Sanglier de guerre", "monster", 75.0, 314.0, 12.0, 24.0, gold=14.0, base_dmg=6.0),
     UnitDef("swamp", "Troll des marais", "monster", 45.0, 1000.0, 26.0, 30.0, gold=40.0, base_dmg=15.0, splash=40.0,
             morale_hit=1.5),
+    # 84-86 : ceux qui s'en prennent aux murailles (étape 2, règles dans content/raiders.py)
+    UnitDef("gobsapper", "Sapeur gobelin", "monster", 90.0, 57.0, 0.0, 20.0, gold=6.0, base_dmg=10.0),
+    UnitDef("prowler", "Rôdeur", "monster", 85.0, 129.0, 13.0, 24.0, gold=10.0, base_dmg=4.0),
+    UnitDef("orcballista", "Baliste orque", "monster", 34.0, 800.0, 4.0, 26.0, gold=45.0, base_dmg=15.0),
 )
 
 NK = len(UNITS)

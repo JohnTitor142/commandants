@@ -143,6 +143,7 @@ export const EVENTS = {
   championDown: { anim: 'cdx/rupture', size: 150, cue: 'bossdeath' },   // mini-boss (champions.js)
   bossDeath: { anim: 'cdx/rupture', size: 260, cue: 'bossdeath' },
   bigDeath: { anim: 'pfx/big_death', size: 120, cue: 'bigdeath' }, // troll, char
+  barrel: { anim: 'cdx/fireball', size: 170, cue: 'keg' },         // baril d'un sapeur (raiders.js)
   mineUp: { anim: 'pfx/coins', size: 90, cue: 'build' },
   mineDown: { anim: 'pfx/mine_down', size: 170, cue: 'collapse' },
   victory: { anim: 'pfx/firework', size: 220, cue: 'firework' },
@@ -153,7 +154,7 @@ export const EVENTS = {
 /** Types dont la mort est un ÉVÉNEMENT : boss (Mère-Gelée 16, Seigneur de guerre 18), gros (troll 14, char 28). */
 export function deathEvent(kind) {
   if (kind === 16 || kind === 18 || kind === 75 || kind === 76 || kind === 77 || kind === 80) return 'bossDeath';
-  if (kind === 14 || kind === 28 || kind === 83) return 'bigDeath';
+  if (kind === 14 || kind === 28 || kind === 83 || kind === 86) return 'bigDeath';
   return null;
 }
 

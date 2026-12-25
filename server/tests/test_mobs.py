@@ -51,6 +51,7 @@ def test_they_replace_rats_and_goblins_of_the_same_value():
         if n < 4:
             assert not special and count == before
         elif n % 5:                                          # (une nuée a peu de gobelins : retrait plafonné)
+            value = min(value, 0.6 * 3 * (was * before)[:2].min())
             assert lost[0] * GOLD_BY_KIND[RAT] + lost[1] * GOLD_BY_KIND[GOBLIN] == pytest.approx(value, rel=0.05)
     assert len(wave_special(8, 2.0, mobs=True)) == pytest.approx(2 * len(wave_special(8, mobs=True)), abs=4)
 
@@ -187,8 +188,8 @@ def test_a_reused_number_forgets_everything():
 
 def test_a_whole_wave_with_them_runs_and_is_announced():
     w = World(Settings(waves=20, seed=2, mobs=True))
-    w.wave = 8
-    w._draw_roster(9)
+    w.wave = 13
+    w._draw_roster(14)
     seen = {k: n for s in w.incoming_state() for k, n in s["n"] if k in mb.FIRST}
     assert set(seen) == set(mb.FIRST)
     total = w.game_state()["next"][1]

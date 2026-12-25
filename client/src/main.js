@@ -41,6 +41,7 @@ import { bossBars, bossNotice } from './bosses.js';
 import * as lich from './lich.js';
 import * as champ from './champions.js';
 import { BOAR, Mobs, SWAMP } from './mobs.js';
+import { PROWLER, Raiders, SAPPER } from './raiders.js';
 import * as ash from './ashdragon.js';
 import { CELL as WORM_CELL, COLS as WORM_COLS, FEET as WORM_FEET, Sandworms, SCALE as WORM_SCALE, WORM, wormText } from './sandworm.js';
 import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
@@ -156,6 +157,7 @@ const ashSprites = [];                                     // ombres, puis dépo
 const liches = new lich.Liches();
 const champs = new champ.Champions();
 const mobs = new Mobs();                                    // sangliers, trolls des marais : leurs états
+const raiders = new Raiders();                             // sapeurs, rôdeurs, balistes (raiders.js)
 const mobAt = [];                                          // … affichés à cette image : [id, type, x, y, hauteur]
 const champAt = [];                                        // champions affichés à cette image : { c, x, y, h }
 const lichAt = new Map();                                  // Rois-liches affichés à cette image : numéro -> { x, y }
@@ -1231,6 +1233,7 @@ const net = connect({
     else if (msg.t === 'dragon') dragonMessage(msg);
     else if (msg.t === 'champion') championMessage(msg);
     else if (msg.t === 'boar') mobs.hear(msg, performance.now() / 1000);
+    else if (msg.t === 'sapper' || msg.t === 'prowl' || msg.t === 'bolt') raiderMessage(msg);
     else if (msg.t === 'relic') relicMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
@@ -2712,6 +2715,20 @@ function nestMessage(msg) {
   eventFx(msg.stage === 'born' ? 'nestBorn' : 'nestDown', msg.x, msg.y - 20, { loud: 1.3 });
   if (msg.stage === 'razed') floatTexts.push({ text: `NID RASÉ : +${msg.gold} or`, x: msg.x, y: msg.y, color: '#fcd34d', t0: performance.now() });
 }
+// --- Sapeurs, rôdeurs, balistes (raiders.js)
+function raiderMessage(msg) {
+  const now = performance.now();
+  const what = raiders.hear(msg, now / 1000);
+  if (what === 'boom') eventFx('barrel', msg.x, msg.y);
+  if (msg.t !== 'bolt') return;
+  bossAoes.push(bossaoe.makeAoe({ shape: 'circle', x: msg.x, y: msg.y, p: [msg.r], dur: msg.secs }, now));     // la zone touchée se remplit
+  if (what === 'new') {                                              // (une fois par machine)
+    lastAlert = { x: msg.fx, y: msg.fy };
+    localFeed.push({ html: '<span class="lvl">⚠ Une baliste orque ouvre le feu : allez la détruire, ou écartez-vous</span>', until: now + 7000 });
+    renderFeed();
+    sound.alert(true);
+  }
+}
 // --- Champions de la horde (champions.js) : anneau, signe du pouvoir, nom et barre de vie
 function championMessage(msg) {
   const now = performance.now();
@@ -2728,7 +2745,13 @@ function championMessage(msg) {
 function drawChampions(t, z) {
   champGround.clear();
   champAir.clear();
-  for (const m of mobAt) drawShapes(champAir, mobs.shapes(...m, t));
+  raiders.prune(t, (u) => !state?.alive[u]);
+  drawShapes(champAir, raiders.flying(t));
+  for (const m of mobAt) {
+    drawShapes(champAir, mobs.shapes(...m.slice(0, 5), t));
+    drawShapes(champAir, raiders.shapes(...m.slice(0, 5), t));
+    drawShapes(champGround, raiders.ground(m[0], m[1], m[2], m[5], t));
+  }
   for (const { c, x, y, h } of champAt) {
     drawShapes(champGround, champ.ground(c, x, y, t, info.champions?.[c.trait]?.r));
     drawShapes(champAir, champ.air(c, x, y, t));
@@ -3923,6 +3946,7 @@ function resetBattlefield() {
   dragons.clear();
   champs.clear();
   mobs.clear();
+  raiders.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -4370,7 +4394,8 @@ function frame(ticker) {
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
-    if ((k === BOAR || k === SWAMP) && !vamp) mobAt.push([id, k, s.x, s.y, s.height * 0.8]);
+    if ((k === BOAR || k === SWAMP || k === SAPPER || k === PROWLER) && !vamp) mobAt.push([id, k, s.x, s.y, s.height * 0.8, s.y]);
+    if (k === PROWLER) s.y -= raiders.lift(id, t);
     if (lead) champAt.push({ c: lead, x: s.x, y: s.y, h: s.height * (k === 14 ? 0.45 : 0.6) });
     if (rebel) rebelsAt.push(s.x, s.y + 1);
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);

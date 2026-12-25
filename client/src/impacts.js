@@ -4,7 +4,7 @@
 // (rien de calculé pour le jeu : c'est de l'affichage), et pose un effet au sol (zone, brûlure).
 
 /** Types de monstres (sim.py : role "monster") ; tout le reste est une troupe ou un héros. */
-export const MONSTER_KINDS = new Set([4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 49, 50, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83]);
+export const MONSTER_KINDS = new Set([4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 49, 50, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86]);
 /** Révolté de l'Empire : le bit 7 du type (VAMPIRE, protocol.js) sur un type de SOLDAT. */
 export const isRebel = (kind) => kind >= 0x80 && !MONSTER_KINDS.has(kind & 0x7f);
 /** Ennemi : monstre ou révolté (type BRUT de l'unité, bit 7 compris : un vampire de Dracula est un allié). */
