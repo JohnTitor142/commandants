@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Blocks, ghostAlpha, KNIGHT, mist, SPECTRE } from '../src/dark.js';
-import { deathLength, KIND_NAMES } from '../src/atlas.js';
+import { atlasSize, deathLength, falls, KIND_NAMES } from '../src/atlas.js';
 
 test('numéros de type = ceux du serveur, chacun a une image', () => {
   assert.deepEqual([KIND_NAMES[SPECTRE], KIND_NAMES[KNIGHT]], ['Spectre', 'Chevalier noir']);
-  for (const k of [SPECTRE, KNIGHT]) assert.ok(deathLength(k) > 0);
+  for (const k of [SPECTRE, KNIGHT]) assert.ok(deathLength(k) === 3 && !falls(k));
+  const srcs = atlasSize().sheets.map((s) => s.k.src);
+  for (const n of ['MobSpectre', 'MobDarkKnight']) assert.equal(srcs.filter((s) => s === n).length, 1);
 });
 
 test('un spectre reste translucide, mais toujours visible', () => {

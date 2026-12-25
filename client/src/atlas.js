@@ -79,10 +79,10 @@ const ALIAS = { 13: 15, 14: 16, 15: 17, 16: 18, 17: 50, 18: 19, 100: 13, 101: 14
   60: 66, 61: 67, 62: 68,   // nains
   63: 24, 64: 72, 65: 73, 66: 74,   // armée moderne : sergent, fusilier, tireur d'élite, mortier
   67: 75, 68: 76, 69: 77, 70: 71, 71: 69, 72: 70,
-  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80, 84: 81, 85: 82, 86: 83, 87: 35, 88: 44,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
+  73: 52, 74: 52, 75: 52, 79: 35, 80: 52, 81: 78, 82: 79, 83: 80, 84: 81, 85: 82, 86: 83, 87: 84, 88: 85,   // nid (place vide : il a sa planche à lui, Nest.png), reine = l'araignée en grand
 };   // bêtes sauvages : loup, araignée (KINDS[50] = la gelée, pour la gelée mère)   // horde orque : Brutes, loups, javelots, ogres, chamans
 // Légères variantes de teinte entre unités qui partagent une planche (multipliée au rendu, 0xffffff = aucune)
-export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0, 87: 0x9fdcff, 88: 0x6a6478 };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
+export const KIND_TINT = { 17: 0xffe48a, 74: 0xe0a0ff, 79: 0x9dffb0 };   // seule la gelée mère emprunte encore un sprite (gelée verte, teintée)
 /** Types de boss (barre de vie en haut de l'écran, voir game.bosses). */
 export const BOSS_KINDS = new Set([16, 18, 74, 75, 76, 77, 80]);
 /** Ouvriers (un type par faction, dans l'ordre de sim.FACTIONS) : ils récoltent l'or et bâtissent, sans régiment. */
@@ -328,6 +328,8 @@ const KINDS = [
   mob('MobPavise'), mob('MobBoar'), mob('MobSwampTroll'),
   // KINDS[81..83] : types 84-86 (même outil), sur la 2e image
   mob('MobSapper', { page: 1 }), mob('MobProwler', { page: 1 }), mob('MobBallista', { page: 1, size: 48 }),
+  // KINDS[84..85] : types 87-88 (même outil)
+  mob('MobSpectre', { page: 1 }), mob('MobDarkKnight', { page: 1 }),
 ];
 
 /** Repeints (modèle de couleurs) : { hue: [de, à] -> teinte cible, sat, light } appliqués aux pixels HORS bande d'équipe.

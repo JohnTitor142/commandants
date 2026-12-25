@@ -1060,7 +1060,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   6 de front, même pas ; coups directs venus de la face DU BLOC (± 60°) x 0,5 ; il pivote à 0,45 rad/s et ne se retourne pas tant qu'il a un ennemi devant ; à 5 hommes, rompu pour de bon. Possible champion
   dès la vague 12. `game.blocks` [[x, y, face, nombre]] -> arc d'acier au sol (`client/src/dark.js`). Coupés par `MOBS=0`. Duels aux vrais réglages : 8 spectres débandent un régiment
   d'épéistes ou d'archers seul, et meurent en ~15 s contre des mages (1 perte) ; un bloc bat épéistes + archers, laisse 13 hommes sur 55 à épéistes + mages, 35 sur 55 à épéistes + cavaliers DE FLANC
-  (cavaliers derrière la ligne : tout est perdu). DESSINS PRÊTS mais pas intégrés (`tools/build_bestiary.py` : MobSpectre, MobDarkKnight ; images provisoires, `ALIAS`), aperçu envoyé à l'utilisateur.
+  (cavaliers derrière la ligne : tout est perdu). Sprites originaux : `tools/build_bestiary.py` (MobSpectre, MobDarkKnight, `KINDS[84..85]`, 2e image). Vu dans Chromium (posés à la main). PAS vu :
+  vraie partie jouée ; valeurs = premiers jets.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

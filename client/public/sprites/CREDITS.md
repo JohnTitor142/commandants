@@ -38,7 +38,7 @@ obligatoire. On crédite quand même l'auteur.
 | Lich, Phylactery (Roi-liche et ses reliquaires, 24/12/2026) | Création originale du projet (`tools/build_lich.py`) | — | — | CC0 (donnée au domaine public) |
 | RoyalCleric (+ Alt) (Royaume, 23/12/2026) | Création originale du projet (`tools/build_royaume.py`) | — | — | CC0 (donnée au domaine public) |
 | Nature (arbres, fleurs, champignons, cristaux, ruines, animaux, 24/12/2026) | Création originale du projet (`tools/build_nature.py`) | — | — | CC0 (donnée au domaine public) |
-| MobPavise, MobBoar, MobSwampTroll, MobSapper, MobProwler, MobBallista (25/12/2026 : porte-pavois, sanglier de guerre, troll des marais, sapeur gobelin, rôdeur, baliste orque) | création originale du projet (`tools/build_bestiary.py`) | — | — | CC0 |
+| MobPavise, MobBoar, MobSwampTroll, MobSapper, MobProwler, MobBallista, MobSpectre, MobDarkKnight (25/12/2026 : porte-pavois, sanglier de guerre, troll des marais, sapeur gobelin, rôdeur, baliste orque, spectre, chevalier noir) | création originale du projet (`tools/build_bestiary.py`) | — | — | CC0 |
 
 Téléchargés le 10/12/2026. Seules les planches utilisées sont copiées ici ; les fichiers ne sont pas modifiés (la
 couleur des commandants et l'assombrissement du décor sont appliqués au chargement, dans `src/atlas.js` et
