@@ -19,7 +19,7 @@ def test_kind_numbers_are_frozen():
     assert units.MONSTER_KINDS == (sim.RAT, sim.GOBLIN, sim.ORC, sim.BAT, sim.SHAMAN, sim.TROLL, sim.SPITTER,
                                    sim.MOTHER, sim.JELLY, sim.WARLORD, sim.WARG, sim.SPIDER, sim.NEST, sim.nst.QUEEN,
                                    sim.COLOSSUS, sim.WORM, sim.LICH, sim.PHYLACTERY, sim.RISEN, sim.DRAGON,
-                                   *sim.mb.FIRST)
+                                   sim.mb.PAVISE, sim.mb.BOAR, sim.mb.SWAMP)
     assert ids[12:19] == ["hero", "shaman", "troll", "spitter", "mother", "jelly", "warlord"]
     assert ids[19:] == ["sentinel", "blade", "watcher", "arcanist", "stag", "pistol", "smg", "hmg", "grenadier", "tank",
                         "grunt", "wolf", "javelin", "ogre", "warshaman",
