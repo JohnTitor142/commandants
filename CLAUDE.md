@@ -1056,7 +1056,7 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   sur un mur ; 2 balistes : 29 épéistes immobiles sur 40 perdus en 60 s, 0 cavalier perdu en les chargeant. Vu dans Chromium (posés à la main). PAS vu : vraie partie jouée ; valeurs = premiers jets.
 - SPECTRES ET CHEVALIERS NOIRS (25/12/2026, docs/FICHES_BESTIAIRE.md étape 3 ; types 87-88, `content/dark.py`, tests `tests/test_dark.py`, `client/test/dark.test.mjs`) : SPECTRE (dès la vague 8, NUIT
   seulement : `mobs.NIGHTLY`) : va et vient à travers le régiment le plus proche (< 700 px) sans jamais s'arrêter, son contact ôte du moral (`morale_hit`) ; passe les palissades, pas les murailles ni les
-  murs de lumière ; armes ordinaires et tours x 1/3 (`DULL`), magie, tirs de zone, héros et sorts entiers. CHEVALIER NOIR (12) : blocs de 12 (`mobs.PACK`, même arrivée, jamais coupés à la sortie),
+  murs de lumière ; armes ordinaires et tours x 1/3 (`DULL`), magie, tirs de zone, héros et sorts entiers. CHEVALIER NOIR (12) : blocs de 12 (`mobs.PACK`, même arrivée, nés déjà rangés sur le même chemin : `Dark.arrive`),
   6 de front, même pas ; coups directs venus de la face DU BLOC (± 60°) x 0,5 ; il pivote à 0,45 rad/s et ne se retourne pas tant qu'il a un ennemi devant ; à 5 hommes, rompu pour de bon. Possible champion
   dès la vague 12. `game.blocks` [[x, y, face, nombre]] -> arc d'acier au sol (`client/src/dark.js`). Coupés par `MOBS=0`. Duels aux vrais réglages : 8 spectres débandent un régiment
   d'épéistes ou d'archers seul, et meurent en ~15 s contre des mages (1 perte) ; un bloc bat épéistes + archers, laisse 13 hommes sur 55 à épéistes + mages, 35 sur 55 à épéistes + cavaliers DE FLANC

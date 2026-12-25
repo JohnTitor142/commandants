@@ -154,6 +154,29 @@ class Dark:
         dx[k], dy[k] = self.gx[u] - w.x[u], self.gy[u] - w.y[u]
 
     # --- chevaliers noirs
+    def arrive(self, knights: np.ndarray) -> None:
+        """Ils entrent sur la carte déjà en bloc, par douzaines, sur le même chemin et au même écart."""
+        w = self.w
+        for i in range(0, len(knights) - HOLD + 1, BLOCK):
+            m = knights[i:i + BLOCK]
+            w.m_seg[m], w.m_lane[m] = w.m_seg[m[0]], w.m_lane[m[0]]
+            hx, hy = (float(v[0]) for v in w.toward_hq(w.x[m[:1]], w.y[m[:1]]))
+            n = np.arange(len(m))
+            s, a = (n % FILES - (FILES - 1) / 2) * SIDE, -(n // FILES) * DEPTH
+            x = np.clip(w.x[m[0]] + a * hx - s * hy, 10, w.w - 10)
+            y = np.clip(w.y[m[0]] + a * hy + s * hx, 10, w.h - 10)
+            wall = np.array([w.solid_at(float(p), float(q)) for p, q in zip(x, y, strict=True)])
+            w.x[m], w.y[m] = np.where(wall, w.x[m[0]], x), np.where(wall, w.y[m[0]], y)
+            self._found(m)
+
+    def _found(self, m: np.ndarray) -> None:
+        w = self.w
+        self.block[m] = self.last
+        hx, hy = w.toward_hq(w.x[m], w.y[m])
+        self.heading[self.last] = math.atan2(float(hy.mean()), float(hx.mean()))
+        self.count[self.last] = 0
+        self.last += 1
+
     def _muster(self, knights: np.ndarray) -> None:
         w = self.w
         for u in knights[self.block[knights] == FRESH].tolist():
@@ -166,11 +189,7 @@ class Dark:
             if w.champions.trait[u] >= 0 or len(new) < HOLD:
                 self.block[u] = LOOSE
                 continue
-            self.block[new] = self.last
-            hx, hy = w.toward_hq(w.x[new], w.y[new])
-            self.heading[self.last] = math.atan2(float(hy.mean()), float(hx.mean()))
-            self.count[self.last] = 0
-            self.last += 1
+            self._found(new)
         for b in list(self.heading):
             m = knights[self.block[knights] == b]
             if len(m):

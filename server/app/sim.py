@@ -2689,6 +2689,7 @@ class World:
         self.u_safe[free] = self.u_air[free] = self.u_fly[free] = False
         self.reg[free] = -1
         self.anim[free] = ANIM_WALK
+        self.dark.arrive(free[kinds == dk.KNIGHT])
 
     # ------------------------------------------------------------------ joueurs et ordres
     def claim_commander(self, name: str, faction: str | None = None, hero: str | None = None,

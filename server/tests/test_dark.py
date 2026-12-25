@@ -128,3 +128,20 @@ def test_a_reused_number_is_not_in_the_old_block():
     w.alive[u[0]] = False
     n = w._spawn(1, KIND_INDEX["orc"], w.bx, w.by - 900)
     assert w.dark.block[n] < 0
+
+
+@pytest.mark.parametrize("name", ["grand-carrefour", "carrefour"])
+def test_on_a_real_map_a_block_is_born_formed_and_stays_so_on_the_way(name):
+    w = World(Settings(waves=20, seed=4, mobs=True, map=name))
+    w.alive[:] = False
+    w.timer = 1e9
+    w._spawn_monsters(0, [dk.KNIGHT] * 24, 0)
+    u = np.flatnonzero(w.alive & (w.kind == dk.KNIGHT))
+    w.team[u] = 1
+    start = np.hypot(w.x[u] - w.bx, w.y[u] - w.by).mean()
+    play(w, 25)
+    assert sorted(np.bincount(w.dark.block[u]).tolist()) == [12, 12]
+    for b in w.dark.heading:
+        m = u[w.dark.block[u] == b]
+        assert np.hypot(np.ptp(w.x[m]), np.ptp(w.y[m])) < 190
+    assert np.hypot(w.x[u] - w.bx, w.y[u] - w.by).mean() < start - 300
