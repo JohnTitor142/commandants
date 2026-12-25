@@ -144,7 +144,8 @@ class BasileMechanic(HeroMechanic):
             units = world.monsters_near(x, y, self.halo_r)
             units = units[np.argsort(np.hypot(world.x[units] - x, world.y[units] - y), kind="stable")]
             # PV que chacun peut encore perdre (les dégâts de sorts déjà comptés pour ce pas sont retirés)
-            left = np.maximum(0.0, world.hp[units] / world.u_taken[units] - world.spell_dmg[units])
+            left = np.maximum(0.0, (world.hp[units] / world.u_taken[units] - world.spell_dmg[units])
+                              / world.forge.force(owner))
             hit = np.minimum(self.halo_hit, left)
             before = np.cumsum(hit) - hit
             hit = np.minimum(hit, np.maximum(0.0, self.budget - before))

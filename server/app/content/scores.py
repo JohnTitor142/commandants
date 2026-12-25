@@ -116,6 +116,8 @@ class Scores:
 def healed(world, units: np.ndarray, amount: np.ndarray, owners, src) -> None:
     """Rend ces PV à ces soldats, jamais au-delà de leur maximum, et compte ce qui a vraiment servi."""
     top = np.maximum(world.ks[world.kind[units], HP], world.hp[units])
+    if world.forge.any:                                          # Discipline (forge) : soins reçus
+        amount = amount * world.forge.heal[world.reg_owner[world.reg[units]]]
     new = np.minimum(top, world.hp[units] + amount)
     world.scores.add(world.scores.heal, np.broadcast_to(owners, units.shape), src, new - world.hp[units])
     world.hp[units] = new

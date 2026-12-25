@@ -195,7 +195,7 @@ class Raiders:
             near = np.flatnonzero(w.alive & (np.hypot(w.x - x, w.y - y) <= BLAST_R))
             foes = near[w.team[near] == 1]
             if len(foes):
-                w.hit_units(owner, foes, BLAST_HORDE * w.mob_hp, src)
+                w.hit_units(owner, foes, BLAST_HORDE * w.mob_hp, src, raw=True)
             men = near[(w.team[near] == 0) & ~w.u_air[near]]
             if w.ramparts.any and len(men):
                 x0, y0 = np.full(len(men), x), np.full(len(men), y)
@@ -292,7 +292,7 @@ class Raiders:
             a["left"] -= dt
         for a in [a for a in self.bolts if a["left"] <= 0]:
             hit = sold[np.hypot(w.x[sold] - a["x"], w.y[sold] - a["y"]) <= BOLT_R]
-            w.aoe_dmg[hit] += damage_for(BOLT_MEN, w.wave) * w.ks[w.kind[hit], HP]
+            w.aoe_dmg[hit] += damage_for(BOLT_MEN, w.wave) * w.ks[w.kind[hit], HP] * w.forge.share(hit)
             w.aoe_hit = True
             b = a["work"]
             if b >= 0 and w.b_type[b] in WORKS and math.hypot(w.b_x[b] - a["x"], w.b_y[b] - a["y"]) < 1:

@@ -34,6 +34,7 @@ from .models import (
     ConstructMsg,
     Credentials,
     FactionMsg,
+    ForgeMsg,
     FormationMsg,
     FormMsg,
     GiveMsg,
@@ -444,6 +445,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 else:
                     world.relics.give(owner, msg.to, msg.id)
                 await ws.send_text(dumps(world.game_state()))
+            elif isinstance(msg, ForgeMsg) and owner is not None:
+                world.forge.buy(owner, msg.id, msg.n)
+                await ws.send_text(dumps(world.player_state(owner)))
             elif isinstance(msg, AugmentMsg) and owner is not None:
                 (world.aug.vote if msg.team else world.aug.pick)(owner, msg.id)
                 await ws.send_text(dumps(world.player_state(owner)))

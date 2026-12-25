@@ -28,6 +28,7 @@ from .content import champions as chp
 from .content import dark as dk
 from .content import dragon as dr
 from .content import endless as el
+from .content import forge as fg
 from .content import lich as li
 from .content import mobs as mb
 from .content import nests as nst
@@ -1336,6 +1337,7 @@ class World:
         self.res_stall = np.zeros(OWNERS, dtype=np.int64)
         self.reg_cost = REG_COST.astype(np.float64)          # prix d'un régiment par type (augmentation « ligne »)
         self.aug = ag.Draft(self)
+        self.forge = fg.Forge(self)                         # améliorations sans fin du mode « Continuer »
         self.relics = rl.Relics(self)
         self.ramparts = rmp.Ramparts(self)                   # murailles et portes
         self._research_tables()
@@ -1578,7 +1580,7 @@ class World:
             elif isinstance(e, Damage):
                 mons = np.flatnonzero(self.alive & (self.team == 1))
                 hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= sp.radius]
-                self.spell_dmg[hit] += e.at(level)
+                self.spell_dmg[hit] += e.at(level) * self.forge.force(owner)
                 self.spell_by[hit] = owner
                 self._blame(hit, owner, HERO)
             elif isinstance(e, Play):
@@ -1627,7 +1629,7 @@ class World:
         """Dégâts aux monstres du rayon, comptés au prochain pas avec les autres (or et XP des tués à `owner`)."""
         mons = np.flatnonzero(self.alive & (self.team == 1))
         hit = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
-        self.spell_dmg[hit] += amount
+        self.spell_dmg[hit] += amount * self.forge.force(owner)
         self.spell_by[hit] = owner
         self._blame(hit, owner, HERO)
 
@@ -1653,11 +1655,13 @@ class World:
         dx, dy = self.x[mons] - x, self.y[mons] - y
         return mons[dx * ux + dy * uy >= np.hypot(dx, dy) * math.cos(half) - 1e-6]
 
-    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray, src: int | None = None) -> None:
+    def hit_units(self, owner: int, units: np.ndarray, amount: float | np.ndarray, src: int | None = None,
+                  raw: bool = False) -> None:
         """Dégâts à ces unités (sans doublon), comptés au prochain pas ; or et XP des tués à `owner`. `amount` : le
         même pour toutes, ou un par unité. `src` : type de troupe qui frappe, pour le tableau des scores (absent = le
-        régiment dont la compétence est en cours, sinon le héros)."""
-        self.spell_dmg[units] += amount
+        régiment dont la compétence est en cours, sinon le héros). `raw` : montant déjà à l'échelle des monstres (part
+        de leurs PV) : les Armes de la forge ne s'y ajoutent pas."""
+        self.spell_dmg[units] += amount if raw else amount * self.forge.force(owner)
         self.spell_by[units] = owner
         self._blame(units, owner, self.hit_src if src is None else src)
 
@@ -1750,7 +1754,7 @@ class World:
         k = self.u_taken[units]
         left = np.maximum(0.0, self.hp[units] - self.spell_dmg[units] * k)
         self.hit_units(owner, units, amount)
-        return float(np.minimum(left, amount * k).sum())
+        return float(np.minimum(left, amount * self.forge.force(owner) * k).sum())
 
     def freeze_units(self, units: np.ndarray, secs: float, boss_slow: float) -> np.ndarray:
         """Gèle ces unités sur place (ni marche, ni attaque, ni poussée de la foule) ; un boss est seulement ralenti.
@@ -1852,7 +1856,7 @@ class World:
     def heal_hero(self, owner: int, amount: float) -> None:
         """Rend des PV au héros vivant (jamais au-delà de son maximum)."""
         if (u := self.hero_unit(owner)) >= 0 and self.hp[u] > 0:
-            self.hp[u] = max(self.hp[u], min(self.heroes[owner].hp_max, self.hp[u] + amount))
+            self.hp[u] = max(self.hp[u], min(self.heroes[owner].hp_max, self.hp[u] + amount * self.forge.heal[owner]))
 
     def refresh_hero(self, owner: int, hp_mult: float = 1.0) -> None:
         """Un modificateur du héros vient de changer (sort temporaire) : statistiques recalculées et recopiées ; ses PV
@@ -1866,7 +1870,8 @@ class World:
         """Altérations d'état : la brûlure blesse (or et XP à celui qui l'a posée), le ralenti s'efface."""
         lit = np.flatnonzero((self.burn_t > 0) & self.alive)
         if len(lit):
-            self.spell_dmg[lit] += self.burn_dps[lit] * np.minimum(dt, self.burn_t[lit])
+            self.spell_dmg[lit] += (self.burn_dps[lit] * np.minimum(dt, self.burn_t[lit])
+                                    * self.forge.force(self.burn_by[lit]))
             new = lit[(self.spell_src[lit] < 0) & (self.burn_by[lit] >= 0)]
             self._blame(new, self.burn_by[new], HERO)            # (seuls des héros mettent le feu)
             self.spell_by[lit] = np.where(self.spell_by[lit] >= 0, self.spell_by[lit], self.burn_by[lit])
@@ -1991,9 +1996,9 @@ class World:
         mons = mons[np.hypot(self.x[mons] - x, self.y[mons] - y) <= radius]
         return int(mons[int(np.argmax(self.hp[mons]))]) if len(mons) else None
 
-    def hit_unit(self, owner: int, u: int, amount: float, src: int | None = None) -> None:
+    def hit_unit(self, owner: int, u: int, amount: float, src: int | None = None, raw: bool = False) -> None:
         """Dégâts à UNE unité (monstre ou héros), comptés au prochain pas ; l'or et l'XP du tué vont à `owner`."""
-        self.spell_dmg[u] += amount
+        self.spell_dmg[u] += amount if raw else amount * self.forge.force(owner)
         self.spell_by[u] = owner
         self._blame(u, owner, self.hit_src if src is None else src)
 
@@ -2279,7 +2284,7 @@ class World:
         if not len(mons) or not len(men):
             return False
         mons = mons[np.argsort(-self.hp[mons], kind="stable")][:len(men)]
-        left, hurt = self.hp[mons] - self.spell_dmg[mons], np.zeros(len(mons))
+        left, hurt = (self.hp[mons] - self.spell_dmg[mons]) / self.forge.force(owner), np.zeros(len(mons))
         shot = self.ks[k, DPS] * secs * BONUS[k, self.kind[mons]]
         i, marks = 0, []
         for _ in men:
@@ -2340,6 +2345,8 @@ class World:
                 getattr(self, "f_" + f)[:] *= table[k, self.reg_cran]
         self.aug.factors()
         self.relics.factors()
+        if self.forge.any:
+            self.f_morale *= self.forge.morale[self.reg_owner]
         self._update_levels()
         for owner, h in enumerate(self.heroes):
             if h.mechanic is not None:
@@ -2799,6 +2806,10 @@ class World:
     def mob_dps(self) -> float:
         return self.s.monster_dps * self.grown[1]
 
+    def sortie(self, owner: int) -> float:
+        """x temps de sortie d'un régiment : carte « Levée rapide », Intendance de la forge."""
+        return self.aug.reg_time(owner) * float(self.forge.reg_time[owner])
+
     def _grow(self) -> None:
         """Début d'une vague continuée : tous les monstres deviennent plus forts, ceux déjà sur la carte compris."""
         new = el.growth(self.wave, self.s.waves)
@@ -3126,6 +3137,8 @@ class World:
         boost *= BONUS[kind[atk], kind[s_target[atk]]] * self.u_atk[atk] * FORM_ATTACK[a_form]   # u_atk : héros
         if self._res_atk_on:                                 # recherches de l'atelier (étape C4)
             boost *= self.res_atk[self.reg_owner[self.reg[atk]], kind[atk]]
+        if self.forge.any:
+            boost *= self.forge.atk[self.reg_owner[self.reg[atk]]]
         if self._f_on:
             boost *= self.f_atk[self.reg[atk]]
         if fire is not None:
@@ -3169,6 +3182,8 @@ class World:
             zw = self.ks[kind[mag], DPS] * (SPLASH * dt)
             if self._res_atk_on:
                 zw = zw * self.res_atk[self.reg_owner[self.reg[mag]], kind[mag]]
+            if self.forge.any:
+                zw = zw * self.forge.atk[self.reg_owner[self.reg[mag]]]
             if self._f_on:
                 zw = zw * self.f_atk[self.reg[mag]]
             if fire is not None:
@@ -3204,6 +3219,8 @@ class World:
             taken = taken * np.where(self.team == 0, fac[self.reg_owner[self.reg]], 1.0)
         if self._res_taken_on:                            # armures de l'atelier (étape C4 ; pas pour un révolté)
             taken = taken * np.where(self.team == 0, self.res_taken[self.reg_owner[self.reg], self.kind], 1.0)
+        if self.forge.any:                                # armures de la forge : troupes et héros
+            taken = taken * np.where(self.team == 0, self.forge.taken[self.reg_owner[self.reg]], 1.0)
         if self._f_on:
             taken = taken * np.where(self.team == 0, self.f_taken[self.reg], 1.0)
         loss = np.where(self.u_safe, 0.0, dmg * taken)
@@ -3713,7 +3730,7 @@ class World:
             self._bites = (t, t, t)
             return t, t
         k = self.kind[v]
-        blow = self.ks[k, DPS] * self.u_atk[v] * self.slow[v] * dt
+        blow = self.ks[k, DPS] * self.u_atk[v] * self.slow[v] * dt * self.forge.force(self.v_owner[v])
         np.add.at(dmg, t, blow)
         hurt, by, raw = [t], [self.v_owner[v]], [blow]
         for i in np.flatnonzero(SPLASH_R[k] > 0):              # gros monstres relevés : une poignée au plus
@@ -5017,7 +5034,7 @@ class World:
                 hit = sold[bossattack_inside(a["shape"], a["p"], a["x"], a["y"], self.x[sold], self.y[sold])]
                 if a["knock"]:
                     self.knock_units(a["x"], a["y"], hit, a["knock"])
-                self.aoe_dmg[hit] += a["dmg"] * self.ks[self.kind[hit], HP]
+                self.aoe_dmg[hit] += a["dmg"] * self.ks[self.kind[hit], HP] * self.forge.share(hit)
                 self.aoe_hit = True
 
     def hold_taken(self, k, mult: float) -> None:
@@ -5171,6 +5188,7 @@ class World:
             else:
                 {"bld": self.res_bld, "tower": self.res_tower, "mine": self.res_mine}[r.stat][o] *= r.mult
         self.aug.tables()
+        self.forge.tables()
         self._res_atk_on = bool((self.res_atk != 1.0).any())     # (rien à multiplier tant qu'aucune n'est faite)
         self._res_taken_on = bool((self.res_taken != 1.0).any())
 
@@ -5890,7 +5908,7 @@ class World:
                 continue
             self.gold[owner] -= n * unit
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
-            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.aug.reg_time(owner) / self.reg_cap[r]
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.sortie(owner) / self.reg_cap[r]
             self.reg_todo[r], self.reg_free[r] = missing[:n], False
             self.b_reg[b] = r                                 # la caserne est occupée jusqu'au dernier renfort
             total += n
@@ -6076,7 +6094,7 @@ class World:
                 continue                                     # plus de place de régiment : on réessaie au pas suivant
             self.reg_files[r] = self.reg_tfiles[r] = MUSTER_FILES
             self.reg_todo[r] = list(men_of(kind))
-            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.aug.reg_time(owner) / KIND_SIZE[kind]
+            self.reg_interval[r] = self.reg_timer[r] = REG_TIME * self.sortie(owner) / KIND_SIZE[kind]
             self.reg_door[r] = (float(self.b_x[b]), float(self.b_y[b]))
             self.b_reg[b] = r
             q.pop(0)
@@ -6238,6 +6256,7 @@ class World:
                 "forming": int(self.reg_pool[self.forming[owner]]) if self.forming[owner] >= 0 else -1,
                 "hero": self.heroes[owner].private_state(), "abil": self._abilities_state(owner),
                 "research": self.research_state(owner), "crates": self.rules["moderne"].stock(owner),
+                "forge": self.forge.state(owner),
                 "augs": {"offer": self.aug.offer[owner], "mods": self.aug.mods(owner)}}
 
     def _send(self, r: int, tx: float, ty: float, face: float, files: int) -> None:
@@ -6338,6 +6357,8 @@ class World:
                 continue
             # Survivants : dès AI_REFORM_AT pour un poste de la ligne ; un régiment complet seulement pour une réserve
             # (sinon les rescapés partent en réserve et il n'en reste plus assez pour la brèche qui va s'ouvrir)
+            if self.endless:                                 # avant les renforts : sans elle, ils meurent pour rien
+                self.forge.ai(owner, AI_RICH)
             self._ai_barracks(owner)
             self._ai_workers(owner)
             self._ai_garrison(owner)
@@ -6671,7 +6692,8 @@ class World:
                 "spacing": SPACING,
                 "formations": {"names": list(FORM_NAMES), "labels": list(FORM_LABELS), "descs": list(FORM_DESCS),
                                "kinds": [list(f) for f in KIND_FORMS]},   # permises par type, défaut en tête
-                "buildings": bld.info(), "research": research_info(), "build_r": BUILD_R, "build_near": BUILD_NEAR,
+                "buildings": bld.info(), "research": research_info(), "forge": fg.info(),
+                "build_r": BUILD_R, "build_near": BUILD_NEAR,
                 "build_gap": BUILD_GAP,
                 "musters": [[round(v) for v in _muster(o, k, self.map)[:2]] for o in range(OWNERS)
                             for k in range(ROSTER_MAX)],

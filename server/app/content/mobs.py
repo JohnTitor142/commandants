@@ -216,7 +216,8 @@ class Mobs:
             firm = (facing & (HEAVY[w.kind[v]] | (form == TESTUDO))) | (form == SQUARE)
             if sharp.any():                              # il s'embroche
                 p = int(v[np.flatnonzero(sharp)[0]])
-                w.hit_units(int(w.reg_owner[w.reg[p]]), np.array([u]), IMPALE * w.unit_max_hp(u), int(w.kind[p]))
+                w.hit_units(int(w.reg_owner[w.reg[p]]), np.array([u]), IMPALE * w.unit_max_hp(u), int(w.kind[p]),
+                            raw=True)
                 self._set(u, STUNNED, STUN, "spears")
                 return
             if firm.any():

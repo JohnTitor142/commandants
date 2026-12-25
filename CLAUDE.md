@@ -1068,7 +1068,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   `w.s.monster_*`. Boss toutes les 5 vagues (`el.draw`, deux dès la 40), à tuer pour finir la vague, + 30 PV au château. `Settings.waves` reste la vague de la VICTOIRE. PROFIL inscrit à la fin de CHAQUE
   vague (`_report`, `extra` = pas une partie de plus) ; RECORD par nombre de joueurs (colonne `records`), seulement aux réglages Normal ou plus durs (`el.ranked`). Client : `src/endless.js` (pur). Le
   bilan de fin ne se réécrit plus (`scoresFinal`) : ses boutons rataient des clics. Mesure IA seule : ~20 ms/pas, perd à la vague 40 avec 80 000 or en caisse. Vu dans Chromium (victoire et vagues
-  forcées). PAS vu : vraie partie jouée. À FAIRE : étape 2 = forge sans fin qui améliore TOUT, troupes d'abord, et cartes ; étape 3 = Éclipse, vague 60 ; plus tard : sauvegarde de partie.
+  forcées). PAS vu : vraie partie jouée. À FAIRE : étape 3 = Éclipse, vague 60 ; plus tard : sauvegarde de partie.
+- FORGE SANS FIN (25/12/2026, étape 2 ; `content/forge.py`, tests `tests/test_forge.py`, `client/test/forge.test.mjs`) : partie continuée seulement, cinq améliorations sans dernier rang,
+  par commandant (`World.forge`, `rank` [commandant, amélioration]) : Armes (dégâts x 1,05 : troupes, héros, sorts), Armures (reçus x 0,97), Discipline (moral, soins), Fortifications (tours, murs),
+  Intendance (or, sortie des régiments). Prix + 3 % par rang. Message `forge {id, n}` ; privé `me.forge` [[rang, prix 1, prix 5, effets, effets suivants]] ; `hello.forge`. NOUVEAU DÉGÂT : par
+  `hit_units / hit_unit / zone_damage / ignite_units`, les Armes s'appliquent toutes seules ; `raw=True` pour un montant déjà en part des PV du monstre ; écrit à la main = `x forge.force(owner)`. Coup de
+  monstre en PART des PV max = `x forge.share(unités)` (les Armures ne l'affaiblissent pas). Cartes : une personnelle toutes les 5 vagues (`EVERY_ON`), sans vote. L'IA achète (`Forge.ai`). Mesures IA
+  (1,5 / 1,2) : vague 40 perdue avec 8 rangs, tenue avec 20 ; vagues 60 et 80 tenues à 43 et 53 rangs. Vu dans Chromium (victoire forcée). PAS vu : vraie partie jouée, réglage Normal.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

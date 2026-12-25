@@ -69,6 +69,7 @@ import { sound } from './audio.js';
 import { loadNature } from './nature.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallCount, wallPreview } from './buildings.js';
+import { affordable, forgeHtml } from './forge.js';
 import { bestRecord, CONTINUE_NOTE, endButtons, ending, recordText, strength } from './endless.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
@@ -1078,6 +1079,7 @@ window.addEventListener('keydown', (e) => {
     if (placing && menuEl.hidden) { stopPlacing(); return; }
     if (!draftEl.hidden && menuEl.hidden) { foldDraft(true); return; }
     if (!cardsEl.hidden && menuEl.hidden) { cardsEl.hidden = true; return; }
+    if (!forgeEl.hidden && menuEl.hidden) { forgeEl.hidden = true; return; }
     if (!relicEl.hidden && menuEl.hidden) { relicOpen = null; renderRelic(); return; }
     if (!talentsEl.hidden && menuEl.hidden) { showTalents(false); return; }
     if (!menuEl.hidden) { menuBack(); }
@@ -1172,6 +1174,8 @@ const draftEl = document.getElementById('draft');
 const pillEl = document.getElementById('draft-pill');
 const cardsEl = document.getElementById('cards');
 const cardsBtn = document.getElementById('cards-btn');
+const forgeEl = document.getElementById('forge');
+const forgeBtn = document.getElementById('forge-btn');
 let draftFolded = false;
 let draftWasOpen = false;
 let draftAt = 0;                                     // ouverture du panneau (les clics trop rapides sont ignorés)
@@ -1213,7 +1217,7 @@ const net = connect({
       applyPendingMap();
     }
     else if (msg.t === 'me') {
-      mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); if (applyMods(info, msg.augs?.mods)) buildEco(); updateEco(); renderDraft(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
+      mine = msg; workers = wk.parseWorkers(msg.workers); mineAt = performance.now(); if (applyMods(info, msg.augs?.mods)) buildEco(); updateEco(); renderDraft(); renderForge(); if (crew.size) renderSelection(); heroProgress(msg.hero); renderTalents();
       market.update(msg.hero?.mech, msg.gold, [0, 1, 2, 3].filter((o) => o !== me).map((o) => ({ owner: o, name: players[o] || OWNER_NAMES[o], color: OWNER_COLORS[o] })));
       basileFx.sync(me, msg.hero?.mech, mineAt / 1000);
       tideFx.sync(me, msg.hero?.mech, mineAt / 1000);
@@ -3342,7 +3346,28 @@ draftEl.addEventListener('click', (e) => {
   net.send({ t: 'augment', id: pick ?? vote, team: !pick });
 });
 pillEl.addEventListener('click', () => foldDraft(false));
-cardsBtn.addEventListener('click', () => { cardsEl.hidden = !cardsEl.hidden; renderDraft(); });
+cardsBtn.addEventListener('click', () => { cardsEl.hidden = !cardsEl.hidden; forgeEl.hidden = true; renderDraft(); });
+
+// --- Forge (forge.js) : améliorations sans fin d'une partie continuée. Elle s'ouvre toute seule la première fois.
+let forgeSeen = false;
+function renderForge() {
+  const st = mine?.forge;
+  const on = !!st && me !== null && (game?.phase === 'pause' || game?.phase === 'wave');
+  forgeBtn.hidden = !on;
+  if (!st) forgeSeen = false;
+  if (!on) { forgeEl.hidden = true; return; }
+  if (!forgeSeen) { forgeSeen = true; forgeEl.hidden = false; cardsEl.hidden = true; }
+  const n = affordable(st, mine.gold);
+  forgeBtn.querySelector('b').textContent = n || '';
+  if (!forgeEl.hidden) setHtml(forgeEl, forgeHtml(info.forge, st, mine.gold, game.endless, strength(game)));
+}
+forgeBtn.addEventListener('click', () => { forgeEl.hidden = !forgeEl.hidden; cardsEl.hidden = true; renderForge(); });
+forgeEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-forge]');
+  if (!b) return;
+  net.send({ t: 'forge', id: b.dataset.forge, n: Number(b.dataset.n) });
+  sound.cue('card', 0, 1, 0.7);
+});
 
 const STATE_LABEL = ['en ligne', 'en déroute', 'se rassemble'];
 // Cartes du panneau de sélection : clic = ne garder que ce régiment, Maj+clic = le retirer, double clic = caméra dessus

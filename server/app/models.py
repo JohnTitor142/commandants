@@ -122,6 +122,13 @@ class AugmentMsg(_Msg):
     team: bool = False
 
 
+class ForgeMsg(_Msg):
+    """Acheter `n` rangs d'une amélioration sans fin (content/forge.py), partie continuée seulement."""
+    t: Literal["forge"]
+    id: Annotated[str, Field(min_length=1, max_length=24)]
+    n: Annotated[int, Field(ge=1, le=100)] = 1
+
+
 Workers = Annotated[list[Annotated[int, Field(ge=0, le=65535)]], Field(min_length=1, max_length=64)]
 
 
@@ -326,7 +333,7 @@ class Bestiary(_Msg):
 
 AnyMsg = (JoinMsg | LineMsg | StopMsg | HarassMsg | RaidMsg | AbilityMsg | FormationMsg | RecruitMsg | CancelRecruitMsg
           | FormMsg | WorkMsg | TrainMsg | ScrapMsg | UpgradeMsg | WallMsg | ConstructMsg | ReinforceMsg | RefillMsg
-          | AugmentMsg | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg | FactionMsg
-          | SessionMsg | CastMsg
+          | AugmentMsg | ForgeMsg | RelicMsg | SupplyMsg | AmmoMsg | AuthMsg | ResearchMsg | LeaveMsg | SeatMsg
+          | FactionMsg | SessionMsg | CastMsg
           | MapMsg | ParamsMsg | TalentMsg | HeroMsg | HeroInputMsg | PromptAnswerMsg | GiveMsg | PingMsg)
 client_msg: TypeAdapter[AnyMsg] = TypeAdapter(Annotated[AnyMsg, Field(discriminator="t")])

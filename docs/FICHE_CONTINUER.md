@@ -1,4 +1,4 @@
-# Fiche du mode « Continuer » (VALIDÉE le 25/12/2026 ; étape 1 faite)
+# Fiche du mode « Continuer » (VALIDÉE le 25/12/2026 ; étapes 1 et 2 faites)
 
 Suite de [PLAN.md](PLAN.md), V1, points 3 et 4. Tous les chiffres sont des premiers jets.
 
@@ -35,17 +35,34 @@ Suite de [PLAN.md](PLAN.md), V1, points 3 et 4. Tous les chiffres sont des premi
 - Les attaques annoncées des boss retirent une part des PV : elles suivent leur propre règle (+ 1,5 % par vague, 90 % au plus).
 - La composition reste celle de la vague 20, avec tous les monstres du bestiaire. Champions : 3 toutes les 3 vagues.
 
-## 3. La forge : dépenser son or
-Sans rien de nouveau à acheter, continuer reviendrait à attendre la défaite. L'atelier gagne donc deux améliorations **sans fin** :
+## 3. La forge : dépenser son or (FAITE, `content/forge.py`)
+Bouton « Forge » en haut de l'écran, dès qu'on continue. Cinq améliorations **sans dernier rang**, achetées par chaque
+commandant pour lui seul, effet immédiat :
 
-| Amélioration | Effet par rang | Prix |
+| Amélioration | Effet par rang | 1er rang |
 |---|---|---|
-| Lames | dégâts de vos troupes et de votre héros + 5 % | 2 000 or, puis + 8 % à chaque rang (les deux améliorations comptent) |
-| Armures | dégâts reçus par vos troupes et votre héros - 5 % | idem |
+| Armes | dégâts x 1,05 : troupes, héros, sorts, compétences | 900 or |
+| Armures | dégâts reçus x 0,97 : troupes et héros | 900 or |
+| Discipline | moral perdu x 0,95, soins reçus x 1,05 | 500 or |
+| Fortifications | tours x 1,07, dégâts reçus par murs et bâtiments x 0,94 | 500 or |
+| Intendance | or des ouvriers + 6 %, sortie des régiments x 0,95 (6 s au moins) | 500 or |
 
-- Au début, on suit à peu près les monstres ; ensuite les prix montent plus vite que l'or gagné. C'est ce qui finit par
-  arrêter la partie, plutôt qu'un mur soudain.
-- Une carte d'augmentation personnelle toutes les 5 vagues, tant qu'il en reste. Plus de vote : il ne reste que 2 cartes communes.
+- Chaque rang coûte 3 % de plus que le précédent. Un rang d'Armes et d'Armures vaut un peu plus qu'une vague de montée des
+  monstres : rang n = de quoi affronter la vague 20 + n. Le panneau dit « vous suivez » ou « en retard ».
+- Les attaques annoncées (boss, baliste orque) retirent une part des PV : les Armures ne les affaiblissent pas.
+- Une carte d'augmentation personnelle toutes les 5 vagues, tant qu'il en reste ; plus de vote.
+
+**Mesures** (IA seule, réglages 1,5 / 1,2, Grand carrefour, une partie par ligne) : or gagné par vague 20 000 à 32 000 à quatre.
+
+| Vague jouée | Or de départ par commandant | Rangs d'Armes | Résultat |
+|---|---|---|---|
+| 40 | 20 000 | 8 | château détruit |
+| 40 | 60 000 | 20 | tenue, château intact |
+| 60 | 180 000 | 43 | tenue, château intact |
+| 80 | 260 000 | 53 | tenue, château intact |
+
+L'or de départ est une estimation de ce qu'on aurait mis de côté en route. Aux réglages Normal (monstres plus de deux fois plus
+forts), rien n'est mesuré : l'IA n'y arrive pas à la vague 20.
 
 ## 4. Les boss
 - Toutes les 5 vagues, un boss tiré au sort parmi les six existants, jamais deux fois de suite le même.

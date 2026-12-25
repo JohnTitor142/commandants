@@ -503,13 +503,13 @@ class GamblerMechanic(HeroMechanic):
             dmg = KILL if a == 12 else (max(0, a + bet - b) * (base + per_level * (level - 1)) * play.power
                                         * world.unit_max_hp(target))
             if dmg > 0:
-                world.hit_unit(owner, target, dmg)
+                world.hit_unit(owner, target, dmg, raw=True)
                 if self.has(T_BANK) and world.hp[target] <= dmg * world.u_taken[target]:
                     self.hero.cooldowns[self._slot("gambler_ultimate")] *= 0.5
             else:
                 self.earn(ULT_CONSOLE)
             if a == b == 12 and (hu := world.hero_unit(owner)) >= 0:      # double 12 : ils tombent tous les deux
-                world.hit_unit(owner, hu, KILL)
+                world.hit_unit(owner, hu, KILL, raw=True)
             end = " : mort nette !" if a == 12 else f" : perdu, +{ULT_CONSOLE} jetons." if dmg <= 0 else "."
             world.notify(owner, f"Quitte ou double : {a}{f' + {bet}' if bet else ''} contre {b}{end}")
 

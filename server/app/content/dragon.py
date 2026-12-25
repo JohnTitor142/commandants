@@ -286,7 +286,7 @@ class Dragons:
             f["left"] -= dt
             hot = np.maximum(hot, f["dmg"] * inside("line", f["p"], f["x"], f["y"], w.x[sold], w.y[sold]))
         self.fires = [f for f in self.fires if f["left"] > 0]
-        w.aoe_dmg[sold] += hot * w.ks[w.kind[sold], HP] * dt
+        w.aoe_dmg[sold] += hot * w.ks[w.kind[sold], HP] * w.forge.share(sold) * dt
         w.aoe_hit = True
 
     # --- messages

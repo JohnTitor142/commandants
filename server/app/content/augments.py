@@ -17,6 +17,7 @@ from .units import HP, IS_BOSS, KIND_CHARGE, KIND_INDEX, REG_COST, UNITS
 
 EVERY = 3                      # un choix après les vagues 3, 6, 9… (sauf la dernière)
 DRAFT_PAUSE = 40.0             # s de pause quand un joueur doit choisir (raccourcie dès que tous ont fini)
+EVERY_ON = 5                   # partie continuée : une carte personnelle toutes les 5 vagues, sans vote
 OFFER = 3                      # cartes communes proposées
 
 STEEL_ATK, EAGLE_REACH = 1.15, 1.12
@@ -127,7 +128,10 @@ class Draft:
 
     # --- Choix
     def open_after(self, wave: int) -> bool:
-        return self.w.s.augments and wave % EVERY == 0 and 0 < wave < self.w.s.waves
+        w = self.w
+        if not w.s.augments:
+            return False
+        return wave % EVERY_ON == 0 and wave > w.s.waves if w.endless else wave % EVERY == 0 and 0 < wave < w.s.waves
 
     def _useful(self, owner: int, card: str) -> bool:
         w = self.w
@@ -161,7 +165,7 @@ class Draft:
                     self.offer[o].append(str(self.rng.choice(pool)))
         pool = [a.id for a in AUGMENTS if a.family == "team" and a.id not in self.team and self._useful_team(a.id)]
         self.votes = {}
-        self.vote_offer = [str(c) for c in self.rng.permutation(pool)[:OFFER]]
+        self.vote_offer = [] if w.endless else [str(c) for c in self.rng.permutation(pool)[:OFFER]]
         for o in range(len(self.own)):
             if o not in w.humans:
                 self._draw(o)
@@ -197,7 +201,11 @@ class Draft:
     def settle(self, force: bool = False) -> None:
         """Dépouille le vote quand tout le monde a fini (ou à la fin de la pause, `force` : le sort décide pour ceux
         qui n'ont pas répondu)."""
-        if not self.vote_offer or (self.waiting() and not force):
+        if self.waiting() and not force:
+            return
+        if not self.vote_offer:                                   # (partie continuée : pas de vote)
+            for o in range(len(self.own)):
+                self._draw(o)
             return
         cards, self.vote_offer = self.vote_offer, []
         for o in range(len(self.own)):                            # (y compris un joueur parti entre-temps)
