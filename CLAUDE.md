@@ -1063,7 +1063,8 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   Vu dans Chromium sans GPU (partie locale) : matin, midi, soir, nuit, forêt, plateau, combat, onde. PAS vu : images/s avec un vrai GPU, vraie partie jouée, lumières de chaque
   boss et héros une par une.
 - AMBIANCE (24/12/2026, client seul ; `client/src/ambience.js` pur, `ambiencelayer.js` Pixi, tests `client/test/ambience.test.mjs`) : BRUME (shader, sur le terrain, SOUS les
-  unités) : `mistAt(heure)`, pleine à l'aube, levée le matin, légère la nuit, absente autour du château ; violette aux arrivées de la horde et sur les nids. FUMÉES ET BRAISES sans
+  unités) : `mistAt(heure)`, pleine à l'aube, levée le matin, légère la nuit, absente autour du château ; violette aux arrivées de la horde et sur les nids. ALLÉGÉE le 25/12 (retour de
+  l'utilisateur : elle cachait le terrain) : opacité au plus `MIST_MAX` 0,24 / `HAZE_MAX` 0,28 (avant 0,52 / 0,55), ombres de nuages `CLOUD` 0,09 (avant 0,17) ; ne pas remonter. FUMÉES ET BRAISES sans
   liste à tenir : la position d'une bouffée est une fonction du temps et de sa source (`SOURCES`, `puffs`) ; cheminées des casernes (`VENTS`, en pixels de Halls.png), torches, nids, feu
   des dragons, nuage après une grosse explosion (`BOOMS`). SIGNAL UTILE : bâtiment ou château sous 60 % de PV = fumée noire, sous 30 % = il brûle et éclaire (`hurt`). Nouvelle fumée = une
   entrée de `SOURCES`. HALO des sorts (`drawHalo`) : lueur autour des effets seulement, leurs pixels restent nets ; ESSAI, DÉCOCHÉ par défaut (Réglages > Image). Brume et fumées suivent la

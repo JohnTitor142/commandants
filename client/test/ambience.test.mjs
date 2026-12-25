@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { BOOM_TIME, boomOf, boomPuffs, hurt, mistAt, puffs, smokePixels, SOURCES, VENTS } from '../src/ambience.js';
+import { BOOM_TIME, boomOf, boomPuffs, HAZE_MAX, hurt, MIST_MAX, mistAt, puffs, smokePixels, SOURCES, VENTS } from '../src/ambience.js';
 
 test('brume : pleine à l\'aube, absente en plein jour, légère la nuit, sans saut', () => {
   assert.equal(mistAt(0), 1);
   assert.equal(mistAt(1), 1);
   assert.equal(mistAt(0.25), 0);
   assert.equal(mistAt(0.4), 0);
-  assert.ok(mistAt(0.75) > 0.2 && mistAt(0.75) < 0.6);
+  assert.ok(mistAt(0.75) > 0.1 && mistAt(0.75) <= 0.3);
+  assert.ok(MIST_MAX <= 0.3 && HAZE_MAX <= 0.3, 'le terrain reste lisible');
   for (let t = 0; t < 1; t += 0.002) {
     assert.ok(mistAt(t) >= 0 && mistAt(t) <= 1);
     assert.ok(Math.abs(mistAt(t) - mistAt(t + 0.002)) < 0.03, `à ${t}`);
