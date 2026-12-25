@@ -317,7 +317,7 @@ La victoire reste à la vague 20 ; l'écran de fin propose alors « Continuer »
 1. **Champions** (mini-boss entre les boss) — FAIT le 25/12 (réglages et mesures : CLAUDE.md, « CHAMPIONS »).
 2. **Bestiaire** : fiches validées, [FICHES_BESTIAIRE.md](FICHES_BESTIAIRE.md) ; étape 1 codée (porte-pavois, sanglier, troll des marais), étape 2 codée (sapeur, rôdeur, baliste orque), étape 3 codée (spectre, chevaliers noirs).
 3. **« Continuer »** : nombre de monstres plafonné, PV et dégâts qui montent à chaque vague ; un boss toutes les 5 vagues tiré
-   parmi les existants, deux dès la vague 40 ; vague 100 = boss final à inventer. À FAIRE.
+   parmi les existants, deux dès la vague 40 ; boss final à inventer. Fiche PROPOSÉE : [FICHE_CONTINUER.md](FICHE_CONTINUER.md). À FAIRE.
 4. **Record** par compte (meilleure vague), au profil et au salon. À FAIRE.
 
 ### V2. Boss à spécialités — SOCLE FAIT (21/12), catalogue à faire
