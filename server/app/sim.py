@@ -2928,8 +2928,6 @@ class World:
         if len(far):
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
-        if self.ramparts.any:
-            self._wall_shelter(mons, m_target, prey, sold)
         bodies = mons[HAS_BODY[kind[mons]]]               # boss à face et dos (au plus quelques-uns)
         self._boss_front(bodies, mons, m_target, prey if not self.ramparts.any else prey[~self._on_wall(prey)])
         frozen = (self.ice_t[mons] > 0) | CAMPS[kind[mons]]   # immobilisé : il ne frappe plus rien ni personne
@@ -2939,6 +2937,8 @@ class World:
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
         self._taunted(mons, m_target)
+        if self.ramparts.any:
+            self._wall_shelter(mons, m_target, prey)
         low = mons[~self.u_air[mons]] if self.dragons.list else mons     # à portée de la mêlée (pas un dragon en vol)
         melee = sold[self.ks[kind[sold], REACH] < 60]
         ranged = sold[self.ks[kind[sold], REACH] >= 60]
@@ -2957,7 +2957,7 @@ class World:
         rr = self.ks[kind[ranged], REACH]
         if self.ramparts.any:                             # du haut d'un mur, la mêlée n'atteint pas le dehors
             k = melee[s_target[melee] >= 0]
-            k = k[(self.ks[kind[s_target[k]], FLY] <= 0) & self.ramparts.sheltered(s_target[k], k)]
+            k = k[(self.ks[kind[s_target[k]], FLY] <= 0) & ~self.u_fly[k] & self.ramparts.sheltered(s_target[k], k)]
             s_target[k] = -1
         hi = self._on_high(x, y) if self._tall() else None   # par unité : sur un plateau ?
         if hi is not None:
@@ -3469,6 +3469,9 @@ class World:
             for i in wide:                                    # quelques trolls et boss au plus : boucle acceptable
                 t = target[i]
                 near = (np.hypot(sx - self.x[t], sy - self.y[t]) < SPLASH_R[k[i]]) & (sold != t)
+                if self.ramparts.any and self.ks[k[i], REACH] <= 60 and self.ks[k[i], FLY] <= 0:
+                    j = np.flatnonzero(near)                  # (un mur protège aussi du coup de zone)
+                    near[j[self.ramparts.sheltered(np.full(len(j), hit[i]), sold[j])]] = False
                 dmg[sold[near]] += self.ks[k[i], DPS] * SPLASH_MULT[k[i]] * self.slow[hit[i]] * dt
         scary = (MORALE_HIT[k] > 0) & (self.team[target] == 0)   # (un ouvrier n'a pas de moral)
         if scary.any():
@@ -4201,16 +4204,21 @@ class World:
     def _on_wall(self, u: np.ndarray) -> np.ndarray:
         return self.ramparts.at(self.x[u], self.y[u]) == rmp.TOP
 
-    def _wall_shelter(self, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray, sold: np.ndarray) -> None:
-        """La mêlée du dehors n'atteint pas les soldats postés sur une muraille : elle cherche une autre proie, sinon
-        elle frappera le mur."""
-        stats = self.ks[self.kind[mons]]
-        k = np.flatnonzero((m_target >= 0) & (stats[:, REACH] < 60) & (stats[:, FLY] <= 0))
-        k = k[self.ramparts.sheltered(mons[k], m_target[k])]
-        if len(k):
-            below = prey[~self._on_wall(prey)]
-            m_target[k] = _nearest_in_reach(self.x, self.y, mons[k], self.ks[self.kind[mons[k]], REACH], below, CELL,
-                                            self.w, self.h)
+    def _wall_shelter(self, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray) -> None:
+        """La mêlée n'atteint personne par-dessus une muraille (ni en haut, ni derrière) : le monstre cherche
+        une autre proie de son côté, sinon il frappera le mur ou en fera le tour. Appelé en DERNIER, après tout ce qui
+        choisit une cible (provocation, boss…)."""
+        ramp, stats = self.ramparts, self.ks[self.kind[mons]]
+        k = np.flatnonzero((m_target >= 0) & (stats[:, REACH] <= 60) & (stats[:, FLY] <= 0))
+        k = k[ramp.sheltered(mons[k], m_target[k])]
+        if not len(k):
+            return
+        seg, _, perp = ramp.side(self.x[prey], self.y[prey])
+        out = prey[(seg < 0) | (perp > rmp.TOP_OUT)]
+        m_target[k] = _nearest_in_reach(self.x, self.y, mons[k], self.ks[self.kind[mons[k]], REACH], out, CELL,
+                                        self.w, self.h)
+        k = k[m_target[k] >= 0]
+        m_target[k[ramp.sheltered(mons[k], m_target[k])]] = -1
 
     def _anger(self, m: np.ndarray, high: np.ndarray) -> None:
         """Les monstres `m` poursuivent leurs tireurs pendant CHASE_TIME ; `high` : le tireur est sur un plateau. Un tir
@@ -5106,6 +5114,9 @@ class World:
         self._wall_v = self.b_version
         walls = np.flatnonzero(np.isin(self.b_type, WALLS) & (self.b_prog >= 1.0) & ~self.ramparts.open)
         self.wall_occ[:] = False
+        self.ramparts.refresh()
+        if self.ramparts.any:                                # muraille : la horde reste au pied de la face extérieure
+            self.wall_occ[self.ramparts.grid == rmp.FACE] = True
         cost, chase = self.base_cost.copy(), self.base_cost.copy()
         if len(walls):
             base = _occ_index(self.b_x[walls], self.b_y[walls], self.orows)

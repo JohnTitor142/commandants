@@ -86,6 +86,56 @@ export function garrison(list, x, y, face, files, men, gap, spread) {
   return [b.x + ux * t + nx * FRONT, b.y + uy * t + ny * FRONT, out, n];
 }
 
+const JOIN = 36;              // px : deux bouts de murs plus proches que cela sont soudés
+const [MID, RIM] = [-6, 20];  // milieu et demi-épaisseur du mur : rayon des raccords
+/** Raccords arrondis entre bouts de murs voisins : [a, b, P, Q, na, nb] (jumeau de Ramparts.joints ; a, b = tronçons). */
+export function wallJoints(list) {
+  const segs = list.filter((b) => (b.type === WALL || b.type === GATE) && b.done);
+  const n = segs.length;
+  const end = (i) => { const s = segs[i % n]; const [ux, uy] = axes(s); const k = i < n ? -HALF : HALF; return [s.x + ux * k, s.y + uy * k]; };
+  const ends = Array.from({ length: 2 * n }, (_, i) => end(i));
+  const gap = (i, j) => Math.hypot(ends[i][0] - ends[j][0], ends[i][1] - ends[j][1]);
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < 2 * n; i++) {
+    const opp = (i + n) % (2 * n);
+    let best = -1;
+    for (let j = 0; j < 2 * n; j++) {
+      if (j % n === i % n || Math.abs(segs[j % n].x - segs[i % n].x) > 80 || Math.abs(segs[j % n].y - segs[i % n].y) > 80) continue;
+      const far = (j + n) % (2 * n);
+      if (Math.min(gap(opp, j), gap(opp, far)) < Math.min(gap(i, j), gap(i, far))) continue;     // il tient déjà à l'autre bout
+      if (best < 0 || gap(i, j) < gap(i, best)) best = j;
+    }
+    if (best < 0 || gap(i, best) > JOIN) continue;
+    const [p, q] = [Math.min(i, best), Math.max(i, best)];
+    const [a, b] = [segs[p % n], segs[q % n]];
+    if (seen.has(`${p}:${q}`) || (gap(p, q) < 3 && same(a, b, 0.995))) continue;
+    seen.add(`${p}:${q}`);
+    const [na, nb] = [a, b].map((s) => axes(s).slice(2));
+    out.push([a, b, [ends[p][0] + na[0] * MID, ends[p][1] + na[1] * MID], [ends[q][0] + nb[0] * MID, ends[q][1] + nb[1] * MID], na, nb]);
+  }
+  return out;
+}
+
+let known = { sig: null, map: new Map() };
+/** Raccords par tronçon qui les dessine (le plus bas à l'écran : tracé après l'autre) : id -> { me, list, key }. */
+export function jointsOf(list) {
+  const segs = list.filter((b) => (b.type === WALL || b.type === GATE) && b.done);
+  const sig = segs.map((b) => `${b.id}:${b.x}:${b.y}:${b.ang}`).join('|');
+  if (sig === known.sig) return known.map;
+  const map = new Map();
+  for (const j of wallJoints(segs)) {
+    const me = j[1].y >= j[0].y ? j[1] : j[0];
+    const e = map.get(me.id) ?? { me, list: [], key: `${me.x}:${me.y}` };
+    const o = me === j[0] ? j[1] : j[0];
+    e.list.push(j);
+    e.key += `/${o.x}:${o.y}:${o.ang}`;
+    map.set(me.id, e);
+  }
+  known = { sig, map };
+  return map;
+}
+
 /** Fiche d'un ouvrage choisi : { title, lines, buttons } (palissade, muraille, porte). */
 export function wallSummary(b, list, info, gold) {
   const defs = info.buildings;
@@ -126,7 +176,8 @@ export function wallSummary(b, list, info, gold) {
 // --- Dessin : chaque point du sol a une hauteur ; on dresse des colonnes de pixels de l'arrière vers l'avant, si bien que
 // le mur garde son relief dans toutes les directions. Un pixel = 2 px de carte.
 export const PX = 2;
-const R = 21;                 // demi-côté de la toile, en pixels
+const R_ONE = 21;                 // demi-côté de la toile, en pixels
+const R_JOINT = 40;           // ... d'un tronçon qui porte un raccord
 const UP = 14;                // place au-dessus, pour la hauteur
 const STONE = [[92, 94, 106], [128, 130, 142], [156, 158, 168], [184, 186, 192]];
 const WOOD = [[74, 47, 26], [112, 73, 38], [140, 94, 50]];
@@ -139,7 +190,7 @@ function column(kind, part, t, p, team) {
   const it = Math.floor(t / 4);
   const stone = (h, bright = 0) => [h, STONE[Math.min(3, 2 + bright + (pick(it, Math.floor(p / 4), 5) === 0 ? -1 : 0))], STONE[pick(it, h, 3) === 0 ? 0 : 1]];
   if (kind === 'wall') {
-    if (Math.abs(t) > HALF) return null;
+    if (Math.abs(t) > HALF + 2) return null;               // (2 px de recouvrement : aucune fente entre deux tronçons)
     if (p > 14 || p < -26) return null;
     if (p > 8) {                                           // créneaux, au bord extérieur
       const tooth = ((t + 32) % 16) < 10;
@@ -147,8 +198,7 @@ function column(kind, part, t, p, team) {
       return stone(tooth ? 10 : 7, tooth ? 1 : 0);
     }
     if (p >= -16) return stone(6);
-    if (Math.abs(t) > 12) return null;                     // l'escalier, côté intérieur
-    return stone(p >= -20 ? 4 : 2, p >= -20 ? 0 : -1);
+    return stone(p >= -21 ? 4 : 2, p >= -21 ? 0 : -1);     // deux marches continues, côté intérieur
   }
   const s = part === 0 ? -1 : part === 2 ? 1 : 0;          // montant : vers le dehors de la porte
   if (Math.abs(t) > HALF || Math.abs(p) > 38) return null;
@@ -166,8 +216,30 @@ function column(kind, part, t, p, team) {
   return Math.abs(p) <= 14 && pick(Math.floor(t / 4), Math.floor(p / 4), 3) ? [0, [126, 104, 74], INK] : null;  // terre battue
 }
 
-/** Image d'un tronçon : { w, h, ax, ay (centre au sol, en pixels), data RGBA }. `kind` : wall | shut | open. */
-export function wallPixels(kind, ang, part = 1, team = [255, 255, 255]) {
+/** Colonne d'un raccord au point (x, y), vu du tronçon `me` : la forme du mur, enroulée autour de PQ. */
+function jointColumn(j, me, x, y) {
+  const [a, b, p, q, na, nb] = j;
+  const other = a === me ? b : a;
+  const [t, d] = rel(other, x + me.x, y + me.y);
+  if (Math.abs(t) <= HALF && d <= 14 && d >= -26) return null;           // l'autre tronçon se dessine lui-même
+  const [px, py, vx, vy] = [p[0] - me.x, p[1] - me.y, q[0] - p[0], q[1] - p[1]];
+  const k = Math.min(1, Math.max(0, ((x - px) * vx + (y - py) * vy) / (vx * vx + vy * vy + 1e-9)));
+  const [dx, dy] = [x - px - vx * k, y - py - vy * k];
+  const far = Math.hypot(dx, dy);
+  if (far > RIM) return null;
+  const front = dx * na[0] + dy * na[1] > 0 || dx * nb[0] + dy * nb[1] > 0;
+  const grain = STONE[2 - (pick(Math.floor((x + me.x) / 8), Math.floor((y + me.y) / 8), 5) === 0 ? 1 : 0)];
+  if (front && far > RIM - 6) {
+    const tooth = ((Math.atan2(dy, dx) * RIM + 160) % 16) < 10;
+    return [tooth ? 10 : 7, tooth ? STONE[3] : STONE[2], STONE[1]];
+  }
+  return !front && far > RIM - 5 ? [3, STONE[1], STONE[1]] : [6, grain, STONE[1]];
+}
+
+/** Image d'un tronçon : { w, h, ax, ay (centre au sol, en pixels), data RGBA }. `kind` : wall | shut | open ; `joints` :
+ * raccords (wallJoints) à dessiner avec lui, `me` = le tronçon. */
+export function wallPixels(kind, ang, part = 1, team = [255, 255, 255], joints = [], me = null) {
+  const R = joints.length ? R_JOINT : R_ONE;
   const w = 2 * R + 1;
   const h = w + UP;
   const data = new Uint8ClampedArray(4 * w * h);
@@ -177,7 +249,8 @@ export function wallPixels(kind, ang, part = 1, team = [255, 255, 255]) {
     for (let i = 0; i < w; i++) {
       const gx = (i - R) * PX;
       const gy = (j - R) * PX;
-      const col = column(kind, part, gx * c + gy * s, gx * s - gy * c, team);
+      let col = column(kind, part, gx * c + gy * s, gx * s - gy * c, team);
+      for (let k = 0; !col && k < joints.length; k++) col = jointColumn(joints[k], me, gx, gy);
       if (!col) continue;
       const [up, top, face] = col;
       const y = j + UP;

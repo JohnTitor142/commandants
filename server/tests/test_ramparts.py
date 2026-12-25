@@ -167,6 +167,70 @@ def test_melee_outside_hits_the_wall_not_the_men_on_it(world):
     assert w.hp[u].min() < w.ks[sim.ARCHER, sim.HP]
 
 
+def _brutes(w, spots, kind=sim.TROLL):
+    """Monstres redoutables plantés là : ils frappent, mais ne marchent pas."""
+    w.ks[kind, sim.SPEED] = 0.0
+    w.ks[kind, sim.DPS] = 500.0
+    return [_monster(w, x, y, kind) for x, y in spots]
+
+
+@pytest.mark.parametrize("kind", [sim.ORC, sim.TROLL, sim.WARLORD, sim.COLOSSUS])
+def test_no_melee_reaches_the_men_on_a_wall_from_below(world, kind):
+    """Devant, au bout du mur, coup de zone compris : personne en haut n'est touché, ni au pied, derrière."""
+    w = world
+    p = _wall(w)
+    w.b_hp[p] = 1e9
+    r = _regs(w, sim.ARCHER)[0]
+    w.reg_files[r] = w.reg_tfiles[r] = 10
+    u = _put(w, r, 1360, Y - rmp.FRONT)
+    w.x[u[:3]], w.y[u[:3]] = [1190, 1190, 1534], [Y - 5, Y + 5, Y]             # aux deux bouts
+    w.ks[sim.ARCHER, sim.DPS] = w.ks[sim.ARCHER, sim.SPEED] = 0.0
+    assert (w.y[u] > Y + 18).any()                                            # un dernier rang au pied du mur
+    _brutes(w, [(1360, Y - 28), (1300, Y - 30), (1172, Y), (1552, Y)], kind)
+    _run(w, 2)
+    assert (w.hp[u] == w.ks[sim.ARCHER, sim.HP]).all()
+
+
+def test_a_taunted_monster_does_not_reach_the_hero_on_a_wall():
+    w = sim.World(sim.Settings(monsters=0))
+    w.claim_commander("joueur")
+    p = _wall(w)
+    w.b_hp[p] = 1e9
+    h = w.hero_unit(0)
+    r = int(w.reg[h])
+    _put(w, r, 1360, Y)
+    m = _brutes(w, [(1360, Y - 28)], sim.ORC)[0]
+    w.taunt_units(0, np.array([m]), 5.0)
+    hp = w.hp[h]
+    _run(w, 2)
+    assert w.hp[h] >= hp
+
+
+@pytest.mark.parametrize("dx,dy,ang", [(0, 0, 90), (0, 0, -90), (24, 10, 90), (20, 0, 0), (16, 16, 45), (0, 30, -60),
+                                       (-10, 5, 130)])
+def test_neighbouring_walls_are_welded(world, dx, dy, ang):
+    """Deux murs qui se touchent presque, à tout angle : leurs faces n'en font qu'une, sans passage."""
+    w = world
+    a = _wall(w, 1200.0, 8)
+    ang = math.radians(ang)
+    x0, y0 = 1440.0 + dx + 16 * math.cos(ang), Y + dy + 16 * math.sin(ang)
+    b = _wall(w, x0, 8, y0, ang=ang)
+    ramp = w.ramparts
+    assert any({j[0], j[1]} == {a[-1], b[0]} for j in ramp.joints()) or (dx, dy, ang) == (0, 0, 0)
+    g = ramp.grid.reshape(w.ocols + 2 * rmp.PAD, w.orows + 2 * rmp.PAD)
+    face = g == rmp.FACE
+    i, j = (int(v // 4) + rmp.PAD for v in (1300.0, Y - 19))
+    seen, todo = {(i, j)}, [(i, j)]                               # les deux faces ne font qu'une, d'un seul tenant
+    while todo:
+        i, j = todo.pop()
+        for q in ((i + s, j + t) for s in (-1, 0, 1) for t in (-1, 0, 1)):
+            if q not in seen and face[q]:
+                seen.add(q)
+                todo.append(q)
+    far = (1440.0 + dx + 100 * math.cos(ang) + 19 * math.sin(ang), Y + dy + 100 * math.sin(ang) - 19 * math.cos(ang))
+    assert (int(far[0] // 4) + rmp.PAD, int(far[1] // 4) + rmp.PAD) in seen
+
+
 def _ring(w):
     """Un mur rectiligne percé d'une porte au milieu, prolongé jusqu'aux bords de la carte."""
     n = int(w.w // 32)

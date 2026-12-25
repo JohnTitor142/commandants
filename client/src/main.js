@@ -76,7 +76,7 @@ import { drawTerrain, Minimap } from './minimap.js';
 import { counterHtml, placeBoxes, vignetteHtml } from './wavehud.js';
 import { bestiaryHtml, discoveries, guestSeen, saveGuestSeen } from './bestiary.js';
 import { onHigh } from './plateau.js';
-import { gatePart, gatePieces, onWall, OPEN, wallRun, wallSummary } from './rampart.js';
+import { gatePart, gatePieces, jointsOf, onWall, OPEN, wallRun, wallSummary } from './rampart.js';
 import { branches, learnMessage, nodeState, spentByBranch } from './talents.js';
 import { AlertTracker, PING_MS } from './alerts.js';
 import { lastQueued, recruitState } from './recruit.js';
@@ -450,14 +450,15 @@ function drawMap(h) {
 // --- Bâtiments (étape C1) : un sprite par bâtiment, refait quand son type / commandant / modèle / niveau change
 function syncBuildings() {
   const seen = new Set();
+  const welds = jointsOf(buildings);                       // raccords entre murs voisins, par tronçon qui les dessine
   for (const b of buildings) {
     const bone = factions[b.owner] === 'undead';           // sa barricade à lui est un mur d'os
     const gate = b.type === 6 ? { open: b.gate?.[0] >= OPEN, part: gatePart(buildings, b) } : null;
-    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}:${bone}:${gate ? `${gate.open}${gate.part}` : ''}`;
+    const key = `${b.type}:${b.owner}:${b.hall}:${b.tier}:${b.ang}:${bone}:${gate ? `${gate.open}${gate.part}` : ''}:${welds.get(b.id)?.key ?? ''}`;
     let e = bldSprites.get(b.id);
     if (e && e.key !== key) { e.c.destroy({ children: true }); e = null; }
     if (!e) {
-      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier, bone, gate), key };
+      e = { c: buildingSprite(decorTex, b.type, b.owner, b.hall, b.ang, b.tier, bone, gate, welds.get(b.id)), key };
       decor.addChild(e.c);
       bldSprites.set(b.id, e);
     }

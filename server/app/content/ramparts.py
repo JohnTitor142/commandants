@@ -36,6 +36,8 @@ SEAL = 23.0                        # demi-épaisseur des cases fermées (aucun p
 OFF = 48.0                         # du milieu du mur à la première case de marche libre
 TOP, FACE, PASS = 1, 2, 3           # grille fine : chemin de ronde, face extérieure, passage d'une porte ouverte
 FRONT = 7.0                        # premier rang d'une garnison, au bord extérieur (le second tient encore dessus)
+JOIN = 36.0                        # px : deux bouts de murs plus proches que cela sont soudés
+MID, RIM = -6.0, 20.0              # milieu et demi-épaisseur du mur (escalier compris) : rayon des raccords
 EDGE = 6                           # px laissés libres aux bouts d'une garnison (une porte voisine se ferme quand même)
 NOSE = np.array([0, 8, -8, 16, -16, 24, -24, 32, -32, 40, -40])      # px le long du mur : ouvertures cherchées
 SNAP, SNAP_ANG = 26.0, 0.45        # px, rad : un ordre donné à moins de cela d'un mur y poste le régiment
@@ -89,6 +91,7 @@ class Ramparts:
         near = np.hypot(along, perp) <= 46.0
         far = np.argsort(-np.hypot(along, perp)[near], kind="stable")          # le plus proche écrit en dernier
         self.owner_seg.ravel()[i[near][far]] = np.broadcast_to(shut[:, None, None], i.shape)[near][far]
+        self._weld()
         if len(opened):                                  # le passage est libre, montants compris
             idx, along, perp = self._raster(opened, OCELL)
             self.grid[idx[(np.abs(along) <= HALF) & (np.abs(perp) <= 40.0)]] = PASS
@@ -206,16 +209,84 @@ class Ramparts:
         return not any(self.crossed(*a, *b) for a, b in zip(pts[:-1], pts[1:], strict=True))
 
     def sheltered(self, m: np.ndarray, s: np.ndarray) -> np.ndarray:
-        """Couples (monstre au sol, soldat) séparés par un mur : le soldat est dessus, le monstre dehors."""
+        """Couples (monstre au sol, soldat) hors d'atteinte l'un de l'autre : la face d'un mur les sépare, ou le soldat
+        est en haut et le monstre en bas, ailleurs qu'au pied de l'escalier (devant, ou au bout du mur)."""
         w = self.w
         out = np.zeros(len(m), dtype=bool)
-        k = np.flatnonzero(self.at(w.x[s], w.y[s]) == TOP)
-        if len(k):
-            seg, _, _ = self.side(w.x[s[k]], w.y[s[k]])
-            _, _, nx, ny = self._axes(np.maximum(seg, 0))
-            b = np.maximum(seg, 0)
-            out[k] = (seg >= 0) & ((w.x[m[k]] - w.b_x[b]) * nx + (w.y[m[k]] - w.b_y[b]) * ny > 0)
+        if not self.any or not len(m):
+            return out
+        seg, _, _ = self.side(w.x[s], w.y[s])
+        top = self.at(w.x[s], w.y[s]) == TOP
+        k = np.flatnonzero((seg >= 0) | top | (self.side(w.x[m], w.y[m])[0] >= 0))
+        if not len(k):
+            return out
+        m, s, b, top = m[k], s[k], np.maximum(seg[k], 0), top[k] & (seg[k] >= 0)
+        _, _, nx, ny = self._axes(b)
+        front = (w.x[m] - w.b_x[b]) * nx + (w.y[m] - w.b_y[b]) * ny > TOP_IN
+        below = self.at(w.x[m], w.y[m]) != TOP
+        out[k] = (top & below & front) | (self.part(w.x[m], w.y[m], w.x[s], w.y[s]) < 1.0)
         return out
+
+    # ------------------------------------------------------------------ raccords
+    def joints(self) -> list[tuple]:
+        """Bouts de murs voisins (moins de JOIN px, angle quelconque) : un raccord ARRONDI les soude, en jeu comme à
+        l'écran (jumeau : rampart.js wallJoints). Un raccord = (tronçon a, tronçon b, P, Q, na, nb) : capsule autour
+        de PQ, n = côtés extérieurs. Des tronçons qui se suivent bout à bout n'en ont pas besoin."""
+        w, segs = self.w, self.segs
+        n = len(segs)
+        if n < 2:
+            return []
+        ux, uy, nx, ny = self._axes(segs)
+        x, y = w.b_x[segs], w.b_y[segs]
+        ex, ey = np.r_[x - ux * HALF, x + ux * HALF], np.r_[y - uy * HALF, y + uy * HALF]
+        who = np.tile(np.arange(n), 2)
+        out, seen = [], set()
+        for i in range(2 * n):
+            d = np.hypot(ex - ex[i], ey - ey[i])
+            other = np.hypot(ex - ex[(i + n) % (2 * n)], ey - ey[(i + n) % (2 * n)])
+            near, back = np.minimum(d[:n], d[n:]), np.minimum(other[:n], other[n:])
+            d[np.tile(back < near, 2) | (who == who[i])] = np.inf      # (celui-là tient déjà à l'autre bout)
+            j = int(np.argmin(d))
+            a, b = int(who[i]), int(who[j])
+            key = (min(i, j), max(i, j))
+            if d[j] > JOIN or key in seen or (d[j] < 3.0 and ux[a] * ux[b] + uy[a] * uy[b] > 0.995):
+                continue
+            seen.add(key)
+            i2, j2 = key
+            a, b = int(who[i2]), int(who[j2])
+            out.append((int(segs[a]), int(segs[b]), (ex[i2] + nx[a] * MID, ey[i2] + ny[a] * MID),
+                        (ex[j2] + nx[b] * MID, ey[j2] + ny[b] * MID), (nx[a], ny[a]), (nx[b], ny[b])))
+        return out
+
+    def _weld(self) -> None:
+        """Les raccords dans les grilles : dessus praticable, face extérieure, cases de marche fermées."""
+        w = self.w
+        for a, b, p, q, na, nb in self.joints():
+            for size in (OCELL, CELL):
+                pad, cols, rows = (PAD, w.ocols, w.orows) if size == OCELL else (0, w.cols, w.rows)
+                r = RIM + 12.0
+                box = [np.arange(max(0, int((min(u, v) - r) // size)), min(top, int((max(u, v) + r) // size) + 1))
+                       for u, v, top in zip(p, q, (cols, rows), strict=True)]
+                ci, cj = (v.ravel() for v in np.meshgrid(*box, indexing="ij"))
+                x, y = (ci + 0.5) * size, (cj + 0.5) * size
+                vx, vy = q[0] - p[0], q[1] - p[1]
+                t = np.clip(((x - p[0]) * vx + (y - p[1]) * vy) / (vx * vx + vy * vy + 1e-9), 0.0, 1.0)
+                dx, dy = x - p[0] - vx * t, y - p[1] - vy * t
+                far = np.hypot(dx, dy)
+                if size == CELL:
+                    self.cells[ci[far <= SEAL], cj[far <= SEAL]] = True
+                    continue
+                free = np.ones(len(x), dtype=bool)               # (les tronçons eux-mêmes restent tels quels)
+                for s in (a, b):
+                    ux, uy, nx, ny = self._axes(s)
+                    free &= (np.abs((x - w.b_x[s]) * ux + (y - w.b_y[s]) * uy) > HALF) | (
+                        np.abs((x - w.b_x[s]) * nx + (y - w.b_y[s]) * ny + 6.0) > RIM)
+                at = (ci + pad) * (rows + 2 * pad) + cj + pad
+                top = free & (far <= RIM)
+                front = (dx * na[0] + dy * na[1] > 0) | (dx * nb[0] + dy * nb[1] > 0)
+                face = free & ~top & front & (far <= RIM + 10.0) & (self.grid[at] == 0)
+                self.grid[at[top]] = TOP
+                self.grid[at[face]] = FACE
 
     # ------------------------------------------------------------------ poster une garnison
     def _straight(self, b: int) -> tuple[float, float]:

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseBuildings, wallCount } from '../src/buildings.js';
-import { canPierce, garrison, gatePart, onWall, wallPixels, wallRun, wallSummary } from '../src/rampart.js';
+import { canPierce, garrison, gatePart, jointsOf, onWall, wallJoints, wallPixels, wallRun, wallSummary } from '../src/rampart.js';
 
 const DEFS = [{ name: 'Caserne' }, { name: 'Tour' }, { name: 'Palissade', wall: true }, { name: 'Atelier' }, { name: 'Barricade', wall: true, life: 45 },
   { name: 'Muraille', cost: 40, time: 12, wall: true }, { name: 'Porte', cost: 30, time: 8, wall: true }];
@@ -45,6 +45,31 @@ test('garnison : mêmes places que le serveur', () => {
     const got = garrison(parseBuildings(walls), ...args);
     if (out === null) assert.equal(got, null);
     else got.forEach((v, i) => assert.ok(Math.abs(v - out[i]) < 0.01, `${got} au lieu de ${out}`));
+  }
+});
+
+test('raccords : les mêmes que le serveur, dessinés par un seul des deux tronçons', () => {
+  for (const { walls, joints } of JSON.parse(readFileSync(new URL('./joints.json', import.meta.url)))) {
+    const list = parseBuildings(walls);
+    const got = wallJoints(list);
+    assert.equal(got.length, joints.length);
+    got.forEach((j, i) => {
+      assert.deepEqual([j[0].id, j[1].id], joints[i].slice(0, 2));
+      j.slice(2).flat().forEach((v, k) => assert.ok(Math.abs(v - joints[i].slice(2).flat()[k]) < 0.05));
+    });
+    assert.equal([...jointsOf(list).values()].reduce((n, e) => n + e.list.length, 0), joints.length);
+  }
+});
+
+test('deux tronçons qui se suivent : aucun pixel vide entre eux, à tout angle', () => {
+  for (let deg = 0; deg < 360; deg += 15) {
+    const ang = (deg * Math.PI) / 180;
+    const p = wallPixels('wall', ang);
+    const solid = (x, y) => { const i = Math.round(x / 2 + p.ax - 0.5); const j = Math.round(y / 2 + p.ay - 0.5); return p.data[4 * (j * p.w + i) + 3] > 0; };
+    for (const d of [-22, -12, 0, 12]) {                      // le long de la couture, vue des deux tronçons
+      const [x, y] = [16 * Math.cos(ang) + d * Math.sin(ang), 16 * Math.sin(ang) - d * Math.cos(ang)];
+      assert.ok(solid(x, y) || solid(x - 32 * Math.cos(ang), y - 32 * Math.sin(ang)), `trou à ${deg}°, ${d}`);
+    }
   }
 });
 

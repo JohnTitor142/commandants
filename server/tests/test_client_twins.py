@@ -80,6 +80,28 @@ def garrison_vectors() -> list[dict]:
     return out
 
 
+def joint_vectors() -> list[dict]:
+    """Raccords entre deux murs, à plusieurs angles : murs (message `buildings`), [a, b, P, Q, na, nb]."""
+    out = []
+    for dx, dy, deg in ((0, 0, 90), (0, 0, -90), (24, 10, 90), (20, 0, 0), (-10, 5, 130), (60, 0, 0)):
+        w = sim.World(sim.Settings(monsters=0))
+        w.b_type[:] = -1
+        c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+        for i in range(8):
+            x, y = (1216 + 32 * i, 600) if i < 4 else (1328 + dx + c * (32 * i - 112), 600 + dy + s * (32 * i - 112))
+            b = w._add_building(WALL, 0, round(x), round(y), done=True)
+            w.b_ang[b] = 0 if i < 4 else np.radians(deg)
+        w.ramparts.refresh()
+        walls = [r for r in w.buildings_state()["b"] if r[1] == WALL]
+        joints = [[a, b, *([round(float(v), 3) for v in p] for p in rest)] for a, b, *rest in w.ramparts.joints()]
+        out.append({"walls": walls, "joints": joints})
+    return out
+
+
+def test_joint_vectors_are_the_servers():
+    assert json.loads((FIXTURES / "joints.json").read_text(encoding="utf-8")) == json.loads(json.dumps(joint_vectors()))
+
+
 def test_garrison_vectors_are_the_servers():
     assert json.loads((FIXTURES / "garrison.json").read_text(encoding="utf-8")) == json.loads(
         json.dumps(garrison_vectors()))
@@ -102,5 +124,6 @@ if __name__ == "__main__":
     (FIXTURES / "slots.json").write_text(json.dumps(slot_vectors()), encoding="utf-8")
     (FIXTURES / "plan.json").write_text(json.dumps(plan_vectors()), encoding="utf-8")
     (FIXTURES / "wall.json").write_text(json.dumps(wall_vectors()), encoding="utf-8")
+    (FIXTURES / "joints.json").write_text(json.dumps(joint_vectors()), encoding="utf-8")
     (FIXTURES / "garrison.json").write_text(json.dumps(garrison_vectors()), encoding="utf-8")
     print("vecteurs régénérés dans", FIXTURES)

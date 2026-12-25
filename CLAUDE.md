@@ -1019,6 +1019,9 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   régiment, face au dehors (`garrison`, jumeau client dans `rampart.js`, vecteurs `client/test/garrison.json`). Message `{"t":"wall","b","do": raise|gate|cancel|open|close|flip|
   raze,"one"?}` ; `buildings` : 13e et 14e valeurs d'un tronçon de porte = état (0 percement, 1 fermée, 2 ouverte, 3 occupée) et 1er tronçon. Client : `src/rampart.js`
   (pur : fiche, garnison, dessin par colonnes de pixels à tout angle). Vu dans Chromium (partie locale, murs et orcs posés à la main) : archers sur le mur, orcs arrêtés, porte.
+  RACCORDS : deux bouts de murs à moins de 36 px, à tout angle, sont soudés par un arrondi, à l'écran ET dans les grilles (`Ramparts.joints` / `_weld`, jumeau `wallJoints`, vecteurs
+  `client/test/joints.json`). MÊLÉE : `_wall_shelter` passe en DERNIER (après provocation, boss, règles de faction) et vaut aussi pour les coups de zone : rien ne traverse un mur ;
+  un homme en haut n'est frappé que par un monstre monté ou au pied de l'escalier. Restent possibles : cracheurs, volants, attaques annoncées des boss.
   Un soldat resté dehors contre un mur le longe jusqu'à l'ouverture la plus proche (`Ramparts.skirt`) : nouveau type de mur = le repasser par ce test. Mesure (horde sans fin, 116 tronçons
   posés à travers les lignes, le pire cas) : 14 ms/pas (p95 19) contre 4,6 sans mur ; mur autour de l'armée : 6,5.
   PAS vu : vraie partie jouée ; l'IA ne bâtit ni mur ni porte ; valeurs = premiers jets.

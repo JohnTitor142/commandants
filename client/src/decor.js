@@ -172,10 +172,10 @@ export function hallThumb(D, hall, tier, owner) {
 
 /** Sprite d'un bâtiment (étapes C1 à C4) : caserne selon son modèle et son niveau, aux couleurs de son commandant ;
  * tour de garde haute avec un fanion à la couleur du commandant ; palissade ; atelier marqué d'un marteau. Ancré au centre de l'emprise (au sol). */
-export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = false, gate = null) {
+export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = false, gate = null, joints = null) {
   const c = new Container();
   if (type === 2) return palisadeSprite(owner, ang);
-  if (type === 5 || type === 6) return rampartSprite(D, type === 5 ? 'wall' : gate.open ? 'open' : 'shut', owner, ang, gate?.part);
+  if (type === 5 || type === 6) return rampartSprite(D, type === 5 ? 'wall' : gate.open ? 'open' : 'shut', owner, ang, gate?.part, joints);
   if (type === 4) return bone ? boneWallSprite(owner, ang) : barricadeSprite(owner, ang);
   if (type === 3) {                     // atelier (étape C4) : marteau sur la façade
     const s = new Sprite(D.workshop[owner] ?? D.workshop[0]);
@@ -210,12 +210,12 @@ export function buildingSprite(D, type, owner, hall, ang = 0, tier = 1, bone = f
 }
 
 /** Tronçon de muraille ou de porte (rampart.js wallPixels) : une texture par orientation, commandant et état, partagée. */
-function rampartSprite(D, kind, owner, ang, part = 1) {
-  const key = `${kind}:${owner}:${Math.round((ang * 180) / Math.PI)}:${part}`;
+function rampartSprite(D, kind, owner, ang, part = 1, joints = null) {
+  const key = `${kind}:${owner}:${Math.round((ang * 180) / Math.PI)}:${part}:${joints?.key ?? ''}`;
   D.ramparts ??= new Map();
   if (!D.ramparts.has(key)) {
     const team = [1, 3, 5].map((i) => parseInt((OWNER_COLORS[owner] ?? '#ffffff').slice(i, i + 2), 16));
-    const p = wallPixels(kind, ang, part, team);
+    const p = wallPixels(kind, ang, part, team, joints?.list, joints?.me);
     D.ramparts.set(key, { p, tex: texOf(new ImageData(p.data, p.w, p.h)) });
   }
   const { p, tex } = D.ramparts.get(key);
