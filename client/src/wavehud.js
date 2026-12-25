@@ -3,25 +3,27 @@
 // Le serveur tire la composition de la vague pendant la pause (`game.incoming`) puis la lâche telle quelle : les
 // nombres affichés sont exacts.
 
+import { strength, waveOf } from './endless.js';
+
 export const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u202f');   // 1 240 (espace fine)
 
 /** Compteur du haut : { title, main, sub, fill (0..1 : part de la vague encore debout, null = pas de barre) }. */
 export function waveCounter(g) {
   if (g.phase === 'lobby') return { title: 'Salon', main: 'En attente', sub: '', fill: null };
   if (g.phase === 'won') return { title: 'Victoire', main: `${g.waves} vagues tenues`, sub: '', fill: null };
-  if (g.phase === 'lost') return { title: 'Défaite', main: `Vague ${g.wave}`, sub: '', fill: null };
+  if (g.phase === 'lost') return { title: g.endless ? 'Partie terminée' : 'Défaite', main: `Vague ${g.wave}`, sub: '', fill: null };
   if (g.phase === 'pause') {
     const name = g.next?.[0] && g.next[0] !== 'Vague' ? ` · ${g.next[0]}` : '';
-    return { title: `Vague ${g.wave + 1} / ${g.waves}${name}`, main: `${Math.ceil(g.timer)} s`,
+    return { title: `Vague ${waveOf(g, g.wave + 1)}${name}`, main: `${Math.ceil(g.timer)} s`,
       sub: `${fmt(g.next?.[1] ?? 0)} ennemis arrivent`, fill: null };
   }
-  return { title: `Vague ${g.wave} / ${g.waves}`, main: fmt(g.left), sub: g.left > 1 ? 'ennemis restants' : 'ennemi restant',
+  return { title: `Vague ${waveOf(g, g.wave)}`, main: fmt(g.left), sub: g.left > 1 ? 'ennemis restants' : 'ennemi restant',
     fill: Math.max(0, Math.min(1, g.left / Math.max(1, g.next?.[1] ?? g.left))) };
 }
 
 export function counterHtml(g) {
   const c = waveCounter(g);
-  return `<div class="wt">${c.title}</div><div class="wm"><b>${c.main}</b>${c.sub ? ` <span>${c.sub}</span>` : ''}</div>${
+  return `<div class="wt" title="${strength(g)}">${c.title}</div><div class="wm"><b>${c.main}</b>${c.sub ? ` <span>${c.sub}</span>` : ''}</div>${
     c.fill === null ? '' : `<div class="bar"><i style="width:${(100 * c.fill).toFixed(1)}%"></i></div>`}`;
 }
 

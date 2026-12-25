@@ -1,4 +1,4 @@
-# Fiche du mode « Continuer » (PROPOSÉE le 25/12/2026, à valider)
+# Fiche du mode « Continuer » (VALIDÉE le 25/12/2026 ; étape 1 faite)
 
 Suite de [PLAN.md](PLAN.md), V1, points 3 et 4. Tous les chiffres sont des premiers jets.
 
@@ -83,8 +83,15 @@ partie entière est un gros chantier, que je ne propose pas maintenant.
 Ce que je ne peux pas mesurer : l'IA seule n'atteint pas la vague 20. Je peux faire démarrer des parties à la vague 21 avec une
 armée complète, mais le bon rythme de montée se jugera en jouant.
 
-## À décider
-1. **À quelle vague sort l'Éclipse ?** Je conseille la **60** (2 h de jeu) plutôt que la 100 (3 h 20, et des monstres à x 23 PV
-   que personne ne battrait). À 60, la voir reste rare, mais possible.
-2. **La forge** te convient-elle ? C'est la seule vraie nouveauté pour les joueurs entre deux boss.
-3. **L'Éclipse** : l'idée de frapper ensemble te plaît-elle comme fin ?
+## Décidé avec l'utilisateur (25/12/2026)
+1. L'Éclipse sort à la vague **60**.
+2. **La forge doit tout couvrir, sans fin** : les troupes d'abord, pas seulement le héros, sinon elles se font massacrer et le
+   héros seul ne sauve rien. Les deux améliorations du § 3 sont donc un minimum : étudier aussi moral, bâtiments, murs et tours,
+   soins, ouvriers, sorts et compétences à dégâts fixes. À mesurer : une armée à jour doit suivre les monstres.
+3. L'Éclipse garde l'idée de frapper ensemble.
+4. Pas de garde au déploiement pour l'instant (pas encore de joueurs). **Plus tard : une sauvegarde de partie**, pour reprendre
+   après une coupure ou une mise en ligne.
+
+## Première mesure sans forge (IA seule, réglages 1,5 / 1,2, armée neuve, 20 000 or chacune)
+Départ direct aux vagues 21 et 25 : la vague tient. À la vague 40 (PV x 2,2, deux boss) : château détruit en 2 minutes, avec
+80 000 or inutilisés en caisse. C'est exactement ce que la forge doit changer.

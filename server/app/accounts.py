@@ -24,7 +24,7 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
-from .progression import game_xp, level_info, waves_held
+from .progression import game_xp, level_info, wave_xp, waves_held
 
 NAME_RE = re.compile(r"^[\w\- ]{3,16}$")       # lettres (accents compris), chiffres, _ - et espaces
 PASSWORD_MIN, PASSWORD_MAX = 6, 128
@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     race TEXT NOT NULL DEFAULT 'humains',
     xp INTEGER NOT NULL DEFAULT 0,
     keybinds TEXT NOT NULL DEFAULT '{}',
-    bestiary TEXT NOT NULL DEFAULT '[]'
+    bestiary TEXT NOT NULL DEFAULT '[]',
+    records TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -51,10 +52,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used REAL NOT NULL
 );
 """
-PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race", "xp")
+PROFILE_FIELDS = ("name", "games", "wins", "best_wave", "kills", "race", "xp", "records")
 # Colonnes ajoutées après la création de la base en ligne : ajoutées au démarrage si elles manquent (migration)
 ADDED_COLUMNS = {"keybinds": "TEXT NOT NULL DEFAULT '{}'", "xp": "INTEGER NOT NULL DEFAULT 0",
-                 "bestiary": "TEXT NOT NULL DEFAULT '[]'"}
+                 "bestiary": "TEXT NOT NULL DEFAULT '[]'", "records": "TEXT NOT NULL DEFAULT '{}'"}
 
 
 class AccountError(ValueError):
@@ -154,6 +155,7 @@ class Accounts:
             return {}
         p = dict(zip(PROFILE_FIELDS, row, strict=True))
         p.update(level_info(p["xp"]))
+        p["records"] = json.loads(p["records"])                # meilleure vague par nombre de joueurs : {"2": 27}
         return p
 
 
@@ -183,16 +185,25 @@ class Accounts:
             db.execute("UPDATE accounts SET bestiary = ? WHERE id = ?", (json.dumps(seen), account_id))
         return seen
 
-    def record_game(self, account_id: int, won: bool, wave: int, kills: int) -> dict:
+    def record_game(self, account_id: int, won: bool, wave: int, kills: int, players: int = 1, ranked: bool = False,
+                    extra: bool = False, held: bool = False) -> dict:
         """Ajoute une partie finie au profil (dont l'XP de compte, voir progression.py) ; renvoie le profil à jour,
-        avec `gain` = {xp gagnée, niveaux montés}."""
-        before = self.profile(account_id).get("level", 1)
-        gain = game_xp(waves_held(wave, won), won)
+        avec `gain` = {xp gagnée, niveaux montés, record battu ou None}. `extra` : suite d'une partie déjà gagnée, qui
+        ne compte pas comme une partie de plus et rapporte l'XP de la vague si elle est tenue (`held`). `ranked` : les
+        réglages permettent le record de `players` joueurs."""
+        old = self.profile(account_id)
+        gain = (wave_xp(wave) if held else 0) if extra else game_xp(waves_held(wave, won), won)
+        best = old.get("records", {})
+        record = ranked and wave > best.get(str(players), 0)
+        if record:
+            best = {**best, str(players): wave}
         with closing(self._db()) as db, db:
-            db.execute("""UPDATE accounts SET games = games + 1, wins = wins + ?, best_wave = MAX(best_wave, ?),
-                          kills = kills + ?, xp = xp + ? WHERE id = ?""", (int(won), wave, kills, gain, account_id))
+            db.execute("""UPDATE accounts SET games = games + ?, wins = wins + ?, best_wave = MAX(best_wave, ?),
+                          kills = kills + ?, xp = xp + ?, records = ? WHERE id = ?""",
+                       (int(not extra), int(won), wave, kills, gain, json.dumps(best), account_id))
         p = self.profile(account_id)
-        p["gain"] = {"xp": gain, "levels": p["level"] - before}
+        p["gain"] = {"xp": gain, "levels": p["level"] - old.get("level", 1),
+                     "record": {"players": players, "wave": wave} if record else None}
         return p
 
 

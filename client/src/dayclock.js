@@ -60,7 +60,7 @@ export function dayInfo(g, rule) {
   const night = i >= 2;
   const last = i % 2 === 1;
   const turn = night ? 'le jour se lève' : 'la nuit tombe';
-  const over = g.phase === 'won' || g.phase === 'lost' || wave + (last ? 0 : 1) >= g.waves;
+  const over = g.phase === 'won' || g.phase === 'lost' || (!g.endless && wave + (last ? 0 : 1) >= g.waves);
   return { night, label: `${night ? 'Nuit' : 'Jour'} ${(i % 2) + 1}/2`,
     tip: `${night ? 'Nuit' : 'Jour'}, vague ${(i % 2) + 1} sur 2${over ? '' : ` : ${turn} ${last ? 'après cette vague' : 'dans 2 vagues'}`}${rule ? `. La nuit : ${nightText(rule)}` : ''}` };
 }

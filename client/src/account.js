@@ -2,6 +2,8 @@
 // Le jeton de connexion est gardé dans localStorage (il survit à la fermeture du navigateur) ; le serveur n'en garde
 // que l'empreinte. Routes HTTP : /api/register, /api/login, /api/me, /api/logout (voir server/app/main.py).
 
+import { recordRows } from './endless.js';
+
 const KEY = 'commandants.auth';
 
 export function authToken() {
@@ -53,7 +55,8 @@ export function mountAccount(el, { onAuth, onKeybinds = () => {}, onBestiary = (
           <span class="xpbar"><i style="width:${xpPct(p)}%"></i></span>
           <small>${p.xp_next ? `${p.xp - p.xp_level} / ${p.xp_next - p.xp_level} XP` : 'niveau maximal'}</small></div>
         <div class="stats"><span>Parties</span><b>${p.games}</b><span>Victoires</span><b>${p.wins}</b>
-          <span>Meilleure vague</span><b>${p.best_wave}</b><span>Monstres tués</span><b>${p.kills}</b></div>
+          <span>Meilleure vague</span><b>${p.best_wave}</b><span>Monstres tués</span><b>${p.kills}</b>${
+          recordRows(p.records).map(([who, w]) => `<span>Record ${who}</span><b>vague ${w}</b>`).join('')}</div>
         <button data-act="logout">Se déconnecter</button>`;
     } else if (mode) {
       el.innerHTML = `<form>

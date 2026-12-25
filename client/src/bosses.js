@@ -4,9 +4,9 @@ import { DRAGON, phaseNote } from './ashdragon.js';
 import { barNote, LICH } from './lich.js';
 
 /** `final` = types de boss à tuer pour gagner (dernière vague : `game.final`). */
-export function bossBars(bosses, names, final = [], lich = [], dragon = []) {
+export function bossBars(bosses, names, final = [], lich = [], dragon = [], endless = false) {
   if (!bosses?.length) return '';
-  return bosses.map(([kind, pct, under]) => `<div class="boss">${names[kind] ?? 'Boss'} · ${pct} %${under ? ' · sous terre, intouchable' : ''}${kind === LICH ? barNote(lich) : ''}${kind === DRAGON ? phaseNote(dragon) : ''}${final.includes(kind) ? ' <b>· à tuer pour gagner</b>' : ''}
+  return bosses.map(([kind, pct, under]) => `<div class="boss">${names[kind] ?? 'Boss'} · ${pct} %${under ? ' · sous terre, intouchable' : ''}${kind === LICH ? barNote(lich) : ''}${kind === DRAGON ? phaseNote(dragon) : ''}${final.includes(kind) ? ` <b>· à tuer pour ${endless ? 'finir la vague' : 'gagner'}</b>` : ''}
     <div class="bar"><i style="width:${Math.max(0, Math.min(100, pct))}%;background:#ef4444"></i></div></div>`).join('');
 }
 
@@ -30,7 +30,7 @@ export function comingBosses(incoming) {
 /** Annonce pendant la pause : portrait (silhouette tant qu'on ne l'a jamais rencontré), nom, conseil. */
 export function bossNotice(g, { icon, names, known }) {
   if (g.phase !== 'pause') return '';
-  const last = g.wave + 1 === g.waves;
+  const last = !g.endless && g.wave + 1 === g.waves;
   return comingBosses(g.incoming).map(([k, n]) => `<div class="bossnext"><img class="${known(k) ? '' : 'unknown'}" src="${icon(k)}" alt="">
     <div><b>${last ? 'Boss final' : 'Boss'} : ${names[k]}${n > 1 ? ` × ${n}` : ''}</b><span>${HINTS[k]}</span></div></div>`).join('');
 }

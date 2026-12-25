@@ -55,6 +55,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 #wave .bossnext { display: flex; gap: 10px; align-items: center; margin-top: 7px; padding-top: 7px; border-top: 1px solid #ffffff22; text-align: left; max-width: 330px; }
 #wave .bossnext img { width: 46px; height: 46px; object-fit: contain; image-rendering: pixelated; }
 #wave .bossnext img.unknown { filter: brightness(0) drop-shadow(0 0 1px #fca5a5); }
+#wave .grown { margin-top: 5px; font-size: 12px; color: #fca5a5; }
 #wave .bossnext b { display: block; color: #fca5a5; font-size: 13px; }
 #wave .bossnext span { white-space: normal; color: var(--dim); font-size: 12px; line-height: 1.3; }
 #wave .boss .bar { height: 7px; margin-top: 1px; }
@@ -433,6 +434,7 @@ button.primary:hover:not(:disabled) { background: #5e4a24; }
 #seats button.me { background: #3a3428; border-color: var(--c); }
 #seats button span, #seats button em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #seats button small, #seats button em { color: var(--dim); font-size: 12px; font-style: normal; }
+#seats .record { margin-left: 6px; color: var(--gold); font-size: 12px; font-style: normal; font-weight: 400; }
 #seats button.free span { color: #86efac; }
 #seats button.me span { color: #fff; font-weight: 600; }
 .choice-panel { display: grid; gap: 14px; }
@@ -768,6 +770,8 @@ button.danger { border-color: #7f1d1d; color: #fca5a5; }
 #scores h2 { margin: 0; font-size: 18px; color: var(--gold); }
 #scores h2.won, #scores h2.lost { font-size: 24px; letter-spacing: 0.1em; }
 #scores h2.lost { color: #ef4444; }
+#scores .note { margin: 0 0 8px; font-size: 13px; color: var(--dim); }
+#scores .end-actions { display: flex; gap: 8px; }
 #scores header em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--dim); }
 #scores table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #scores thead th { padding: 3px 6px; font-size: 12px; font-weight: normal; color: var(--dim); text-align: right; white-space: nowrap; }

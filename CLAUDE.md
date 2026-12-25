@@ -1062,6 +1062,13 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   d'épéistes ou d'archers seul, et meurent en ~15 s contre des mages (1 perte) ; un bloc bat épéistes + archers, laisse 13 hommes sur 55 à épéistes + mages, 35 sur 55 à épéistes + cavaliers DE FLANC
   (cavaliers derrière la ligne : tout est perdu). Sprites originaux : `tools/build_bestiary.py` (MobSpectre, MobDarkKnight, `KINDS[84..85]`, 2e image). Vu dans Chromium (posés à la main). PAS vu :
   vraie partie jouée ; valeurs = premiers jets.
+- MODE « CONTINUER », ÉTAPE 1 (25/12/2026 ; docs/FICHE_CONTINUER.md ; `content/endless.py`, tests `tests/test_endless.py`, `client/test/endless.test.mjs`) : partie GAGNÉE -> bouton
+  « Continuer » (`session {action: "continue"}` -> `World.continue_game`) : tout est gardé, château à 300 PV, pause de 60 s, `World.endless`. Vagues de 6 000 monstres, composition de la vague 20
+  (`el.TOP`), plus de nuée ; force `el.growth` : PV x 1,04, dégâts x 1,02 par vague, portée par `World.ks` (`_grow`). Un dégât ou des PV de monstre écrits à la main = `w.mob_hp` / `w.mob_dps`, pas
+  `w.s.monster_*`. Boss toutes les 5 vagues (`el.draw`, deux dès la 40), à tuer pour finir la vague, + 30 PV au château. `Settings.waves` reste la vague de la VICTOIRE. PROFIL inscrit à la fin de CHAQUE
+  vague (`_report`, `extra` = pas une partie de plus) ; RECORD par nombre de joueurs (colonne `records`), seulement aux réglages Normal ou plus durs (`el.ranked`). Client : `src/endless.js` (pur). Le
+  bilan de fin ne se réécrit plus (`scoresFinal`) : ses boutons rataient des clics. Mesure IA seule : ~20 ms/pas, perd à la vague 40 avec 80 000 or en caisse. Vu dans Chromium (victoire et vagues
+  forcées). PAS vu : vraie partie jouée. À FAIRE : étape 2 = forge sans fin qui améliore TOUT, troupes d'abord, et cartes ; étape 3 = Éclipse, vague 60 ; plus tard : sauvegarde de partie.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

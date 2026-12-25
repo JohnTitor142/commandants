@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import endless as el
 from .units import DPS, GOLD_BY_KIND, HP, IS_BOSS, KIND_INDEX
 
 GOBLIN, ORC, TROLL, PAVISE, BOAR, DARK = (KIND_INDEX[k] for k in ("goblin", "orc", "troll", "pavise", "boar",
@@ -103,9 +104,10 @@ class Champions:
     def crown(self, u: int, trait: int) -> None:
         """Ce monstre devient un champion."""
         w, kind, wave = self.w, int(self.w.kind[u]), max(1, self.w.wave)
+        top = min(wave, el.TOP)                            # ensuite, la force des vagues continuées suffit
         self.trait[u] = trait
-        self.top[u] = w.hp[u] = (LIFE + LIFE_WAVE * wave) * w.s.monster_hp
-        w.u_atk[u] = (BLOW + BLOW_WAVE * wave) * w.s.monster_dps / w.ks[kind, DPS]
+        self.top[u] = w.hp[u] = (LIFE + LIFE_WAVE * top) * w.mob_hp
+        w.u_atk[u] = (BLOW + BLOW_WAVE * top) * w.mob_dps / w.ks[kind, DPS]
         self.prize[u] = (GOLD + GOLD_WAVE * wave) / GOLD_BY_KIND[kind]
         self.any = True
         self._fx("arrive", u)

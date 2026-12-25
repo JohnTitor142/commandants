@@ -69,6 +69,7 @@ import { sound } from './audio.js';
 import { loadNature } from './nature.js';
 import { buildDecor, buildingSprite, hallThumb, loadDecor } from './decor.js';
 import { barracksOf, buildingEvents, buildMenu, countOf, hallsOf, nextBarracks, parseBuildings, placeProblem, wallCount, wallPreview } from './buildings.js';
+import { bestRecord, CONTINUE_NOTE, endButtons, ending, recordText, strength } from './endless.js';
 import { researchRows, researchSig } from './research.js';
 import { connect } from './net.js';
 import { normalizeCode, roomFromSearch, roomKey, roomUrl } from './rooms.js';
@@ -310,6 +311,7 @@ let myFaction = localStorage.getItem('commandants.faction') || 'royaume';
 // Héros voulu (étape H6) : choisi au salon (ou avant la 1re vague), gardé d'une partie à l'autre
 let myHeroPick = localStorage.getItem('commandants.hero') || 'socle';
 let heroPicks = [];       // héros de chaque commandant (message « players »)
+let records = {};         // meilleures vagues des comptes assis, par commandant (idem)
 const market = new MarketPanel(document.getElementById('market'), (data) => net.send({ t: 'hero_input', data }));
 const taiko = new TaikoGame();            // tambour du héros Taiko (heroes/taiko.js)
 // Réglages du tambour : retard du son (ms, casque Bluetooth) et rythme facile
@@ -1331,13 +1333,15 @@ const net = connect({
       if (song) sound.taikoSong(backing(song.mode, song.bpm, song.beats, { ...song, trance: mine?.hero?.mech?.trance ?? 0 }), song.delay - taikoOpts.lag / 1000);
       else sound.taikoStop();
     }
-    else if (msg.t === 'scores') { scoreHistory = remember(scoreHistory, msg); scores = msg; renderScores(); }
+    else if (msg.t === 'scores' && scoresFinal) { /* le bilan de fin ne bouge plus : ses boutons restent cliquables */ }
+    else if (msg.t === 'scores') { scoresFinal = wasOver; scoreHistory = remember(scoreHistory, msg); scores = msg; renderScores(); }
     else if (msg.t === 'profile') {
       account.setProfile(msg.profile);
       const g = msg.profile?.gain;
       if (g) {                                             // bilan de compte en fin de partie
         const up = g.levels > 0 ? ` : niveau ${msg.profile.level} atteint !` : '';
-        localFeed.push({ html: `<span class="lvl">Compte : +${g.xp} XP${up}</span>`, until: performance.now() + 15000 });
+        if (g.xp) localFeed.push({ html: `<span class="lvl">Compte : +${g.xp} XP${up}</span>`, until: performance.now() + 15000 });
+        if (g.record) localFeed.push({ html: `<span class="lvl">${recordText(g.record)}</span>`, until: performance.now() + 15000 });
       }
     }   // fin de partie : profil à jour
     else if (msg.t === 'players') {
@@ -1346,6 +1350,7 @@ const net = connect({
       away = new Set(msg.away || []);
       factions = msg.factions || [];
       heroPicks = msg.heroes || [];
+      records = msg.records || {};
       if (me !== null && factions[me] !== before) buildEco();     // nouvelles casernes
       updateMenu();
     }
@@ -1564,7 +1569,7 @@ function updateMenu() {
   if (base === 'pause') {
     const g = game;
     document.getElementById('pause-info').textContent = `${OWNER_NAMES[me]} · ${FACTION_NAMES[factions[me]] ?? ''} · ${
-      g.phase === 'won' ? 'victoire' : g.phase === 'lost' ? 'le QG est tombé' : g.wave ? `vague ${g.wave} sur ${g.waves}` : 'la horde arrive'}`;
+      g.phase === 'won' ? 'victoire' : g.phase === 'lost' ? 'le QG est tombé' : g.endless ? `vague ${g.wave}, partie déjà gagnée` : g.wave ? `vague ${g.wave} sur ${g.waves}` : 'la horde arrive'}`;
   }
 }
 const heroOf = (id) => info?.heroes?.find((h) => h.id === id);
@@ -1644,9 +1649,10 @@ function renderSeats() {
   }
   setHtml(document.getElementById('seats'), [0, 1, 2, 3].map((o) => {
     const c = cell(o);
+    const best = bestRecord(records[o]);
     const dir = view ? direction(view.base, view.seats[o]) : '';
     return `<button role="radio" aria-checked="${o === me}" ${c.attrs}><b>${OWNER_NAMES[o]}</b><small>${dir}</small>
-      <span>${c.who}</span><em>${c.st === 'free' && game.phase === 'lobby' ? '' : FACTION_NAMES[factions[o]] ?? ''}</em></button>`;
+      <span>${c.who}${best ? ` <i class="record" title="Meilleures vagues : ${best.tip}">record ${best.wave}</i>` : ''}</span><em>${c.st === 'free' && game.phase === 'lobby' ? '' : FACTION_NAMES[factions[o]] ?? ''}</em></button>`;
   }).join(''));
 }
 function drawSeatMap(canvas, view, [x0, y0, side]) {
@@ -1797,7 +1803,7 @@ function sessionAction(action) {
   if (action === 'restart' && game?.phase !== 'won' && game?.phase !== 'lost'
     && !confirm('Recommencer une partie neuve ? La partie en cours est perdue.')) return;
   net.send({ t: 'session', action });
-  if (action === 'restart') showMenu(false);              // la partie neuve démarre : place au jeu
+  if (action !== 'stop' && !menuEl.hidden) showMenu(false);   // la partie démarre ou reprend : place au jeu
 }
 for (const a of ['start', 'stop']) document.getElementById(a).addEventListener('click', () => sessionAction(a));
 // Paramètres de partie (salon) : réglages rapides + curseurs ; tout joueur assis peut les changer, le serveur relance
@@ -3197,7 +3203,8 @@ function updateGame() {
   renderFeed();
   waveEl.innerHTML = counterHtml(g) + bossNotice(g, { icon: mobSrc, names: KIND_NAMES,
     known: (k) => seenMobs.has(info?.bestiary?.find((s) => s.kind === k)?.id) })
-    + champ.championNotice(g, { icon: mobSrc, names: KIND_NAMES, traits: info?.champions }) + bossBars(g.bosses, KIND_NAMES, g.final, g.lich, g.dragon);
+    + champ.championNotice(g, { icon: mobSrc, names: KIND_NAMES, traits: info?.champions }) + bossBars(g.bosses, KIND_NAMES, g.final, g.lich, g.dragon, !!g.endless)
+    + (g.endless && g.phase === 'pause' ? `<div class="grown">${strength(g)}</div>` : '');
   hqEl.innerHTML = `<span>QG</span><div class="bar"><i style="width:${(100 * hp).toFixed(1)}%;background:${hpColor}"></i></div><b>${g.hq}</b>`;
   updateIncoming(g.incoming, g);
   renderDraft();
@@ -3209,18 +3216,19 @@ function updateGame() {
     html = me === null ? '<h2>Salon</h2>La partie n\'a pas commencé<br><small>Échap : choisir sa place</small>'
       : '<h2>Salon</h2><button data-session="start" class="primary">Commencer la partie</button><br><small>Échap : couleur, personnage, faction, carte</small>';
   } else if (g.phase === 'won' || g.phase === 'lost') {
-    html = `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>
-      ${g.phase === 'won' ? `Les ${g.waves} vagues sont repoussées` : `Le QG est tombé à la vague ${g.wave}`}<br>
+    const e = ending(g);
+    html = `<h2 class="${e.cls}">${e.title}</h2>${e.text}<br>
       <small>${g.kills} monstres tués · ${g.lost} régiments perdus · ${g.leaks} monstres au QG</small>
-      ${me === null ? '' : `<div class="banner-actions"><button data-session="stop" class="primary">Retour au salon</button></div>
-      <small>Au salon : changer de faction, de héros ou de carte, puis relancer</small>`}`;
+      ${me === null ? '' : `<div class="banner-actions">${endButtons(g)}</div>${g.phase === 'won' ? `<small>${CONTINUE_NOTE}</small>` : ''}`}`;
   }
   const over = g.phase === 'won' || g.phase === 'lost';
   if (over && !wasOver) { scoresOnly = null; showScores('pin'); }      // fin de partie : le bilan s'ouvre tout seul
+  if (wasOver && !over && scoresOpen === 'pin') showScores(null);       // partie continuée : place au jeu
   if (g.phase === 'lobby') { scores = null; scoreHistory = []; if (scoresOpen) showScores(null); }
   wasOver = over;
+  if (!over) scoresFinal = false;
   scoresBtn.hidden = !scores;
-  endHtml = over ? `<h2 class="${g.phase}">${g.phase === 'won' ? 'VICTOIRE' : 'DÉFAITE'}</h2>${me === null ? '' : '<button data-session="stop" class="primary">Retour au salon</button>'}` : '';
+  endHtml = over ? `<h2 class="${ending(g).cls}">${ending(g).title}</h2>${me === null ? '' : `<div class="end-actions">${endButtons(g)}</div>`}` : '';
   if (over) html = `${html}<div class="banner-actions"><button data-scores>Voir les scores</button></div>`;
   banner.hidden = html === null || (over && !scoresEl.hidden);
   if (html !== null && banner.dataset.html !== html) { banner.innerHTML = html; banner.dataset.html = html; }
@@ -3234,6 +3242,7 @@ let scoresOpen = null;         // null | 'hold' | 'pin'
 let scoresSort = 'kills';
 let scoresOnly = null;         // commandant dont on regarde les troupes (null = tous)
 let wasOver = false;
+let scoresFinal = false;       // le relevé affiché est celui de la fin de partie
 let endHtml = '';
 function showScores(mode) {
   scoresOpen = mode;
@@ -3245,7 +3254,7 @@ function renderScores() {
   if (scoresEl.hidden) return;
   const key = binds.scores.length ? keyLabel(binds.scores[0], layout) : '';
   setHtml(scoresEl, boardHtml(scores, {
-    who: cardWho, me, history: scoreHistory, sort: scoresSort, only: scoresOnly, end: endHtml,
+    who: cardWho, me, history: scoreHistory, sort: scoresSort, only: scoresOnly, end: endHtml, note: wasOver && game?.phase === 'won' && me !== null ? CONTINUE_NOTE : '',
     faction: (o) => FACTION_NAMES[factions[o]] ?? '', hero: (o) => heroSrc(heroPicks[o] ?? 'socle', o),
     name: (k, o) => (k === HERO ? (o === undefined ? 'Héros' : info.heroes.find((h) => h.id === heroPicks[o])?.name ?? 'Héros') : k >= KIND_PLURAL.length ? 'Tours' : KIND_PLURAL[k]),
     icon: (k, o) => (k === HERO ? heroSrc(heroPicks[o] ?? 'socle', o) : k >= KIND_PLURAL.length ? iconUrl('tower') : mobSrc(k, o)),

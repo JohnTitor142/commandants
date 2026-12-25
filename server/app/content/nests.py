@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import endless as el
 from .units import HP, KIND_INDEX, REACH, UNITS
 
 NEST, QUEEN = KIND_INDEX["nest"], KIND_INDEX["queen"]
@@ -151,10 +152,10 @@ class Nests:
         n = self.camp(NEST, float(at[0]), float(at[1]), wave)
         if n is None:
             return None
-        w.u_taken[n.unit] = 1.0 / (1.0 + TOUGH * wave)
+        w.u_taken[n.unit] = 1.0 / (1.0 + TOUGH * min(wave, el.TOP))
         self.list.append(n)
         self.creep.append(Creep(n.id, n.x, n.y, CREEP_START))
-        self.guards_for(n, GUARDS + GUARDS_WAVE * wave)
+        self.guards_for(n, GUARDS + GUARDS_WAVE * min(wave, el.TOP))
         self._fx(n, "born")
         return n
 
@@ -196,7 +197,7 @@ class Nests:
         self._gone(n)
         q = self._send(n, [QUEEN])
         if q:
-            w.u_taken[q[0]] = 1.0 / (1.0 + QUEEN_TOUGH * wave)
+            w.u_taken[q[0]] = 1.0 / (1.0 + QUEEN_TOUGH * min(wave, el.TOP))
         self._fx(n, "hatch")
 
     def _send(self, n: Nest, kinds: list[int]) -> list[int]:

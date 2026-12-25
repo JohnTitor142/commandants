@@ -92,7 +92,7 @@ export function boardHtml(msg, ui) {
     <td class="wide"><i class="bar"><u style="width:${((100 * t.v[at]) / max).toFixed(1)}%"></u></i></td>
     ${t.v.map((v, j) => `<td class="${j === at ? 'best' : ''}">${short(v)}</td>`).join('')}</tr>`;
   const gifts = ui.end ? honours(rows, (k) => ui.name(k)) : [];
-  return `<header>${ui.end || '<h2>Scores</h2>'}<span>${msg.wave ? `Vague ${msg.wave}` : 'Avant la vague 1'} · ${clock(msg.time)}</span><em>${ui.hint}</em><button data-close>Fermer</button></header>
+  return `<header>${ui.end || '<h2>Scores</h2>'}<span>${msg.wave ? `Vague ${msg.wave}` : 'Avant la vague 1'} · ${clock(msg.time)}</span><em>${ui.hint}</em><button data-close>Fermer</button></header>${ui.note ? `<p class="note">${ui.note}</p>` : ''}
     ${gifts.length ? `<ul class="honours">${gifts.map((h) => `<li style="--c:${ui.who(h.owner).color}"><small>${h.title}</small><b>${ui.who(h.owner).name}</b><span>${h.text}</span></li>`).join('')}</ul>` : ''}
     <table class="players"><thead><tr><th>Commandant</th>${COLS.map(([, t, tip]) => `<th title="${tip}">${t}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(line).join('')}</tbody></table>

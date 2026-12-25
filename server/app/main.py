@@ -368,8 +368,14 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await ws.send_text(dumps(world.player_state(owner)))
                     await broadcast_players(room)
             elif isinstance(msg, SessionMsg) and owner is not None:
-                act = {"start": world.start_game, "stop": world.stop_game, "restart": world.restart_game}[msg.action]
-                if act(owner):                                  # arrêt / relance : le monde est refait, tout recharge
+                act = {"start": world.start_game, "stop": world.stop_game, "restart": world.restart_game,
+                       "continue": world.continue_game}[msg.action]
+                if not act(owner):
+                    continue
+                if msg.action == "continue":                    # même monde : seul l'état de la partie change
+                    game = dumps(world.game_state())
+                    await asyncio.gather(*[_send_text(c, game) for c in list(connections)])
+                else:                                           # arrêt / relance : le monde est refait, tout recharge
                     hello, game = dumps(world.static_info()), dumps(world.game_state())
                     need_key.update(connections)
                     await asyncio.gather(*[_send_text(c, t) for c in list(connections) for t in (hello, game)])
@@ -487,7 +493,10 @@ async def record_result(room: Room, result: dict) -> None:
         if account is None:
             continue
         try:
-            profile = await asyncio.to_thread(accounts.record_game, account, result["won"], result["wave"], kills)
+            profile = await asyncio.to_thread(accounts.record_game, account, result["won"], result["wave"], kills,
+                                              *(result.get(k, d) for k, d in (("players", 1), ("ranked", False),
+                                                                              ("extra", False), ("held", False))))
+            room.records[account] = profile["records"]
         except Exception:
             log.exception("profil non enregistré")
             continue
@@ -503,7 +512,8 @@ def bind_account(room: Room, owner: int, auth: str | None) -> None:
         room.account_of.pop(owner, None)
         return
     room.account_of[owner] = account
-    room.world.humans[owner] = accounts.profile(account)["name"]
+    profile = accounts.profile(account)
+    room.world.humans[owner], room.records[account] = profile["name"], profile["records"]
 
 
 # ---------------------------------------------------------------------- comptes (HTTP)
@@ -600,7 +610,8 @@ def players_msg(room: Room) -> dict:
     """Noms des joueurs par commandant ; `away` = ceux qui se sont déconnectés et dont le siège est réservé ;
     `factions` = faction de chaque commandant (ses casernes)."""
     return {"t": "players", "names": room.world.players(), "away": sorted(room.seats.absent()),
-            "factions": room.world.faction, "heroes": room.world.hero_pick}
+            "factions": room.world.faction, "heroes": room.world.hero_pick,
+            "records": {o: room.records.get(a, {}) for o, a in room.account_of.items()}}
 
 
 async def broadcast_players(room: Room) -> None:

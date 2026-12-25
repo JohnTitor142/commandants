@@ -934,13 +934,15 @@ def test_game_result_is_published_once_for_the_players():
     w.phase, w.wave, w.wave_left = "wave", 2, 0
     w.step(DT)
     assert w.phase == "won"
-    assert w.pop_result() == {"won": True, "wave": 2, "kills": {0: 42}}
+    assert w.pop_result() == {"won": True, "wave": 2, "kills": {0: 42}, "extra": False, "held": False, "players": 1,
+                              "ranked": False}
     assert w.pop_result() is None                                # une seule fois
     w2 = World(Settings(monsters=0, waves=20))
     w2.claim_commander("Bob")
     w2.wave, w2.base_hp = 7, 0
     w2.step(DT)
-    assert w2.pop_result() == {"won": False, "wave": 7, "kills": {0: 0}}
+    lost = w2.pop_result()
+    assert (lost["won"], lost["wave"], lost["kills"]) == (False, 7, {0: 0})
 
 
 # ---------------------------------------------------------------- étape 4a : factions

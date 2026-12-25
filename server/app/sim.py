@@ -27,6 +27,7 @@ from .content import buildings as bld
 from .content import champions as chp
 from .content import dark as dk
 from .content import dragon as dr
+from .content import endless as el
 from .content import lich as li
 from .content import mobs as mb
 from .content import nests as nst
@@ -782,6 +783,7 @@ def wave_plan(n: int, difficulty: float = 1.0, mobs: bool = False) -> tuple[str,
     (rats, 1,5 fois plus nombreux). Les VOLANTS (harcèlement de l'arrière) n'arrivent qu'à partir de FLIER_FIRST, en
     petit nombre (FLIER_SHARE), jamais dans une nuée. `mobs` : les monstres à particularité (content/mobs.py) prennent
     la place de rats et de gobelins de même valeur en or (au plus 60 % d'entre eux)."""
+    late = n > el.TOP                                      # partie continuée : composition de la vague TOP, taille fixe
     u = min(1.0, (n - 1) / 19)
     ground = np.array([0.45, 0.40, 0.10]) * (1 - u) + np.array([0.35, 0.35, 0.30]) * u
     count = WAVE_BASE + WAVE_GROWTH * (n - 1)
@@ -790,14 +792,21 @@ def wave_plan(n: int, difficulty: float = 1.0, mobs: bool = False) -> tuple[str,
     if n >= FLIER_FIRST:
         v = min(1.0, (n - FLIER_FIRST) / max(1, WAVES - FLIER_FIRST))
         fly = FLIER_SHARE[0] + (FLIER_SHARE[1] - FLIER_SHARE[0]) * v
-    if n % 5 == 0:
+    if late:
+        count = el.SIZE
+    elif n % 5 == 0:
         name, count, ground, fly = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05]), 0.0
     w = np.append(ground / ground.sum() * (1 - fly), fly)
-    if mobs and (gone := sum(mb.VALUE[k] * c for k, c in mb.counts(n).items())):
+    if mobs and (gone := sum(mb.VALUE[k] * c for k, c in mb.counts(n, _late(n)).items())):
         left = w * count                                   # un rat (1 or) et un gobelin (2 or) à la fois
         left[:2] -= min(gone / 3, 0.6 * float(left[:2].min()))
         count, w = int(round(left.sum())), left / left.sum()
     return name, int(round(count * difficulty)), w
+
+
+def _late(n: int) -> float:
+    """Part gardée des monstres spéciaux après la vague TOP : ils suivent la taille des vagues, qui est réduite."""
+    return min(1.0, el.SIZE / (WAVE_BASE + WAVE_GROWTH * (el.TOP - 1))) if n > el.TOP else 1.0
 
 
 def draw_bosses(rng: np.random.Generator) -> dict[int, tuple[int, ...]]:
@@ -817,13 +826,15 @@ def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, .
     loups et araignées (BEAST_SHARE de la taille de base de la vague), dont le nombre croît avec la vague. Premières
     vagues : SPECIAL_FIRST."""
     out = list((BOSS_WAVES if bosses is None else bosses).get(n, ()))
+    difficulty *= _late(n)
+    moon, n = n, min(n, el.TOP)                             # (la nuit, elle, dépend du vrai numéro)
     base = WAVE_BASE + WAVE_GROWTH * (n - 1)
     counts = {SHAMAN: 1 + (n - 3) // 3, SPITTER: 2 + n, TROLL: (n - 4) // 2,
               WARG: BEAST_SHARE[WARG] * base, SPIDER: BEAST_SHARE[SPIDER] * base}
     for kind, first in SPECIAL_FIRST.items():
         if n >= first:
             out += [kind] * max(0, int(round(counts[kind] * difficulty)))
-    for kind, k in (mb.counts(n, difficulty) if mobs else {}).items():
+    for kind, k in (mb.counts(moon, difficulty) if mobs else {}).items():
         out += [kind] * k
     return out
 
@@ -1007,6 +1018,10 @@ class World:
         self.sim_ms = 0.0               # moyenne glissante du temps de calcul d'un pas
         self.kills = 0
         self.journals: list[dict] = getattr(self, "journals", [])    # parties finies, à écrire sur disque (main.py)
+        self.endless = False                 # partie déjà gagnée, continuée au-delà de la dernière vague (endless.py)
+        self.grown = (1.0, 1.0)              # x PV et x dégâts des monstres, déjà comptés dans self.ks
+        self.told: dict[int, int] = {}       # monstres tués déjà inscrits au profil, par commandant
+        self.long_pause = 0.0                # la première pause d'une partie continuée est plus longue
         self.result: dict | None = None      # bilan de la partie qui vient de finir (lu une fois par main.py)
         # Partie : phase, vague en cours, temps restant de la pause, quota de la vague, PV du QG, bilan
         self.phase = PHASE_LOBBY if self.s.lobby else PHASE_PAUSE
@@ -1025,6 +1040,7 @@ class World:
         self.next_focus = -1              # … et celle de la prochaine vague, annoncée pendant la pause
         self.focus_rng = np.random.default_rng(self.s.seed + 7919)   # tirages à part : le reste ne change pas
         self.boss_waves = draw_bosses(np.random.default_rng(self.s.seed + 5557)) if BOSS_DRAW else dict(BOSS_WAVES)
+        self.boss_rng = np.random.default_rng(self.s.seed + 6607)    # boss d'une partie continuée
         self.base_hp = self.base_hp_max = BASE_HP
         self.regs_lost = 0
         self.games = getattr(self, "games", 0)
@@ -2764,6 +2780,47 @@ class World:
         self.restart()
         return self.phase != PHASE_LOBBY or self.start_game(owner)
 
+    def continue_game(self, owner: int) -> bool:
+        """Un joueur assis continue une partie GAGNÉE : armées, bâtiments, or, cartes et reliques restent, le château
+        est réparé, et les vagues reprennent de plus en plus fortes (content/endless.py)."""
+        if self.phase != PHASE_WON or owner not in self.humans:
+            return False
+        self.endless, self.long_pause = True, el.PAUSE
+        self.base_hp = self.base_hp_max
+        self._rest()
+        return True
+
+    @property
+    def mob_hp(self) -> float:
+        """x PV des monstres : réglage de la partie et force des vagues continuées."""
+        return self.s.monster_hp * self.grown[0]
+
+    @property
+    def mob_dps(self) -> float:
+        return self.s.monster_dps * self.grown[1]
+
+    def _grow(self) -> None:
+        """Début d'une vague continuée : tous les monstres deviennent plus forts, ceux déjà sur la carte compris."""
+        new = el.growth(self.wave, self.s.waves)
+        hp, dps = new[0] / self.grown[0], new[1] / self.grown[1]
+        self.grown = new
+        self.ks[IS_MONSTER, HP] *= hp
+        self.ks[IS_MONSTER, DPS] *= dps
+        self.hp[self._foes() & IS_MONSTER[self.kind]] *= hp
+        self.champions.top *= hp
+
+    def _rest(self) -> None:
+        """Pause avant la vague suivante : elle est tirée et annoncée, les nids naissent, les cartes s'ouvrent."""
+        self.phase, self.timer = PHASE_PAUSE, max(self.long_pause, WAVE_PAUSE + self.aug.pause_bonus())
+        self._pick_focus()
+        self.aug.wave_end()
+        self.nests.wave_end(self.wave)
+        if self.aug.open_after(self.wave):
+            self.aug.open()
+            if self.aug.waiting():
+                self.timer = max(self.timer, ag.DRAFT_PAUSE)
+        self.pause_total = self.timer
+
     def players(self) -> list[str | None]:
         return [self.humans.get(o) for o in range(OWNERS)]
 
@@ -3194,6 +3251,9 @@ class World:
                 self.kills += int((dead & (self.team == 1)).sum())
             fallen = np.flatnonzero(dead & (self.team == 1) & IS_BOSS[kind])
             self.aug.bosses_down(len(fallen))
+            if self.endless:                               # un répit pour le château
+                n_boss = int(np.isin(kind[fallen], el.BOSSES).sum())
+                self.base_hp = min(self.base_hp_max, self.base_hp + el.BOSS_HQ * n_boss)
             self.relics.boss_down(fallen)
             if self.champions.any:
                 self.champions.fallen(dead)
@@ -3487,7 +3547,7 @@ class World:
         at_base = act[d_base < BASE_R]
         if len(at_base):
             m_in = at_base[(self.team[at_base] == 1) & ~self.u_air[at_base]]
-            if self.phase == PHASE_WAVE and self.wave == self.s.waves:      # le boss final ne s'enfuit pas : il assiège
+            if self.phase == PHASE_WAVE and 0 < self.s.waves <= self.wave:  # ce boss ne s'enfuit pas : il assiège
                 siege = self._final_bosses(m_in)
                 m_in = np.setdiff1d(m_in, siege)
                 self._besiege(siege, dt)
@@ -3913,11 +3973,14 @@ class World:
             self.timer -= dt
             if not self.aug.waiting():                     # tout le monde a choisi : la pause redevient normale
                 self.aug.settle()                          # (un joueur a pu partir sans répondre)
-                self.timer = min(self.timer, max(FIRST_PAUSE, WAVE_PAUSE + self.aug.pause_bonus()))
+                self.timer = min(self.timer, max(FIRST_PAUSE, self.long_pause, WAVE_PAUSE + self.aug.pause_bonus()))
             if self.timer <= 0:
                 self.aug.settle(force=True)
                 self.aug.breath[:] = True
                 self.wave += 1
+                self.long_pause = 0.0
+                if self.endless:
+                    self._grow()
                 if self.roster_wave != self.wave:              # (vague changée à la main : tests, outils)
                     self._draw_roster(self.wave)
                 self.wave_base, self.wave_queue = self.next_base.copy(), list(self.next_queue)
@@ -3948,19 +4011,13 @@ class World:
                 self.reg_owner[self.reg_met & (self.reg_state == REG_LINE)]]
             self.reg_met[:] = False
             self.scores.wave_done()
-            if self.wave >= self.s.waves:
+            if self.wave >= self.s.waves and not self.endless:
                 self.phase, self.timer = PHASE_WON, END_PAUSE
                 self._finish(won=True)
             else:
-                self.phase, self.timer = PHASE_PAUSE, WAVE_PAUSE + self.aug.pause_bonus()
-                self._pick_focus()
-                self.aug.wave_end()
-                self.nests.wave_end(self.wave)
-                if self.aug.open_after(self.wave):
-                    self.aug.open()
-                    if self.aug.waiting():
-                        self.timer = max(self.timer, ag.DRAFT_PAUSE)
-                self.pause_total = self.timer
+                if self.endless:
+                    self._report(won=False, held=True)
+                self._rest()
             self._revive_heroes()                           # vague tenue : les héros tombés reviennent tout de suite
 
     def _horde(self) -> np.ndarray:
@@ -4007,6 +4064,10 @@ class World:
         """Tire la composition exacte de la vague `wave` : combien de monstres de chaque type par arrivée. Chaque
         monstre sort de l'arrivée principale (WAVE_FOCUS) ou de n'importe laquelle, comme les bouffées d'avant."""
         n = len(self.map.spawns)
+        if self.endless and wave not in self.boss_waves:
+            last = self.boss_waves.get(max((k for k in self.boss_waves if k < wave), default=0), ())
+            if boss := el.draw(self.boss_rng, wave, last):
+                self.boss_waves[wave] = boss
         _, count, w = wave_plan(wave, self.s.difficulty * self.aug.wave_size(), self.s.mobs)
         kinds = np.floor(w * count).astype(np.int64)
         for i in np.argsort(kinds - w * count, kind="stable")[:count - int(kinds.sum())]:   # plus grands restes
@@ -4087,9 +4148,18 @@ class World:
 
     def _finish(self, won: bool) -> None:
         """Fin de partie : bilan par commandant tenu par un joueur (pour les profils, voir main.py / accounts.py)."""
-        self.result = {"won": won, "wave": self.wave,
-                       "kills": {o: int(round(self.scores.kills[o].sum())) for o in self.humans}}
-        self.journals.append(self.scores.journal("won" if won else "lost"))
+        self._report(won)
+        self.journals.append(self.scores.journal("won" if won else "endless" if self.endless else "lost"))
+
+    def _report(self, won: bool, held: bool = False) -> None:
+        """Ce que les profils doivent inscrire. Partie continuée : à la fin de CHAQUE vague (`held`), pour ne rien
+        perdre si elle est interrompue ; `extra` = ne pas la compter comme une partie de plus."""
+        total = {o: int(round(self.scores.kills[o].sum())) for o in self.humans}
+        self.result = {"won": won, "wave": self.wave, "extra": self.endless, "held": held,
+                       "players": max(1, len(self.scores.seen | set(self.humans))),
+                       "ranked": el.ranked(self.params_values()),
+                       "kills": {o: k - self.told.get(o, 0) for o, k in total.items()}}
+        self.told.update(total)
 
     def pop_result(self) -> dict | None:
         """Le bilan de la partie qui vient de finir, une seule fois (None sinon)."""
@@ -4147,6 +4217,7 @@ class World:
         here = np.bincount(self.kind[self._foes()], minlength=NK)   # vivants par type
         alive = int(self._horde().sum()) + self._waiting()
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
+                "endless": self.endless_state(n),
                 "next": [name, count], "timer": round(max(0.0, self.timer), 1),
                 "left": self.wave_left + len(self.wave_queue) + alive, "hq": round(self.base_hp), "hq_max": BASE_HP,
                 "kills": self.kills, "lost": self.regs_lost, "leaks": self.leaks, "games": self.games,
@@ -4159,7 +4230,7 @@ class World:
                 "waver": {int(r): round(float(self.reg_waver[r]), 1) for r in np.flatnonzero(self.reg_waver > 0)},
                 **{k: v for rule in self.rules.values() for k, v in rule.state().items()},
                 "bosses": self.bosses_state(),
-                "final": list(set(self.boss_waves.get(self.wave, ()))) if self.wave == self.s.waves else [],
+                "final": list(set(self.boss_waves.get(self.wave, ()))) if 0 < self.s.waves <= self.wave else [],
                 "focus": self.focus_state(),
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
@@ -4169,6 +4240,13 @@ class World:
                 "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
+
+    def endless_state(self, wave: int) -> dict | None:
+        """Partie continuée : force des monstres de cette vague (ou de la prochaine, pendant la pause)."""
+        if not self.endless:
+            return None
+        hp, dps = el.growth(wave, self.s.waves)
+        return {"hp": round(hp, 2), "dps": round(dps, 2)}
 
     def marks_state(self) -> list:
         """Position actuelle des MARQUES de boss (elles bougent) : [[numéro de l'attaque, x, y], …]."""
@@ -4795,11 +4873,11 @@ class World:
             self.b_hp[b] = min(d.hp, self.b_hp[b] + d.hp * (1.0 - BUILD_HP_START) * step)
 
     def _final_bosses(self, units: np.ndarray) -> np.ndarray:
-        """Parmi ces monstres, les boss de la dernière vague : la partie n'est gagnée qu'une fois tous tués."""
-        return units[np.isin(self.kind[units], self.boss_waves.get(self.s.waves, ()))]
+        """Parmi ces monstres, les boss de la dernière vague (ou d'une vague continuée) : finie à leur mort."""
+        return units[np.isin(self.kind[units], self.boss_waves.get(self.wave, ()))]
 
     def _final_boss_alive(self) -> bool:
-        return (self.wave == self.s.waves
+        return (0 < self.s.waves <= self.wave
                 and len(self._final_bosses(np.flatnonzero(self._foes()))) > 0)
 
     def _besiege(self, bosses: np.ndarray, dt: float) -> None:

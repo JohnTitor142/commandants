@@ -28,6 +28,7 @@ class Room:
         self.seats = Seats()                     # jeton de siège -> commandant (reprise après une coupure)
         self.seat_ws: dict = {}                  # jeton -> connexion qui tient le siège en ce moment
         self.account_of: dict[int, int] = {}     # commandant -> compte du joueur qui le tient
+        self.records: dict[int, dict] = {}       # compte -> meilleures vagues (affichées au salon)
         self.pings = Limiter(PING_BURST, PING_WINDOW)
         self.stats = {"snapshot_bytes": 0, "tick_ms_max": 0.0}
         self.empty_since = now

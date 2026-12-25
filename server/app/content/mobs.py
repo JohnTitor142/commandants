@@ -14,6 +14,7 @@ import math
 
 import numpy as np
 
+from . import endless as el
 from .daytime import night_wave
 from .formations import SQUARE, TESTUDO
 from .units import FLY, HERO_KIND, IS_BOSS, KIND_INDEX, SPEED, UNITS
@@ -47,7 +48,7 @@ REGROW, CALM, SCORCH = 0.04, 2.0, 6.0                  # Troll : part des PV max
 
 def counts(n: int, size: float = 1.0) -> dict[int, int]:
     """Combien de chaque dans la vague n."""
-    return {k: int(round((base + more * (n - first)) * size)) * PACK.get(k, 1)
+    return {k: int(round((base + more * (min(n, el.TOP) - first)) * size)) * PACK.get(k, 1)
             for k, (first, base, more) in FIRST.items() if n >= first and (k not in NIGHTLY or night_wave(n))}
 
 
@@ -222,7 +223,7 @@ class Mobs:
                 self._set(u, STUNNED, STUN, "stopped")
                 return
             seen.update(v.tolist())
-            w.aoe_dmg[v] += RUSH_HIT * w.s.monster_dps
+            w.aoe_dmg[v] += RUSH_HIT * w.mob_dps
             w.aoe_hit = True
             side = np.sign(dx[hit] * -uy + dy[hit] * ux)
             side[side == 0] = 1.0

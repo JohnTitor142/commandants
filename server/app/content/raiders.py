@@ -195,12 +195,12 @@ class Raiders:
             near = np.flatnonzero(w.alive & (np.hypot(w.x - x, w.y - y) <= BLAST_R))
             foes = near[w.team[near] == 1]
             if len(foes):
-                w.hit_units(owner, foes, BLAST_HORDE * w.s.monster_hp, src)
+                w.hit_units(owner, foes, BLAST_HORDE * w.mob_hp, src)
             men = near[(w.team[near] == 0) & ~w.u_air[near]]
             if w.ramparts.any and len(men):
                 x0, y0 = np.full(len(men), x), np.full(len(men), y)
                 men = men[~w.on_wall(men) & (w.ramparts.part(x0, y0, w.x[men], w.y[men]) >= 1.0)]
-            w.aoe_dmg[men] += BLAST_MEN * w.s.monster_dps
+            w.aoe_dmg[men] += BLAST_MEN * w.mob_dps
             w.aoe_hit = True
         self.late.clear()
 

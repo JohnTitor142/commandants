@@ -265,9 +265,10 @@ class PromptAnswerMsg(_Msg):
 
 
 class SessionMsg(_Msg):
-    """Session de jeu : lancer la partie depuis le salon, l'arrêter (retour au salon) ou la recommencer."""
+    """Session de jeu : lancer la partie depuis le salon, l'arrêter (retour au salon), la recommencer,
+    ou la continuer après la victoire."""
     t: Literal["session"]
-    action: Literal["start", "stop", "restart"]
+    action: Literal["start", "stop", "restart", "continue"]
 
 
 class MapMsg(_Msg):
