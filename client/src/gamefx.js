@@ -153,7 +153,7 @@ export const EVENTS = {
 /** Types dont la mort est un ÉVÉNEMENT : boss (Mère-Gelée 16, Seigneur de guerre 18), gros (troll 14, char 28). */
 export function deathEvent(kind) {
   if (kind === 16 || kind === 18 || kind === 75 || kind === 76 || kind === 77 || kind === 80) return 'bossDeath';
-  if (kind === 14 || kind === 28) return 'bigDeath';
+  if (kind === 14 || kind === 28 || kind === 83) return 'bigDeath';
   return null;
 }
 

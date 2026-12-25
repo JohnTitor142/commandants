@@ -1,0 +1,169 @@
+"""Dessine les nouveaux monstres de la horde (création originale du projet, CC0) -> client/public/sprites/Horde*.png :
+porte-pavois (MobPavise), sanglier de guerre (MobBoar), troll des marais (MobSwampTroll). Même méthode que le Colosse
+(build_colossus.py : un petit modèle 3D de volumes convexes rendu en pixel art, donc 8 directions cohérentes).
+
+Cases de 32 px ; lignes = direction du serveur (0 est, 2 sud… 7 nord-est) ; colonnes : 0 repos, 1-4 marche, 5-7 attaque,
+8-9 il tombe.
+
+    python3 tools/build_bestiary.py [dossier]        (Pillow et numpy)
+"""
+import math
+import sys
+from pathlib import Path
+
+import build_colossus as bc
+import numpy as np
+from build_colossus import limb, rock, turn
+from PIL import Image
+
+CELL, GROUND, COLS = 32, 26, 10
+FLAT = np.eye(3)
+BALL = rock(77, 60)
+BOX = (np.r_[FLAT, -FLAT], np.ones(6))
+SKIN = [(34, 58, 30), (52, 84, 40), (76, 116, 52), (102, 148, 66), (134, 180, 86), (170, 208, 116)]
+IRON = [(34, 38, 48), (56, 62, 74), (86, 94, 106), (124, 132, 142), (168, 176, 182), (216, 222, 222)]
+WOOD = [(48, 28, 20), (76, 46, 28), (108, 68, 38), (140, 92, 52), (172, 120, 72), (204, 156, 100)]
+RED = [(66, 16, 20), (100, 24, 26), (140, 36, 32), (178, 52, 40), (210, 80, 56), (236, 124, 88)]
+HIDE = [(40, 26, 24), (62, 40, 34), (90, 60, 46), (118, 82, 60), (146, 106, 78), (178, 138, 104)]
+MANE = [(18, 14, 18), (30, 24, 28), (44, 36, 38), (62, 52, 52), (84, 72, 68), (108, 94, 86)]
+TUSK = [(150, 136, 112), (180, 166, 138), (206, 194, 164), (228, 218, 190), (242, 236, 212), (252, 248, 232)]
+BOG = [(24, 44, 46), (36, 64, 60), (52, 88, 76), (74, 114, 92), (102, 142, 110), (136, 172, 132)]
+MOSS = [(38, 56, 20), (58, 82, 26), (84, 112, 32), (116, 144, 42), (152, 176, 58), (190, 206, 86)]
+
+
+def at(p, e, pal, f=BALL, m=FLAT):
+    return np.array(p, float), m, e, f, pal
+
+
+def legs(k, wide, hip, r, pal, foot, step=3.0):
+    out = []
+    for s in (1, -1):
+        sw = math.sin(k * 2 * math.pi) * s if k is not None else 0.0
+        lift = max(0.0, sw) * 1.6
+        out.append(limb((0, wide * s, hip), (sw * step, wide * s, 2 + lift), r, 10 + s, pal))
+        out.append(at((sw * step + 1, wide * s, 1.4 + lift), (r * 1.3, r * 1.05, 1.5), foot))
+    return out
+
+
+def pavise(k=None, hit=0.0):
+    """Orc trapu, casqué, derrière un pavois plus large que lui. hit : 0 garde, 1 il pousse avec le bouclier."""
+    bob = abs(math.sin(k * 2 * math.pi)) * 0.8 if k is not None else 0.0
+    out = legs(k, 3.0, 6, 2.2, HIDE, MANE)
+    out += [at((-0.5, 0, 10 + bob), (4.6, 6.2, 5.2), SKIN), at((-0.8, 0, 7.5 + bob), (4.2, 5.4, 2.0), HIDE),
+            at((0.8, 0, 17.2 + bob), (3.5, 3.6, 3.3), SKIN), at((0.4, 0, 18.8 + bob), (4.0, 4.1, 2.7), IRON),
+            at((-0.6, 0, 21.4 + bob), (3.0, 0.9, 1.7), RED)]
+    for s in (1, -1):
+        out += [at((-0.5, 6.4 * s, 13 + bob), (3.0, 2.8, 2.6), IRON),
+                limb((0, 6.6 * s, 12 + bob), (4.5 + 3 * hit, 5.4 * s, 9 + bob), 1.7, 30 + s, SKIN),
+                at((3.6, 1.6 * s, 15.6 + bob), (0.8, 0.7, 1.4), TUSK)]
+    m, x = turn(2, 0.01) @ turn(1, -0.10 + 0.22 * hit), 7.0 + 3.6 * hit                  # (jamais pile parallèle au regard : le rendu diviserait par zéro)
+    z = 9.4 + bob * 0.5
+    out.append(at((x, 0, z), (0.9, 7.6, 9.0), IRON, BOX, m))                       # cadre de fer
+    for i in range(4):                                                             # planches
+        out.append(at((x + 0.7, -4.8 + 3.2 * i, z), (0.8, 1.35, 8.0), RED if i in (1, 2) else WOOD, BOX, m))
+    out += [at((x + 1.8, 0, z + 0.5), (1.5, 2.3, 2.3), IRON)]
+    return out, (4.1, 1.5, 17.0 + bob)
+
+
+def boar(k=None, low=0.0):
+    """Sanglier cuirassé. low : tête baissée (0 à 1)."""
+    ph = k * 2 * math.pi if k is not None else 0.0
+    bob = abs(math.sin(ph)) * 1.0 if k is not None else 0.0
+    out = []
+    for i, (x, s) in enumerate(((5, 1), (5, -1), (-6, 1), (-6, -1))):
+        sw = math.sin(ph + (0 if i in (0, 3) else math.pi)) if k is not None else 0.0
+        out.append(limb((x, 3.0 * s, 6), (x + 3.0 * sw, 3.2 * s, 1.3 + max(0, sw) * 1.4), 1.5, 40 + i, HIDE if i > 1 else MANE))
+    z = 9 + bob
+    out += [at((-4.5, 0, z), (6.2, 4.9, 4.8), HIDE), at((2.5, 0, z + 1.2), (6.2, 5.6, 6.0), HIDE)]
+    for i in range(5):                                                             # crinière
+        out.append(at((5 - 3.4 * i, 0, z + 7.0 - 0.75 * i), (2.2, 1.2, 2.3 - 0.2 * i), MANE))
+    for s in (1, -1):                                                              # plaques clouées sur les flancs
+        out += [at((2.6, 4.6 * s, z + 2.0), (3.6, 1.6, 3.6), IRON), at((-4.0, 4.0 * s, z + 1.2), (2.8, 1.4, 3.0), IRON)]
+    hz = z + 0.6 - 3.0 * low
+    hx = 9.0 + 0.8 * low
+    out += [at((hx, 0, hz), (4.2, 3.7, 3.7), HIDE), at((hx + 4.4, 0, hz - 1.4), (2.8, 2.1, 2.0), HIDE),
+            at((hx + 7.0, 0, hz - 1.4), (0.8, 1.7, 1.5), RED), at((hx + 0.6, 0, hz + 2.7), (3.0, 2.6, 1.5), IRON)]
+    for s in (1, -1):
+        out += [limb((hx + 4.6, 2.0 * s, hz - 2.4), (hx + 7.2, 3.6 * s, hz + 1.9), 0.75, 50 + s, TUSK),
+                at((hx - 1.4, 3.0 * s, hz + 3.6), (0.9, 1.1, 1.9), HIDE)]
+    out.append(limb((-10, 0, z + 1), (-12.5, 0, z + 3 + bob), 0.6, 55, MANE))
+    return out, (hx + 3.3, 2.4, hz + 0.9)
+
+
+def troll(k=None, arm=0.0):
+    """Troll des marais : voûté, bras traînants, dos couvert de mousse. arm : -1 bras levés, 1 bras abattus."""
+    ph = k * 2 * math.pi if k is not None else 0.0
+    sw, bob = (math.sin(ph), abs(math.sin(ph)) * 0.8) if k is not None else (0.0, 0.0)
+    out = legs(k, 3.4, 7, 2.3, BOG, BOG, 2.6)
+    out += [at((0, 0, 8.6 + bob), (4.0, 5.0, 3.4), BOG), at((1.0, 0, 14 + bob), (5.2, 6.8, 5.6), BOG),
+            at((3.6, 0, 12.4 + bob), (3.0, 4.6, 3.8), SKIN),                                          # ventre clair
+            at((-2.4, 0, 18.2 + bob), (4.6, 6.6, 3.0), MOSS), at((-4.4, 1.2, 14 + bob), (2.6, 4.6, 4.4), MOSS)]
+    hx, hz = 6.0 + max(0, arm), 18.6 + bob - max(0, arm)
+    out += [at((hx, 0, hz), (3.3, 3.2, 3.2), BOG), at((hx + 2.8, 0, hz - 0.8), (2.0, 0.95, 0.95), BOG),   # long nez
+            at((hx - 1.4, 0, hz + 2.6), (2.6, 2.8, 1.3), MOSS)]
+    for s in (1, -1):
+        sh = np.array([1.0, 7.0 * s, 17 + bob])
+        if arm < 0:
+            hand = np.array([4.0, 7.0 * s, 23.5])
+        elif arm > 0:
+            hand = np.array([12.0, 3.4 * s, 3.0])
+        else:
+            hand = np.array([4.0 - 3.6 * sw * s, 9.0 * s, 4.4 + bob])
+        el = (sh + hand) / 2 + np.array([-1.0, 2.0 * s, 0])
+        out += [limb(sh, el, 1.9, 60 + s, BOG), limb(el, hand, 2.2, 64 + s, BOG), at(hand, (2.8, 2.6, 2.4), BOG),
+                at(sh + [-0.6, 0, 1.6], (2.8, 2.4, 1.8), MOSS),
+                limb((hx - 0.6, 2.6 * s, hz + 0.6), (hx - 2.0, 5.2 * s, hz + 1.6), 0.7, 68 + s, BOG),        # oreille
+                limb(el + [0, 0.6 * s, 0], el + [-0.6, 1.0 * s, -3.4], 0.7, 70 + s, MOSS)]                 # lianes
+    return out, (hx + 2.6, 1.4, hz + 0.9)
+
+
+def fall(parts, k):
+    """Il bascule sur le côté et s'affaisse."""
+    m = turn(0, 1.35 * k)
+    mid = 9.0 * math.sin(1.35 * k)                        # il reste au milieu de sa case
+    return [(np.array([c[0], mid, 2.0 * k]) + m @ np.array([0, c[1], c[2]]) * [1, 1, 1 - 0.15 * k], m @ r, e, f, p)
+            for c, r, e, f, p in parts]
+
+
+def render(parts, d8, eye, color):
+    bc.CELL, bc.GROUND = CELL, GROUND
+    pic = bc.render(parts, d8)
+    if eye is not None:
+        a = d8 * math.pi / 4
+        for s in (1, -1):
+            x, y, z = eye[0], eye[1] * s, eye[2]
+            wx, wy = x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
+            if wy < -1.0 or (d8 in (0, 4) and wy < 0):
+                continue                                                           # de dos, ou caché par la tête
+            px, py = int(wx + CELL / 2), int(bc.TILT * wy - bc.UP * z + GROUND)
+            pic[py, px] = (*color, 255)
+    return pic
+
+
+MODELS = {
+    "MobPavise": (pavise, (255, 214, 64), (dict(hit=0.0), dict(hit=1.0), dict(hit=0.5))),
+    "MobBoar": (boar, (255, 84, 48), (dict(low=1.0), dict(low=0.2), dict(low=0.6))),
+    "MobSwampTroll": (troll, (255, 226, 96), (dict(arm=-1.0), dict(arm=1.0), dict(arm=0.5))),
+}
+
+
+def sheet(name):
+    model, color, blows = MODELS[name]
+    poses = [model(), *(model(k / 4 + 0.125) for k in range(4)), *(model(**b) for b in blows)]
+    idle = model()[0]
+    poses += [(fall(idle, 0.55), None), (fall(idle, 1.0), None)]
+    out = np.zeros((8 * CELL, COLS * CELL, 4), np.uint8)
+    for c, (parts, eye) in enumerate(poses):
+        for d in range(8):
+            out[d * CELL:(d + 1) * CELL, c * CELL:(c + 1) * CELL] = render(parts, d, eye, color)
+    return Image.fromarray(out)
+
+
+def main():
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent.parent / "client/public/sprites")
+    for name in MODELS:
+        sheet(name).save(out / f"{name}.png", optimize=True)
+
+
+if __name__ == "__main__":
+    main()

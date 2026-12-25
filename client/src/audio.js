@@ -39,7 +39,9 @@ const DEATH_VOICE = [['human', 1], ['human', 1], ['human', 1], ['human', 1], ['b
   ['beast', 1.05], ['slime', 1.6],                                                     // 49-50 : loup, araignée
   ...Array(8).fill(['human', 1]), ['beast', 1.6],
   ['human', 0.82], ['human', 0.88], ['ogre', 0.8],
-  ...Array(9).fill(['human', 1]), ['ogre', 1.05], ['slime', 0.5], ['slime', 0.55]];                                  // 51-58 : ouvriers ; 59 : archers squelettes
+  ...Array(9).fill(['human', 1]), ['ogre', 1.05], ['slime', 0.5], ['slime', 0.55],
+  ['ogre', 0.5], ['beast', 0.5], ['human', 0.6], ['human', 0.6], ['beast', 1.5], ['ogre', 0.45],     // 75-80 : boss et reliquaire
+  ['ogre', 0.95], ['beast', 0.75], ['ogre', 0.7]];                                                  // 81-83 : content/mobs.py                                  // 51-58 : ouvriers ; 59 : archers squelettes
 // DEATH_VOICE, dans l'ordre des types : 8-11 cavalier, nains ; 12 héros ; 13-18 bestiaire ; 19-28 elfes, armée moderne : cavalier, nains ; 12 : héros ; 13-18 : chaman, troll, cracheur, Mère-Gelée, gelée, seigneur
 const jitter = (k) => 1 + (Math.random() * 2 - 1) * k;
 

@@ -1033,7 +1033,16 @@ Objectif : prouver que « beaucoup d'unités » tient en navigateur avant d'inve
   lâché (`due`, compté par `World._waiting`). Messages : `game.champs`, `{"t":"champion","stage": arrive|down}`, `hello.champions`. `CHAMPIONS=0` les coupe (tests, conftest). Client :
   `src/champions.js` (pur), `drawChampions`. Nouveau pouvoir = une ligne de `TRAITS` + son effet + une entrée de `LOOK`. Mesures (vrais réglages) : contre épéistes + archers, 40 s en vague
   3, 67 s en vague 9 ; épéistes seuls ~140 s. IA seule, tout Royaume, graines 1 / 2 : 425 / 721 s tenues contre 522 / 543 sans (non concluant). Vu dans Chromium (posés à la main). PAS vu : vraie
-  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (proposé).
+  partie jouée ; sons (existants) PAS écoutés ; valeurs = premiers jets. Bestiaire à venir : docs/FICHES_BESTIAIRE.md (étape 1 faite, voir plus bas).
+- MONSTRES À PARTICULARITÉ (25/12/2026, docs/FICHES_BESTIAIRE.md étape 1 ; types 81-83, `content/mobs.py`, tests `tests/test_mobs.py`, `client/test/mobs.test.mjs`) : PORTE-PAVOIS (dès la
+  vague 4) : tirs directs et tours x 1/3 de face (± 60°), x 0,5 pour ceux qui le suivent à < 70 px, qui règlent leur pas sur le sien (`behind`, refait tous les 5 pas) ; tirs de ZONE, mêlée et
+  sorts passent (`Mobs.cover`). SANGLIER (5) : gratte 1 s, charge droit sur 380 px en bousculant 16 hommes au plus (`aoe_dmg` + `knock_units`), 8 s de repos ; lanciers à pied de face
+  (`PIKES`) = -35 % PV et assommé 3 s ; troupe lourde, tortue, carré ou obstacle (`World.solid_at`) = assommé ; gel ou recul = charge brisée. TROLL DES MARAIS (9) : +4 % PV/s après 2 s sans
+  coup, pas pendant 6 s après une brûlure. Ils REMPLACENT des rats et gobelins de même valeur en or (`mobs.counts`, `wave_plan(…, mobs=True)`) ; possibles champions dès la vague 6. `MOBS=0` les
+  coupe (tests, conftest). Messages : `{"t":"boar","stage": scratch|rush|spears|stopped|wall}`, `game.mobs` {grow, stun}. Client : `src/mobs.js` (pur). SPRITES DÉFINITIFS dessinés
+  (`tools/build_bestiary.py` -> MobPavise, MobBoar, MobSwampTroll ; 32 px, 8 directions x 10 poses : repos, 4 marche, 3 attaque, 2 chute) mais PAS branchés : aperçu à valider, `ALIAS` provisoire.
+  Duels (120 or) : le pavois bat les archers, perd contre cavaliers et mages ; le sanglier met 12 s à débander des épéistes, 38 s des lanciers. Coût : ~+0,2 ms/pas. Vu dans Chromium (posés
+  à la main). PAS vu : vraie partie jouée, effet sur la difficulté d'une partie entière ; valeurs = premiers jets.
 - RETOURS DE PARTIE (24/12/2026 ; tests `tests/test_aihelp.py`, `client/test/mouselock.test.mjs`) : ENTRAIDE DES IA (`content/aihelp.py`, `World.support`) : besoin d'un
   secteur = PV des monstres à < 2 600 px du QG / dégâts par seconde de ses défenseurs ; une IA calme prête jusqu'à 3 régiments (`support.to`) au secteur qui plie, puis
   les reprend ; un ping « à l'aide » / « défendez » (`support.call`) les fait venir. `AI_HELP=0` la coupe (tests, conftest). SOURIS GARDÉE DANS L'ÉCRAN

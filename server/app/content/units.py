@@ -264,6 +264,11 @@ UNITS: tuple[UnitDef, ...] = (
     # 80 : DRAGON DE CENDRE (§ 4, content/dragon.py), boss final : sa vitesse est celle de sa marche
     UnitDef("dragon", "Dragon de cendre", "monster", 60.0, 20000.0, 45.0, 60.0, gold=200.0, base_dmg=60.0,
             splash=60.0, morale_hit=2.0, boss=True),
+    # 81-83 : MONSTRES À PARTICULARITÉ (25/12/2026, docs/FICHES_BESTIAIRE.md étape 1, règles dans content/mobs.py)
+    UnitDef("pavise", "Porte-pavois", "monster", 45.0, 457.0, 10.0, 22.0, gold=20.0, base_dmg=8.0),
+    UnitDef("boar", "Sanglier de guerre", "monster", 75.0, 314.0, 12.0, 24.0, gold=14.0, base_dmg=6.0),
+    UnitDef("swamp", "Troll des marais", "monster", 45.0, 1000.0, 26.0, 30.0, gold=40.0, base_dmg=15.0, splash=40.0,
+            morale_hit=1.5),
 )
 
 NK = len(UNITS)

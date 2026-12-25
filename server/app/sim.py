@@ -27,6 +27,7 @@ from .content import buildings as bld
 from .content import champions as chp
 from .content import dragon as dr
 from .content import lich as li
+from .content import mobs as mb
 from .content import nests as nst
 from .content import ramparts as rmp
 from .content import relics as rl
@@ -314,6 +315,7 @@ BASE_INCOME = float(os.environ.get("BASE_INCOME", 0.5))
 # Casernes de l'armée de départ déjà bâties (tests, essais) ; en jeu, 0 : ce sont les ouvriers qui bâtissent.
 PREBUILT = os.environ.get("PREBUILT", "0") == "1"
 CHAMPIONS = os.environ.get("CHAMPIONS", "1") == "1"      # mini-boss (0 : aucun ; tests, mesures)
+MOBS = os.environ.get("MOBS", "1") == "1"                # porte-pavois, sangliers, trolls des marais dans les vagues
 NESTS = os.environ.get("NESTS", "1") == "1"       # 0 : aucun nid de monstres (mesures comparées)
 OWNER_NAMES = ("Bleu", "Rouge", "Vert", "Jaune")   # couleur de chaque commandant
 AI_HELP = os.environ.get("AI_HELP", "1") == "1"   # 0 : les IA ne se prêtent pas de régiments (mesures comparées)
@@ -544,6 +546,7 @@ class Settings:
     ai_help: bool = AI_HELP                    # les IA se prêtent des régiments (content/aihelp.py)
     nests: bool = NESTS                        # nids de monstres (content/nests.py)
     champions: bool = CHAMPIONS                # mini-boss (content/champions.py)
+    mobs: bool = MOBS                          # monstres à particularité dans les vagues (content/mobs.py)
     prebuilt: bool = PREBUILT                  # casernes de l'armée de départ déjà bâties (tests, essais)
 
 
@@ -770,12 +773,13 @@ def _barracks(m: MapDef = CLASSIC) -> list[tuple[float, float, int, int]]:
     return out
 
 
-def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
+def wave_plan(n: int, difficulty: float = 1.0, mobs: bool = False) -> tuple[str, int, np.ndarray]:
     """Vague n (1..) : (nom, nombre de monstres, proportions rat / gobelin / orc / chauve-souris).
 
     Les proportions glissent de « rats et gobelins » vers les orcs au fil des vagues ; toutes les 5 vagues une NUÉE
     (rats, 1,5 fois plus nombreux). Les VOLANTS (harcèlement de l'arrière) n'arrivent qu'à partir de FLIER_FIRST, en
-    petit nombre (FLIER_SHARE), jamais dans une nuée."""
+    petit nombre (FLIER_SHARE), jamais dans une nuée. `mobs` : les monstres à particularité (content/mobs.py) prennent
+    la place de rats et de gobelins de même valeur en or (au plus 60 % d'entre eux)."""
     u = min(1.0, (n - 1) / 19)
     ground = np.array([0.45, 0.40, 0.10]) * (1 - u) + np.array([0.35, 0.35, 0.30]) * u
     count = WAVE_BASE + WAVE_GROWTH * (n - 1)
@@ -787,6 +791,10 @@ def wave_plan(n: int, difficulty: float = 1.0) -> tuple[str, int, np.ndarray]:
     if n % 5 == 0:
         name, count, ground, fly = "Nuée", int(count * 1.5), np.array([0.85, 0.10, 0.05]), 0.0
     w = np.append(ground / ground.sum() * (1 - fly), fly)
+    if mobs and (gone := sum(mb.VALUE[k] * c for k, c in mb.counts(n).items())):
+        left = w * count                                   # un rat (1 or) et un gobelin (2 or) à la fois
+        left[:2] -= min(gone / 3, 0.6 * float(left[:2].min()))
+        count, w = int(round(left.sum())), left / left.sum()
     return name, int(round(count * difficulty)), w
 
 
@@ -800,7 +808,8 @@ def draw_bosses(rng: np.random.Generator) -> dict[int, tuple[int, ...]]:
             20: (DRAGON,)}
 
 
-def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, ...]] | None = None) -> list[int]:
+def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, ...]] | None = None,
+                 mobs: bool = False) -> list[int]:
     """Monstres SPÉCIAUX de la vague n (après ceux de wave_plan, qui ne change pas) : les boss d'abord (`bosses` =
     tirage de la partie, sinon BOSS_WAVES), puis chamans (soignent), cracheurs (tirent de loin), trolls (coup de zone),
     loups et araignées (BEAST_SHARE de la taille de base de la vague), dont le nombre croît avec la vague. Premières
@@ -812,6 +821,8 @@ def wave_special(n: int, difficulty: float = 1.0, bosses: dict[int, tuple[int, .
     for kind, first in SPECIAL_FIRST.items():
         if n >= first:
             out += [kind] * max(0, int(round(counts[kind] * difficulty)))
+    for kind, k in (mb.counts(n, difficulty) if mobs else {}).items():
+        out += [kind] * k
     return out
 
 
@@ -1231,6 +1242,7 @@ class World:
         self.hero_pick = list(self.hero_pick) if hasattr(self, "hero_pick") else [DEFAULT_HERO] * OWNERS
         self.heroes = [Hero(o, HEROES[self.hero_pick[o]]) for o in range(OWNERS)]
         self.nests = nst.Nests(self)
+        self.mobs = mb.Mobs(self)                           # porte-pavois, sangliers, trolls des marais
         self.champions = chp.Champions(self)                 # mini-boss : monstres couronnés d'un pouvoir
         self.support = aih.Support(self)                     # entraide des IA : régiments prêtés à un autre secteur
         self.worms = sw.Worms(self)                          # vers des sables : sous terre, dehors
@@ -2620,6 +2632,7 @@ class World:
         self.m_angry[i] = 0.0
         self.nests.guard[i] = -1
         self.champions.reset(i)
+        self.mobs.reset(i)
         return i
 
     def _spawn_monsters(self, n: int, special: list[int] | None = None, spawn: int | None = None) -> None:
@@ -2647,6 +2660,7 @@ class World:
         self.m_angry[free] = 0.0
         self.nests.guard[free] = -1
         self.champions.reset(free)
+        self.mobs.reset(free)
         # Numéro d'un mort réutilisé : ni gel, ni ralenti, ni brûlure, ni projection en héritage
         self.slow[free] = self.slow_m[free] = 1.0
         self.slow_t[free] = self.ice_t[free] = self.burn_t[free] = self.kb_t[free] = self.vuln_t[free] = 0.0
@@ -2923,6 +2937,7 @@ class World:
         kind = self.kind
 
         work = np.flatnonzero(a & (self.team == 2))       # ouvriers : des proies, mais ni régiment ni moral
+        self.mobs.step(dt, sold)
 
         mons0 = mons
         # --- 1. Qui attaque qui (voisinage par grille, 9 cases autour)
@@ -2935,10 +2950,11 @@ class World:
             m_target[far] = _nearest_in_reach(x, y, mons[far], m_reach[far], prey, 128, self.w, self.h,
                                               math.ceil(float(m_reach[far].max()) / 128.0))
         bodies = mons[HAS_BODY[kind[mons]]]               # boss à face et dos (au plus quelques-uns)
-        self._boss_front(bodies, mons, m_target, prey if not self.ramparts.any else prey[~self._on_wall(prey)])
+        self._boss_front(bodies, mons, m_target, prey if not self.ramparts.any else prey[~self.on_wall(prey)])
         frozen = (self.ice_t[mons] > 0) | CAMPS[kind[mons]]   # immobilisé : il ne frappe plus rien ni personne
         if self.boss_hold:
             frozen |= np.isin(mons, list(self.boss_hold))
+        frozen |= self.mobs.busy(mons)
         m_target[frozen] = -1
         for rule in self.rules.values():                  # (appât des steppes…)
             rule.aim_monsters(mons, m_target)
@@ -3058,9 +3074,10 @@ class World:
         one = np.flatnonzero(BURST[kind[atk]])               # tireurs par coups : tout ou rien
         if len(one):
             blow[one] = self._burst_blows(atk[one], s_target, boost[one], dt, fire)
-        if self.champions.any:                               # champion cuirassé : tirs directs seulement
+        if self.champions.any or len(self.mobs.pavises):     # champion cuirassé, pavois : tirs directs seulement
             far = np.flatnonzero((self.ks[kind[atk], REACH] >= 60) & ~ZONE[kind[atk]])
-            blow[far] *= self.champions.armor(s_target[atk[far]])
+            aimed = s_target[atk[far]]
+            blow[far] *= self.champions.armor(aimed) * self.mobs.cover(aimed, x[atk[far]], y[atk[far]])
         for b in bodies.tolist():
             on = np.flatnonzero(s_target[atk] == b)
             blow[on] *= self._boss_side(b, x[atk[on]], y[atk[on]])
@@ -3126,6 +3143,7 @@ class World:
             if h.mechanic is not None and h.mechanic.guards and (u := self.hero_unit(owner)) >= 0:
                 h.mechanic.on_loss(self, owner, u, loss)
         self.hp -= loss
+        self.mobs.hurt(loss)
         if self.phase in (PHASE_PAUSE, PHASE_WAVE):
             self.scores.time += dt
             self.scores.hits(parts + self._other_parts(spelled), loss, self.hp)
@@ -3205,7 +3223,7 @@ class World:
         self._taunt_steer(mons, dx, dy)
         norm = np.hypot(dx, dy) + 1e-9
         spd = self.ks[kind[mons], SPEED] * self.slow[mons] * self.aug.monster_speed() * self.nests.pace(mx, my, fly)
-        spd = spd * self.champions.pace(mons)
+        spd = self.mobs.pace(mons, spd * self.champions.pace(mons))
         if self.night:
             spd = spd * NIGHT_SPEED
         # (m_target a été calculé avant les morts : on le réaligne sur les monstres encore vivants)
@@ -3228,6 +3246,9 @@ class World:
         ty = np.where(at_bld >= 0, self.b_y[np.maximum(at_bld, 0)],
                       np.where(fighting, y[np.maximum(tgt_alive, 0)], my + dy))
         self.face[mons] = np.arctan2(ty - my, tx - mx)
+        k = mons[self.mobs.busy(mons)]                    # sanglier lancé (ou qui va l'être) : droit devant
+        self.face[k] = np.arctan2(self.mobs.uy[k], self.mobs.ux[k])
+        self.anim[k] = np.where(self.mobs.rushing(k), ANIM_ATTACK, ANIM_IDLE)
         self._boss_turn(bodies, turned, sold, dt)
         self._move_vampires(vamp, v_target, mons)
 
@@ -3352,6 +3373,7 @@ class World:
         iced = (self.ice_t[act] > 0) | ROOTED[kind[act]]
         if self.boss_hold:
             iced |= np.isin(act, list(self.boss_hold))
+        iced |= self.mobs.held(act)
         vx[iced] = vy[iced] = 0.0
         thrown = self.kb_t[act] > 0                        # projeté (atterrissage du Drake) : il glisse malgré lui
         if thrown.any():
@@ -3371,7 +3393,7 @@ class World:
         if self.light_walls:
             self._light_occ(occ)
         self._occ = occ
-        ground_mon = (self.team[act] == 1) & ~flying
+        ground_mon = (self.team[act] == 1) & ~flying & ~self.mobs.rushing(act)     # (un sanglier lancé passe les rangs)
         ox0 = np.clip(x[act], 2, self.w - 2)               # (une place de départ peut tomber hors du terrain)
         oy0 = np.clip(y[act], 2, self.h - 2)
 
@@ -3905,7 +3927,7 @@ class World:
         return self.nests.pending() + len(self.champions.due)
 
     def wave_size(self, wave: int) -> int:
-        return wave_plan(wave, self.s.difficulty * self.aug.wave_size())[1]
+        return wave_plan(wave, self.s.difficulty * self.aug.wave_size(), self.s.mobs)[1]
 
     def least_reach(self, r: int) -> float:
         return float(MIN_REACH[self.reg_kind[r]])
@@ -3936,7 +3958,7 @@ class World:
         """Tire la composition exacte de la vague `wave` : combien de monstres de chaque type par arrivée. Chaque
         monstre sort de l'arrivée principale (WAVE_FOCUS) ou de n'importe laquelle, comme les bouffées d'avant."""
         n = len(self.map.spawns)
-        _, count, w = wave_plan(wave, self.s.difficulty * self.aug.wave_size())
+        _, count, w = wave_plan(wave, self.s.difficulty * self.aug.wave_size(), self.s.mobs)
         kinds = np.floor(w * count).astype(np.int64)
         for i in np.argsort(kinds - w * count, kind="stable")[:count - int(kinds.sum())]:   # plus grands restes
             kinds[i] += 1
@@ -3944,7 +3966,7 @@ class World:
         if self.next_focus >= 0:
             share[self.next_focus] += WAVE_FOCUS
         self.next_base = np.stack([self.focus_rng.multinomial(k, share) for k in kinds], axis=1)
-        special = wave_special(wave, self.s.difficulty * self.aug.wave_size(), self.boss_waves)
+        special = wave_special(wave, self.s.difficulty * self.aug.wave_size(), self.boss_waves, self.s.mobs)
         where = self.focus_rng.choice(n, size=len(special), p=share).tolist()
         self.next_queue = list(zip(special, where, strict=True))
         self.champions.draw(wave, share)
@@ -4069,9 +4091,10 @@ class World:
         """État de la partie, commun à tous (JSON) : phase, vague, pause restante, PV du QG, bilan."""
         n = max(1, self.wave if self.phase != PHASE_PAUSE else self.wave + 1)
         size = self.s.difficulty * self.aug.wave_size()
-        name, count, _ = wave_plan(n, size)
+        name, count, _ = wave_plan(n, size, self.s.mobs)
         # tous les monstres de la vague
-        count += self.nests.extra(n) + self.champions.count + len(wave_special(n, size, self.boss_waves))
+        count += self.nests.extra(n) + self.champions.count + len(wave_special(n, size, self.boss_waves,
+                                                                                        self.s.mobs))
         here = np.bincount(self.kind[self._foes()], minlength=NK)   # vivants par type
         alive = int(self._horde().sum()) + self._waiting()
         return {"t": "game", "phase": self.phase, "wave": self.wave, "waves": self.s.waves,
@@ -4092,7 +4115,7 @@ class World:
                 "incoming": self.incoming_state(), "present": np.flatnonzero((here > 0) & IS_MONSTER).tolist(),
                 "marks": self.marks_state(), "augs": self.aug.state(),
                 "creep": self.nests.creep_state(),
-                "nests": self.nests.state(), "champs": self.champions.state(),
+                "nests": self.nests.state(), "champs": self.champions.state(), "mobs": self.mobs.state_for_client(),
                 "lich": self.liches.state(), "dragon": self.dragons.state(),
                 "relics": self.relics.state()}
 
@@ -4226,7 +4249,15 @@ class World:
         """Y a-t-il des hauteurs sur le terrain (plateaux de la carte, murailles bâties) ?"""
         return self.has_high or self.ramparts.any
 
-    def _on_wall(self, u: np.ndarray) -> np.ndarray:
+    def solid_at(self, x: float, y: float) -> bool:
+        """Rocher, falaise, mur, palissade ou bord de la carte en ce point ?"""
+        if not (2 <= x < self.w - 2 and 2 <= y < self.h - 2) or self.blocked[int(x // CELL), int(y // CELL)]:
+            return True
+        return bool(self.wall_occ[_occ_index(np.array([x]), np.array([y]), self.orows)][0])
+
+    def on_wall(self, u: np.ndarray) -> np.ndarray:
+        if not self.ramparts.any:
+            return np.zeros(len(u), dtype=bool)
         return self.ramparts.at(self.x[u], self.y[u]) == rmp.TOP
 
     def _wall_shelter(self, mons: np.ndarray, m_target: np.ndarray, prey: np.ndarray) -> None:
@@ -4941,7 +4972,7 @@ class World:
         dmg = np.array([BUILDINGS[t].damage for t in self.b_type[towers]]) * self.res_tower[self.b_owner[towers]]
         for i in np.flatnonzero(HAS_BODY[self.kind[tgt]]).tolist():
             dmg[i] *= self._boss_side(int(tgt[i]), self.b_x[towers[[i]]], self.b_y[towers[[i]]])[0]
-        dmg *= self.champions.armor(tgt)
+        dmg *= self.champions.armor(tgt) * self.mobs.cover(tgt, self.b_x[towers], self.b_y[towers])
         np.add.at(self.spell_dmg, tgt, dmg)
         self._tower_hits = (tgt, self.b_owner[towers], dmg)
         self.spell_by[tgt] = self.b_owner[towers]

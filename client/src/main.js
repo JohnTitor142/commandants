@@ -40,6 +40,7 @@ import {
 import { bossBars, bossNotice } from './bosses.js';
 import * as lich from './lich.js';
 import * as champ from './champions.js';
+import { BOAR, Mobs, SWAMP } from './mobs.js';
 import * as ash from './ashdragon.js';
 import { CELL as WORM_CELL, COLS as WORM_COLS, FEET as WORM_FEET, Sandworms, SCALE as WORM_SCALE, WORM, wormText } from './sandworm.js';
 import { backArc, CELL as COL_CELL, Colossus, COLOSSUS, COLS as COL_COLS, FEET as COL_FEET, SCALE as COL_SCALE } from './colossus.js';
@@ -154,6 +155,8 @@ const dragonsAt = [];                                      // Dragons affichés 
 const ashSprites = [];                                     // ombres, puis dépouilles
 const liches = new lich.Liches();
 const champs = new champ.Champions();
+const mobs = new Mobs();                                    // sangliers, trolls des marais : leurs états
+const mobAt = [];                                          // … affichés à cette image : [id, type, x, y, hauteur]
 const champAt = [];                                        // champions affichés à cette image : { c, x, y, h }
 const lichAt = new Map();                                  // Rois-liches affichés à cette image : numéro -> { x, y }
 const shrineSprites = [];                                  // reliquaires, puis débris et dépouilles
@@ -1227,6 +1230,7 @@ const net = connect({
     else if (msg.t === 'lich') lichMessage(msg);
     else if (msg.t === 'dragon') dragonMessage(msg);
     else if (msg.t === 'champion') championMessage(msg);
+    else if (msg.t === 'boar') mobs.hear(msg, performance.now() / 1000);
     else if (msg.t === 'relic') relicMessage(msg);
     else if (msg.t === 'breath') {        // carte « Second souffle » : le héros survit
       eventFx('heroBack', msg.x, msg.y, { loud: msg.owner === me ? 1.2 : 0.5 });
@@ -2724,6 +2728,7 @@ function championMessage(msg) {
 function drawChampions(t, z) {
   champGround.clear();
   champAir.clear();
+  for (const m of mobAt) drawShapes(champAir, mobs.shapes(...m, t));
   for (const { c, x, y, h } of champAt) {
     drawShapes(champGround, champ.ground(c, x, y, t, info.champions?.[c.trait]?.r));
     drawShapes(champAir, champ.air(c, x, y, t));
@@ -3149,6 +3154,7 @@ function updateGame() {
   const g = game;
   minimap.focus = g.focus && (g.phase === 'wave' || g.phase === 'pause') ? [g.focus.x, g.focus.y] : null;
   champs.sync(g.champs, g.tick);
+  mobs.sync(g.mobs, performance.now() / 1000);
   gameSounds(g);
   startBuffFx(g);
   if (wasLobby && g.phase !== 'lobby' && me !== null) showMenu(false);   // la partie commence : place au jeu
@@ -3916,6 +3922,7 @@ function resetBattlefield() {
   liches.clear();
   dragons.clear();
   champs.clear();
+  mobs.clear();
   gamblerFx.length = 0;
   dice.clear();
   drakeFx.clear();
@@ -4316,6 +4323,7 @@ function frame(ticker) {
   lichAt.clear();
   dragonsAt.length = 0;
   champAt.length = 0;
+  mobAt.length = 0;
   for (let id = 0; id < sprites.length; id++) {
     const s = sprites[id];
     if (!alive[id]) {
@@ -4362,6 +4370,7 @@ function frame(ticker) {
     if (s.anchor.y !== ANCHOR_Y) s.anchor.set(0.5, ANCHOR_Y);          // ce numéro était celui d'un Drake
     s.alpha = anim === ANIM.ROUT && !work ? 0.75 : k === HERO ? tideFx.alpha(owner, t) : vamp ? vampires.alpha(id, t) : 1;
     if (vamp) vampires.see(id, t);
+    if ((k === BOAR || k === SWAMP) && !vamp) mobAt.push([id, k, s.x, s.y, s.height * 0.8]);
     if (lead) champAt.push({ c: lead, x: s.x, y: s.y, h: s.height * (k === 14 ? 0.45 : 0.6) });
     if (rebel) rebelsAt.push(s.x, s.y + 1);
     if (k === 7 && s.parent !== flyLayer) flyLayer.addChild(s);
